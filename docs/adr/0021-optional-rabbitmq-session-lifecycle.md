@@ -7,12 +7,11 @@ Date: 2026-10-22. Status: Implemented.
 Consumers send messages through different brokers, and each broker has its own client, settings and
 delivery rules. One answer is needed to what Gloaming owns between the outbox, the broker and the inbox.
 
-Real broker/process proofs reproduced two consumer failures: ordinary dispatch retry against
-a permanently closed channel, and connection disposal waiting after its native abort window.
-The worker fixed these with native shutdown observation and separate continuation/abort
-settings. Finite journeys and WorkflowBroker repeat connection/channel ownership and cleanup
-with different channel counts and recovery policies. Consumer ownership of policy does not
-require duplicating those mechanics.
+Tests with a real broker and real processes reproduced two failures of a RabbitMQ worker: it went on
+retrying against a channel that was closed for good, and disposing a connection waited longer than the
+client's own abort timeout. Every host that kept a connection also repeated its ownership and cleanup, with
+other numbers of channels and other recovery policies. A policy that belongs to the consumer doesn't require
+a copy of those mechanics.
 
 The mapping between a message envelope and AMQP properties was first left to consumers. This
 repository then held four copies of it, one in the Delivery sample and three in Wholesale. They
@@ -26,17 +25,15 @@ Messaging owns the envelope, the outbox and the inbox, with their retries and de
 consumer publishes through its own `IMessagePublisher` and receives into the inbox, both with the
 broker's own client. Gloaming owns no receive loop, acknowledgement, routing or topology.
 
-A transport package holds the mapping between the envelope and the broker's message, with fixed names,
-and refuses an invalid delivery with a reason, in the one `MessageEnvelopeException` that
-`Gloaming.Messaging` declares. It holds a connection helper only where the client needs one.
-[`Gloaming.Messaging.RabbitMQ`](../../src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/README.md) has
-a mapping and a session,
+A transport package holds the mapping between the envelope and the broker's message, with fixed names, and
+refuses an invalid delivery with a reason, in the one `MessageEnvelopeException` that `Gloaming.Messaging`
+declares. It holds a connection helper only where the client needs one.
+[`Gloaming.Messaging.RabbitMQ`](../../src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/README.md) has a
+mapping and a session, and
 [`Gloaming.Messaging.Kafka`](../../src/Gloaming.Messaging/Gloaming.Messaging.Kafka/README.md) only a
-mapping. Both mappings pass
-[one shared suite](../../src/Gloaming.Messaging/tests/MessagingEnvelope.Tests/EnvelopeBehaviour.cs). The
-[Kafka recipe](../../modular-monolith-patterns/references/kafka.md) describes the application's part:
-the client, the receive loop, offsets and topology. A package for a further broker is added with the
-first consumer that uses it.
+mapping. Both mappings pass one shared suite. The
+[Kafka recipe](../../modular-monolith-patterns/references/kafka.md) describes the application's part. A
+package for a further broker is added with the first consumer that uses it.
 
 The seam does not model these broker features:
 
@@ -48,41 +45,22 @@ The seam does not model these broker features:
 
 ### RabbitMQ
 
-Provide optional Gloaming.Messaging.RabbitMQ with RabbitMqSession. It opens a connection from
-the caller's configured native factory without changing it, owns that connection and
-explicitly created channels, returns original IChannel interfaces, applies the caller-selected
-connection close window, serializes resource acquisition against disposal and attempts all
-acquired cleanup. Native protocol settings such as ContinuationTimeout stay on the factory.
+**An optional session owns a connection and its channels.** It opens the connection from the caller's
+factory without changing it, returns the client's own `IChannel` objects, and closes everything it opened.
+Confirms, exchanges, queues and acknowledgement stay with the client's API. The session references no
+Generic Host and sets no exit status: a host waits for the loss and decides.
 
-A nonrecovering session observes its connection and every owned channel from the moment it
-opens. WaitForTerminalShutdownAsync returns the first unexpected loss, including one that
-happened before the wait and on later channels; cancelling the wait is the intentional stop, and
-disposal ends pending waits cancelled. Optional native logging, passed when the session opens,
-records terminal/blocked/unblocked states. The package does not reference Generic Host or set
-process exit status. The native host consumer awaits the loss and signals its own
-StopApplication/status.
+**A session reports a loss only without automatic recovery.** It then observes its connection and every
+channel it owns from the moment it opens, so a loss before the wait isn't missed. With recovery on, a loss
+may be temporary, so the wait is refused, and such a consumer uses only the ownership and the cleanup.
 
-Native automatic recovery remains native configuration. Terminal observation rejects recovery-
-enabled sessions; those can adopt ownership/cleanup alone. WorkflowBroker retains automatic
-recovery and its separate command/reply/intake channels. Native publisher confirmations,
-exchanges, routing, queue topology, acknowledgement, admission and business behavior remain
-consumer/native APIs.
+**The package owns the envelope mapping**, because the copies showed that it is the part each consumer
+repeats. What happens to a refused delivery stays the consumer's choice, as does which producer, message and
+tenant a queue accepts. The mapping needs no session, and a session needs no envelope.
 
-The package owns the mapping between an envelope and AMQP properties, because the copies showed
-that it is the part each consumer repeats. RabbitMqEnvelope is two functions without state: one
-from an outgoing message to native properties, one from received properties and body to an
-incoming message. A delivery that is not a valid envelope is refused with a reason; what then
-happens to it is the consumer's choice, as is which producer, message and tenant a queue accepts.
-The mapping needs no session, and a session needs no envelope.
-
-The header names are fixed. A name passed as an argument was rejected: two services that use the
+**The header names are fixed.** A name passed as an argument was rejected: two services that use the
 package could then disagree about the wire. So was reading a second spelling of the tenant header,
 which would keep one sample's word in the package.
-
-The package references RabbitMQ.Client, logging abstractions and Gloaming.Messaging, whose
-envelopes it maps, with no EF/workflow dependency. Existing core/EF packages remain
-transport-independent. No parallel publisher, operator redrive, dead-letter or transport-manager
-interface is introduced.
 
 ### Rejected: a transport interface
 
@@ -92,19 +70,11 @@ one message, while Kafka moves a position past every earlier record of the parti
 
 ## Consequences and limits
 
-Consumers reuse shutdown race handling, resource ownership and cleanup rather than copying
-the worker's policy-specific BrokerSession. The session exposes its connection for native features
-it does not wrap; a channel created directly on that connection is the caller's. The caller's
-native factory and the close window retain deployment choice; a factory left at its defaults gets
-RabbitMQ.Client's continuation timeout. Awaiting the loss runs no consumer code on the native
-callback thread; external supervision owns restart/backoff and eventual forced termination.
-
-Timeout/close does not establish rejection or roll back external acceptance. Claim transactions,
-lease fencing/expiry, identity-preserving retries and receipt lifetime remain unchanged. Native
-phase timeouts do not promise arbitrary publisher/exporter or process shutdown deadlines.
-Native automatic-recovery compatibility is tested for live broker application restart; every
-network blackhole, permanent topology failure and whole-workflow outage is not certified.
-
-Current setup and limits are in the package contracts for
-[RabbitMQ](../../src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/README.md) and
-[Kafka](../../src/Gloaming.Messaging/Gloaming.Messaging.Kafka/README.md).
+- Consumers reuse the handling of shutdown races, ownership and cleanup. The session exposes its connection
+  for what it doesn't wrap, and a channel that the caller creates there is the caller's.
+- The core and storage packages stay independent of any transport.
+- A timeout or a close doesn't prove that the broker refused a message, and takes back nothing that it
+  accepted. The outbox's lease and retries and the inbox's receipts apply unchanged.
+- The session's timeouts bound its own steps, not a publisher or a process shutdown. The supervisor owns
+  restarts, delays between them and forced termination.
+- Recovery by the client is tested for a restart of the broker, not for every network or topology failure.
