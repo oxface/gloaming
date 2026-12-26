@@ -21,8 +21,9 @@ public static class SqlServerOutboxDiagnostics
     /// <returns>The route's backlog at the statement's database time.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
     /// completed.</exception>
-    /// <exception cref="ArgumentException">A key is one that
-    /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
+    /// <exception cref="ArgumentException">A name in <paramref name="table"/> is longer than 128
+    /// characters, or a key is one that <see cref="MessagingStorageRules.AdmitKey"/>
+    /// refuses.</exception>
     /// <exception cref="InvalidOperationException">The transaction has ended or is not
     /// ReadCommitted, or an ambient transaction is current.</exception>
     public static async Task<OutboxBacklogSnapshot> ReadBacklogAsync(

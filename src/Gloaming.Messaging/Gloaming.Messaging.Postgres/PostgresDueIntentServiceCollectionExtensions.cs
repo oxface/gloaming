@@ -20,6 +20,7 @@ public static class PostgresDueIntentServiceCollectionExtensions
     /// <param name="maxPayloadBytes">The most UTF-8 bytes of JSON text a staged payload can
     /// have.</param>
     /// <returns>The same service collection.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPayloadBytes"/> is not
     /// positive.</exception>
     /// <exception cref="InvalidOperationException">Due intents are already registered for
@@ -62,6 +63,8 @@ public static class PostgresDueIntentServiceCollectionExtensions
     /// stored notice can have.</param>
     /// <param name="maxExpected">The most contributors a registered set can expect.</param>
     /// <returns>The same service collection.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes, or both tables are
+    /// the same.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPayloadBytes"/> or
     /// <paramref name="maxExpected"/> is not positive.</exception>
     /// <exception cref="InvalidOperationException">Contribution sets are already registered for

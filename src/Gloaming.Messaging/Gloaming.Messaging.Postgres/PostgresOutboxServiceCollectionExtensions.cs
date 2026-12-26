@@ -18,6 +18,7 @@ public static class PostgresOutboxServiceCollectionExtensions
     /// <param name="table">The outbox table.</param>
     /// <param name="maxPayloadBytes">The most UTF-8 bytes of JSON text a payload can have.</param>
     /// <returns>The same service collection.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPayloadBytes"/> is not
     /// positive.</exception>
     /// <exception cref="InvalidOperationException">An outbox is already registered for
@@ -50,6 +51,7 @@ public static class PostgresOutboxServiceCollectionExtensions
     /// <param name="services">The service collection.</param>
     /// <param name="table">The outbox table.</param>
     /// <returns>The same service collection.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes.</exception>
     /// <exception cref="InvalidOperationException">A dead-letter reader is already registered for
     /// <typeparamref name="TStore"/>.</exception>
     public static IServiceCollection AddPostgresOutboxDeadLetters<TStore>(
@@ -86,8 +88,9 @@ public static class PostgresOutboxServiceCollectionExtensions
     /// <param name="table">The outbox table.</param>
     /// <param name="options">The lease, default retry delay and optional route selection.</param>
     /// <returns>The same service collection.</returns>
-    /// <exception cref="ArgumentException">The route selection is empty or holds a key that
-    /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
+    /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes, or the route
+    /// selection is empty or holds a key that <see cref="MessagingStorageRules.AdmitKey"/>
+    /// refuses.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or the retry delay
     /// is negative.</exception>
     /// <exception cref="InvalidOperationException">A dispatcher is already registered for

@@ -21,6 +21,7 @@ public static class PostgresWorkflowServiceCollectionExtensions
     /// <param name="table">The workflow table.</param>
     /// <param name="definition">The definition whose methods run.</param>
     /// <returns>The same service collection.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes.</exception>
     /// <exception cref="InvalidOperationException">A workflow is already registered for
     /// <typeparamref name="TStart"/> and <typeparamref name="TState"/>.</exception>
     public static IServiceCollection AddPostgresWorkflow<TStore, TStart, TState>(
