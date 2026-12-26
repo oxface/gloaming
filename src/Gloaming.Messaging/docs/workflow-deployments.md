@@ -1,93 +1,63 @@
-# Deploying retained workflow instances
+# Workflow deployments
 
-The runner loads the one configured definition for a binding. Application release number and
-persisted `DefinitionVersion` are different identities. A compatible application deployment can
-keep version 1 while changing logging, optional state or implementation details that preserve
-the meaning of retained progress. A version change rejects old instances; it does not migrate,
-route between definitions or replay Start.
+This guide is for releasing a module that has [workflows](workflows.md) in progress. A new release reads the
+rows that the old one wrote: their input, state, pending request and stored outcomes.
 
-The [independent executable consumer](../tests/Fixtures/WorkflowDeployment/README.md) is a finite
-command line: run by hand, each command is a fresh process over the same stored rows. Its tests
-call the same commands in-process, each with a fresh provider, and launch one child process only to
-kill a turn before commit. They cover a waiting instance whose delayed reply is then admitted, an
-`AwaitingInput` instance resuming its stored signal, deliberately incompatible candidates and the
-killed turn. The current library writes those rows; before 1.0, Gloaming does not certify reading
-workflow rows written by earlier Gloaming versions (see
-[package compatibility](../../../docs/compatibility.md)). It uses ordinary native transactions and
-existing inbox/outbox composition.
+The `DefinitionVersion` is not the version of your application. A release can keep version 1 as long as it
+can continue every stored workflow. **A definition with another version refuses the stored rows**, also to
+read them; nothing migrates them or runs the start again.
 
-## Compatibility obligations
+## What a release must keep
 
-Review the complete retained contract before releasing:
+Keeping the version is a promise that you make. The library can't tell that a meaning changed, that a
+continuation was renamed or that a reply has a new version. With the last two, `ReadAsync` still works and
+the reply fails when it arrives.
 
-- Keep workflow type, definition version and every still-reachable continuation name. Renaming
-  a C# method is harmless if its persisted binding name and semantics remain compatible.
-- Decode original initial input and state with the consumer's JSON settings. New optional fields
-  need valid defaults for old JSON; new required fields, meaning changes, enum renumbering and
-  tightened validation need their own explicit treatment. Equal starts compare retained input
-  JSON, so adding serialized defaults to the *input* can break restart identity even if state
-  remains readable. The example changes only state.
-- Preserve accepted reply aliases/schemas and producer/business validation for pending commands.
-  Upcasting an admitted envelope in place would also change retained duplicate identity. Queued
-  [message compatibility](schema-compatibility.md) remains its own contract.
-- Preserve pending operation IDs, correlation/causation and retained outcomes. Preserve signal
-  bindings and any state needed after long human/operator pauses. New code must honor effects
-  already requested or accepted by old code, including compensation obligations.
+- **Names:** the workflow type, the definition version, and the name of every continuation that a stored
+  workflow can still wait at. The name of the C# method doesn't matter.
+- **State:** old JSON must still be read with the meaning it had. Give a new optional field a default that
+  is valid for old rows. A new required field, a renumbered enum or a stricter check breaks old rows.
+- **Input:** a repeated start compares its input with the stored JSON. A new field that serializes a default
+  therefore makes an equal start fail, even when the state is still read.
+- **Replies:** the message names, versions and checks of every reply that is still expected. A stored
+  outcome is compared with the original reply, so don't upcast a reply before you pass it to the workflow.
+  [Queued messages](schema-compatibility.md) have rules of their own.
+- **Signals:** the bindings and the state that a pause still needs, however long it lasts.
+- **Obligations:** what the old code has requested or accepted, compensation included.
 
-A matching version is a consumer compatibility assertion. The library cannot detect a meaning
-change, renamed binding or changed reply schema in advance. `ReadAsync` can succeed for the latter
-two and the delayed reply can still fail. The deployment tests prove both failures leave the
-process, outbox and original inbox envelope unchanged while inbox failure accounting commits
-separately.
-Deserialization, business validation and missing required fields can fail too. Read probes alone
-are therefore insufficient; exercise representative retained continuations/signals in a restored
-or disposable database with literal historical inputs and JSON.
+## Roll out
 
-## Practical compatible rollout and recovery
+1. **List what is stored:** the types and versions, the continuations that workflows wait at, those that
+   await input, pending requests, and replies in the inbox. Completed rows count too while someone can read
+   them, repeat their start or deliver a late reply. Take a backup.
+2. **Run the new release against old rows**, in a restored or disposable database: waiting, paused,
+   completed and refused workflows, with late and repeated replies. Reading alone isn't enough; run the
+   continuations and signals. Test the way back as well.
+3. **Stop the old workers, then start the new ones.** Old and new code side by side is safe only if each can
+   read what the other writes. The outbox and inbox keep the waiting messages meanwhile.
+4. **Watch the workflow states and the inbox failures.** When the release can't continue the workflows, stop
+   it and put compatible code back. A refused reply is a failure of its delivery: it is retried, or waits as
+   a dead letter for a [redrive](inbox-recovery.md#authorized-redrive-of-retained-work), and the workflow is
+   unchanged.
+5. **After a crash or a commit whose outcome you don't know,** read the progress. A repeated reply is
+   recognized. A signal isn't, so decide from the progress whether to send it again.
 
-1. Inventory persisted workflow types/versions, active continuations, `AwaitingInput`, pending
-   outgoing operations and retained incoming replies. Include completed rows while they remain
-   available for reads, duplicate starts or late outcomes. Preserve backups and original JSON;
-   JSONB stores JSON values, not lexical formatting.
-2. Run the candidate against representative waiting, paused, completed and refused historical
-   instances. Check late/duplicate outcomes, required fields and rollback compatibility. Review
-   actual business semantics and external effects separately from the technical probes.
-3. Keep the compatible persisted definition in the candidate. Coordinate schema/producer/receiver
-   deployment and stop the old workers before switching this proof topology. Install the candidate,
-   then let existing inbox/outbox workers handle retained work. The example establishes stopped old
-   code followed by new code; simultaneous mixed-release workers are not proven here.
-4. Observe workflow versions/statuses and inbox failures. On incompatibility, stop candidate
-   processing and restore compatible code. Retry valid retained replies through existing inbox
-   eligibility or authorized [inbox recovery](inbox-recovery.md). The example uses a short consumer
-   retry delay and proves recovery by fresh commands without rewriting any original envelope or
-   state.
-5. After uncertain commit or process death, inspect committed progress. Let reply deduplication
-   and retained outcome matching decide repeated deliveries. A turn killed before commit rolls
-   back; an acknowledged commit may have survived an unavailable response. Operator signals need
-   an explicit read-before-retry decision because no signal receipt is supplied.
+Going back also needs a look at what the new release wrote. An old release that ignores an unknown field
+drops it when it writes the state again, so such a field must not matter.
 
-This rollout does not require a migration engine. A release that adds an optional state
-annotation leaves it absent from retained rows; an earlier reader would need to ignore unknown
-fields, and an earlier write can drop that annotation. That is acceptable only when the consumer
-declares it optional and non-authoritative. It does not establish arbitrary rollback compatibility. Invalid original business input is an operator
-case; reinstalling compatible code cannot invent its missing value.
+## When the release can't stay compatible
 
-## Keeping compatibility versus draining
-
-| Choice | Useful when | Consumer obligations and limits |
+| Choice | When | What it asks of you |
 | --- | --- | --- |
-| Keep the compatible definition in the new release | Long-lived waits, delayed replies and operator pauses must continue | Retain old state decoding, bindings/wire contracts and business meaning; test retained instances. The executable consumer exercises this choice. |
-| Drain before removing incompatible behavior | Work is bounded and admission can actually pause | Stop new starts/signals and relevant producers; keep old processing/transport alive until active workflows, required operations and incoming replies settle. Handle paused/failed workflows explicitly; missing replies are not failures. Prove queue/in-flight drain in the real transport topology. |
-| Explicit consumer migration | A real business change cannot retain compatibility or drain | Separately design state/ledger/input/wire transformations, concurrency/admission, transactional audit, repeatability and rollback. No such migration is implemented or implied by this proof. |
+| Keep the old definition's promises in the new release | Workflows wait for long, on replies or people | The section above, for as long as the rows are kept |
+| Drain first | Work is short, and new starts can pause | Stop starts, signals and their producers; keep the workers running until every active workflow, request and reply has settled; decide about paused workflows one by one. A missing reply is not a failure |
+| Use a new workflow type | New work gets new rules | Keep the old type registered for its rows, and route starts yourself |
+| Migrate the rows yourself | None of these works | Transform input, state, stored operations and replies, with your own locking, audit and way back |
 
-Counting active instances and unprocessed replies is not a complete deployment gate: it grants no
-lock, checks no broker or external receiver and does not consume retained outbox work. Quiescence
-is a consumer procedure, not a property of a SELECT.
+A count of active workflows is not a safe gate for draining: it locks nothing, and sees neither the broker
+nor the receiver. **After a drain the completed rows remain**, and a definition with a new version refuses
+them too. Changing the version with SQL, or deleting the rows, loses the protection against repeated starts
+and late replies.
 
-Even after active instances drain, retained **completed** version-1 rows still reject a version-2
-typed read (proved). Duplicate starts and old outcomes still need the retained definition. A
-breaking release therefore needs a deliberate retained-history/late-delivery strategy, such as
-keeping compatible processing/inspection available or introducing a new consumer-owned workflow
-type for new semantics with explicit routing. Neither blanket deletion nor changing
-`DefinitionVersion` with SQL is a safe general answer. No automatic old/new routing, migration,
-deployment coordinator, version registry, retention policy or compatibility certification is supplied.
+The [workflow deployment fixture](../tests/Fixtures/WorkflowDeployment/README.md) is a small application
+whose commands continue one stored workflow, with switches for three incompatible releases.
