@@ -9,22 +9,22 @@ namespace Gloaming.EventSourcing.Sqlite.Tests;
 // Rebuilds refused before they query, or for what a consumer's reader or Rehydrate returned.
 public sealed class RebuildRefusalTests(SqliteFixture sqlite)
 {
-    private readonly SqliteDatabase provider = new(sqlite);
+    private readonly SqliteDatabase _provider = new(sqlite);
 
     [Fact]
     public async Task Rebuild_WithoutATransaction_IsRejectedBeforeAnyQuery()
     {
-        var (connection, id) = await SeedAsync(provider);
-        await ExecuteAsync(provider, connection, SetStateSql(provider, "[]"));
+        var (connection, id) = await SeedAsync(_provider);
+        await ExecuteAsync(_provider, connection, SetStateSql(_provider, "[]"));
         var commands = new CommandTrace();
-        await using var database = Open(provider, connection, commands);
+        await using var database = Open(_provider, connection, commands);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             new LedgerRebuilder(database).RebuildAsync(id, Token)
         );
 
         Assert.Empty(commands.Commands);
-        await using var verify = Open(provider, connection);
+        await using var verify = Open(_provider, connection);
         var row = await verify.Set<BalanceRow>().SingleAsync(Token);
         Assert.Equal("[]", row.State.GetRawText());
     }
@@ -46,8 +46,8 @@ public sealed class RebuildRefusalTests(SqliteFixture sqlite)
         string fault
     )
     {
-        var (connection, id) = await SeedAsync(provider);
-        await using var database = Open(provider, connection);
+        var (connection, id) = await SeedAsync(_provider);
+        await using var database = Open(_provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var action = () => new LedgerRebuilder(database, fault).RebuildAsync(id, Token);
         if (fault == "null")
@@ -69,6 +69,6 @@ public sealed class RebuildRefusalTests(SqliteFixture sqlite)
             await Assert.ThrowsAsync<InvalidDataException>(action);
         Assert.Empty(database.ChangeTracker.Entries());
         await transaction.RollbackAsync(Token);
-        await AssertCommittedAsync(provider, connection, id);
+        await AssertCommittedAsync(_provider, connection, id);
     }
 }

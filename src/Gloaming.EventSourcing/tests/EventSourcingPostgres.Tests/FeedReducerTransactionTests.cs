@@ -10,7 +10,7 @@ namespace Gloaming.EventSourcing.Postgres.Tests;
 // next transaction, so only the turn's savepoint shows that its reducer replaced the transaction.
 public sealed class FeedReducerTransactionTests(PostgreSqlFixture postgres)
 {
-    private readonly PostgresFeedHarness harness = new(postgres);
+    private readonly PostgresFeedHarness _harness = new(postgres);
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly FeedLimits Limits = new(32, 1024 * 1024);
 
@@ -27,11 +27,11 @@ public sealed class FeedReducerTransactionTests(PostgreSqlFixture postgres)
         string ending
     )
     {
-        string connection = await harness.CreateAsync();
-        await harness.LedgerAsync(connection, 1, 10);
+        string connection = await _harness.CreateAsync();
+        await _harness.LedgerAsync(connection, 1, 10);
         Assert.Null(await TurnAsync(connection, "none"));
         var before = await CheckpointAsync(connection);
-        await harness.LedgerAsync(connection, 2, 5);
+        await _harness.LedgerAsync(connection, 2, 5);
 
         var failure = await TurnAsync(connection, ending);
 
@@ -45,19 +45,19 @@ public sealed class FeedReducerTransactionTests(PostgreSqlFixture postgres)
     [Fact]
     public async Task Turn_WhoseReducerRollsBackToTheTurnsSavepoint_AdvancesWithoutItsOutput()
     {
-        string connection = await harness.CreateAsync();
-        await harness.LedgerAsync(connection, 1, 10);
+        string connection = await _harness.CreateAsync();
+        await _harness.LedgerAsync(connection, 1, 10);
 
         Assert.Null(
             await TurnAsync(
                 connection,
-                $"INSERT INTO {harness.Table("ledger_view")} VALUES ('v1', '{StreamId}', 10); ROLLBACK TO SAVEPOINT gloaming_feed_reducer"
+                $"INSERT INTO {_harness.Table("ledger_view")} VALUES ('v1', '{StreamId}', 10); ROLLBACK TO SAVEPOINT gloaming_feed_reducer"
             )
         );
 
-        Assert.Equal(0, await harness.CountAsync(connection, harness.Table("ledger_view")));
+        Assert.Equal(0, await _harness.CountAsync(connection, _harness.Table("ledger_view")));
         Assert.NotEqual(
-            FeedCursor.Start(harness.Location.FeedId).Value,
+            FeedCursor.Start(_harness.Location.FeedId).Value,
             await CheckpointAsync(connection)
         );
     }
@@ -67,9 +67,9 @@ public sealed class FeedReducerTransactionTests(PostgreSqlFixture postgres)
     [Fact]
     public async Task RunnerTurn_WhoseReducerReplacesTheTransaction_IsRejectedAndStoresNoOutput()
     {
-        string connection = await harness.CreateAsync();
-        await harness.LedgerAsync(connection, 1, 10);
-        await using var services = harness.Services(connection);
+        string connection = await _harness.CreateAsync();
+        await _harness.LedgerAsync(connection, 1, 10);
+        await using var services = _harness.Services(connection);
         var replacing = new Inline(
             async (database, generation, _, token) =>
             {
@@ -86,12 +86,12 @@ public sealed class FeedReducerTransactionTests(PostgreSqlFixture postgres)
         );
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            harness.Runner(services).ProjectNextAsync(Ledger(), replacing, Limits, Token)
+            _harness.Runner(services).ProjectNextAsync(Ledger(), replacing, Limits, Token)
         );
 
-        Assert.Equal(0, await harness.CountAsync(connection, harness.Table("ledger_view")));
+        Assert.Equal(0, await _harness.CountAsync(connection, _harness.Table("ledger_view")));
         Assert.Equal(
-            FeedCursor.Start(harness.Location.FeedId).Value,
+            FeedCursor.Start(_harness.Location.FeedId).Value,
             await CheckpointAsync(connection)
         );
     }
@@ -99,14 +99,14 @@ public sealed class FeedReducerTransactionTests(PostgreSqlFixture postgres)
     // One direct turn, whose caller commits whatever the turn did.
     private async Task<Exception?> TurnAsync(string connection, string ending)
     {
-        await using var session = await harness.OpenAsync(connection);
+        await using var session = await _harness.OpenAsync(connection);
         await using var transaction = await session.BeginTransactionAsync(
             System.Data.IsolationLevel.ReadCommitted,
             Token
         );
         await transaction.SaveAsync("earlier", Token);
         var failure = await Record.ExceptionAsync(() =>
-            harness.Feed.ProjectNextAsync(
+            _harness.Feed.ProjectNextAsync(
                 transaction,
                 Ledger(),
                 new EndingReducer(session, ending),
@@ -127,7 +127,7 @@ public sealed class FeedReducerTransactionTests(PostgreSqlFixture postgres)
     }
 
     private async Task<string?> CheckpointAsync(string connection) =>
-        (await harness.ObserveAsync(connection, "ledger", "v1", Token)).Cursor;
+        (await _harness.ObserveAsync(connection, "ledger", "v1", Token)).Cursor;
 
     private sealed class EndingReducer(DbConnection session, string ending) : IProjection
     {

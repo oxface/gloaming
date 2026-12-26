@@ -19,16 +19,16 @@ public sealed class SqlServerInboxDeadLetters<TStore> : IInboxDeadLetters<TStore
         last_failure_code, last_failed_at, redrive_count, last_redriven_at
         """;
 
-    private readonly string table;
-    private readonly StorageTable identity;
+    private readonly string _table;
+    private readonly StorageTable _identity;
 
     /// <summary>Binds the operations to one inbox table without opening a connection.</summary>
     /// <param name="table">The inbox table.</param>
     /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
     public SqlServerInboxDeadLetters(StorageTable table)
     {
-        this.table = SqlServerSql.Quote(table);
-        identity = table;
+        _table = SqlServerSql.Quote(table);
+        _identity = table;
     }
 
     /// <inheritdoc />
@@ -46,14 +46,14 @@ public sealed class SqlServerInboxDeadLetters<TStore> : IInboxDeadLetters<TStore
 
         var request = DeadLetterPageRequest.Admit(
             "inbox",
-            identity,
+            _identity,
             [subscriptionKey, producerKey],
             query
         );
         SqlServerSql.RequireTransaction(transaction, Operation, readCommitted: false);
 
         await using var command = Lane(transaction, subscriptionKey, producerKey);
-        command.CommandText = DeadLetterPager.Page(command, request, Columns, table, LaneFilter);
+        command.CommandText = DeadLetterPager.Page(command, request, Columns, _table, LaneFilter);
         return await DeadLetterPager.ReadAsync(command, request, Read, cancellationToken);
     }
 
@@ -74,7 +74,7 @@ public sealed class SqlServerInboxDeadLetters<TStore> : IInboxDeadLetters<TStore
 
         await using var command = Lane(transaction, subscriptionKey, producerKey);
         command.CommandText =
-            $"SELECT {Columns} FROM {table} WHERE {LaneFilter} AND message_id = @id";
+            $"SELECT {Columns} FROM {_table} WHERE {LaneFilter} AND message_id = @id";
         SqlServerSql.Parameter(command, "id", messageId);
         await using var reader = await DatabaseCancellation.RunAsync(
             command.ExecuteReaderAsync,
@@ -107,7 +107,7 @@ public sealed class SqlServerInboxDeadLetters<TStore> : IInboxDeadLetters<TStore
         await using var command = SqlServerSql.Command(
             transaction,
             $"""
-            UPDATE {table}
+            UPDATE {_table}
             SET dead_lettered_at = NULL, available_at = {SqlServerSql.Now}, failures_since_redrive = 0,
                 revision = revision + 1, redrive_count = redrive_count + 1, last_redriven_at = {SqlServerSql.Now}
             WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id

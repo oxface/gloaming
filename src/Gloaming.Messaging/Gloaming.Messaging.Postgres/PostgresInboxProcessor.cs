@@ -14,7 +14,7 @@ namespace Gloaming.Messaging.Postgres;
 /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
 public sealed class PostgresInboxProcessor<TStore> : InboxProcessor<TStore>
 {
-    private readonly string table;
+    private readonly string _table;
 
     /// <summary>Binds processing to one inbox table without opening a connection.</summary>
     /// <param name="table">The inbox table, created from
@@ -38,7 +38,7 @@ public sealed class PostgresInboxProcessor<TStore> : InboxProcessor<TStore>
     )
         : base(retryDelay, failurePolicy, logger)
     {
-        this.table = PostgresSql.Quote(table);
+        _table = PostgresSql.Quote(table);
     }
 
     /// <inheritdoc />
@@ -58,7 +58,7 @@ public sealed class PostgresInboxProcessor<TStore> : InboxProcessor<TStore>
             transaction,
             $"""
             SELECT {InboxRows.RetainedColumns}
-            FROM {table}
+            FROM {_table}
             WHERE subscription_key = @subscription AND processed_at IS NULL AND dead_lettered_at IS NULL AND available_at <= statement_timestamp()
             ORDER BY available_at, received_at, producer_key, message_id
             FOR UPDATE SKIP LOCKED LIMIT 1
@@ -79,7 +79,7 @@ public sealed class PostgresInboxProcessor<TStore> : InboxProcessor<TStore>
         await using var command = PostgresSql.Command(
             transaction,
             $"""
-            UPDATE {table} SET processed_at = clock_timestamp(), revision = revision + 1
+            UPDATE {_table} SET processed_at = clock_timestamp(), revision = revision + 1
             WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id AND processed_at IS NULL AND dead_lettered_at IS NULL
             """
         );
@@ -103,7 +103,7 @@ public sealed class PostgresInboxProcessor<TStore> : InboxProcessor<TStore>
         await using var command = PostgresSql.Command(
             transaction,
             $"""
-            UPDATE {table}
+            UPDATE {_table}
             SET failure_count = failure_count + 1, failures_since_redrive = failures_since_redrive + 1,
                 revision = revision + 1, last_failed_at = clock_timestamp(), last_failure_code = @code,
                 dead_lettered_at = CASE WHEN @deadLetter THEN clock_timestamp() ELSE NULL END,

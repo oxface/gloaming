@@ -12,14 +12,14 @@ namespace Gloaming.EventSourcing.Sqlite.Tests;
 // one. The refusals run no command, so one database file is enough.
 public sealed class EndedTransactionTests(SqliteFixture sqlite)
 {
-    private readonly SqliteDatabase provider = new(sqlite);
+    private readonly SqliteDatabase _provider = new(sqlite);
 
     [Fact]
     public async Task Load_AfterTheTransactionEndedUnderneathEf_IsRejectedBeforeAnyQuery()
     {
-        var (connection, id) = await SeedAsync(provider);
+        var (connection, id) = await SeedAsync(_provider);
         var commands = new CommandTrace();
-        await using var database = Open(provider, connection, commands);
+        await using var database = Open(_provider, connection, commands);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         await transaction.GetDbTransaction().CommitAsync(Token);
 
@@ -36,8 +36,8 @@ public sealed class EndedTransactionTests(SqliteFixture sqlite)
     [InlineData(false)]
     public async Task Load_WhoseTransactionEndsUnderneathEfDuringTheRead_IsRejected(bool existing)
     {
-        var (connection, seeded) = await SeedAsync(provider);
-        await using var database = Open(provider, connection, new CommitAfterRead());
+        var (connection, seeded) = await SeedAsync(_provider);
+        await using var database = Open(_provider, connection, new CommitAfterRead());
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -55,9 +55,9 @@ public sealed class EndedTransactionTests(SqliteFixture sqlite)
         bool existing
     )
     {
-        var (connection, seeded) = await SeedAsync(provider);
+        var (connection, seeded) = await SeedAsync(_provider);
         Guid id = existing ? seeded : Guid.NewGuid();
-        await using var database = Open(provider, connection);
+        await using var database = Open(_provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var store = new LedgerStore(database);
         var ledger = await store.GetForWritingAsync(id, cancellationToken: Token)
@@ -73,9 +73,9 @@ public sealed class EndedTransactionTests(SqliteFixture sqlite)
     [Fact]
     public async Task Rebuild_AfterTheTransactionEndedUnderneathEf_IsRejectedBeforeAnyQuery()
     {
-        var (connection, id) = await SeedAsync(provider);
+        var (connection, id) = await SeedAsync(_provider);
         var commands = new CommandTrace();
-        await using var database = Open(provider, connection, commands);
+        await using var database = Open(_provider, connection, commands);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         await transaction.GetDbTransaction().CommitAsync(Token);
 

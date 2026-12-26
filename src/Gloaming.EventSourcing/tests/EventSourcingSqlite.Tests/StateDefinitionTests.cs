@@ -13,13 +13,13 @@ namespace Gloaming.EventSourcing.Sqlite.Tests;
 // consumer, which keeps whole units; the newer code keeps the same member in cents.
 public sealed class StateDefinitionTests(SqliteFixture sqlite)
 {
-    private readonly SqliteDatabase provider = new(sqlite);
+    private readonly SqliteDatabase _provider = new(sqlite);
 
     // The limit, not the wish: the row is at the stream's version, so the newer code trusts it.
     [Fact]
     public async Task InlineState_OverwrittenByOlderCodeAfterRegeneration_IsAcceptedWithAWrongValue()
     {
-        var (connection, id) = await SeedAsync(provider);
+        var (connection, id) = await SeedAsync(_provider);
         await RegenerateAsync(connection, id, new CentStateMapping());
         Assert.Equal((2, 1500), await LoadAsync(connection, id, new CentStateMapping()));
 
@@ -34,9 +34,9 @@ public sealed class StateDefinitionTests(SqliteFixture sqlite)
     [Fact]
     public async Task InlineState_NotRegeneratedAfterEvolveChanged_IsAcceptedAndExtended()
     {
-        var (connection, id) = await SeedAsync(provider);
+        var (connection, id) = await SeedAsync(_provider);
 
-        await using (var database = Open(provider, connection))
+        await using (var database = Open(_provider, connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var store = new CentStore(database, new CentStateMapping());
@@ -56,7 +56,7 @@ public sealed class StateDefinitionTests(SqliteFixture sqlite)
     [Fact]
     public async Task DefinitionNumber_DroppedByAnOlderWriter_IsRefusedUntilTheStreamIsRegenerated()
     {
-        var (connection, id) = await SeedAsync(provider);
+        var (connection, id) = await SeedAsync(_provider);
         var numbered = new NumberedStateMapping(2);
         await Assert.ThrowsAsync<InvalidDataException>(() => LoadAsync(connection, id, numbered));
         await RegenerateAsync(connection, id, numbered);
@@ -78,19 +78,19 @@ public sealed class StateDefinitionTests(SqliteFixture sqlite)
     [Fact]
     public async Task DefinitionNumber_InAColumnTheOlderWriterDoesNotMap_SurvivesItsAppend()
     {
-        var (connection, id) = await SeedAsync(provider);
+        var (connection, id) = await SeedAsync(_provider);
         await RegenerateAsync(connection, id, new CentStateMapping());
-        string balances = LedgerTable(provider, "balances");
+        string balances = LedgerTable(_provider, "balances");
         await ExecuteAsync(
-            provider,
+            _provider,
             connection,
             $"ALTER TABLE {balances} ADD COLUMN definition INTEGER NOT NULL DEFAULT 0"
         );
-        await ExecuteAsync(provider, connection, $"UPDATE {balances} SET definition = 2");
+        await ExecuteAsync(_provider, connection, $"UPDATE {balances} SET definition = 2");
 
         await AppendWithOlderCodeAsync(connection, id);
 
-        await using var read = provider.Connect(connection);
+        await using var read = _provider.Connect(connection);
         await read.OpenAsync(Token);
         await using var command = read.CreateCommand();
         command.CommandText = $"SELECT definition FROM {balances}";
@@ -103,7 +103,7 @@ public sealed class StateDefinitionTests(SqliteFixture sqlite)
 
     private async Task AppendWithOlderCodeAsync(string connection, Guid id)
     {
-        await using var database = Open(provider, connection);
+        await using var database = Open(_provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var store = new LedgerStore(database);
         var ledger = (await store.GetForWritingAsync(id, cancellationToken: Token))!;
@@ -119,7 +119,7 @@ public sealed class StateDefinitionTests(SqliteFixture sqlite)
         AggregateStateMapping<CentLedger, BalanceRow> mapping
     )
     {
-        await using var database = Open(provider, connection);
+        await using var database = Open(_provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var ledger = (
             await new CentStore(database, mapping).GetForWritingAsync(id, cancellationToken: Token)
@@ -133,7 +133,7 @@ public sealed class StateDefinitionTests(SqliteFixture sqlite)
         AggregateStateMapping<CentLedger, BalanceRow> mapping
     )
     {
-        await using var database = Open(provider, connection);
+        await using var database = Open(_provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         Assert.NotNull(await new CentRebuilder(database, mapping).RebuildAsync(id, Token));
         await transaction.CommitAsync(Token);

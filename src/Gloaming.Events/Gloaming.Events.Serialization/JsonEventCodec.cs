@@ -6,10 +6,10 @@ namespace Gloaming.Events.Serialization;
 public sealed class JsonEventCodec<TEvent>
     where TEvent : class
 {
-    private readonly Dictionary<Type, EventRegistration<TEvent>> byType = [];
-    private readonly Dictionary<(string Name, int Version), Type> byIdentity = [];
-    private readonly Dictionary<(string Name, int Version), DecodePath> upcastPaths = [];
-    private readonly JsonSerializerOptions options;
+    private readonly Dictionary<Type, EventRegistration<TEvent>> _byType = [];
+    private readonly Dictionary<(string Name, int Version), Type> _byIdentity = [];
+    private readonly Dictionary<(string Name, int Version), DecodePath> _upcastPaths = [];
+    private readonly JsonSerializerOptions _options;
 
     /// <summary>Copies serializer options and validates concrete registrations and unambiguous complete forward upgrade paths.</summary>
     public JsonEventCodec(
@@ -23,13 +23,13 @@ public sealed class JsonEventCodec<TEvent>
         foreach (EventRegistration<TEvent> registration in registrations)
         {
             ArgumentNullException.ThrowIfNull(registration);
-            if (!byType.TryAdd(registration.EventType, registration))
+            if (!_byType.TryAdd(registration.EventType, registration))
                 throw new ArgumentException(
                     "An event CLR type has more than one write registration.",
                     nameof(registrations)
                 );
             if (
-                !byIdentity.TryAdd(
+                !_byIdentity.TryAdd(
                     (registration.EventName, registration.SchemaVersion),
                     registration.EventType
                 )
@@ -40,8 +40,8 @@ public sealed class JsonEventCodec<TEvent>
                 );
         }
         ConfigureUpcasting(upcasters ?? []);
-        this.options = new JsonSerializerOptions(options);
-        this.options.MakeReadOnly(populateMissingResolver: true);
+        _options = new JsonSerializerOptions(options);
+        _options.MakeReadOnly(populateMissingResolver: true);
     }
 
     /// <summary>Encodes the exact registered runtime event type with its explicit durable alias/version; unknown types are rejected.</summary>
@@ -49,12 +49,12 @@ public sealed class JsonEventCodec<TEvent>
     {
         ArgumentNullException.ThrowIfNull(@event);
         Type type = @event.GetType();
-        if (!byType.TryGetValue(type, out var registration))
+        if (!_byType.TryGetValue(type, out var registration))
             throw new InvalidOperationException("The event runtime type is not registered.");
         return new SerializedEvent(
             registration.EventName,
             registration.SchemaVersion,
-            JsonSerializer.SerializeToElement(@event, type, options)
+            JsonSerializer.SerializeToElement(@event, type, _options)
         );
     }
 
@@ -63,8 +63,8 @@ public sealed class JsonEventCodec<TEvent>
     {
         ArgumentNullException.ThrowIfNull(eventName);
         var identity = (eventName, schemaVersion);
-        upcastPaths.TryGetValue(identity, out DecodePath? path);
-        if (!byIdentity.TryGetValue(identity, out Type? type) && path is null)
+        _upcastPaths.TryGetValue(identity, out DecodePath? path);
+        if (!_byIdentity.TryGetValue(identity, out Type? type) && path is null)
             throw new EventDecodingException(
                 eventName,
                 schemaVersion,
@@ -92,7 +92,7 @@ public sealed class JsonEventCodec<TEvent>
                 type = path.EventType;
             }
 
-            return (TEvent?)payload.Deserialize(type!, options)
+            return (TEvent?)payload.Deserialize(type!, _options)
                 ?? throw new EventDecodingException(
                     eventName,
                     schemaVersion,
@@ -148,7 +148,7 @@ public sealed class JsonEventCodec<TEvent>
         {
             ArgumentNullException.ThrowIfNull(step);
             var source = (step.EventName, step.FromSchemaVersion);
-            if (byIdentity.ContainsKey(source) || !steps.TryAdd(source, step))
+            if (_byIdentity.ContainsKey(source) || !steps.TryAdd(source, step))
                 throw new ArgumentException(
                     "An upcaster source has more than one interpretation.",
                     nameof(upcasters)
@@ -161,7 +161,7 @@ public sealed class JsonEventCodec<TEvent>
         {
             List<JsonEventUpcaster> path = [];
             var current = source;
-            while (!byIdentity.ContainsKey(current))
+            while (!_byIdentity.ContainsKey(current))
             {
                 if (!steps.TryGetValue(current, out JsonEventUpcaster? step))
                     throw new ArgumentException(
@@ -171,7 +171,7 @@ public sealed class JsonEventCodec<TEvent>
                 path.Add(step);
                 current = (step.EventName, step.ToSchemaVersion);
             }
-            upcastPaths.Add(source, new DecodePath(byIdentity[current], path.ToArray()));
+            _upcastPaths.Add(source, new DecodePath(_byIdentity[current], path.ToArray()));
         }
     }
 

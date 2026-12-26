@@ -14,13 +14,13 @@ public sealed class LostCommitProxy : IAsyncDisposable
 {
     private const int ProtocolVersion3 = 196608;
     private static readonly byte[] Commit = Encoding.ASCII.GetBytes("COMMIT\0");
-    private readonly TcpListener listener = new(IPAddress.Loopback, 0);
-    private readonly CancellationTokenSource stopping = new();
-    private readonly string serverHost;
-    private readonly int serverPort;
-    private readonly int commitNumber;
-    private readonly Task accepting;
-    private int dropped;
+    private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+    private readonly CancellationTokenSource _stopping = new();
+    private readonly string _serverHost;
+    private readonly int _serverPort;
+    private readonly int _commitNumber;
+    private readonly Task _accepting;
+    private int _dropped;
 
     private LostCommitProxy(string connection, int commitNumber)
     {
@@ -28,23 +28,23 @@ public sealed class LostCommitProxy : IAsyncDisposable
         {
             ConnectionString = connection,
         };
-        serverHost = (string)builder["Host"];
-        serverPort = builder.TryGetValue("Port", out var port)
+        _serverHost = (string)builder["Host"];
+        _serverPort = builder.TryGetValue("Port", out var port)
             ? Convert.ToInt32(port, System.Globalization.CultureInfo.InvariantCulture)
             : 5432;
-        this.commitNumber = commitNumber;
-        listener.Start();
+        _commitNumber = commitNumber;
+        _listener.Start();
         builder["Host"] = "127.0.0.1";
-        builder["Port"] = ((IPEndPoint)listener.LocalEndpoint).Port;
+        builder["Port"] = ((IPEndPoint)_listener.LocalEndpoint).Port;
         builder["SSL Mode"] = "Disable";
         builder["Pooling"] = false;
         ConnectionString = builder.ConnectionString;
-        accepting = AcceptAsync();
+        _accepting = AcceptAsync();
     }
 
     public string ConnectionString { get; }
 
-    public int Dropped => Volatile.Read(ref dropped);
+    public int Dropped => Volatile.Read(ref _dropped);
 
     // Drops the response to the COMMIT with the given number, counted from one on each connection.
     public static LostCommitProxy Start(string connection, int commitNumber) =>
@@ -52,23 +52,23 @@ public sealed class LostCommitProxy : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await stopping.CancelAsync();
-        listener.Stop();
+        await _stopping.CancelAsync();
+        _listener.Stop();
         try
         {
-            await accepting;
+            await _accepting;
         }
         catch (Exception exception)
             when (exception is OperationCanceledException or SocketException) { }
 
-        stopping.Dispose();
+        _stopping.Dispose();
     }
 
     private async Task AcceptAsync()
     {
-        while (!stopping.IsCancellationRequested)
+        while (!_stopping.IsCancellationRequested)
         {
-            var client = await listener.AcceptTcpClientAsync(stopping.Token);
+            var client = await _listener.AcceptTcpClientAsync(_stopping.Token);
             _ = Task.Run(() => RelayAsync(client));
         }
     }
@@ -80,7 +80,7 @@ public sealed class LostCommitProxy : IAsyncDisposable
         {
             try
             {
-                await server.ConnectAsync(serverHost, serverPort, stopping.Token);
+                await server.ConnectAsync(_serverHost, _serverPort, _stopping.Token);
                 var lost = new TaskCompletionSource(
                     TaskCreationOptions.RunContinuationsAsynchronously
                 );
@@ -102,22 +102,22 @@ public sealed class LostCommitProxy : IAsyncDisposable
         while (true)
         {
             int prefix = started ? 5 : 4;
-            await from.ReadExactlyAsync(header.AsMemory(0, prefix), stopping.Token);
+            await from.ReadExactlyAsync(header.AsMemory(0, prefix), _stopping.Token);
             int length = BinaryPrimitives.ReadInt32BigEndian(header.AsSpan(started ? 1 : 0, 4));
             var body = new byte[length - 4];
-            await from.ReadExactlyAsync(body, stopping.Token);
+            await from.ReadExactlyAsync(body, _stopping.Token);
             // Mark the chosen COMMIT before forwarding it, so its response can never pass.
             if (
                 started
                 && header[0] == (byte)'Q'
                 && body.AsSpan().SequenceEqual(Commit)
-                && ++commits == commitNumber
+                && ++commits == _commitNumber
             )
                 lost.TrySetResult();
 
-            await to.WriteAsync(header.AsMemory(0, prefix), stopping.Token);
-            await to.WriteAsync(body, stopping.Token);
-            await to.FlushAsync(stopping.Token);
+            await to.WriteAsync(header.AsMemory(0, prefix), _stopping.Token);
+            await to.WriteAsync(body, _stopping.Token);
+            await to.FlushAsync(_stopping.Token);
             if (!started)
                 started = BinaryPrimitives.ReadInt32BigEndian(body) == ProtocolVersion3;
         }
@@ -130,17 +130,17 @@ public sealed class LostCommitProxy : IAsyncDisposable
         var buffer = new byte[16 * 1024];
         while (true)
         {
-            int read = await from.ReadAsync(buffer, stopping.Token);
+            int read = await from.ReadAsync(buffer, _stopping.Token);
             if (read == 0)
                 return;
             if (lost.IsCompleted)
             {
-                Interlocked.Increment(ref dropped);
+                Interlocked.Increment(ref _dropped);
                 return;
             }
 
-            await to.WriteAsync(buffer.AsMemory(0, read), stopping.Token);
-            await to.FlushAsync(stopping.Token);
+            await to.WriteAsync(buffer.AsMemory(0, read), _stopping.Token);
+            await to.FlushAsync(_stopping.Token);
         }
     }
 }

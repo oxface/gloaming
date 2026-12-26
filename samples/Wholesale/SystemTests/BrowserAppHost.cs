@@ -10,7 +10,7 @@ public sealed class BrowserAppHost : IAsyncLifetime
 {
     internal const string UserPassword = "disposable-browser-user-password";
     private const string Scenario = "browser";
-    private IDistributedApplicationTestingBuilder? builder;
+    private IDistributedApplicationTestingBuilder? _builder;
 
     internal DistributedApplication App { get; private set; } = null!;
 
@@ -22,20 +22,20 @@ public sealed class BrowserAppHost : IAsyncLifetime
         deadline.CancelAfter(TimeSpan.FromMinutes(3));
         var token = deadline.Token;
         WriteProgress(Scenario, "creating AppHost");
-        builder = await WholesaleTestHost.CreateAsync(token);
-        builder.Configuration["Parameters:postgres-password"] =
+        _builder = await WholesaleTestHost.CreateAsync(token);
+        _builder.Configuration["Parameters:postgres-password"] =
             "disposable-browser-database-password";
-        builder.Configuration["Parameters:demo-user-password"] = UserPassword;
-        builder.Configuration["Parameters:access-runtime-password"] =
+        _builder.Configuration["Parameters:demo-user-password"] = UserPassword;
+        _builder.Configuration["Parameters:access-runtime-password"] =
             "browser access;\"quoted'password";
-        builder.Configuration["Parameters:sales-runtime-password"] =
+        _builder.Configuration["Parameters:sales-runtime-password"] =
             "browser sales;\"quoted'password";
-        builder.Configuration["Parameters:inventory-runtime-password"] =
+        _builder.Configuration["Parameters:inventory-runtime-password"] =
             "browser inventory;\"quoted'password";
 
         var elapsed = Stopwatch.StartNew();
         WriteProgress(Scenario, "building and starting AppHost");
-        App = await builder.BuildAsync(token);
+        App = await _builder.BuildAsync(token);
         await App.StartAsync(token);
         await App.ResourceNotifications.WaitForResourceHealthyAsync("logto", token);
         WriteProgress(Scenario, $"Logto healthy after {elapsed.Elapsed:c}");
@@ -53,8 +53,8 @@ public sealed class BrowserAppHost : IAsyncLifetime
             await App.DisposeAsync();
         }
 
-        if (builder is not null)
-            await builder.DisposeAsync();
+        if (_builder is not null)
+            await _builder.DisposeAsync();
     }
 
     internal static void WriteProgress(string scenario, string message)

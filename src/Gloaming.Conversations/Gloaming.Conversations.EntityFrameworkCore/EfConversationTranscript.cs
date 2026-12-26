@@ -10,10 +10,10 @@ namespace Gloaming.Conversations.EntityFrameworkCore;
 public sealed class EfConversationTranscript<TContext>
     where TContext : DbContext
 {
-    private readonly TContext database;
+    private readonly TContext _database;
     private readonly IDbContextFactory<TContext> _contexts;
-    private readonly string partitionKey;
-    private readonly string conversationKey;
+    private readonly string _partitionKey;
+    private readonly string _conversationKey;
     private readonly int _maxPayloadBytes;
 
     /// <summary>Binds the store to one admitted consumer scope and native context.</summary>
@@ -44,18 +44,18 @@ public sealed class EfConversationTranscript<TContext>
         PartitionedRecords.RequireKey(conversationKey, nameof(conversationKey));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPayloadBytes);
 
-        this.database = database;
+        _database = database;
         _contexts = contexts;
-        this.partitionKey = partitionKey;
-        this.conversationKey = conversationKey;
+        _partitionKey = partitionKey;
+        _conversationKey = conversationKey;
         _maxPayloadBytes = maxPayloadBytes;
     }
 
     private IQueryable<ConversationEntry> Query =>
-        database
+        _database
             .Set<ConversationEntry>()
             .AsNoTracking()
-            .Where(x => x.PartitionKey == partitionKey && x.ConversationKey == conversationKey);
+            .Where(x => x.PartitionKey == _partitionKey && x.ConversationKey == _conversationKey);
 
     /// <summary>Reads a bounded oldest-first page after an exclusive sequence cursor.</summary>
     /// <exception cref="InvalidOperationException">The context's transaction was ended underneath
@@ -76,8 +76,8 @@ public sealed class EfConversationTranscript<TContext>
 
         // A read may run without a transaction, but not outside the one the caller believes it is in.
         if (
-            database.Database.CurrentTransaction is not null
-            && CallerTransaction.FindOpen(database) is null
+            _database.Database.CurrentTransaction is not null
+            && CallerTransaction.FindOpen(_database) is null
         )
             throw new InvalidOperationException(
                 "Transcript reads require the caller's transaction to be open, or none."
@@ -126,7 +126,7 @@ public sealed class EfConversationTranscript<TContext>
 
         JsonAdmission.AdmitSize(payload, "transcript payload", _maxPayloadBytes);
 
-        var transaction = CallerTransaction.FindOpen(database)
+        var transaction = CallerTransaction.FindOpen(_database)
             ?? throw new InvalidOperationException(
                 "A transcript append requires the caller's open transaction."
             );
@@ -137,8 +137,8 @@ public sealed class EfConversationTranscript<TContext>
         ) ?? 0;
         var entry = new ConversationEntry
         {
-            PartitionKey = partitionKey,
-            ConversationKey = conversationKey,
+            PartitionKey = _partitionKey,
+            ConversationKey = _conversationKey,
             Id = id,
             Sequence = checked(sequence + 1),
             Type = type,
@@ -155,7 +155,7 @@ public sealed class EfConversationTranscript<TContext>
                 "Give the store a context factory without pooling."
             );
 
-        own.Database.SetDbConnection(database.Database.GetDbConnection());
+        own.Database.SetDbConnection(_database.Database.GetDbConnection());
         await own.Database.UseTransactionAsync(transaction.GetDbTransaction(), cancellationToken);
         own.Add(entry);
         await CallerCancellation.AwaitAndTranslateAsync(

@@ -16,8 +16,8 @@ namespace Gloaming.Messaging.Postgres;
 /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
 public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
 {
-    private readonly string[]? routeKeys;
-    private readonly string table;
+    private readonly string[]? _routeKeys;
+    private readonly string _table;
 
     /// <summary>Binds dispatch to one outbox table and publisher without opening a connection.</summary>
     /// <param name="table">The outbox table, created from
@@ -45,8 +45,8 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     )
         : base(publisher, options, failurePolicy, logger, timeProvider)
     {
-        routeKeys = Options.RouteKeys?.ToArray();
-        this.table = PostgresSql.Quote(table);
+        _routeKeys = Options.RouteKeys?.ToArray();
+        _table = PostgresSql.Quote(table);
     }
 
     /// <inheritdoc />
@@ -69,14 +69,14 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
             transaction,
             $"""
             WITH candidate AS (
-                SELECT message_id FROM {table}
+                SELECT message_id FROM {_table}
                 WHERE dispatched_at IS NULL AND dead_lettered_at IS NULL AND available_at <= statement_timestamp()
                   AND (lease_until IS NULL OR lease_until <= statement_timestamp())
-                  {(routeKeys is null ? "" : "AND route_key COLLATE \"C\" = ANY(@routeKeys)")}
+                  {(_routeKeys is null ? "" : "AND route_key COLLATE \"C\" = ANY(@routeKeys)")}
                 ORDER BY available_at, queued_at, message_id
                 FOR UPDATE SKIP LOCKED LIMIT 1
             )
-            UPDATE {table} AS outgoing
+            UPDATE {_table} AS outgoing
             SET lease_token = @token, lease_until = clock_timestamp() + @duration,
                 attempts = outgoing.attempts + 1, revision = outgoing.revision + 1
             FROM candidate WHERE outgoing.message_id = candidate.message_id
@@ -87,8 +87,8 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         );
         PostgresSql.Parameter(command, "token", leaseToken);
         PostgresSql.Parameter(command, "duration", Options.LeaseDuration);
-        if (routeKeys is not null)
-            PostgresSql.Parameter(command, "routeKeys", routeKeys);
+        if (_routeKeys is not null)
+            PostgresSql.Parameter(command, "routeKeys", _routeKeys);
 
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         if (!await reader.ReadAsync(cancellationToken))
@@ -124,7 +124,7 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         await using var command = PostgresSql.Command(
             transaction,
             $"""
-            UPDATE {table}
+            UPDATE {_table}
             SET dispatched_at = clock_timestamp(), lease_token = NULL, lease_until = NULL,
                 revision = revision + 1
             WHERE message_id = @id AND lease_token = @token
@@ -147,7 +147,7 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         await using var command = PostgresSql.Command(
             transaction,
             $"""
-            UPDATE {table}
+            UPDATE {_table}
             SET failure_count = failure_count + 1, failures_since_redrive = failures_since_redrive + 1,
                 revision = revision + 1, last_failed_at = clock_timestamp(), last_failure_code = @code,
                 dead_lettered_at = CASE WHEN @deadLetter THEN clock_timestamp() ELSE NULL END,

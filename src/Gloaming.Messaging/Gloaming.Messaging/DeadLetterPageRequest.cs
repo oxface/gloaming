@@ -22,7 +22,7 @@ public sealed class DeadLetterPageRequest
     private const int Version = 1;
     private const int MaxContinuationLength = 1024;
 
-    private readonly string scope;
+    private readonly string _scope;
 
     private DeadLetterPageRequest(
         string scope,
@@ -31,7 +31,7 @@ public sealed class DeadLetterPageRequest
         DeadLetterPosition? after
     )
     {
-        this.scope = scope;
+        _scope = scope;
         PageSize = pageSize;
         FailureCode = failureCode;
         After = after;
@@ -113,7 +113,7 @@ public sealed class DeadLetterPageRequest
                 JsonSerializer.SerializeToUtf8Bytes(
                     new Cursor(
                         Version,
-                        scope,
+                        _scope,
                         last.DeadLetteredAt.ToUniversalTime(),
                         last.MessageId
                     )

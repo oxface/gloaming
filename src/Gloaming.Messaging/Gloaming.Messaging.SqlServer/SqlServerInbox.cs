@@ -20,8 +20,8 @@ namespace Gloaming.Messaging.SqlServer;
 /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
 public sealed class SqlServerInbox<TStore> : IInbox<TStore>
 {
-    private readonly InboxRows storage;
-    private readonly int maxPayloadBytes;
+    private readonly InboxRows _storage;
+    private readonly int _maxPayloadBytes;
 
     /// <summary>Binds intake to one inbox table without opening a connection.</summary>
     /// <param name="table">The inbox table, created from
@@ -35,8 +35,8 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPayloadBytes);
 
-        storage = new(table);
-        this.maxPayloadBytes = maxPayloadBytes;
+        _storage = new(table);
+        _maxPayloadBytes = maxPayloadBytes;
     }
 
     /// <inheritdoc />
@@ -52,7 +52,7 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
         ArgumentNullException.ThrowIfNull(transaction);
         MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
         ArgumentNullException.ThrowIfNull(message);
-        JsonAdmission.AdmitSize(message.Payload, "message payload", maxPayloadBytes);
+        JsonAdmission.AdmitSize(message.Payload, "message payload", _maxPayloadBytes);
         SqlServerSql.RequireTransaction(transaction, "Inbox intake", readCommitted: true);
 
         // UPDLOCK, HOLDLOCK takes a key-range lock on the identity, held until the caller's
@@ -65,13 +65,13 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
             var insert = SqlServerSql.Command(
                 transaction,
                 $"""
-                INSERT INTO {storage.Table}
+                INSERT INTO {_storage.Table}
                   (subscription_key, producer_key, message_id, message_name, schema_version, payload,
                    tenant_key, correlation_id, causation_id, trace_parent, trace_state)
                 SELECT @subscription, @producer, @id, @name, @schema, @payload,
                        @tenant, @correlation, @causation, @traceParent, @traceState
                 WHERE NOT EXISTS (
-                    SELECT 1 FROM {storage.Table} WITH (UPDLOCK, HOLDLOCK)
+                    SELECT 1 FROM {_storage.Table} WITH (UPDLOCK, HOLDLOCK)
                     WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id
                 )
                 """
@@ -89,7 +89,7 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
             transaction,
             $"""
             SELECT {InboxRows.RetainedColumns}
-            FROM {storage.Table}
+            FROM {_storage.Table}
             WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id
             """
         );

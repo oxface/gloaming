@@ -27,8 +27,8 @@ namespace Gloaming.EventSourcing.EntityFrameworkCore;
 public sealed class ProjectionRunner<TContext>
     where TContext : DbContext
 {
-    private readonly IServiceScopeFactory scopes;
-    private readonly EventFeed feed;
+    private readonly IServiceScopeFactory _scopes;
+    private readonly EventFeed _feed;
 
     /// <summary>Uses consumer-established fresh scopes and an installed feed.</summary>
     /// <param name="scopes">Creates the scope each operation resolves its context from; the
@@ -39,8 +39,8 @@ public sealed class ProjectionRunner<TContext>
         ArgumentNullException.ThrowIfNull(scopes);
         ArgumentNullException.ThrowIfNull(feed);
 
-        this.scopes = scopes;
-        this.feed = feed;
+        _scopes = scopes;
+        _feed = feed;
     }
 
     /// <summary>
@@ -82,7 +82,7 @@ public sealed class ProjectionRunner<TContext>
         var outcome = await RunOwnedAsync<ProjectionTurnResult>(
             async (database, transaction, token) =>
             {
-                var turn = await feed.ProjectNextAsync(
+                var turn = await _feed.ProjectNextAsync(
                     transaction.GetDbTransaction(),
                     generation,
                     new Saving(database, transaction, projection),
@@ -127,7 +127,7 @@ public sealed class ProjectionRunner<TContext>
         var outcome = await RunOwnedAsync<ActivationResult>(
             async (_, transaction, token) =>
             {
-                var activation = await feed.ActivateAsync(
+                var activation = await _feed.ActivateAsync(
                     transaction.GetDbTransaction(),
                     name,
                     generation,
@@ -153,7 +153,7 @@ public sealed class ProjectionRunner<TContext>
         CancellationToken token
     ) =>
         OwnedTransaction.RunAsync<TContext, TResult>(
-            scopes,
+            _scopes,
             "Feed operations own native transactions; ambient transactions are unsupported.",
             "Feed operations require a fresh native context.",
             resolve: null,

@@ -495,7 +495,7 @@ public sealed class WorkflowExecutionTests
     private sealed class FailingCancellationExecutor(bool throwOnCancel)
         : Executor<string>("failing-cancellation")
     {
-        private CancellationTokenRegistration registration;
+        private CancellationTokenRegistration _registration;
 
         public Exception Failure { get; } =
             new InvalidOperationException("native executor failure");
@@ -510,7 +510,7 @@ public sealed class WorkflowExecutionTests
             CancellationToken cancellationToken = default
         )
         {
-            registration = cancellationToken.Register(() =>
+            _registration = cancellationToken.Register(() =>
             {
                 CancellationRequested.TrySetResult();
                 if (throwOnCancel)
@@ -526,7 +526,7 @@ public sealed class WorkflowExecutionTests
         {
             // Keep the native cancellation callback registered until the turn requests cancellation.
             await ReleaseFinalization.Task;
-            await registration.DisposeAsync();
+            await _registration.DisposeAsync();
         }
     }
 

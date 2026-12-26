@@ -8,8 +8,8 @@ namespace Gloaming.Messaging.TestSupport;
 // Native listeners assert mechanisms independently of an OTel SDK/exporter.
 public sealed class MessagingTelemetryProbe : IDisposable
 {
-    private readonly ActivityListener activities;
-    private readonly MeterListener measurements = new();
+    private readonly ActivityListener _activities;
+    private readonly MeterListener _measurements = new();
     public ConcurrentQueue<Activity> Spans { get; } = new();
     public ConcurrentQueue<ActivityLink> SamplingLinks { get; } = new();
     public ConcurrentQueue<(
@@ -23,7 +23,7 @@ public sealed class MessagingTelemetryProbe : IDisposable
         ActivitySamplingResult sampling = ActivitySamplingResult.AllDataAndRecorded
     )
     {
-        activities = new ActivityListener
+        _activities = new ActivityListener
         {
             ShouldListenTo = source => source.Name == "Gloaming.Messaging",
             Sample = (ref ActivityCreationOptions<ActivityContext> creation) =>
@@ -36,19 +36,19 @@ public sealed class MessagingTelemetryProbe : IDisposable
             },
             ActivityStopped = Spans.Enqueue,
         };
-        ActivitySource.AddActivityListener(activities);
-        measurements.InstrumentPublished = (instrument, listener) =>
+        ActivitySource.AddActivityListener(_activities);
+        _measurements.InstrumentPublished = (instrument, listener) =>
         {
             if (instrument.Meter.Name == "Gloaming.Messaging")
                 listener.EnableMeasurementEvents(instrument);
         };
-        measurements.SetMeasurementEventCallback<long>(
+        _measurements.SetMeasurementEventCallback<long>(
             (instrument, value, tags, _) => Capture(instrument, value, tags)
         );
-        measurements.SetMeasurementEventCallback<double>(
+        _measurements.SetMeasurementEventCallback<double>(
             (instrument, value, tags, _) => Capture(instrument, value, tags)
         );
-        measurements.Start();
+        _measurements.Start();
     }
 
     private void Capture(
@@ -76,8 +76,8 @@ public sealed class MessagingTelemetryProbe : IDisposable
 
     public void Dispose()
     {
-        activities.Dispose();
-        measurements.Dispose();
+        _activities.Dispose();
+        _measurements.Dispose();
     }
 }
 

@@ -16,8 +16,8 @@ namespace Gloaming.Messaging.Sqlite;
 /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
 public sealed class SqliteInbox<TStore> : IInbox<TStore>
 {
-    private readonly SqliteInboxRows storage;
-    private readonly int maxPayloadBytes;
+    private readonly SqliteInboxRows _storage;
+    private readonly int _maxPayloadBytes;
 
     /// <summary>Binds intake to one inbox table without opening a connection.</summary>
     /// <param name="table">The inbox table, created from
@@ -30,8 +30,8 @@ public sealed class SqliteInbox<TStore> : IInbox<TStore>
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPayloadBytes);
 
-        storage = new(table);
-        this.maxPayloadBytes = maxPayloadBytes;
+        _storage = new(table);
+        _maxPayloadBytes = maxPayloadBytes;
     }
 
     /// <inheritdoc />
@@ -48,13 +48,13 @@ public sealed class SqliteInbox<TStore> : IInbox<TStore>
         ArgumentNullException.ThrowIfNull(transaction);
         MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
         ArgumentNullException.ThrowIfNull(message);
-        JsonAdmission.AdmitSize(message.Payload, "message payload", maxPayloadBytes);
+        JsonAdmission.AdmitSize(message.Payload, "message payload", _maxPayloadBytes);
         SqliteSql.RequireTransaction(transaction, "Inbox intake");
 
         await using var insert = SqliteSql.Command(
             transaction,
             $"""
-            INSERT INTO {storage.Table}
+            INSERT INTO {_storage.Table}
               (subscription_key, producer_key, message_id, receipt_id, message_name, schema_version,
                payload, tenant_key, correlation_id, causation_id, trace_parent, trace_state)
             VALUES (@subscription, @producer, @id, @receipt, @name, @schema, json(@payload),
@@ -74,7 +74,7 @@ public sealed class SqliteInbox<TStore> : IInbox<TStore>
             transaction,
             $"""
             SELECT {SqliteInboxRows.RetainedColumns}
-            FROM {storage.Table}
+            FROM {_storage.Table}
             WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id
             """
         );
@@ -92,7 +92,7 @@ public sealed class SqliteInbox<TStore> : IInbox<TStore>
                     "Inbox intake found a retained receipt it could not read under the database write lock."
                 );
 
-            retained = SqliteInboxRows.Retained(reader, storage.Table);
+            retained = SqliteInboxRows.Retained(reader, _storage.Table);
         }
 
         return retained.HasSameContent(message)

@@ -17,7 +17,7 @@ public sealed class EfInboxTransactionCancellationTests : IAsyncLifetime
 {
     private const string Subscription = "billing";
 
-    private readonly string connection = new SqliteConnectionStringBuilder(
+    private readonly string _connection = new SqliteConnectionStringBuilder(
         SqliteBilling.NewDatabase()
     )
     {
@@ -28,7 +28,7 @@ public sealed class EfInboxTransactionCancellationTests : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        await using var setup = new SqliteConnection(connection);
+        await using var setup = new SqliteConnection(_connection);
         await setup.OpenAsync(Token);
         await using var command = setup.CreateCommand();
         command.CommandText = SqliteBilling.Ddl;
@@ -37,7 +37,7 @@ public sealed class EfInboxTransactionCancellationTests : IAsyncLifetime
 
     public ValueTask DisposeAsync()
     {
-        SqliteBilling.DeleteDatabase(connection);
+        SqliteBilling.DeleteDatabase(_connection);
         return ValueTask.CompletedTask;
     }
 
@@ -51,7 +51,7 @@ public sealed class EfInboxTransactionCancellationTests : IAsyncLifetime
         var services = new ServiceCollection();
         logs.Install(services);
         services
-            .AddDbContext<Billing>(options => options.UseSqlite(connection).AddInterceptors(begin))
+            .AddDbContext<Billing>(options => options.UseSqlite(_connection).AddInterceptors(begin))
             .AddSqliteInboxProcessor<Billing>(SqliteBilling.Inbox, TimeSpan.Zero)
             .AddInboxHandler<Billing, UnusedHandler>(Subscription)
             .AddEfInboxTransactionSource<Billing>()
@@ -63,7 +63,7 @@ public sealed class EfInboxTransactionCancellationTests : IAsyncLifetime
         worker = Assert.IsAssignableFrom<BackgroundService>(
             Assert.Single(provider.GetServices<IHostedService>())
         );
-        await using var writer = new SqliteConnection(connection);
+        await using var writer = new SqliteConnection(_connection);
         await writer.OpenAsync(Token);
         await using var held = await writer.BeginTransactionAsync(Token);
 
@@ -80,7 +80,7 @@ public sealed class EfInboxTransactionCancellationTests : IAsyncLifetime
     {
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
         await using var database = Context(new BeginObserver(caller.Cancel));
-        await using var writer = new SqliteConnection(connection);
+        await using var writer = new SqliteConnection(_connection);
         await writer.OpenAsync(Token);
         await using var held = await writer.BeginTransactionAsync(Token);
 
@@ -106,7 +106,7 @@ public sealed class EfInboxTransactionCancellationTests : IAsyncLifetime
     private Billing Context(params IInterceptor[] interceptors) =>
         new(
             new DbContextOptionsBuilder<Billing>()
-                .UseSqlite(connection)
+                .UseSqlite(_connection)
                 .AddInterceptors(interceptors)
                 .Options
         );

@@ -9,24 +9,24 @@ namespace Gloaming.Messaging.RabbitMQ;
 /// <summary>Owns a native connection and its channels without owning transport or host policy.</summary>
 public sealed partial class RabbitMqSession : IAsyncDisposable
 {
-    private readonly Lock gate = new();
+    private readonly Lock _gate = new();
 
     // Only WaitAsync is used; no wait handle is allocated. Keep it alive for admitted waiters.
-    private readonly SemaphoreSlim acquisition = new(1, 1);
-    private readonly IConnection connection;
-    private readonly TimeSpan connectionCloseTimeout;
-    private readonly ILogger logger;
-    private readonly bool automaticRecovery;
-    private readonly List<IChannel> channels = [];
+    private readonly SemaphoreSlim _acquisition = new(1, 1);
+    private readonly IConnection _connection;
+    private readonly TimeSpan _connectionCloseTimeout;
+    private readonly ILogger _logger;
+    private readonly bool _automaticRecovery;
+    private readonly List<IChannel> _channels = [];
 
     // Completes with the first terminal shutdown, off the native callback thread; disposal
     // cancels it.
-    private readonly TaskCompletionSource<ShutdownEventArgs> terminal = new(
+    private readonly TaskCompletionSource<ShutdownEventArgs> _terminal = new(
         TaskCreationOptions.RunContinuationsAsynchronously
     );
-    private Task? disposal;
-    private bool disposing;
-    private bool detached;
+    private Task? _disposal;
+    private bool _disposing;
+    private bool _detached;
 
     private RabbitMqSession(
         IConnection connection,
@@ -35,7 +35,7 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
         bool automaticRecovery
     )
     {
-        (this.connection, this.connectionCloseTimeout, this.logger, this.automaticRecovery) = (
+        (_connection, _connectionCloseTimeout, _logger, _automaticRecovery) = (
             connection,
             connectionCloseTimeout,
             logger ?? NullLogger.Instance,
@@ -106,7 +106,7 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
     /// it outside the handler, on a nonrecovering session after
     /// <see cref="WaitForTerminalShutdownAsync"/>.
     /// </remarks>
-    public IConnection Connection => connection;
+    public IConnection Connection => _connection;
 
     /// <summary>Creates an owned native channel. Callers retain native publishing and intake APIs.</summary>
     /// <remarks>
@@ -118,29 +118,29 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
         CancellationToken cancellationToken = default
     )
     {
-        lock (gate)
-            ObjectDisposedException.ThrowIf(disposing, this);
+        lock (_gate)
+            ObjectDisposedException.ThrowIf(_disposing, this);
 
-        await acquisition.WaitAsync(cancellationToken);
+        await _acquisition.WaitAsync(cancellationToken);
         try
         {
-            lock (gate)
-                ObjectDisposedException.ThrowIf(disposing, this);
+            lock (_gate)
+                ObjectDisposedException.ThrowIf(_disposing, this);
 
-            var channel = await connection.CreateChannelAsync(options, cancellationToken);
+            var channel = await _connection.CreateChannelAsync(options, cancellationToken);
             bool observe;
-            lock (gate)
+            lock (_gate)
             {
-                channels.Add(channel);
-                observe = !automaticRecovery && !detached;
+                _channels.Add(channel);
+                observe = !_automaticRecovery && !_detached;
             }
 
             if (observe)
             {
                 // Late native subscriptions can invoke immediately: never subscribe under gate.
                 channel.ChannelShutdownAsync += OnShutdownAsync;
-                lock (gate)
-                    observe = !detached;
+                lock (_gate)
+                    observe = !_detached;
 
                 if (!observe)
                     channel.ChannelShutdownAsync -= OnShutdownAsync;
@@ -150,7 +150,7 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
         }
         finally
         {
-            acquisition.Release();
+            _acquisition.Release();
         }
     }
 
@@ -172,10 +172,10 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
         CancellationToken cancellationToken = default
     )
     {
-        lock (gate)
+        lock (_gate)
         {
-            ObjectDisposedException.ThrowIf(disposing, this);
-            if (automaticRecovery)
+            ObjectDisposedException.ThrowIf(_disposing, this);
+            if (_automaticRecovery)
                 throw new InvalidOperationException(
                     "Disable native automatic recovery before observing terminal shutdown."
                 );
@@ -183,35 +183,35 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
 
         return cancellationToken.IsCancellationRequested
             ? Task.FromCanceled<ShutdownEventArgs>(cancellationToken)
-            : terminal.Task.WaitAsync(cancellationToken);
+            : _terminal.Task.WaitAsync(cancellationToken);
     }
 
     /// <summary>Aborts the connection then disposes all acquired resources.</summary>
     public ValueTask DisposeAsync()
     {
-        lock (gate)
+        lock (_gate)
         {
-            disposing = true;
+            _disposing = true;
             DetachNativeHandlersLocked();
-            terminal.TrySetCanceled();
-            return new(disposal ??= DisposeCoreAsync());
+            _terminal.TrySetCanceled();
+            return new(_disposal ??= DisposeCoreAsync());
         }
     }
 
     private Task OnShutdownAsync(object sender, ShutdownEventArgs reason)
     {
         bool first;
-        lock (gate)
+        lock (_gate)
         {
-            if (disposing)
+            if (_disposing)
                 return Task.CompletedTask;
 
             // Waiters continue asynchronously, so completing under the gate runs no user code.
-            first = terminal.TrySetResult(reason);
+            first = _terminal.TrySetResult(reason);
         }
 
         if (first)
-            BrokerLost(logger, reason.Initiator, reason.ReplyCode);
+            BrokerLost(_logger, reason.Initiator, reason.ReplyCode);
 
         return Task.CompletedTask;
     }
@@ -219,7 +219,7 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
     private Task OnBlockedAsync(object sender, ConnectionBlockedEventArgs reason)
     {
         if (Diagnosing())
-            BrokerBlocked(logger, reason.Reason);
+            BrokerBlocked(_logger, reason.Reason);
 
         return Task.CompletedTask;
     }
@@ -227,27 +227,27 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
     private Task OnUnblockedAsync(object sender, AsyncEventArgs args)
     {
         if (Diagnosing())
-            BrokerUnblocked(logger);
+            BrokerUnblocked(_logger);
 
         return Task.CompletedTask;
     }
 
     private bool Diagnosing()
     {
-        lock (gate)
-            return !disposing;
+        lock (_gate)
+            return !_disposing;
     }
 
     private void DetachNativeHandlersLocked()
     {
-        if (detached || automaticRecovery)
+        if (_detached || _automaticRecovery)
             return;
 
-        detached = true;
-        connection.ConnectionShutdownAsync -= OnShutdownAsync;
-        connection.ConnectionBlockedAsync -= OnBlockedAsync;
-        connection.ConnectionUnblockedAsync -= OnUnblockedAsync;
-        foreach (var channel in channels)
+        _detached = true;
+        _connection.ConnectionShutdownAsync -= OnShutdownAsync;
+        _connection.ConnectionBlockedAsync -= OnBlockedAsync;
+        _connection.ConnectionUnblockedAsync -= OnUnblockedAsync;
+        foreach (var channel in _channels)
             channel.ChannelShutdownAsync -= OnShutdownAsync;
     }
 
@@ -255,14 +255,14 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
     {
         // DisposeAsync admits cleanup under gate; native callbacks must run outside it.
         await Task.Yield();
-        await acquisition.WaitAsync();
+        await _acquisition.WaitAsync();
         try
         {
             await DisposeResourcesAsync();
         }
         finally
         {
-            acquisition.Release();
+            _acquisition.Release();
         }
     }
 
@@ -271,18 +271,18 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
         List<Exception> failures = [];
         try
         {
-            await connection.AbortAsync(connectionCloseTimeout);
+            await _connection.AbortAsync(_connectionCloseTimeout);
         }
         catch (Exception failure)
         {
             failures.Add(failure);
         }
 
-        for (int index = channels.Count - 1; index >= 0; index--)
+        for (int index = _channels.Count - 1; index >= 0; index--)
         {
             try
             {
-                await channels[index].DisposeAsync();
+                await _channels[index].DisposeAsync();
             }
             catch (Exception failure)
             {
@@ -292,7 +292,7 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
 
         try
         {
-            await connection.DisposeAsync();
+            await _connection.DisposeAsync();
         }
         catch (Exception failure)
         {

@@ -19,16 +19,16 @@ public sealed class PostgresInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
         last_failure_code, last_failed_at, redrive_count, last_redriven_at
         """;
 
-    private readonly string table;
-    private readonly StorageTable identity;
+    private readonly string _table;
+    private readonly StorageTable _identity;
 
     /// <summary>Binds the operations to one inbox table without opening a connection.</summary>
     /// <param name="table">The inbox table.</param>
     /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes.</exception>
     public PostgresInboxDeadLetters(StorageTable table)
     {
-        this.table = PostgresSql.Quote(table);
-        identity = table;
+        _table = PostgresSql.Quote(table);
+        _identity = table;
     }
 
     /// <inheritdoc />
@@ -46,7 +46,7 @@ public sealed class PostgresInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
 
         var request = DeadLetterPageRequest.Admit(
             "inbox",
-            identity,
+            _identity,
             [subscriptionKey, producerKey],
             query
         );
@@ -101,7 +101,7 @@ public sealed class PostgresInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
         await using var command = PostgresSql.Command(
             transaction,
             $"""
-            UPDATE {table}
+            UPDATE {_table}
             SET dead_lettered_at = NULL, available_at = clock_timestamp(), failures_since_redrive = 0,
                 revision = revision + 1, redrive_count = redrive_count + 1, last_redriven_at = clock_timestamp()
             WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id
@@ -126,7 +126,7 @@ public sealed class PostgresInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
         var command = PostgresSql.Command(
             transaction,
             $"""
-            SELECT {Columns} FROM {table}
+            SELECT {Columns} FROM {_table}
             WHERE subscription_key = @subscription AND producer_key = @producer
                 AND processed_at IS NULL AND dead_lettered_at IS NOT NULL
             """

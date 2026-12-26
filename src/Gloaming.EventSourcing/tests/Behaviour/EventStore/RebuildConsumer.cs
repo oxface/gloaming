@@ -47,7 +47,7 @@ public sealed class LedgerLabel
 // single-options constructor. The JSON columns are the consumer's mapping for that database.
 public sealed class LedgerDatabase(DbContextOptions<LedgerDatabase> options) : DbContext(options)
 {
-    private readonly TestDatabase provider = LedgerOptions.Provider(options);
+    private readonly TestDatabase _provider = LedgerOptions.Provider(options);
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -55,7 +55,7 @@ public sealed class LedgerDatabase(DbContextOptions<LedgerDatabase> options) : D
         model.ConfigureEventSourcingStorage<LedgerStream, StoredEventRecord>(
             new() { Schema = "ledger" }
         );
-        provider.MapJson(model.Entity<StoredEventRecord>().Property(row => row.Payload));
+        _provider.MapJson(model.Entity<StoredEventRecord>().Property(row => row.Payload));
         var balance = model.Entity<BalanceRow>();
         balance.ToTable("balances", "ledger");
         balance.HasKey(row => row.LedgerId);
@@ -65,7 +65,7 @@ public sealed class LedgerDatabase(DbContextOptions<LedgerDatabase> options) : D
             .HasForeignKey(row => row.LedgerId)
             .OnDelete(DeleteBehavior.Restrict);
         balance.Property(row => row.Version).IsConcurrencyToken().ValueGeneratedNever();
-        provider.MapJson(balance.Property(row => row.State));
+        _provider.MapJson(balance.Property(row => row.State));
         model.Entity<LedgerLabel>().ToTable("labels", "ledger").HasKey(row => row.Name);
     }
 }
@@ -345,18 +345,18 @@ public static class RebuildConsumer
 // Carries the provider harness on a ledger context's options. It changes no EF service.
 public sealed class LedgerOptions(TestDatabase provider) : IDbContextOptionsExtension
 {
-    private readonly TestDatabase harness = provider;
+    private readonly TestDatabase _harness = provider;
 
-    private DbContextOptionsExtensionInfo? info;
+    private DbContextOptionsExtensionInfo? _info;
 
-    public DbContextOptionsExtensionInfo Info => info ??= new ExtensionInfo(this);
+    public DbContextOptionsExtensionInfo Info => _info ??= new ExtensionInfo(this);
 
     public void ApplyServices(IServiceCollection services) { }
 
     public void Validate(IDbContextOptions options) { }
 
     public static TestDatabase Provider(DbContextOptions options) =>
-        options.FindExtension<LedgerOptions>()?.harness
+        options.FindExtension<LedgerOptions>()?._harness
         ?? throw new InvalidOperationException("Open the ledger context with UseLedger.");
 
     private sealed class ExtensionInfo(IDbContextOptionsExtension extension)

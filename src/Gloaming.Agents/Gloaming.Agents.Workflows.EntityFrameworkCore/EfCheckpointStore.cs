@@ -12,12 +12,12 @@ namespace Gloaming.Agents.Workflows.EntityFrameworkCore;
 public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
     where TContext : DbContext
 {
-    private readonly TContext database;
+    private readonly TContext _database;
     private readonly IDbContextFactory<TContext> _contexts;
-    private readonly string partitionKey;
-    private readonly string conversationKey;
-    private readonly CancellationToken cancellationToken;
-    private readonly int maxCheckpointBytes;
+    private readonly string _partitionKey;
+    private readonly string _conversationKey;
+    private readonly CancellationToken _cancellationToken;
+    private readonly int _maxCheckpointBytes;
 
     /// <summary>Binds one operation's context, trusted scope and cancellation to MAF's tokenless store interface.</summary>
     /// <param name="database">The caller-owned context the store reads through; a write uses its connection and current transaction.</param>
@@ -49,19 +49,19 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         PartitionedRecords.RequireKey(conversationKey, nameof(conversationKey));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxCheckpointBytes);
 
-        this.database = database;
+        _database = database;
         _contexts = contexts;
-        this.partitionKey = partitionKey;
-        this.conversationKey = conversationKey;
-        this.cancellationToken = cancellationToken;
-        this.maxCheckpointBytes = maxCheckpointBytes;
+        _partitionKey = partitionKey;
+        _conversationKey = conversationKey;
+        _cancellationToken = cancellationToken;
+        _maxCheckpointBytes = maxCheckpointBytes;
     }
 
     private IQueryable<AgentCheckpoint> Query =>
-        database
+        _database
             .Set<AgentCheckpoint>()
             .AsNoTracking()
-            .Where(x => x.PartitionKey == partitionKey && x.ConversationKey == conversationKey);
+            .Where(x => x.PartitionKey == _partitionKey && x.ConversationKey == _conversationKey);
 
     private IQueryable<AgentCheckpoint> Selected(string sessionId, CheckpointInfo key) =>
         key.SessionId == sessionId
@@ -72,8 +72,8 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
     private void RequireOpenTransactionOrNone(string operation)
     {
         if (
-            database.Database.CurrentTransaction is not null
-            && CallerTransaction.FindOpen(database) is null
+            _database.Database.CurrentTransaction is not null
+            && CallerTransaction.FindOpen(_database) is null
         )
             throw new InvalidOperationException(
                 $"{operation} require the caller's transaction to be open, or none."
@@ -106,8 +106,8 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
                 )
                 .OrderBy(x => x.Sequence)
                 .Select(x => x.CheckpointId)
-                .ToArrayAsync(cancellationToken),
-            cancellationToken
+                .ToArrayAsync(_cancellationToken),
+            _cancellationToken
         );
         return ids.Select(id => new CheckpointInfo(sessionId, id)).ToArray();
     }
@@ -136,8 +136,8 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         // Read the text first: it refuses invalid UTF-8, whatever the payload's size.
         string payload = value.GetRawText();
         var bytes = JsonMarshal.GetRawUtf8Value(value).Length;
-        if (bytes > maxCheckpointBytes)
-            throw new AgentCheckpointTooLargeException(bytes, maxCheckpointBytes);
+        if (bytes > _maxCheckpointBytes)
+            throw new AgentCheckpointTooLargeException(bytes, _maxCheckpointBytes);
 
         // Admit only documents the retained reader can restore, including when MAF was
         // configured with a larger serializer depth. Preserve the original text and ordering.
@@ -146,8 +146,8 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         if (
             parent is not null
             && !await CallerCancellation.AwaitAndTranslateAsync(
-                Selected(sessionId, parent).AnyAsync(cancellationToken),
-                cancellationToken
+                Selected(sessionId, parent).AnyAsync(_cancellationToken),
+                _cancellationToken
             )
         )
             throw new KeyNotFoundException("The checkpoint is unavailable in this scope.");
@@ -156,31 +156,31 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
             Query
                 .Where(x => x.SessionId == sessionId)
                 .Select(x => (long?)x.Sequence)
-                .MaxAsync(cancellationToken),
-            cancellationToken
+                .MaxAsync(_cancellationToken),
+            _cancellationToken
         ) ?? 0;
         var id = Guid.NewGuid().ToString("N");
 
         // Saving on the caller's context would also save whatever else it tracks.
-        await using var own = await _contexts.CreateDbContextAsync(cancellationToken);
+        await using var own = await _contexts.CreateDbContextAsync(_cancellationToken);
         // A pooled context would carry the caller's connection to its next user.
         if (own.ContextId.Lease != 0)
             throw new InvalidOperationException(
                 "Give the store a context factory without pooling."
             );
 
-        own.Database.SetDbConnection(database.Database.GetDbConnection());
-        if (database.Database.CurrentTransaction is { } transaction)
+        own.Database.SetDbConnection(_database.Database.GetDbConnection());
+        if (_database.Database.CurrentTransaction is { } transaction)
             await own.Database.UseTransactionAsync(
                 transaction.GetDbTransaction(),
-                cancellationToken
+                _cancellationToken
             );
 
         own.Add(
             new AgentCheckpoint
             {
-                PartitionKey = partitionKey,
-                ConversationKey = conversationKey,
+                PartitionKey = _partitionKey,
+                ConversationKey = _conversationKey,
                 SessionId = sessionId,
                 CheckpointId = id,
                 ParentId = parent?.CheckpointId,
@@ -189,8 +189,8 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
             }
         );
         await CallerCancellation.AwaitAndTranslateAsync(
-            own.SaveChangesAsync(cancellationToken),
-            cancellationToken
+            own.SaveChangesAsync(_cancellationToken),
+            _cancellationToken
         );
 
         return new(sessionId, id);
@@ -216,8 +216,10 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         RequireOpenTransactionOrNone("Checkpoint reads");
 
         var payload = await CallerCancellation.AwaitAndTranslateAsync(
-            Selected(sessionId, key).Select(x => x.Payload).SingleOrDefaultAsync(cancellationToken),
-            cancellationToken
+            Selected(sessionId, key)
+                .Select(x => x.Payload)
+                .SingleOrDefaultAsync(_cancellationToken),
+            _cancellationToken
         ) ?? throw new KeyNotFoundException("The checkpoint is unavailable in this scope.");
         try
         {

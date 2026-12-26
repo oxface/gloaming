@@ -11,7 +11,7 @@ internal sealed class StockPositionStore
         StockPositionStateRow
     >
 {
-    private readonly InventoryDbContext database;
+    private readonly InventoryDbContext _database;
 
     public StockPositionStore(InventoryDbContext database, TimeProvider timeProvider)
         : base(
@@ -21,9 +21,9 @@ internal sealed class StockPositionStore
             timeProvider
         )
     {
-        this.database = database;
+        _database = database;
     }
 
     protected override EventStream CreateStream(Guid id) =>
-        new() { OrganizationKey = database.RequiredOrganizationKey };
+        new() { OrganizationKey = _database.RequiredOrganizationKey };
 }

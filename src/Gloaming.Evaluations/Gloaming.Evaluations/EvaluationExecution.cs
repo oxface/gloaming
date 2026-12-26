@@ -8,26 +8,26 @@ namespace Gloaming.Evaluations;
 /// <summary>One attempt's evidence and access to the run's shared actual-call budget.</summary>
 public sealed class EvaluationExecution
 {
-    private readonly EvaluationCallBudget budget;
-    private readonly CancellationToken cancellationToken;
-    private readonly ConcurrentDictionary<string, JsonElement> artifacts = new(
+    private readonly EvaluationCallBudget _budget;
+    private readonly CancellationToken _cancellationToken;
+    private readonly ConcurrentDictionary<string, JsonElement> _artifacts = new(
         StringComparer.Ordinal
     );
-    private int modelCalls;
-    private int limitReached;
+    private int _modelCalls;
+    private int _limitReached;
 
     internal EvaluationExecution(EvaluationCallBudget budget, CancellationToken cancellationToken)
     {
-        this.budget = budget;
-        this.cancellationToken = cancellationToken;
+        _budget = budget;
+        _cancellationToken = cancellationToken;
     }
 
     /// <summary>Physical calls admitted for this attempt, including its judges.</summary>
-    public int ModelCalls => Volatile.Read(ref modelCalls);
+    public int ModelCalls => Volatile.Read(ref _modelCalls);
 
-    internal bool LimitReached => Volatile.Read(ref limitReached) != 0;
+    internal bool LimitReached => Volatile.Read(ref _limitReached) != 0;
     internal IReadOnlyDictionary<string, JsonElement> Artifacts =>
-        new Dictionary<string, JsonElement>(artifacts);
+        new Dictionary<string, JsonElement>(_artifacts);
 
     /// <summary>Records caller-selected JSON evidence; it is cloned and duplicate names are rejected.</summary>
     public void RecordArtifact(string name, JsonElement value)
@@ -36,7 +36,7 @@ public sealed class EvaluationExecution
         if (value.ValueKind == JsonValueKind.Undefined)
             throw new ArgumentException("Defined JSON evidence is required.", nameof(value));
 
-        if (!artifacts.TryAdd(name, value.Clone()))
+        if (!_artifacts.TryAdd(name, value.Clone()))
             throw new ArgumentException(
                 "Artifact names must be unique within an attempt.",
                 nameof(name)
@@ -53,14 +53,14 @@ public sealed class EvaluationExecution
 
     private void Spend()
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (!budget.TrySpend())
+        _cancellationToken.ThrowIfCancellationRequested();
+        if (!_budget.TrySpend())
         {
-            Interlocked.Exchange(ref limitReached, 1);
+            Interlocked.Exchange(ref _limitReached, 1);
             throw new EvaluationCallLimitException();
         }
 
-        Interlocked.Increment(ref modelCalls);
+        Interlocked.Increment(ref _modelCalls);
     }
 
     private sealed class BudgetClient(IChatClient inner, EvaluationExecution execution)
@@ -74,7 +74,7 @@ public sealed class EvaluationExecution
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(
                 cancellationToken,
-                execution.cancellationToken
+                execution._cancellationToken
             );
             linked.Token.ThrowIfCancellationRequested();
             execution.Spend();
@@ -89,7 +89,7 @@ public sealed class EvaluationExecution
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(
                 cancellationToken,
-                execution.cancellationToken
+                execution._cancellationToken
             );
             linked.Token.ThrowIfCancellationRequested();
             execution.Spend();
@@ -111,18 +111,18 @@ public sealed class EvaluationCallLimitException : InvalidOperationException
 
 internal sealed class EvaluationCallBudget(int maximum)
 {
-    private int calls;
-    public int Calls => Volatile.Read(ref calls);
+    private int _calls;
+    public int Calls => Volatile.Read(ref _calls);
 
     public bool TrySpend()
     {
         while (true)
         {
-            var current = Volatile.Read(ref calls);
+            var current = Volatile.Read(ref _calls);
             if (current >= maximum)
                 return false;
 
-            if (Interlocked.CompareExchange(ref calls, current + 1, current) == current)
+            if (Interlocked.CompareExchange(ref _calls, current + 1, current) == current)
                 return true;
         }
     }

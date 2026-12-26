@@ -25,26 +25,26 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
     // source gives another extended code.
     private const int RaisedByATrigger = 1811;
 
-    private readonly SqliteFeedHarness harness = new(sqlite);
+    private readonly SqliteFeedHarness _harness = new(sqlite);
 
     [Fact]
     public async Task StreamVersion_OutOfOrder_IsRejectedOnCaptureAndNotStored()
     {
-        string connection = await harness.CreateAsync();
-        await harness.LedgerAsync(connection, 1, 10);
+        string connection = await _harness.CreateAsync();
+        await _harness.LedgerAsync(connection, 1, 10);
         // A gap in the stream, then a new stream that does not start at 1; the source's own
         // unique key already refuses a repeated version.
         foreach (var (version, stream) in new[] { (3L, StreamId), (2L, Guid.NewGuid()) })
         {
             var refused = await Assert.ThrowsAsync<SqliteException>(() =>
-                harness.LedgerAsync(connection, version, 5, stream: stream)
+                _harness.LedgerAsync(connection, version, 5, stream: stream)
             );
             Assert.Equal(RaisedByATrigger, refused.SqliteExtendedErrorCode);
         }
 
-        Assert.Equal(1, await harness.CountAsync(connection, harness.Table("ledger")));
-        await harness.LedgerAsync(connection, 2, 5);
-        var page = await harness.ReadAsync(connection, harness.Start, Limits);
+        Assert.Equal(1, await _harness.CountAsync(connection, _harness.Table("ledger")));
+        await _harness.LedgerAsync(connection, 2, 5);
+        var page = await _harness.ReadAsync(connection, _harness.Start, Limits);
         Assert.Equal([1L, 2L], page.Events.Select(x => x.Version));
         // One position per row; the empty baseline left position 1 empty.
         Assert.Equal([2L, 3L], page.Events.Select(x => x.Position));
@@ -76,7 +76,7 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
         string key
     )
     {
-        string connection = await harness.CreateAsync();
+        string connection = await _harness.CreateAsync();
         // The stream key ["a","<review>"] adds 8 bytes to the review's, the event key
         // ["<tenant>","<uuid>"] 43 to the tenant's; 'é' is two UTF-8 bytes.
         (string Tenant, string Review) Row(int extra) =>
@@ -89,13 +89,13 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
 
         var (tenant, review) = Row(1);
         var refused = await Assert.ThrowsAsync<SqliteException>(() =>
-            harness.SqlAsync(connection, Review(policy, tenant, LedgerId, review))
+            _harness.SqlAsync(connection, Review(policy, tenant, LedgerId, review))
         );
         Assert.Equal(RaisedByATrigger, refused.SqliteExtendedErrorCode);
         await AssertCapturedAsync(connection, 0);
 
         (tenant, review) = Row(0);
-        await harness.SqlAsync(connection, Review(policy, tenant, LedgerId, review));
+        await _harness.SqlAsync(connection, Review(policy, tenant, LedgerId, review));
         await AssertCapturedAsync(connection, 1);
     }
 
@@ -107,15 +107,15 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
         string policy
     )
     {
-        string connection = await harness.CreateAsync();
-        await harness.SqlAsync(connection, Review("INSERT", "a", LedgerId, "one"));
+        string connection = await _harness.CreateAsync();
+        await _harness.SqlAsync(connection, Review("INSERT", "a", LedgerId, "one"));
         var refused = await Assert.ThrowsAsync<SqliteException>(() =>
-            harness.SqlAsync(connection, Review(policy, "a", LedgerId.ToLowerInvariant(), "two"))
+            _harness.SqlAsync(connection, Review(policy, "a", LedgerId.ToLowerInvariant(), "two"))
         );
         Assert.Equal(RaisedByATrigger, refused.SqliteExtendedErrorCode);
         await AssertCapturedAsync(connection, 1);
 
-        await harness.SqlAsync(connection, Review(policy, "a", OtherId, "two"));
+        await _harness.SqlAsync(connection, Review(policy, "a", OtherId, "two"));
         await AssertCapturedAsync(connection, 2);
     }
 
@@ -128,16 +128,19 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
     // Every committed source row has its entry and nothing else advanced the head.
     private async Task AssertCapturedAsync(string connection, long rows)
     {
-        Assert.Equal(rows, await harness.CountAsync(connection, harness.Table("reviews")));
-        Assert.Equal(rows, await harness.CountAsync(connection, harness.FeedTable("feed_entries")));
+        Assert.Equal(rows, await _harness.CountAsync(connection, _harness.Table("reviews")));
+        Assert.Equal(
+            rows,
+            await _harness.CountAsync(connection, _harness.FeedTable("feed_entries"))
+        );
         Assert.Equal(
             rows + 1,
             Convert.ToInt64(
-                await harness.ScalarAsync(connection, "SELECT position FROM feed_head"),
+                await _harness.ScalarAsync(connection, "SELECT position FROM feed_head"),
                 System.Globalization.CultureInfo.InvariantCulture
             )
         );
-        var page = await harness.ReadAsync(connection, harness.Start, Limits);
+        var page = await _harness.ReadAsync(connection, _harness.Start, Limits);
         Assert.Equal(rows, page.Events.Count);
         Assert.Equal(rows + 1, page.ObservedHead);
         Assert.Equal(rows + 1, page.Next.Position);
@@ -151,7 +154,7 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
     {
         var database = new SqliteDatabase(sqlite);
         var (connection, id) = await RebuildConsumer.SeedAsync(database);
-        await harness.InstallAsync(
+        await _harness.InstallAsync(
             connection,
             [
                 new EventFeedSource(
@@ -186,7 +189,7 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
             await transaction.CommitAsync(Token);
         }
 
-        var page = await harness.ReadAsync(connection, harness.Start, new(64, 1024 * 1024));
+        var page = await _harness.ReadAsync(connection, _harness.Start, new(64, 1024 * 1024));
         Assert.Equal(
             Enumerable.Range(1, 42).Select(x => (long)x),
             page.Events.Select(x => x.Version)
@@ -204,9 +207,9 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
     [Fact]
     public async Task WriterAndSecondTurn_WhileATurnIsOpen_FailBusy()
     {
-        string connection = await harness.CreateAsync();
-        await harness.LedgerAsync(connection, 1, 10);
-        await using var services = harness.Services(connection);
+        string connection = await _harness.CreateAsync();
+        await _harness.LedgerAsync(connection, 1, 10);
+        await using var services = _harness.Services(connection);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var holding = new Inline(
@@ -216,25 +219,25 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
                 await release.Task.WaitAsync(token);
             }
         );
-        var turn = harness.Runner(services).ProjectNextAsync(Ledger(), holding, Limits, Token);
+        var turn = _harness.Runner(services).ProjectNextAsync(Ledger(), holding, Limits, Token);
         try
         {
             await entered.Task.WaitAsync(Token);
-            string impatient = harness.Database.WithWriterWait(connection, 1);
+            string impatient = _harness.Database.WithWriterWait(connection, 1);
             var excluded = await Assert.ThrowsAsync<SqliteException>(() =>
-                harness.LedgerAsync(impatient, 2, 5)
+                _harness.LedgerAsync(impatient, 2, 5)
             );
-            Assert.True(harness.Database.IsWriterExcluded(excluded));
+            Assert.True(_harness.Database.IsWriterExcluded(excluded));
 
             // A second turn waits for the same lock and fails with the driver's busy error; it
             // never returns Busy.
-            await using var others = harness.Services(impatient);
+            await using var others = _harness.Services(impatient);
             var second = await Assert.ThrowsAnyAsync<DbException>(() =>
-                harness
+                _harness
                     .Runner(others)
                     .ProjectNextAsync(Ledger("v2"), LedgerProjection, Limits, Token)
             );
-            Assert.True(harness.Database.IsWriterExcluded(second));
+            Assert.True(_harness.Database.IsWriterExcluded(second));
         }
         finally
         {
@@ -242,8 +245,8 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
         }
 
         Assert.Equal(ProjectionTurnStatus.Applied, (await turn).Status);
-        await harness.LedgerAsync(connection, 2, 5);
-        Assert.Equal(2, await harness.CountAsync(connection, harness.Table("ledger")));
+        await _harness.LedgerAsync(connection, 2, 5);
+        Assert.Equal(2, await _harness.CountAsync(connection, _harness.Table("ledger")));
     }
 
     // The driver clears the connection of an ended transaction, so the feed refuses it, and says
@@ -251,20 +254,20 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
     [Fact]
     public async Task FeedOperations_AfterTheirTransactionEnded_AreRefusedByName()
     {
-        string connection = await harness.CreateAsync();
-        await harness.LedgerAsync(connection, 1, 10);
-        await using var session = await harness.OpenAsync(connection);
+        string connection = await _harness.CreateAsync();
+        await _harness.LedgerAsync(connection, 1, 10);
+        await using var session = await _harness.OpenAsync(connection);
         await using var ended = await session.BeginTransactionAsync(Token);
         await ended.CommitAsync(Token);
 
         await RefusedAsync("feed turn", () =>
-            harness.Feed.ProjectNextAsync(ended, Ledger(), new NoOutput(), Limits, Token)
+            _harness.Feed.ProjectNextAsync(ended, Ledger(), new NoOutput(), Limits, Token)
         );
         await RefusedAsync("activation", () =>
-            harness.Feed.ActivateAsync(ended, "ledger", "v1", null, Token)
+            _harness.Feed.ActivateAsync(ended, "ledger", "v1", null, Token)
         );
         await RefusedAsync("feed read", () =>
-            harness.Feed.ReadAsync(session, ended, harness.Start, Limits, Token)
+            _harness.Feed.ReadAsync(session, ended, _harness.Start, Limits, Token)
         );
 
         static async Task RefusedAsync(string operation, Func<Task> call) =>
@@ -279,15 +282,15 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
     [Fact]
     public async Task FeedCommand_InATurnActivationOrRead_HasTheConnectionStringsCommandTimeout()
     {
-        string connection = await harness.CreateAsync();
-        await harness.LedgerAsync(connection, 1, 10);
+        string connection = await _harness.CreateAsync();
+        await _harness.LedgerAsync(connection, 1, 10);
         await using var session = new RecordingConnection(
             new SqliteConnectionStringBuilder(connection) { DefaultTimeout = 77 }.ConnectionString
         );
         await session.OpenAsync(Token);
         await using (var transaction = await session.BeginTransactionAsync(Token))
         {
-            var turn = await harness.Feed.ProjectNextAsync(
+            var turn = await _harness.Feed.ProjectNextAsync(
                 transaction,
                 Ledger(),
                 new NoOutput(),
@@ -295,7 +298,7 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
                 Token
             );
             Assert.Equal(ProjectionTurnStatus.Applied, turn.Status);
-            var activation = await harness.Feed.ActivateAsync(
+            var activation = await _harness.Feed.ActivateAsync(
                 transaction,
                 "ledger",
                 "v1",
@@ -306,7 +309,7 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
             await transaction.CommitAsync(Token);
         }
 
-        await harness.Feed.ReadAsync(session, null, harness.Start, Limits, Token);
+        await _harness.Feed.ReadAsync(session, null, _harness.Start, Limits, Token);
 
         // Every feed command names a table in "main"; the driver's BEGIN and COMMIT do not. The turn
         // makes 5, the activation 6 and the read 1: a command this connection did not create or a
@@ -328,8 +331,8 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
         int expected
     )
     {
-        string connection = await harness.CreateAsync();
-        await harness.LedgerAsync(connection, 1, 10);
+        string connection = await _harness.CreateAsync();
+        await _harness.LedgerAsync(connection, 1, 10);
         await using var session = new RecordingConnection(
             new SqliteConnectionStringBuilder(connection) { DefaultTimeout = 77 }.ConnectionString
         );
@@ -348,7 +351,7 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
             })
             .BuildServiceProvider();
 
-        var turn = await harness
+        var turn = await _harness
             .Runner(services)
             .ProjectNextAsync(Ledger(), LedgerProjection, Limits, Token);
 
@@ -407,21 +410,21 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
         bool activation
     )
     {
-        string connection = await harness.CreateAsync();
-        await harness.LedgerAsync(connection, 1, 10);
-        await using var services = harness.Services(connection);
-        Assert.Equal("Applied", await RunAsync(harness.Runner(services), false, Token));
-        Assert.Equal("Activated", await RunAsync(harness.Runner(services), true, Token));
+        string connection = await _harness.CreateAsync();
+        await _harness.LedgerAsync(connection, 1, 10);
+        await using var services = _harness.Services(connection);
+        Assert.Equal("Applied", await RunAsync(_harness.Runner(services), false, Token));
+        Assert.Equal("Activated", await RunAsync(_harness.Runner(services), true, Token));
 
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var read = new StatementEnd(
             activation ? "projection_active" : "feed_entries",
             cancellation.Cancel
         );
-        await using (var observed = harness.Services(connection, read))
+        await using (var observed = _harness.Services(connection, read))
         {
             var thrown = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-                RunAsync(harness.Runner(observed), activation, cancellation.Token)
+                RunAsync(_harness.Runner(observed), activation, cancellation.Token)
             );
             Assert.Equal(cancellation.Token, thrown.CancellationToken);
         }
@@ -429,7 +432,7 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
         Assert.Equal(1, read.Calls);
         Assert.Equal(
             activation ? "AlreadyActive" : "NoWork",
-            await RunAsync(harness.Runner(services), activation, Token)
+            await RunAsync(_harness.Runner(services), activation, Token)
         );
 
         static async Task<string> RunAsync(
@@ -533,14 +536,14 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
         string change
     )
     {
-        string connection = await harness.CreateAsync(install: false);
-        await harness.SqlAsync(connection, change);
+        string connection = await _harness.CreateAsync(install: false);
+        await _harness.SqlAsync(connection, change);
         var refused = await Assert.ThrowsAsync<SqliteException>(() =>
-            harness.InstallAsync(connection)
+            _harness.InstallAsync(connection)
         );
         Assert.Equal(RaisedByATrigger, refused.SqliteExtendedErrorCode);
         Assert.Null(
-            await harness.ScalarAsync(
+            await _harness.ScalarAsync(
                 connection,
                 "SELECT name FROM sqlite_schema WHERE name IN ('feed_head', 'feed_entries') OR type = 'trigger'"
             )

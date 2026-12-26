@@ -56,8 +56,8 @@ public sealed partial class StoredIdentifierTests : IAsyncLifetime
         """,
     ];
 
-    private readonly string connection = SqliteBilling.NewDatabase();
-    private readonly SqliteConnection session = new();
+    private readonly string _connection = SqliteBilling.NewDatabase();
+    private readonly SqliteConnection _session = new();
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -76,8 +76,8 @@ public sealed partial class StoredIdentifierTests : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        session.ConnectionString = connection;
-        await session.OpenAsync(Token);
+        _session.ConnectionString = _connection;
+        await _session.OpenAsync(Token);
         await ExecuteAsync(
             $"""
             {SqliteBilling.Ddl}
@@ -91,8 +91,8 @@ public sealed partial class StoredIdentifierTests : IAsyncLifetime
 
     public async ValueTask DisposeAsync()
     {
-        await session.DisposeAsync();
-        SqliteBilling.DeleteDatabase(connection);
+        await _session.DisposeAsync();
+        SqliteBilling.DeleteDatabase(_connection);
     }
 
     // Microsoft.Data.Sqlite writes a Guid parameter in upper case, so another writer needs no
@@ -113,7 +113,7 @@ public sealed partial class StoredIdentifierTests : IAsyncLifetime
         );
         for (int turn = 0; turn < 2; turn++)
         {
-            await dispatcher.DispatchNextAsync(session, Token);
+            await dispatcher.DispatchNextAsync(_session, Token);
             await ExecuteAsync(
                 """UPDATE "main"."billing""outbox" SET lease_until = 0 WHERE lease_until IS NOT NULL"""
             );
@@ -168,7 +168,7 @@ public sealed partial class StoredIdentifierTests : IAsyncLifetime
 
     private async Task ExecuteAsync(string sql, params (string Name, object Value)[] parameters)
     {
-        await using var command = session.CreateCommand();
+        await using var command = _session.CreateCommand();
         command.CommandText = sql;
         foreach (var (name, value) in parameters)
             command.Parameters.AddWithValue(name, value);

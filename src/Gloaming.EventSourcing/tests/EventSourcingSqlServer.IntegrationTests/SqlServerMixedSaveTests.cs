@@ -13,17 +13,17 @@ namespace Gloaming.EventSourcing.SqlServer.IntegrationTests;
 public sealed class SqlServerMixedSaveTests(SqlServerFixture sqlServer)
     : MixedSaveBehaviour(new SqlServerDatabase(sqlServer))
 {
-    private readonly SqlServerDatabase provider = new(sqlServer);
+    private readonly SqlServerDatabase _provider = new(sqlServer);
 
     // The limit, not the wish: in a batch EF names the event envelope although the label failed,
     // and only the error's text names the violated table.
     [Fact]
     public async Task UniqueViolation_OfANonStreamRowInAStreamSave_IsTakenForAStreamConflictOnSqlServer()
     {
-        var (connection, id) = await SeedAsync(provider);
+        var (connection, id) = await SeedAsync(_provider);
         await SeedLabelAsync(connection, "taken");
 
-        await using var database = Open(provider, connection);
+        await using var database = Open(_provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var store = new LedgerStore(database);
         var ledger = (await store.GetForWritingAsync(id, cancellationToken: Token))!;
@@ -47,7 +47,7 @@ public sealed class SqlServerMixedSaveTests(SqlServerFixture sqlServer)
         bool appendFirst
     )
     {
-        var (connection, id) = await SeedAsync(provider);
+        var (connection, id) = await SeedAsync(_provider);
 
         var failure = await FailInTwoSavesAsync(
             connection,
@@ -63,12 +63,12 @@ public sealed class SqlServerMixedSaveTests(SqlServerFixture sqlServer)
     [Fact]
     public async Task LostCreation_WithNonStreamRowsSavedBeforeTheAppend_IsAStreamConflict()
     {
-        var (connection, _) = await SeedAsync(provider);
+        var (connection, _) = await SeedAsync(_provider);
         Guid id = Guid.NewGuid();
 
         var failure = await FailInTwoSavesAsync(connection, id, async () =>
         {
-            await using var other = Open(provider, connection);
+            await using var other = Open(_provider, connection);
             await using var transaction = await other.Database.BeginTransactionAsync(Token);
             var store = new LedgerStore(other);
             Assert.Null(await store.GetForWritingAsync(id, cancellationToken: Token));
@@ -86,11 +86,11 @@ public sealed class SqlServerMixedSaveTests(SqlServerFixture sqlServer)
     [Fact]
     public async Task TakenPosition_WithNonStreamRowsSavedBeforeTheAppend_IsAStreamConflict()
     {
-        var (connection, id) = await SeedAsync(provider);
+        var (connection, id) = await SeedAsync(_provider);
 
         var failure = await FailInTwoSavesAsync(connection, id, async () =>
         {
-            await using var other = Open(provider, connection);
+            await using var other = Open(_provider, connection);
             other.Add(
                 new StoredEventRecord
                 {
@@ -118,7 +118,7 @@ public sealed class SqlServerMixedSaveTests(SqlServerFixture sqlServer)
         bool appendFirst = false
     )
     {
-        await using var database = Open(provider, connection);
+        await using var database = Open(_provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var store = new LedgerStore(database);
         var ledger = await store.GetForWritingAsync(id, cancellationToken: Token);
@@ -147,13 +147,13 @@ public sealed class SqlServerMixedSaveTests(SqlServerFixture sqlServer)
 
     private async Task SeedLabelAsync(string connection, string name)
     {
-        await using var database = Open(provider, connection);
+        await using var database = Open(_provider, connection);
         database.Add(new LedgerLabel { Name = name });
         await database.SaveChangesAsync(Token);
     }
 
     private bool IsStreamConflict(DbUpdateException failure) =>
-        EventStreamConflicts.IsStreamConflict(failure, new DatabaseUniqueViolations(provider));
+        EventStreamConflicts.IsStreamConflict(failure, new DatabaseUniqueViolations(_provider));
 
     private static void AssertViolates(DbUpdateException failure, int number)
     {

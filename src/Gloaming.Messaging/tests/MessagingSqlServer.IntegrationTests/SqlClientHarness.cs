@@ -10,7 +10,7 @@ namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 public sealed class SqlClientHarness<TStore>(string connection, SqlConnection reads)
     : SqlServerBilling.Harness<TStore>(connection)
 {
-    private readonly List<SqlConnection> opened = [reads];
+    private readonly List<SqlConnection> _opened = [reads];
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -29,14 +29,14 @@ public sealed class SqlClientHarness<TStore>(string connection, SqlConnection re
     public async Task<SqlConnection> OpenAsync()
     {
         var session = new SqlConnection(Connection);
-        opened.Add(session);
+        _opened.Add(session);
         await session.OpenAsync(Token);
         return session;
     }
 
     public override async ValueTask DisposeAsync()
     {
-        foreach (var each in opened)
+        foreach (var each in _opened)
             await each.DisposeAsync();
     }
 

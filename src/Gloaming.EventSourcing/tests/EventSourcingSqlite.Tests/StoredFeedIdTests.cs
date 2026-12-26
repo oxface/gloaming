@@ -12,26 +12,26 @@ public sealed class StoredFeedIdTests(SqliteFixture sqlite)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly FeedLimits Limits = new(32, 1024 * 1024);
 
-    private readonly SqliteFeedHarness harness = new(sqlite);
+    private readonly SqliteFeedHarness _harness = new(sqlite);
 
     [Fact]
     public async Task StoredFeedId_ThatCannotBeRead_IsRejectedAsCorruptNamingItsColumn()
     {
-        string connection = await harness.CreateAsync();
-        await harness.LedgerAsync(connection, 1, 10);
-        await using var services = harness.Services(connection);
-        var runner = harness.Runner(services);
+        string connection = await _harness.CreateAsync();
+        await _harness.LedgerAsync(connection, 1, 10);
+        await using var services = _harness.Services(connection);
+        var runner = _harness.Runner(services);
         var generation = Ledger();
         await runner.ProjectNextAsync(generation, LedgerProjection, Limits, Token);
-        await harness.SqlAsync(
+        await _harness.SqlAsync(
             connection,
-            $"UPDATE {harness.FeedTable("feed_head")} SET feed_id = '{{' || feed_id || '}}'"
+            $"UPDATE {_harness.FeedTable("feed_head")} SET feed_id = '{{' || feed_id || '}}'"
         );
 
         foreach (
             var call in new Func<Task>[]
             {
-                () => harness.ReadAsync(connection, harness.Start, Limits),
+                () => _harness.ReadAsync(connection, _harness.Start, Limits),
                 () => runner.ProjectNextAsync(generation, LedgerProjection, Limits, Token),
                 () => runner.ActivateAsync(generation.Name, generation.Generation, null, Token),
             }
@@ -42,7 +42,7 @@ public sealed class StoredFeedIdTests(SqliteFixture sqlite)
             Assert.Contains("feed_id", refused.Message, StringComparison.Ordinal);
             Assert.Contains("feed_head", refused.Message, StringComparison.Ordinal);
             Assert.DoesNotContain(
-                harness.Location.FeedId.ToString(),
+                _harness.Location.FeedId.ToString(),
                 refused.Message,
                 StringComparison.Ordinal
             );

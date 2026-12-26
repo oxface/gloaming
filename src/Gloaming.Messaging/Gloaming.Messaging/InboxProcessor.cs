@@ -27,9 +27,9 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
 {
     private const string Savepoint = "gloaming_inbox_work";
 
-    private readonly TimeSpan retryDelay;
-    private readonly IInboxFailurePolicy<TStore>? failurePolicy;
-    private readonly ILogger logger;
+    private readonly TimeSpan _retryDelay;
+    private readonly IInboxFailurePolicy<TStore>? _failurePolicy;
+    private readonly ILogger _logger;
 
     /// <summary>Called by a database package's processor; see the class remarks.</summary>
     /// <param name="retryDelay">Nonnegative delay before a failed delivery is eligible again when
@@ -50,9 +50,9 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(retryDelay, TimeSpan.Zero);
 
-        this.retryDelay = retryDelay;
-        this.failurePolicy = failurePolicy;
-        this.logger = logger ?? NullLogger.Instance;
+        _retryDelay = retryDelay;
+        _failurePolicy = failurePolicy;
+        _logger = logger ?? NullLogger.Instance;
     }
 
     /// <inheritdoc />
@@ -101,7 +101,7 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
                 );
                 attempt.Fail(materializationFailure);
                 // Validation messages can describe retained values; log the identity only.
-                AttemptFailed(logger, "process", locked.MessageId, null);
+                AttemptFailed(_logger, "process", locked.MessageId, null);
 
                 return InboxProcessingResult.FailureRecorded;
             }
@@ -153,7 +153,7 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
                 // The recorded failure is an outcome the caller's commit makes durable: a
                 // result, not an exception.
                 attempt.Fail(processingFailure);
-                AttemptFailed(logger, "process", delivery.MessageId, processingFailure);
+                AttemptFailed(_logger, "process", delivery.MessageId, processingFailure);
 
                 return InboxProcessingResult.FailureRecorded;
             }
@@ -284,9 +284,9 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
         if (delivery is null)
             return new FailureDecision.DeadLetter(MessagingFailureCodes.MaterializationFailed);
 
-        return failurePolicy is null
-            ? new FailureDecision.RetryAfter(retryDelay, MessagingFailureCodes.ProcessingFailed)
-            : failurePolicy.Decide(
+        return _failurePolicy is null
+            ? new FailureDecision.RetryAfter(_retryDelay, MessagingFailureCodes.ProcessingFailed)
+            : _failurePolicy.Decide(
                 new InboxFailure(
                     subscriptionKey,
                     delivery,

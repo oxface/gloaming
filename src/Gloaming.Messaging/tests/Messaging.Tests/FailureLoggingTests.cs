@@ -226,7 +226,7 @@ public sealed class FailureLoggingTests
     // One retained message and what happens to it. Recording a failure is always refused.
     private sealed class Storage : IMessagePublisher, IInboxHandler<Store>
     {
-        private readonly TaskCompletionSource handling = new(
+        private readonly TaskCompletionSource _handling = new(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
 
@@ -246,14 +246,14 @@ public sealed class FailureLoggingTests
         // The handler waits for the worker to stop.
         public bool HandlerWaits { get; init; }
 
-        public Task Handling => handling.Task;
+        public Task Handling => _handling.Task;
 
         public Task PublishAsync(OutgoingMessage message, CancellationToken cancellationToken) =>
             ConsumerFailure is null ? Task.CompletedTask : Task.FromException(ConsumerFailure);
 
         public Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken)
         {
-            handling.TrySetResult();
+            _handling.TrySetResult();
             if (HandlerWaits)
                 return Task.Delay(Timeout.Infinite, cancellationToken);
 

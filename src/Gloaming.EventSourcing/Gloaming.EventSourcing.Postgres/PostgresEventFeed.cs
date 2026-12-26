@@ -22,20 +22,20 @@ public sealed class PostgresEventFeed : EventFeed
     // Set just before the reducer and released with the checkpoint's advance.
     private const string ReducerSavepoint = "gloaming_feed_reducer";
 
-    private readonly string head;
-    private readonly string entries;
-    private readonly string checkpoints;
-    private readonly string active;
+    private readonly string _head;
+    private readonly string _entries;
+    private readonly string _checkpoints;
+    private readonly string _active;
 
     /// <summary>Binds the feed installed at a location, without opening a connection.</summary>
     /// <param name="location">The installed feed's schema and identity.</param>
     public PostgresEventFeed(EventFeedLocation location)
         : base(location)
     {
-        head = PostgresFeedSql.Table(location.Schema, "feed_head");
-        entries = PostgresFeedSql.Table(location.Schema, "feed_entries");
-        checkpoints = PostgresFeedSql.Table(location.Schema, "projection_checkpoints");
-        active = PostgresFeedSql.Table(location.Schema, "projection_active");
+        _head = PostgresFeedSql.Table(location.Schema, "feed_head");
+        _entries = PostgresFeedSql.Table(location.Schema, "feed_entries");
+        _checkpoints = PostgresFeedSql.Table(location.Schema, "projection_checkpoints");
+        _active = PostgresFeedSql.Table(location.Schema, "projection_active");
     }
 
     /// <inheritdoc />
@@ -67,9 +67,9 @@ public sealed class PostgresEventFeed : EventFeed
             $"""
             WITH head AS MATERIALIZED (SELECT position, protocol, feed_id,
                     COALESCE(last_transaction = pg_catalog.pg_current_xact_id_if_assigned(), false) captured
-                FROM {head} WHERE singleton),
+                FROM {_head} WHERE singleton),
             candidates AS MATERIALIZED (
-                SELECT e.* FROM {entries} e CROSS JOIN head h
+                SELECT e.* FROM {_entries} e CROSS JOIN head h
                 WHERE e.position >= @position AND e.position <= h.position
                     AND (e.position > @position OR (@source IS NOT NULL AND
                         (e.source, e.stream_sort, e.version, e.event_sort) > (@source COLLATE "C", @stream COLLATE "C", @version, @event COLLATE "C")))
@@ -157,7 +157,7 @@ public sealed class PostgresEventFeed : EventFeed
         await using var command = PostgresFeedSql.Command(
             transaction,
             $"""
-            INSERT INTO {checkpoints}(name, generation, definition, cursor)
+            INSERT INTO {_checkpoints}(name, generation, definition, cursor)
             VALUES(@name, @generation, @definition, @cursor) ON CONFLICT(name, generation) DO NOTHING
             """
         );
@@ -178,7 +178,7 @@ public sealed class PostgresEventFeed : EventFeed
     {
         await using var command = PostgresFeedSql.Command(
             transaction,
-            $"SELECT definition, cursor FROM {checkpoints} WHERE name = @name AND generation = @generation FOR UPDATE"
+            $"SELECT definition, cursor FROM {_checkpoints} WHERE name = @name AND generation = @generation FOR UPDATE"
         );
         PostgresFeedSql.Parameter(command, "name", name);
         PostgresFeedSql.Parameter(command, "generation", generation);
@@ -209,7 +209,7 @@ public sealed class PostgresEventFeed : EventFeed
             transaction,
             $"""
             RELEASE SAVEPOINT {ReducerSavepoint};
-            UPDATE {checkpoints} SET cursor = @next
+            UPDATE {_checkpoints} SET cursor = @next
             WHERE name = @name AND generation = @generation AND definition = @definition AND cursor = @after
             """
         );
@@ -244,7 +244,7 @@ public sealed class PostgresEventFeed : EventFeed
     {
         await using var command = PostgresFeedSql.Command(
             transaction,
-            $"SELECT protocol, feed_id, position FROM {head} WHERE singleton FOR UPDATE"
+            $"SELECT protocol, feed_id, position FROM {_head} WHERE singleton FOR UPDATE"
         );
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         return await reader.ReadAsync(cancellationToken)
@@ -261,7 +261,7 @@ public sealed class PostgresEventFeed : EventFeed
     {
         await using var command = PostgresFeedSql.Command(
             transaction,
-            $"SELECT generation FROM {active} WHERE name = @name FOR UPDATE"
+            $"SELECT generation FROM {_active} WHERE name = @name FOR UPDATE"
         );
         PostgresFeedSql.Parameter(command, "name", name);
         return await command.ExecuteScalarAsync(cancellationToken) as string;
@@ -278,7 +278,7 @@ public sealed class PostgresEventFeed : EventFeed
         await using var command = PostgresFeedSql.Command(
             transaction,
             $"""
-            SELECT EXISTS(SELECT 1 FROM {entries} e
+            SELECT EXISTS(SELECT 1 FROM {_entries} e
                 WHERE e.position >= @position AND (e.position > @position OR (@source IS NOT NULL AND
                     (e.source, e.stream_sort, e.version, e.event_sort) > (@source COLLATE "C", @stream COLLATE "C", @version, @event COLLATE "C"))))
             """
@@ -302,7 +302,7 @@ public sealed class PostgresEventFeed : EventFeed
         await using var command = PostgresFeedSql.Command(
             transaction,
             $"""
-            INSERT INTO {active}(name, generation) VALUES(@name, @generation)
+            INSERT INTO {_active}(name, generation) VALUES(@name, @generation)
             ON CONFLICT(name) DO UPDATE SET generation = EXCLUDED.generation
             """
         );

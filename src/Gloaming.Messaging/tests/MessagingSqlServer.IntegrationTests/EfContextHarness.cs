@@ -15,7 +15,7 @@ namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 internal sealed class EfContextHarness(string connection, SqlConnection reads)
     : SqlServerBilling.Harness<EfContextStorageTests.BillingContext>(connection)
 {
-    private readonly List<EfContextStorageTests.BillingContext> contexts = [];
+    private readonly List<EfContextStorageTests.BillingContext> _contexts = [];
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -44,7 +44,7 @@ internal sealed class EfContextHarness(string connection, SqlConnection reads)
 
     public override async ValueTask DisposeAsync()
     {
-        foreach (var context in contexts)
+        foreach (var context in _contexts)
             await context.DisposeAsync();
         await reads.DisposeAsync();
     }
@@ -56,7 +56,7 @@ internal sealed class EfContextHarness(string connection, SqlConnection reads)
                 .UseSqlServer(Connection)
                 .Options
         );
-        contexts.Add(context);
+        _contexts.Add(context);
         return context;
     }
 

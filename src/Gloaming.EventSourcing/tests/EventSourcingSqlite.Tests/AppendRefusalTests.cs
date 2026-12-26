@@ -171,14 +171,14 @@ public sealed class AppendRefusalTests(SqliteFixture sqlite)
     private sealed class CancellingStateMapping(CancellationTokenSource cancellation)
         : AggregateStateMapping<Ledger, BalanceRow>
     {
-        private readonly LedgerStateMapping mapping = new();
+        private readonly LedgerStateMapping _mapping = new();
 
-        public override Ledger ToAggregate(BalanceRow state) => mapping.ToAggregate(state);
+        public override Ledger ToAggregate(BalanceRow state) => _mapping.ToAggregate(state);
 
         public override BalanceRow ToRow(Ledger aggregate)
         {
             cancellation.Cancel();
-            return mapping.ToRow(aggregate);
+            return _mapping.ToRow(aggregate);
         }
     }
 

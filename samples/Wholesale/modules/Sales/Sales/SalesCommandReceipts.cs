@@ -56,10 +56,10 @@ internal static class SalesCommandReceipts
     internal sealed class SalesCommandReceipt<TResult>
         where TResult : class
     {
-        private readonly CommandReceiptStore receipts;
-        private readonly DbTransaction transaction;
-        private readonly CommandReceiptKey key;
-        private readonly string input;
+        private readonly CommandReceiptStore _receipts;
+        private readonly DbTransaction _transaction;
+        private readonly CommandReceiptKey _key;
+        private readonly string _input;
 
         internal SalesCommandReceipt(
             CommandReceiptStore receipts,
@@ -69,10 +69,10 @@ internal static class SalesCommandReceipts
             CommandReceiptContent? retained
         )
         {
-            this.receipts = receipts;
-            this.transaction = transaction;
-            this.key = key;
-            this.input = input;
+            _receipts = receipts;
+            _transaction = transaction;
+            _key = key;
+            _input = input;
             if (retained is null)
                 return;
 
@@ -90,10 +90,10 @@ internal static class SalesCommandReceipts
         internal TResult? Result { get; }
 
         internal Task RetainAsync(TResult result, CancellationToken cancellationToken) =>
-            receipts.RetainAsync(
-                transaction,
-                key,
-                input,
+            _receipts.RetainAsync(
+                _transaction,
+                _key,
+                _input,
                 new(1, JsonSerializer.Serialize(result, Json)),
                 cancellationToken
             );

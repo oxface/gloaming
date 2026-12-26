@@ -17,7 +17,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly FeedLimits Limits = new(32, 1024 * 1024);
-    private readonly PostgresFeedHarness harness = new(postgres);
+    private readonly PostgresFeedHarness _harness = new(postgres);
 
     [Theory]
     [InlineData(false)]
@@ -26,15 +26,15 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
         bool rollback
     )
     {
-        string connection = await harness.CreateAsync();
-        await using var first = (NpgsqlConnection)await harness.OpenAsync(connection);
-        await using var second = (NpgsqlConnection)await harness.OpenAsync(connection);
+        string connection = await _harness.CreateAsync();
+        await using var first = (NpgsqlConnection)await _harness.OpenAsync(connection);
+        await using var second = (NpgsqlConnection)await _harness.OpenAsync(connection);
         await using var firstTransaction = await first.BeginTransactionAsync(Token);
         await using var secondTransaction = await second.BeginTransactionAsync(Token);
-        await harness.LedgerAsync(firstTransaction, 1, 10);
-        var pending = harness.LedgerAsync(secondTransaction, 2, 5);
+        await _harness.LedgerAsync(firstTransaction, 1, 10);
+        var pending = _harness.LedgerAsync(secondTransaction, 2, 5);
         await WaitBlockedAsync(connection, second.ProcessID, Token);
-        var before = await harness.ReadAsync(connection, harness.Start, Limits);
+        var before = await _harness.ReadAsync(connection, _harness.Start, Limits);
         Assert.Empty(before.Events);
         Assert.Equal(1, before.ObservedHead);
         if (rollback)
@@ -46,7 +46,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
         // PostgreSQL feed captures what commits and leaves stream order to the source.
         await pending;
         await secondTransaction.CommitAsync(Token);
-        var after = await harness.ReadAsync(connection, before.Next, Limits);
+        var after = await _harness.ReadAsync(connection, before.Next, Limits);
         Assert.Equal(rollback ? [2L] : [1L, 2L], after.Events.Select(x => x.Version));
         Assert.Equal(rollback ? [2L] : [2L, 3L], after.Events.Select(x => x.Position));
     }
@@ -54,9 +54,9 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
     [Fact]
     public async Task OlderTransaction_AppendingAfterANewerStreamCommit_GetsTheLaterPosition()
     {
-        string connection = await harness.CreateAsync();
-        await harness.SqlAsync(connection, "CREATE TABLE app.unrelated(id integer PRIMARY KEY)");
-        await using var older = await harness.OpenAsync(connection);
+        string connection = await _harness.CreateAsync();
+        await _harness.SqlAsync(connection, "CREATE TABLE app.unrelated(id integer PRIMARY KEY)");
+        await using var older = await _harness.OpenAsync(connection);
         await using var transaction = await older.BeginTransactionAsync(Token);
         await using (var unrelated = older.CreateCommand())
         {
@@ -65,7 +65,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
             await unrelated.ExecuteNonQueryAsync(Token);
         }
 
-        await harness.LedgerAsync(connection, 1, 10);
+        await _harness.LedgerAsync(connection, 1, 10);
         await using (var observe = older.CreateCommand())
         {
             observe.Transaction = transaction;
@@ -73,9 +73,9 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
             Assert.Equal(1L, await observe.ExecuteScalarAsync(Token));
         }
 
-        await harness.LedgerAsync(transaction, 2, 5);
+        await _harness.LedgerAsync(transaction, 2, 5);
         await transaction.CommitAsync(Token);
-        var page = await harness.ReadAsync(connection, harness.Start, Limits);
+        var page = await _harness.ReadAsync(connection, _harness.Start, Limits);
         Assert.Equal([1L, 2L], page.Events.Select(x => x.Version));
         Assert.Equal([2L, 3L], page.Events.Select(x => x.Position));
     }
@@ -86,11 +86,11 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
     [Fact]
     public async Task CursorAtTheHead_WithAnAliasedTransactionId_MissesOnlyRowsBeforeTheRestoreStatement()
     {
-        string connection = await harness.CreateAsync();
-        await harness.LedgerAsync(connection, 1, 10);
-        var fence = (await harness.ReadAsync(connection, harness.Start, Limits)).Next;
+        string connection = await _harness.CreateAsync();
+        await _harness.LedgerAsync(connection, 1, 10);
+        var fence = (await _harness.ReadAsync(connection, _harness.Start, Limits)).Next;
 
-        await using (var session = await harness.OpenAsync(connection))
+        await using (var session = await _harness.OpenAsync(connection))
         await using (var transaction = await session.BeginTransactionAsync(Token))
         {
             await using (var alias = session.CreateCommand())
@@ -101,26 +101,26 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
                 await alias.ExecuteNonQueryAsync(Token);
             }
 
-            await harness.LedgerAsync(transaction, 2, 5);
+            await _harness.LedgerAsync(transaction, 2, 5);
             await transaction.CommitAsync(Token);
         }
 
-        Assert.Empty((await harness.ReadAsync(connection, fence, Limits)).Events);
+        Assert.Empty((await _harness.ReadAsync(connection, fence, Limits)).Events);
         Assert.Equal(
             [2L, 2L],
-            (await harness.ReadAsync(connection, harness.Start, Limits)).Events.Select(x =>
+            (await _harness.ReadAsync(connection, _harness.Start, Limits)).Events.Select(x =>
                 x.Position
             )
         );
 
-        await harness.SqlAsync(
+        await _harness.SqlAsync(
             connection,
             """
             UPDATE "feed".feed_head SET last_transaction = pg_catalog.pg_current_xact_id() WHERE singleton;
             """
         );
-        await harness.LedgerAsync(connection, 3, 1);
-        var resumed = Assert.Single((await harness.ReadAsync(connection, fence, Limits)).Events);
+        await _harness.LedgerAsync(connection, 3, 1);
+        var resumed = Assert.Single((await _harness.ReadAsync(connection, fence, Limits)).Events);
         Assert.Equal((3L, 3L), (resumed.Position, resumed.Version));
     }
 
@@ -128,22 +128,22 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
     [Fact]
     public async Task OnePosition_FilledOutOfVersionOrder_IsPagedInVersionOrder()
     {
-        string connection = await harness.CreateAsync();
-        await using (var session = await harness.OpenAsync(connection))
+        string connection = await _harness.CreateAsync();
+        await using (var session = await _harness.OpenAsync(connection))
         await using (var transaction = await session.BeginTransactionAsync(Token))
         {
             for (int i = 5; i >= 1; i--)
-                await harness.LedgerAsync(transaction, i, i);
+                await _harness.LedgerAsync(transaction, i, i);
 
             await transaction.CommitAsync(Token);
         }
 
         var observed = new List<long>();
-        var cursor = harness.Start;
+        var cursor = _harness.Start;
         FeedPage page;
         do
         {
-            page = await harness.ReadAsync(
+            page = await _harness.ReadAsync(
                 connection,
                 FeedCursor.Parse(cursor.Value),
                 new(2, 1024 * 1024)
@@ -165,16 +165,16 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
     {
         const string a = "00000000-0000-0000-0000-0000000000a1";
         const string b = "00000000-0000-0000-0000-0000000000b1";
-        string connection = await harness.CreateAsync(install: false);
-        await harness.SqlAsync(
+        string connection = await _harness.CreateAsync(install: false);
+        await _harness.SqlAsync(
             connection,
             $"""
             {TraceLedger(b, 1)}; {TraceLedger(a, 2)}; {TraceLedger(a, 1)};
             {TraceReview("tenant", "r1", 1)}; {TraceReview("Tenant", "r1", 1)};
             """
         );
-        await harness.InstallAsync(connection);
-        await harness.SqlAsync(
+        await _harness.InstallAsync(connection);
+        await _harness.SqlAsync(
             connection,
             $"""
             BEGIN;
@@ -183,8 +183,8 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
             COMMIT;
             """
         );
-        await harness.SqlAsync(connection, TraceLedger(a, 4));
-        await harness.SqlAsync(
+        await _harness.SqlAsync(connection, TraceLedger(a, 4));
+        await _harness.SqlAsync(
             connection,
             $"BEGIN; {TraceReview("tenant", "r1", 3)}; {TraceLedger(b, 3)}; COMMIT;"
         );
@@ -206,7 +206,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
         Assert.Equal(
             expected,
             (
-                await harness.ReadAsync(connection, harness.Start, new(4096, 1024 * 1024))
+                await _harness.ReadAsync(connection, _harness.Start, new(4096, 1024 * 1024))
             ).Events.Select(Trace)
         );
 
@@ -218,11 +218,11 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
                 "-c enable_indexscan=off -c enable_indexonlyscan=off -c enable_bitmapscan=off",
         }.ConnectionString;
         var paged = new List<string>();
-        var cursor = harness.Start;
+        var cursor = _harness.Start;
         FeedPage page;
         do
         {
-            page = await harness.ReadAsync(sequential, cursor, new(1, 1024 * 1024));
+            page = await _harness.ReadAsync(sequential, cursor, new(1, 1024 * 1024));
             paged.AddRange(page.Events.Select(Trace));
             cursor = page.Next;
         } while (page.HasMore);
@@ -252,16 +252,16 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
         // Only the test's own constants and generated database name are interpolated.
         var builder = new NpgsqlConnectionStringBuilder(await postgres.CreateDatabaseAsync(Token));
         string database = $"{builder.Database}_latin1";
-        await harness.SqlAsync(
+        await _harness.SqlAsync(
             builder.ConnectionString,
             $"CREATE DATABASE \"{database}\" ENCODING 'LATIN1' LOCALE 'C' TEMPLATE template0"
         );
         builder.Database = database;
         string connection = builder.ConnectionString;
-        await harness.SqlAsync(connection, PostgresSchema);
-        await harness.InstallAsync(connection);
+        await _harness.SqlAsync(connection, PostgresSchema);
+        await _harness.InstallAsync(connection);
         // 'é' is one LATIN1 byte and two UTF-8 bytes.
-        await harness.ReviewAsync(
+        await _harness.ReviewAsync(
             connection,
             "tenant",
             "text",
@@ -269,7 +269,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
             $$"""{"note":"{{new string('é', 100)}}"}"""
         );
 
-        await using var session = await harness.OpenAsync(connection);
+        await using var session = await _harness.OpenAsync(connection);
         await using var query = session.CreateCommand();
         query.CommandText =
             "SELECT current_setting('server_encoding'), envelope::text, octet_length(envelope::text), envelope_bytes FROM feed.feed_entries";
@@ -284,10 +284,10 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
     [Fact]
     public async Task ConcurrentTurn_OfTheSameGeneration_IsBusyWhileOtherGenerationsAndWritersProceed()
     {
-        string connection = await harness.CreateAsync();
-        await harness.LedgerAsync(connection, 1, 10);
-        await using var services = harness.Services(connection);
-        var runner = harness.Runner(services);
+        string connection = await _harness.CreateAsync();
+        await _harness.LedgerAsync(connection, 1, 10);
+        await using var services = _harness.Services(connection);
+        var runner = _harness.Runner(services);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var holding = new Inline(
@@ -310,7 +310,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
                     await runner.ProjectNextAsync(Ledger("v2"), LedgerProjection, Limits, Token)
                 ).Status
             );
-            await harness.LedgerAsync(connection, 2, 5);
+            await _harness.LedgerAsync(connection, 2, 5);
         }
         finally
         {
@@ -323,10 +323,10 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
     [Fact]
     public async Task RetainedSource_OnTruncate_IsRejected()
     {
-        string connection = await harness.CreateAsync();
-        await harness.LedgerAsync(connection, 1, 10);
+        string connection = await _harness.CreateAsync();
+        await _harness.LedgerAsync(connection, 1, 10);
         await Assert.ThrowsAsync<PostgresException>(() =>
-            harness.SqlAsync(connection, "TRUNCATE app.ledger")
+            _harness.SqlAsync(connection, "TRUNCATE app.ledger")
         );
     }
 
@@ -335,14 +335,14 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
     [Fact]
     public async Task FeedCommand_BlockedPastTheEfCommandTimeout_IsNotCancelledByIt()
     {
-        string connection = await harness.CreateAsync();
-        await harness.LedgerAsync(connection, 1, 10);
+        string connection = await _harness.CreateAsync();
+        await _harness.LedgerAsync(connection, 1, 10);
         await using var services = new ServiceCollection()
             .AddDbContext<Views>(options =>
                 options.UseNpgsql(connection, npgsql => npgsql.CommandTimeout(1))
             )
             .BuildServiceProvider();
-        await using var holder = await harness.OpenAsync(connection);
+        await using var holder = await _harness.OpenAsync(connection);
         await using var transaction = await holder.BeginTransactionAsync(Token);
         await using (var exclusive = holder.CreateCommand())
         {
@@ -351,7 +351,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
             await exclusive.ExecuteNonQueryAsync(Token);
         }
 
-        var turn = harness
+        var turn = _harness
             .Runner(services)
             .ProjectNextAsync(Ledger(), LedgerProjection, Limits, Token);
         await WaitLockedAsync(connection, Token);
@@ -366,8 +366,8 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
     [Fact]
     public async Task FeedCommand_InATurnActivationOrRead_HasTheConnectionStringsCommandTimeout()
     {
-        string connection = await harness.CreateAsync();
-        await harness.LedgerAsync(connection, 1, 10);
+        string connection = await _harness.CreateAsync();
+        await _harness.LedgerAsync(connection, 1, 10);
         var timeouts = new ConcurrentQueue<int>();
         var builder = new NpgsqlDataSourceBuilder(
             new NpgsqlConnectionStringBuilder(connection) { CommandTimeout = 77 }.ConnectionString
@@ -393,7 +393,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
             )
         )
         {
-            var turn = await harness.Feed.ProjectNextAsync(
+            var turn = await _harness.Feed.ProjectNextAsync(
                 transaction,
                 Ledger(),
                 new NoOutput(),
@@ -401,7 +401,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
                 Token
             );
             Assert.Equal(ProjectionTurnStatus.Applied, turn.Status);
-            var activation = await harness.Feed.ActivateAsync(
+            var activation = await _harness.Feed.ActivateAsync(
                 transaction,
                 "ledger",
                 "v1",
@@ -412,7 +412,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
             await transaction.CommitAsync(Token);
         }
 
-        await harness.Feed.ReadAsync(session, null, harness.Start, Limits, Token);
+        await _harness.Feed.ReadAsync(session, null, _harness.Start, Limits, Token);
 
         Assert.Equal([77], timeouts.Distinct());
     }
@@ -421,22 +421,22 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
     [Fact]
     public async Task Turn_InARepeatableReadTransaction_IsRejected()
     {
-        string connection = await harness.CreateAsync();
-        await using var session = await harness.OpenAsync(connection);
+        string connection = await _harness.CreateAsync();
+        await using var session = await _harness.OpenAsync(connection);
         await using var transaction = await session.BeginTransactionAsync(
             System.Data.IsolationLevel.RepeatableRead,
             Token
         );
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            harness.Feed.ProjectNextAsync(transaction, Ledger(), new NoOutput(), Limits, Token)
+            _harness.Feed.ProjectNextAsync(transaction, Ledger(), new NoOutput(), Limits, Token)
         );
     }
 
     [Fact]
     public async Task Activation_InARepeatableReadTransaction_IsRejected()
     {
-        string connection = await harness.CreateAsync();
-        await using var session = await harness.OpenAsync(connection);
+        string connection = await _harness.CreateAsync();
+        await using var session = await _harness.OpenAsync(connection);
         // The candidate has a checkpoint, so only the isolation level stands in the way.
         await using (
             var turn = await session.BeginTransactionAsync(
@@ -445,7 +445,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
             )
         )
         {
-            var first = await harness.Feed.ProjectNextAsync(
+            var first = await _harness.Feed.ProjectNextAsync(
                 turn,
                 Ledger(),
                 new NoOutput(),
@@ -461,7 +461,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
             Token
         );
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            harness.Feed.ActivateAsync(transaction, "ledger", "v1", null, Token)
+            _harness.Feed.ActivateAsync(transaction, "ledger", "v1", null, Token)
         );
     }
 
@@ -471,9 +471,9 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
     [Fact]
     public async Task ReadAndTurn_OnATransactionThatWrote_AreRejectedOnlyIfItCapturedRows()
     {
-        string connection = await harness.CreateAsync();
-        await harness.LedgerAsync(connection, 1, 10);
-        await using var session = await harness.OpenAsync(connection);
+        string connection = await _harness.CreateAsync();
+        await _harness.LedgerAsync(connection, 1, 10);
+        await using var session = await _harness.OpenAsync(connection);
         await using (
             var transaction = await session.BeginTransactionAsync(
                 System.Data.IsolationLevel.ReadCommitted,
@@ -481,12 +481,12 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
             )
         )
         {
-            await harness.LedgerAsync(transaction, 2, 5);
+            await _harness.LedgerAsync(transaction, 2, 5);
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                harness.Feed.ReadAsync(session, transaction, harness.Start, Limits, Token)
+                _harness.Feed.ReadAsync(session, transaction, _harness.Start, Limits, Token)
             );
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                harness.Feed.ProjectNextAsync(transaction, Ledger(), new NoOutput(), Limits, Token)
+                _harness.Feed.ProjectNextAsync(transaction, Ledger(), new NoOutput(), Limits, Token)
             );
             await transaction.RollbackAsync(Token);
         }
@@ -508,15 +508,15 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
                 Assert.Equal(true, await output.ExecuteScalarAsync(Token));
             }
 
-            var page = await harness.Feed.ReadAsync(
+            var page = await _harness.Feed.ReadAsync(
                 session,
                 transaction,
-                harness.Start,
+                _harness.Start,
                 Limits,
                 Token
             );
             Assert.Equal([1L], page.Events.Select(x => x.Version));
-            var turn = await harness.Feed.ProjectNextAsync(
+            var turn = await _harness.Feed.ProjectNextAsync(
                 transaction,
                 Ledger(),
                 new NoOutput(),

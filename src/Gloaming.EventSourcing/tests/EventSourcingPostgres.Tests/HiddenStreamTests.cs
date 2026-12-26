@@ -13,7 +13,7 @@ public sealed class HiddenStreamTests(PostgreSqlFixture postgres)
 {
     private const int AttemptLimit = 5;
 
-    private readonly PostgreSqlDatabase provider = new(postgres);
+    private readonly PostgreSqlDatabase _provider = new(postgres);
 
     // The limit, not the wish: the counter ends this loop, nothing the store or the classifier says.
     [Fact]
@@ -68,7 +68,7 @@ public sealed class HiddenStreamTests(PostgreSqlFixture postgres)
 
     private async Task<(string Connection, Guid Id)> ArchivedAsync()
     {
-        string connection = await provider.CreateDatabaseAsync(Token);
+        string connection = await _provider.CreateDatabaseAsync(Token);
         Guid id = Guid.NewGuid();
         await using var database = Open(connection, hidesArchived: false);
         await database.Database.EnsureCreatedAsync(Token);
@@ -81,7 +81,7 @@ public sealed class HiddenStreamTests(PostgreSqlFixture postgres)
 
     private AccountDatabase Open(string connection, bool hidesArchived) =>
         new(
-            provider.Use(new DbContextOptionsBuilder<AccountDatabase>(), connection).Options,
+            _provider.Use(new DbContextOptionsBuilder<AccountDatabase>(), connection).Options,
             hidesArchived
         );
 
@@ -138,7 +138,7 @@ public sealed class HiddenStreamTests(PostgreSqlFixture postgres)
             TimeProvider.System
         )
     {
-        private readonly AccountHistory history = new(database);
+        private readonly AccountHistory _history = new(database);
 
         protected override AccountStream CreateStream(Guid id) => new();
 
@@ -147,7 +147,7 @@ public sealed class HiddenStreamTests(PostgreSqlFixture postgres)
             CancellationToken cancellationToken
         )
         {
-            var events = await history.ReadAsync(stream, cancellationToken: cancellationToken);
+            var events = await _history.ReadAsync(stream, cancellationToken: cancellationToken);
             return new(
                 stream.Id,
                 stream.Version,

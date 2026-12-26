@@ -4,7 +4,7 @@ namespace Gloaming.Messaging.StorageBehaviour;
 // is set, or records the delivery.
 public sealed class InvoiceHandler<TStore>(StorageHarness<TStore> harness) : IInboxHandler<TStore>
 {
-    private readonly IInboxHandler<TStore> writer = harness.InvoiceHandler();
+    private readonly IInboxHandler<TStore> _writer = harness.InvoiceHandler();
 
     public List<IncomingMessage> Handled { get; } = [];
     public bool Failing { get; set; }
@@ -12,7 +12,7 @@ public sealed class InvoiceHandler<TStore>(StorageHarness<TStore> harness) : IIn
 
     public async Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken)
     {
-        await writer.HandleAsync(delivery, cancellationToken);
+        await _writer.HandleAsync(delivery, cancellationToken);
         if (AfterWrite is { } callback)
             await callback(delivery, cancellationToken);
         if (Failing)

@@ -19,15 +19,15 @@ public sealed class SqliteInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
         last_failure_code, last_failed_at, redrive_count, last_redriven_at
         """;
 
-    private readonly StorageTable identity;
-    private readonly string table;
+    private readonly StorageTable _identity;
+    private readonly string _table;
 
     /// <summary>Binds the operations to one inbox table without opening a connection.</summary>
     /// <param name="table">The inbox table.</param>
     public SqliteInboxDeadLetters(StorageTable table)
     {
-        this.table = SqliteSql.Quote(table);
-        identity = table;
+        _table = SqliteSql.Quote(table);
+        _identity = table;
     }
 
     /// <inheritdoc />
@@ -45,7 +45,7 @@ public sealed class SqliteInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
 
         var request = DeadLetterPageRequest.Admit(
             "inbox",
-            identity,
+            _identity,
             [subscriptionKey, producerKey],
             query
         );
@@ -100,7 +100,7 @@ public sealed class SqliteInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
         await using var command = SqliteSql.Command(
             transaction,
             $"""
-            UPDATE {table}
+            UPDATE {_table}
             SET dead_lettered_at = NULL, available_at = {SqliteSql.Now}, failures_since_redrive = 0,
                 revision = revision + 1, redrive_count = redrive_count + 1, last_redriven_at = {SqliteSql.Now}
             WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id
@@ -125,7 +125,7 @@ public sealed class SqliteInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
         var command = SqliteSql.Command(
             transaction,
             $"""
-            SELECT {Columns} FROM {table}
+            SELECT {Columns} FROM {_table}
             WHERE subscription_key = @subscription AND producer_key = @producer
                 AND processed_at IS NULL AND dead_lettered_at IS NOT NULL
             """
@@ -139,8 +139,8 @@ public sealed class SqliteInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
         new(
             reader.GetString(0),
             reader.GetString(1),
-            SqliteSql.Id(reader, 2, table),
-            SqliteSql.Id(reader, 3, table),
+            SqliteSql.Id(reader, 2, _table),
+            SqliteSql.Id(reader, 3, _table),
             reader.GetString(4),
             reader.GetInt32(5),
             reader.GetInt64(6),

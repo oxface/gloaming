@@ -14,8 +14,8 @@ namespace Gloaming.Messaging.Postgres;
 /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
 public sealed class PostgresInbox<TStore> : IInbox<TStore>
 {
-    private readonly InboxRows storage;
-    private readonly int maxPayloadBytes;
+    private readonly InboxRows _storage;
+    private readonly int _maxPayloadBytes;
 
     /// <summary>Binds intake to one inbox table without opening a connection.</summary>
     /// <param name="table">The inbox table, created from
@@ -29,8 +29,8 @@ public sealed class PostgresInbox<TStore> : IInbox<TStore>
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPayloadBytes);
 
-        storage = new(table);
-        this.maxPayloadBytes = maxPayloadBytes;
+        _storage = new(table);
+        _maxPayloadBytes = maxPayloadBytes;
     }
 
     /// <inheritdoc />
@@ -47,7 +47,7 @@ public sealed class PostgresInbox<TStore> : IInbox<TStore>
         ArgumentNullException.ThrowIfNull(transaction);
         MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
         ArgumentNullException.ThrowIfNull(message);
-        JsonAdmission.AdmitSize(message.Payload, "message payload", maxPayloadBytes);
+        JsonAdmission.AdmitSize(message.Payload, "message payload", _maxPayloadBytes);
         PostgresSql.RequireTransaction(transaction, "Inbox intake", readCommitted: true);
 
         // A missing comparison row can be concurrent retention or an RLS-hidden key. Recheck
@@ -57,7 +57,7 @@ public sealed class PostgresInbox<TStore> : IInbox<TStore>
             await using var insert = PostgresSql.Command(
                 transaction,
                 $"""
-                INSERT INTO {storage.Table}
+                INSERT INTO {_storage.Table}
                   (subscription_key, producer_key, message_id, message_name, schema_version, payload,
                    tenant_key, correlation_id, causation_id, trace_parent, trace_state)
                 VALUES (@subscription, @producer, @id, @name, @schema, CAST(@payload AS jsonb),
@@ -79,7 +79,7 @@ public sealed class PostgresInbox<TStore> : IInbox<TStore>
                 transaction,
                 $"""
                 SELECT {InboxRows.RetainedColumns}
-                FROM {storage.Table}
+                FROM {_storage.Table}
                 WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id
                 """
             );

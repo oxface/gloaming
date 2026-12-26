@@ -14,8 +14,8 @@ namespace Gloaming.CommandReceipts.Postgres;
 public sealed class PostgresCommandReceipts : CommandReceiptStore
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
-    private readonly string schema;
-    private readonly string table;
+    private readonly string _schema;
+    private readonly string _table;
 
     /// <summary>Binds the store to one table. Each name must be nonblank, contain no NUL and
     /// have at most 63 UTF-8 bytes, because PostgreSQL truncates a longer identifier and would
@@ -34,8 +34,8 @@ public sealed class PostgresCommandReceipts : CommandReceiptStore
     )
         : base(Quote(schema, table), maxTextBytes)
     {
-        this.schema = schema;
-        this.table = table;
+        _schema = schema;
+        _table = table;
     }
 
     /// <summary>The table's DDL, for the consumer to copy into a migration it owns. The schema
@@ -69,7 +69,7 @@ public sealed class PostgresCommandReceipts : CommandReceiptStore
         CancellationToken cancellationToken = default
     ) =>
         StorageVerifications.VerifyAsync(
-            [PostgresCommandReceiptsTable.Verification(schema, table)],
+            [PostgresCommandReceiptsTable.Verification(_schema, _table)],
             connection,
             cancellationToken
         );
@@ -108,8 +108,8 @@ public sealed class PostgresCommandReceipts : CommandReceiptStore
         foreach (
             string field in new[]
             {
-                schema,
-                table,
+                _schema,
+                _table,
                 key.ScopeKey,
                 key.Operation,
                 key.OperationId.ToString("D"),

@@ -9,15 +9,15 @@ namespace Gloaming.EventSourcing.Sqlite.Tests;
 // is opened.
 public sealed class OwnershipPrefixTests(SqliteFixture sqlite)
 {
-    private readonly SqliteDatabase provider = new(sqlite);
+    private readonly SqliteDatabase _provider = new(sqlite);
 
     [Fact]
     public void OwnershipPrefix_WithDifferentPropertyNames_IsMappedAsTheForeignKey()
     {
-        var options = provider
-            .Use(new DbContextOptionsBuilder<MatchingContext>(), provider.UnreachableConnection)
+        var options = _provider
+            .Use(new DbContextOptionsBuilder<MatchingContext>(), _provider.UnreachableConnection)
             .Options;
-        using var database = new MatchingContext(options, provider);
+        using var database = new MatchingContext(options, _provider);
         var relationship = Assert.Single(
             database.Model.FindEntityType(typeof(OwnedEvent))!.GetForeignKeys()
         );
@@ -37,10 +37,10 @@ public sealed class OwnershipPrefixTests(SqliteFixture sqlite)
     [InlineData("event-owner")]
     public void OwnershipPrefix_NotMatchingTheStreamKey_IsRejectedWhenTheModelIsBuilt(string fault)
     {
-        var options = provider
-            .Use(new DbContextOptionsBuilder<MalformedContext>(), provider.UnreachableConnection)
+        var options = _provider
+            .Use(new DbContextOptionsBuilder<MalformedContext>(), _provider.UnreachableConnection)
             .Options;
-        using var database = new MalformedContext(options, fault, provider);
+        using var database = new MalformedContext(options, fault, _provider);
         Assert.Throws<InvalidOperationException>(() => database.Model);
     }
 

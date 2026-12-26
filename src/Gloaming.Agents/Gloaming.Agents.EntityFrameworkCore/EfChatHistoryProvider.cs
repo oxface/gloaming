@@ -14,15 +14,15 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
 {
     private static readonly UTF8Encoding Utf8 = new(false, throwOnInvalidBytes: true);
 
-    private readonly TContext database;
+    private readonly TContext _database;
     private readonly IDbContextFactory<TContext> _contexts;
-    private readonly string partitionKey;
-    private readonly string conversationKey;
-    private readonly string agentKey;
-    private readonly IChatReducer? reducer;
-    private readonly int maxSnapshotBytes;
-    private readonly JsonSerializerOptions json;
-    private readonly ProviderSessionState<HistoryState> state;
+    private readonly string _partitionKey;
+    private readonly string _conversationKey;
+    private readonly string _agentKey;
+    private readonly IChatReducer? _reducer;
+    private readonly int _maxSnapshotBytes;
+    private readonly JsonSerializerOptions _json;
+    private readonly ProviderSessionState<HistoryState> _state;
 
     /// <summary>Creates a scoped provider. Consumer keys grant no authority; writers must serialize conversation turns.</summary>
     /// <param name="database">The caller-owned context the store reads through; a write uses its connection and current transaction.</param>
@@ -59,20 +59,20 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
         PartitionedRecords.RequireKey(agentKey, nameof(agentKey));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxSnapshotBytes);
 
-        this.database = database;
+        _database = database;
         _contexts = contexts;
-        this.partitionKey = partitionKey;
-        this.conversationKey = conversationKey;
-        this.agentKey = agentKey;
-        this.reducer = reducer;
-        this.maxSnapshotBytes = maxSnapshotBytes;
-        json = new(serializerOptions ?? AgentAbstractionsJsonUtilities.DefaultOptions);
-        json.MakeReadOnly(populateMissingResolver: true);
-        state = new(_ => new HistoryState(), "gloaming:history:" + agentKey);
+        _partitionKey = partitionKey;
+        _conversationKey = conversationKey;
+        _agentKey = agentKey;
+        _reducer = reducer;
+        _maxSnapshotBytes = maxSnapshotBytes;
+        _json = new(serializerOptions ?? AgentAbstractionsJsonUtilities.DefaultOptions);
+        _json.MakeReadOnly(populateMissingResolver: true);
+        _state = new(_ => new HistoryState(), "gloaming:history:" + agentKey);
     }
 
     /// <inheritdoc />
-    public override IReadOnlyList<string> StateKeys => [state.StateKey];
+    public override IReadOnlyList<string> StateKeys => [_state.StateKey];
 
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The context's transaction was ended underneath
@@ -115,14 +115,14 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
         var messages = await ReadAsync(current, cancellationToken);
         messages.AddRange(context.RequestMessages);
         messages.AddRange(context.ResponseMessages ?? []);
-        if (reducer is not null)
-            messages = [.. await reducer.ReduceAsync(messages, cancellationToken)];
+        if (_reducer is not null)
+            messages = [.. await _reducer.ReduceAsync(messages, cancellationToken)];
 
         // Measure the stored text before staging so a refusal leaves nothing tracked or saved.
-        var payload = JsonSerializer.Serialize(messages, json);
+        var payload = JsonSerializer.Serialize(messages, _json);
         var bytes = Encoding.UTF8.GetByteCount(payload);
-        if (bytes > maxSnapshotBytes)
-            throw new AgentHistorySnapshotTooLargeException(bytes, maxSnapshotBytes);
+        if (bytes > _maxSnapshotBytes)
+            throw new AgentHistorySnapshotTooLargeException(bytes, _maxSnapshotBytes);
 
         var id = Guid.NewGuid().ToString("N");
         // Saving on the caller's context would also save whatever else it tracks.
@@ -133,8 +133,8 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
                 "Give the store a context factory without pooling."
             );
 
-        own.Database.SetDbConnection(database.Database.GetDbConnection());
-        if (database.Database.CurrentTransaction is { } transaction)
+        own.Database.SetDbConnection(_database.Database.GetDbConnection());
+        if (_database.Database.CurrentTransaction is { } transaction)
             await own.Database.UseTransactionAsync(
                 transaction.GetDbTransaction(),
                 cancellationToken
@@ -143,9 +143,9 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
         own.Add(
             new AgentHistorySnapshot
             {
-                PartitionKey = partitionKey,
-                ConversationKey = conversationKey,
-                AgentKey = agentKey,
+                PartitionKey = _partitionKey,
+                ConversationKey = _conversationKey,
+                AgentKey = _agentKey,
                 SessionKey = current.SessionKey,
                 Id = id,
                 ParentId = current.Head,
@@ -158,15 +158,15 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
         );
 
         current.Head = id;
-        state.SaveState(context.Session, current);
+        _state.SaveState(context.Session, current);
     }
 
     // A call may run without a transaction, but not outside the one the caller believes it is in.
     private void RequireOpenTransactionOrNone(string operation)
     {
         if (
-            database.Database.CurrentTransaction is not null
-            && CallerTransaction.FindOpen(database) is null
+            _database.Database.CurrentTransaction is not null
+            && CallerTransaction.FindOpen(_database) is null
         )
             throw new InvalidOperationException(
                 $"{operation} require the caller's transaction to be open, or none."
@@ -176,7 +176,7 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     // Native session state is restored from caller-supplied serialized sessions.
     private HistoryState Restore(AgentSession? session)
     {
-        var current = state.GetOrInitializeState(session);
+        var current = _state.GetOrInitializeState(session);
         PartitionedRecords.RequireKey(current.SessionKey, nameof(session));
         return current;
     }
@@ -190,13 +190,13 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
             return [];
 
         var payload = await CallerCancellation.AwaitAndTranslateAsync(
-            database
+            _database
                 .Set<AgentHistorySnapshot>()
                 .AsNoTracking()
                 .Where(x =>
-                    x.PartitionKey == partitionKey
-                    && x.ConversationKey == conversationKey
-                    && x.AgentKey == agentKey
+                    x.PartitionKey == _partitionKey
+                    && x.ConversationKey == _conversationKey
+                    && x.AgentKey == _agentKey
                     && x.SessionKey == current.SessionKey
                     && x.Id == current.Head
                 )
@@ -224,7 +224,7 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
         try
         {
             if (
-                JsonSerializer.Deserialize<List<ChatMessage>>(stored, json) is { } messages
+                JsonSerializer.Deserialize<List<ChatMessage>>(stored, _json) is { } messages
                 && !messages.Contains(null!)
             )
                 return messages;

@@ -180,12 +180,12 @@ public abstract partial class ServerPersistenceBehaviour(TestDatabase provider)
 
     private sealed class AppendRendezvous : SaveChangesInterceptor
     {
-        private readonly TaskCompletionSource ready = new(
+        private readonly TaskCompletionSource _ready = new(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
-        private int arrivals;
+        private int _arrivals;
 
-        public bool BothReady => ready.Task.IsCompletedSuccessfully;
+        public bool BothReady => _ready.Task.IsCompletedSuccessfully;
 
         public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
             DbContextEventData eventData,
@@ -194,10 +194,10 @@ public abstract partial class ServerPersistenceBehaviour(TestDatabase provider)
         )
         {
             // Each store has chosen its sequence from the same committed state; neither has inserted yet.
-            if (Interlocked.Increment(ref arrivals) == 2)
-                ready.SetResult();
+            if (Interlocked.Increment(ref _arrivals) == 2)
+                _ready.SetResult();
 
-            await ready.Task.WaitAsync(cancellationToken);
+            await _ready.Task.WaitAsync(cancellationToken);
             return result;
         }
     }

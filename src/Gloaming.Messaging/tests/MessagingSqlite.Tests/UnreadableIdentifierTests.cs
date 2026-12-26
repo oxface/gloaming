@@ -128,8 +128,8 @@ public sealed class UnreadableIdentifierTests : IAsyncLifetime
         ),
     };
 
-    private readonly string connection = SqliteBilling.NewDatabase();
-    private readonly SqliteConnection session = new();
+    private readonly string _connection = SqliteBilling.NewDatabase();
+    private readonly SqliteConnection _session = new();
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -137,8 +137,8 @@ public sealed class UnreadableIdentifierTests : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        session.ConnectionString = connection;
-        await session.OpenAsync(Token);
+        _session.ConnectionString = _connection;
+        await _session.OpenAsync(Token);
         await ExecuteAsync(
             $"""
             {SqliteBilling.Ddl}
@@ -150,8 +150,8 @@ public sealed class UnreadableIdentifierTests : IAsyncLifetime
 
     public async ValueTask DisposeAsync()
     {
-        await session.DisposeAsync();
-        SqliteBilling.DeleteDatabase(connection);
+        await _session.DisposeAsync();
+        SqliteBilling.DeleteDatabase(_connection);
     }
 
     [Theory]
@@ -167,7 +167,7 @@ public sealed class UnreadableIdentifierTests : IAsyncLifetime
                 .Replace("OWN", Own, StringComparison.Ordinal)
         );
 
-        var refused = await Assert.ThrowsAsync<InvalidDataException>(() => operation(session));
+        var refused = await Assert.ThrowsAsync<InvalidDataException>(() => operation(_session));
 
         Assert.Contains(table, refused.Message, StringComparison.Ordinal);
         Assert.Contains(column, refused.Message, StringComparison.Ordinal);
@@ -193,7 +193,7 @@ public sealed class UnreadableIdentifierTests : IAsyncLifetime
 
     private async Task ExecuteAsync(string sql)
     {
-        await using var command = session.CreateCommand();
+        await using var command = _session.CreateCommand();
         command.CommandText = sql;
         await command.ExecuteNonQueryAsync(Token);
     }

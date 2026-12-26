@@ -19,15 +19,15 @@ public sealed class SqliteOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStore>
         redrive_count, last_redriven_at
         """;
 
-    private readonly StorageTable identity;
-    private readonly string table;
+    private readonly StorageTable _identity;
+    private readonly string _table;
 
     /// <summary>Binds the operations to one outbox table without opening a connection.</summary>
     /// <param name="table">The outbox table.</param>
     public SqliteOutboxDeadLetters(StorageTable table)
     {
-        this.table = SqliteSql.Quote(table);
-        identity = table;
+        _table = SqliteSql.Quote(table);
+        _identity = table;
     }
 
     /// <inheritdoc />
@@ -41,7 +41,7 @@ public sealed class SqliteOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStore>
         ArgumentNullException.ThrowIfNull(transaction);
         MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
 
-        var request = DeadLetterPageRequest.Admit("outbox", identity, [routeKey], query);
+        var request = DeadLetterPageRequest.Admit("outbox", _identity, [routeKey], query);
         SqliteSql.RequireTransaction(transaction, Operation);
 
         await using var command = DeadLetters(transaction, routeKey);
@@ -87,7 +87,7 @@ public sealed class SqliteOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStore>
         await using var command = SqliteSql.Command(
             transaction,
             $"""
-            UPDATE {table}
+            UPDATE {_table}
             SET dead_lettered_at = NULL, available_at = {SqliteSql.Now}, failures_since_redrive = 0,
                 revision = revision + 1, redrive_count = redrive_count + 1, last_redriven_at = {SqliteSql.Now}
             WHERE route_key = @route AND message_id = @id AND revision = @revision
@@ -107,7 +107,7 @@ public sealed class SqliteOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStore>
         var command = SqliteSql.Command(
             transaction,
             $"""
-            SELECT {Columns} FROM {table}
+            SELECT {Columns} FROM {_table}
             WHERE route_key = @route AND dispatched_at IS NULL AND dead_lettered_at IS NOT NULL
             """
         );
@@ -117,7 +117,7 @@ public sealed class SqliteOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStore>
 
     private OutboxDeadLetter Read(DbDataReader reader) =>
         new(
-            SqliteSql.Id(reader, 0, table),
+            SqliteSql.Id(reader, 0, _table),
             reader.GetString(1),
             reader.GetString(2),
             reader.GetInt32(3),

@@ -63,7 +63,7 @@ public abstract class AppendProof(TestDatabase provider)
         JsonElement? secondPayload = null
     ) : EventRecordMapping<AmountFact, EventStreamRecord, StoredEventRecord>
     {
-        private StoredEventRecord? reused;
+        private StoredEventRecord? _reused;
         public InvalidDataException Failure { get; } =
             new("The consumer encoder rejected the later fact.");
         public override string StreamType => "proof.counter";
@@ -80,7 +80,7 @@ public abstract class AppendProof(TestDatabase provider)
                     ?? JsonSerializer.SerializeToElement(new { amount = fact.Amount }),
             };
             if (fault == "reused-row")
-                return reused ??= row;
+                return _reused ??= row;
             if (fact.Amount == 2)
             {
                 if (secondPayload is { } second)

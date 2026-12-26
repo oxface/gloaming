@@ -24,13 +24,13 @@ namespace Gloaming.Messaging;
 /// </remarks>
 internal sealed class MessagingAttempt : IDisposable
 {
-    private readonly Activity? activity;
-    private readonly long started = Stopwatch.GetTimestamp();
-    private readonly Operation operation;
-    private string result = "failed";
-    private bool disposed;
+    private readonly Activity? _activity;
+    private readonly long _started = Stopwatch.GetTimestamp();
+    private readonly Operation _operation;
+    private string _result = "failed";
+    private bool _disposed;
 
-    private string OperationName => operation == Operation.Dispatch ? "dispatch" : "process";
+    private string OperationName => _operation == Operation.Dispatch ? "dispatch" : "process";
 
     internal enum Operation
     {
@@ -47,7 +47,7 @@ internal sealed class MessagingAttempt : IDisposable
         string? traceState
     )
     {
-        this.operation = operation;
+        _operation = operation;
 
         // Supply links at creation so samplers can inspect the retained relationship.
         ActivityLink[]? links = ActivityContext.TryParse(
@@ -58,7 +58,7 @@ internal sealed class MessagingAttempt : IDisposable
         )
             ? [new(upstream)]
             : null;
-        activity = MessagingInstrumentation.Activities.StartActivity(
+        _activity = MessagingInstrumentation.Activities.StartActivity(
             operation == Operation.Dispatch
                 ? "gloaming.messaging.outbox.dispatch"
                 : "gloaming.messaging.inbox.process",
@@ -90,7 +90,7 @@ internal sealed class MessagingAttempt : IDisposable
     /// </exception>
     public void Complete(MessagingCompletion completion)
     {
-        result = (operation, completion) switch
+        _result = (_operation, completion) switch
         {
             (Operation.Dispatch, MessagingCompletion.Published) => "published",
             (Operation.Dispatch, MessagingCompletion.ClaimLost) => "claim_lost",
@@ -101,7 +101,7 @@ internal sealed class MessagingAttempt : IDisposable
                 "The completion is not defined for this attempt's operation."
             ),
         };
-        activity?.SetStatus(
+        _activity?.SetStatus(
             completion == MessagingCompletion.ClaimLost
                 ? ActivityStatusCode.Error
                 : ActivityStatusCode.Ok
@@ -112,7 +112,7 @@ internal sealed class MessagingAttempt : IDisposable
     /// <remarks>The result is <c>cancelled</c>; the span status is left unset.</remarks>
     public void Cancel()
     {
-        result = "cancelled";
+        _result = "cancelled";
     }
 
     /// <summary>Records that <paramref name="failure"/> ended the attempt.</summary>
@@ -124,30 +124,30 @@ internal sealed class MessagingAttempt : IDisposable
     /// <param name="failure">The exception the provider propagates for this attempt.</param>
     public void Fail(Exception failure)
     {
-        result = "failed";
-        activity?.SetStatus(ActivityStatusCode.Error);
-        activity?.SetTag("error.type", failure.GetType().FullName);
+        _result = "failed";
+        _activity?.SetStatus(ActivityStatusCode.Error);
+        _activity?.SetTag("error.type", failure.GetType().FullName);
     }
 
     /// <summary>Ends the span and records the attempt's metrics once.</summary>
     public void Dispose()
     {
-        if (disposed)
+        if (_disposed)
             return;
 
-        disposed = true;
-        activity?.SetTag("gloaming.messaging.result", result);
+        _disposed = true;
+        _activity?.SetTag("gloaming.messaging.result", _result);
         // Measurement still occurs when tracing has no listener or is sampled out.
         var tags = new TagList
         {
             { "messaging.operation.name", OperationName },
-            { "gloaming.messaging.result", result },
+            { "gloaming.messaging.result", _result },
         };
         MessagingInstrumentation.Attempts.Add(1, tags);
         MessagingInstrumentation.Duration.Record(
-            Stopwatch.GetElapsedTime(started).TotalSeconds,
+            Stopwatch.GetElapsedTime(_started).TotalSeconds,
             tags
         );
-        activity?.Dispose();
+        _activity?.Dispose();
     }
 }

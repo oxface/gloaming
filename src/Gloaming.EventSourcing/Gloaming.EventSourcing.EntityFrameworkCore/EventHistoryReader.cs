@@ -13,9 +13,9 @@ public abstract class EventHistoryReader<TEvent, TStreamRecord, TStoredEventReco
     where TStreamRecord : class, IEventStreamRecord
     where TStoredEventRecord : class, IStoredEventRecord
 {
-    private readonly DbContext database;
-    private readonly string streamType;
-    private readonly IForeignKey streamForeignKey;
+    private readonly DbContext _database;
+    private readonly string _streamType;
+    private readonly IForeignKey _streamForeignKey;
 
     /// <summary>Binds the native context and stable stream discriminator without selecting a serializer or reducer.</summary>
     protected EventHistoryReader(DbContext database, string streamType)
@@ -23,20 +23,20 @@ public abstract class EventHistoryReader<TEvent, TStreamRecord, TStoredEventReco
         ArgumentNullException.ThrowIfNull(database);
         ArgumentException.ThrowIfNullOrWhiteSpace(streamType);
 
-        streamForeignKey = StreamModel.StreamForeignKey(
+        _streamForeignKey = StreamModel.StreamForeignKey(
             database.Model,
             typeof(TStreamRecord),
             typeof(TStoredEventRecord)
         );
         if (
-            !streamForeignKey
-                .PrincipalKey.Properties.Concat(streamForeignKey.Properties)
+            !_streamForeignKey
+                .PrincipalKey.Properties.Concat(_streamForeignKey.Properties)
                 .All(StreamModel.IsUnconvertedMember)
         )
             throw new InvalidOperationException("Use mapped unconverted stream/event keys.");
 
-        this.database = database;
-        this.streamType = streamType;
+        _database = database;
+        _streamType = streamType;
     }
 
     /// <summary>Decodes the concrete payload using consumer-owned aliases, schemas and serialization.</summary>
@@ -57,7 +57,7 @@ public abstract class EventHistoryReader<TEvent, TStreamRecord, TStoredEventReco
     {
         ArgumentNullException.ThrowIfNull(observedStream);
         cancellationToken.ThrowIfCancellationRequested();
-        EventStreamValidation.ValidateExistingStream(observedStream, streamType);
+        EventStreamValidation.ValidateExistingStream(observedStream, _streamType);
 
         // Capture the bound and endpoints before querying. Do not discover a newer stream version.
         long targetVersion = throughVersion ?? observedStream.Version;
@@ -66,8 +66,8 @@ public abstract class EventHistoryReader<TEvent, TStreamRecord, TStoredEventReco
 
         // A read may run without a transaction, but not outside the one the caller believes it is in.
         if (
-            database.Database.CurrentTransaction is not null
-            && CallerTransaction.FindOpen(database) is null
+            _database.Database.CurrentTransaction is not null
+            && CallerTransaction.FindOpen(_database) is null
         )
             throw new InvalidOperationException(
                 "An event history read requires the caller's transaction to be open, or none."
@@ -75,7 +75,7 @@ public abstract class EventHistoryReader<TEvent, TStreamRecord, TStoredEventReco
 
         var prefix = CapturedPrefix.Capture(observedStream, targetVersion);
         var rows = await CallerCancellation.AwaitAndTranslateAsync(
-            database
+            _database
                 .Set<TStoredEventRecord>()
                 .AsNoTracking()
                 .Where(MatchesStream(observedStream))
@@ -106,7 +106,7 @@ public abstract class EventHistoryReader<TEvent, TStreamRecord, TStoredEventReco
 
     private Expression<Func<TStoredEventRecord, bool>> MatchesStream(TStreamRecord observedStream)
     {
-        var keyValues = streamForeignKey
+        var keyValues = _streamForeignKey
             .PrincipalKey.Properties.Select(property =>
                 property.PropertyInfo!.GetValue(observedStream)
             )
@@ -115,7 +115,7 @@ public abstract class EventHistoryReader<TEvent, TStreamRecord, TStoredEventReco
             throw new ArgumentException("Supply the complete observed stream key.");
 
         return StreamKeyPredicate.Create<TStoredEventRecord>(
-            streamForeignKey.Properties,
+            _streamForeignKey.Properties,
             keyValues
         );
     }

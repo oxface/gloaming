@@ -8,7 +8,7 @@ namespace Gloaming.EventSourcing.CounterStorage;
 // with their own stores; this reader checks what reached the custom tables.
 public sealed class CounterReader(StorageDbContext database)
 {
-    private readonly CounterHistoryReader historyReader = new(database);
+    private readonly CounterHistoryReader _historyReader = new(database);
 
     public async Task<CounterState?> ReadAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -21,7 +21,7 @@ public sealed class CounterReader(StorageDbContext database)
         IReadOnlyList<ReplayedEvent<CounterEvent>> events;
         try
         {
-            events = await historyReader.ReadAsync(stream, cancellationToken: cancellationToken);
+            events = await _historyReader.ReadAsync(stream, cancellationToken: cancellationToken);
         }
         catch (EventHistoryException exception)
         {

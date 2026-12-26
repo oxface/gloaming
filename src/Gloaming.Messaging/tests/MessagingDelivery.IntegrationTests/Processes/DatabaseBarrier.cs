@@ -8,7 +8,7 @@ namespace Gloaming.Messaging.Delivery.IntegrationTests.Processes;
 internal sealed class DatabaseBarrier(NpgsqlConnection owner, string database) : IAsyncDisposable
 {
     private const int LockKey = 100919;
-    private bool released;
+    private bool _released;
 
     internal static Task<DatabaseBarrier> HoldAsync(
         string database,
@@ -74,12 +74,12 @@ internal sealed class DatabaseBarrier(NpgsqlConnection owner, string database) :
 
     internal async Task ReleaseAsync(CancellationToken cancellation)
     {
-        if (released)
+        if (_released)
             return;
 
         await using var command = new NpgsqlCommand($"SELECT pg_advisory_unlock({LockKey})", owner);
         await command.ExecuteNonQueryAsync(cancellation);
-        released = true;
+        _released = true;
     }
 
     public async ValueTask DisposeAsync() => await owner.DisposeAsync();

@@ -10,13 +10,13 @@ internal sealed class SqliteHarness(bool deferred) : ReceiptHarness
 {
     internal static readonly SqliteCommandReceipts Store = new("main", "receipt\"results");
 
-    private string path = "";
+    private string _path = "";
 
     public override string ReceiptTable => "\"main\".\"receipt\"\"results\"";
 
     public string ConnectionString(int? timeoutSeconds = null)
     {
-        var builder = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false };
+        var builder = new SqliteConnectionStringBuilder { DataSource = _path, Pooling = false };
         if (timeoutSeconds is { } timeout)
             builder.DefaultTimeout = timeout;
         return builder.ConnectionString;
@@ -24,7 +24,7 @@ internal sealed class SqliteHarness(bool deferred) : ReceiptHarness
 
     public override async Task CreateDatabaseAsync(CancellationToken cancellationToken)
     {
-        path = Path.Combine(Path.GetTempPath(), $"gloaming-receipts-{Guid.NewGuid():N}.db");
+        _path = Path.Combine(Path.GetTempPath(), $"gloaming-receipts-{Guid.NewGuid():N}.db");
         await using var connection = await OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = $"""
@@ -117,7 +117,7 @@ internal sealed class SqliteHarness(bool deferred) : ReceiptHarness
 
     public override ValueTask DisposeAsync()
     {
-        foreach (string file in new[] { path, path + "-wal", path + "-shm" })
+        foreach (string file in new[] { _path, _path + "-wal", _path + "-shm" })
             File.Delete(file);
 
         return ValueTask.CompletedTask;

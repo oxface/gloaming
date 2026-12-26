@@ -20,20 +20,20 @@ namespace Gloaming.EventSourcing.Sqlite;
 /// </remarks>
 public sealed class SqliteEventFeed : EventFeed
 {
-    private readonly string head;
-    private readonly string entries;
-    private readonly string checkpoints;
-    private readonly string active;
+    private readonly string _head;
+    private readonly string _entries;
+    private readonly string _checkpoints;
+    private readonly string _active;
 
     /// <summary>Binds the feed installed at a location, without opening a connection.</summary>
     /// <param name="location">The installed feed's database and identity.</param>
     public SqliteEventFeed(EventFeedLocation location)
         : base(location)
     {
-        head = SqliteFeedSql.Table(location.Schema, "feed_head");
-        entries = SqliteFeedSql.Table(location.Schema, "feed_entries");
-        checkpoints = SqliteFeedSql.Table(location.Schema, "projection_checkpoints");
-        active = SqliteFeedSql.Table(location.Schema, "projection_active");
+        _head = SqliteFeedSql.Table(location.Schema, "feed_head");
+        _entries = SqliteFeedSql.Table(location.Schema, "feed_entries");
+        _checkpoints = SqliteFeedSql.Table(location.Schema, "projection_checkpoints");
+        _active = SqliteFeedSql.Table(location.Schema, "projection_active");
     }
 
     /// <inheritdoc />
@@ -62,11 +62,11 @@ public sealed class SqliteEventFeed : EventFeed
             $"""
             SELECT h.position, h.protocol, h.feed_id, b.position, b.source, b.stream_key, b.version,
                 b.event_key, CASE WHEN b.total <= @bytes AND b.ordinal <= @max THEN b.envelope END, b.envelope_bytes
-            FROM {head} h LEFT JOIN (
+            FROM {_head} h LEFT JOIN (
                 SELECT c.*, sum(c.envelope_bytes) OVER (ORDER BY c.position) total,
                     row_number() OVER (ORDER BY c.position) ordinal
-                FROM (SELECT e.* FROM {entries} e
-                    WHERE e.position > @position AND e.position <= (SELECT position FROM {head} WHERE singleton = 1)
+                FROM (SELECT e.* FROM {_entries} e
+                    WHERE e.position > @position AND e.position <= (SELECT position FROM {_head} WHERE singleton = 1)
                     ORDER BY e.position LIMIT @count) c
             ) b ON 1
             WHERE h.singleton = 1
@@ -84,7 +84,7 @@ public sealed class SqliteEventFeed : EventFeed
         {
             retained = new(
                 reader.GetInt32(1),
-                SqliteFeedSql.FeedId(reader, 2, head),
+                SqliteFeedSql.FeedId(reader, 2, _head),
                 reader.GetInt64(0)
             );
             if (reader.IsDBNull(3))
@@ -119,7 +119,7 @@ public sealed class SqliteEventFeed : EventFeed
         // cannot later fail to upgrade. A transaction that already holds the lock is unaffected.
         await using var command = SqliteFeedSql.Command(
             transaction,
-            $"UPDATE {head} SET position = position WHERE 0"
+            $"UPDATE {_head} SET position = position WHERE 0"
         );
         await command.ExecuteNonQueryAsync(cancellationToken);
         return true;
@@ -138,7 +138,7 @@ public sealed class SqliteEventFeed : EventFeed
         await using var command = SqliteFeedSql.Command(
             transaction,
             $"""
-            INSERT INTO {checkpoints}(name, generation, definition, cursor)
+            INSERT INTO {_checkpoints}(name, generation, definition, cursor)
             VALUES(@name, @generation, @definition, @cursor) ON CONFLICT(name, generation) DO NOTHING
             """
         );
@@ -160,7 +160,7 @@ public sealed class SqliteEventFeed : EventFeed
         // The write lock taken first holds the row.
         await using var command = SqliteFeedSql.Command(
             transaction,
-            $"SELECT definition, cursor FROM {checkpoints} WHERE name = @name AND generation = @generation"
+            $"SELECT definition, cursor FROM {_checkpoints} WHERE name = @name AND generation = @generation"
         );
         SqliteFeedSql.Parameter(command, "name", name);
         SqliteFeedSql.Parameter(command, "generation", generation);
@@ -184,7 +184,7 @@ public sealed class SqliteEventFeed : EventFeed
         await using var command = SqliteFeedSql.Command(
             transaction,
             $"""
-            UPDATE {checkpoints} SET cursor = @next
+            UPDATE {_checkpoints} SET cursor = @next
             WHERE name = @name AND generation = @generation AND definition = @definition AND cursor = @after
             """
         );
@@ -205,11 +205,11 @@ public sealed class SqliteEventFeed : EventFeed
         // The write lock taken first already excludes every source writer.
         await using var command = SqliteFeedSql.Command(
             transaction,
-            $"SELECT protocol, feed_id, position FROM {head} WHERE singleton = 1"
+            $"SELECT protocol, feed_id, position FROM {_head} WHERE singleton = 1"
         );
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         return await reader.ReadAsync(cancellationToken)
-            ? new(reader.GetInt32(0), SqliteFeedSql.FeedId(reader, 1, head), reader.GetInt64(2))
+            ? new(reader.GetInt32(0), SqliteFeedSql.FeedId(reader, 1, _head), reader.GetInt64(2))
             : null;
     }
 
@@ -222,7 +222,7 @@ public sealed class SqliteEventFeed : EventFeed
     {
         await using var command = SqliteFeedSql.Command(
             transaction,
-            $"SELECT generation FROM {active} WHERE name = @name"
+            $"SELECT generation FROM {_active} WHERE name = @name"
         );
         SqliteFeedSql.Parameter(command, "name", name);
         return await command.ExecuteScalarAsync(cancellationToken) as string;
@@ -237,7 +237,7 @@ public sealed class SqliteEventFeed : EventFeed
     {
         await using var command = SqliteFeedSql.Command(
             transaction,
-            $"SELECT EXISTS(SELECT 1 FROM {entries} WHERE position > @position)"
+            $"SELECT EXISTS(SELECT 1 FROM {_entries} WHERE position > @position)"
         );
         SqliteFeedSql.Parameter(command, "position", cursor.Position);
         return (long)(await command.ExecuteScalarAsync(cancellationToken))! == 1;
@@ -254,7 +254,7 @@ public sealed class SqliteEventFeed : EventFeed
         await using var command = SqliteFeedSql.Command(
             transaction,
             $"""
-            INSERT INTO {active}(name, generation) VALUES(@name, @generation)
+            INSERT INTO {_active}(name, generation) VALUES(@name, @generation)
             ON CONFLICT(name) DO UPDATE SET generation = excluded.generation
             """
         );
