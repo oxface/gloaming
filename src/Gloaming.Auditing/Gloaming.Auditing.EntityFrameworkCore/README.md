@@ -188,8 +188,9 @@ var timeline = await db.Set<AuditRecord>()
     .ToArrayAsync(cancellationToken);
 ```
 
-- **The query sees every tenant's entries** unless you add a filter on `TenantKey` or a tenant query filter, or a
-  row security policy of the database limits your login to one tenant's entries. Who may read them is yours to check too.
+- The example has no tenant filter. It can return matching entries from every tenant your login can see. For a single
+  tenant, filter on `TenantKey` or use a tenant query filter or database policy that enforces that boundary. You decide
+  who may read the entries.
 - **The order is for display.** It is not the order of the commits.
 - **On SQLite, EF can't translate the order by `OccurredAt`.** Order in memory there.
 
