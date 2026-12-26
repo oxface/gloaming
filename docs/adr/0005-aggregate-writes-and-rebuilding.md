@@ -96,7 +96,7 @@ Writing and maintenance are independent scoped roles: the store needs no history
 rebuilder no store. The rebuilder validates the complete observed prefix, reconstructs the
 aggregate with consumer effect-free evolution, inserts missing state or overwrites the observed
 row (without decoding a corrupt body) and saves its own repair inside the caller's transaction,
-which the caller commits. It requires a transaction begun through the context and a context that
+which the caller commits. It requires the context's transaction to be open and a context that
 tracks nothing. Header and state are read as for loading for writing, so state ahead of its
 header in a repeated observation is corruption and fails with `InvalidDataException`.
 

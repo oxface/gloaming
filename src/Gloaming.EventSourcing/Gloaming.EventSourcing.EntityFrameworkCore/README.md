@@ -123,6 +123,9 @@ await database.SaveChangesAsync(token);
 await transaction.CommitAsync(token);
 ~~~
 
+The transaction can also be one that you began yourself on the context's own connection and gave to
+the context with `Database.UseTransactionAsync`; commit it [where you began it](../tests/EventSourcingSqlite.Tests/AdoptedTransactionTests.cs).
+
 In an inline state store, GetForWritingAsync captures a filtered header and its inline state in one
 statement, read again while their versions disagree until the observation repeats. The state must
 exactly match the head and recorded time, and no automatic catch-up or replay happens on this path.
@@ -369,7 +372,7 @@ await transaction.CommitAsync(token);
 ~~~
 
 `RebuildAsync` saves its own repair inside the caller's transaction, and the caller commits or
-rolls back. It requires a transaction begun through the context ("A rebuild requires the caller's
+rolls back. It requires the context's transaction to be open ("A rebuild requires the caller's
 open transaction.") and a context that tracks no entities ("Rebuild in a context that tracks no
 entities."), because its save writes everything the context tracks. It returns null for a missing
 filtered stream.
