@@ -7,11 +7,14 @@ Npgsql 11), `Gloaming.Messaging.EntityFrameworkCore.SqlServer` also EF Core's SQ
 (and with it Microsoft.Data.SqlClient). `Gloaming.EntityFrameworkCore.Sqlite`, and the SQLite
 mapping packages of command receipts and Messaging, which bring it, also need EF Core's SQLite
 provider 11, without a native SQLite library. The PostgreSQL and SQL Server mapping packages of
-command receipts need EF Core Relational and no provider. `Gloaming.CommandReceipts.Postgres` and
-`Gloaming.Messaging.Postgres` need only Npgsql 11, and `Gloaming.Messaging.Cronos` only Cronos, all
-three with no EF. `Gloaming.Messaging.Kafka` needs Confluent.Kafka 2. The `.SqlServer`
-and `.Sqlite` storage packages of command receipts and Messaging bring no driver: they use the
-caller's connection, so your project references the driver itself. They are proven with
+command receipts and the PostgreSQL mapping package of Messaging need EF Core Relational and no
+provider. `Gloaming.CommandReceipts.Postgres`, `Gloaming.EventSourcing.Postgres` and
+`Gloaming.Messaging.Postgres` need only Npgsql 11, `Gloaming.EventSourcing.Sqlite` only
+Microsoft.Data.Sqlite 11, which brings a native SQLite library, and `Gloaming.Messaging.Cronos` only
+Cronos, none of them with EF. `Gloaming.Messaging.Kafka` needs Confluent.Kafka 2 and
+`Gloaming.Messaging.RabbitMQ` RabbitMQ.Client 7. The `.SqlServer` and `.Sqlite` storage packages of
+command receipts and Messaging bring no driver: they use the caller's connection, so your project
+references the driver itself. They are proven with
 Microsoft.Data.SqlClient 8 and Microsoft.Data.Sqlite 11. SqlClient 8 brings a
 `Microsoft.Bcl.Cryptography` with a known advisory
 ([GHSA-jhxf-6qff-p2jg](https://github.com/advisories/GHSA-jhxf-6qff-p2jg)), so also reference a
