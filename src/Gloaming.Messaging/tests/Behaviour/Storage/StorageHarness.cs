@@ -137,7 +137,8 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
     public abstract Task<int> DeleteCompletedAsync(
         DbTransaction transaction,
         string routeKey,
-        DateTimeOffset completedBefore
+        DateTimeOffset completedBefore,
+        int batchSize = 10
     );
 
     public abstract Task<int> DeleteProcessedAsync(
@@ -145,7 +146,8 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
         string subscriptionKey,
         string producerKey,
         DateTimeOffset processedBefore,
-        CancellationToken? token = null
+        CancellationToken? token = null,
+        int batchSize = 10
     );
 
     // The database's current time.

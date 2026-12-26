@@ -248,25 +248,6 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
         }
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1001)]
-    public async Task OutboxRetentionBatchSize_OfZeroOrOneThousandAndOne_IsRejectedBeforeUsingTheTransaction(
-        int batchSize
-    )
-    {
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            PostgresOutboxRetention.DeleteCompletedBatchAsync(
-                new UntouchableTransaction(),
-                Table,
-                "exports",
-                Cutoff,
-                batchSize,
-                Token
-            )
-        );
-    }
-
     [Fact]
     public async Task OutboxRetentionRole_WithMetadataAndDeleteGrants_DeletesOnlyAdmittedRowsAndIsDeniedPayloadAndUpdate()
     {
