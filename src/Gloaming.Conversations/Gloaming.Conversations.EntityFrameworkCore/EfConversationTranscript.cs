@@ -6,7 +6,12 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Conversations.EntityFrameworkCore;
 
-/// <summary>Ordered visible entries independent of agent working context. Requires serialized conversation writes.</summary>
+/// <summary>Appends to and reads the ordered entries of one conversation.</summary>
+/// <remarks>
+/// The entries are what a user sees; they are independent of the history an agent works from. The
+/// caller serializes the writes to one conversation.
+/// </remarks>
+/// <typeparam name="TContext">The context whose model maps the transcript.</typeparam>
 public sealed class EfConversationTranscript<TContext>
     where TContext : DbContext
 {
@@ -16,20 +21,34 @@ public sealed class EfConversationTranscript<TContext>
     private readonly string _conversationKey;
     private readonly int _maxPayloadBytes;
 
-    /// <summary>Binds the store to one admitted consumer scope and native context.</summary>
-    /// <param name="database">The caller-owned context the store reads through; an append uses its connection and current transaction.</param>
+    /// <summary>Creates the store of one conversation in one partition.</summary>
+    /// <param name="database">The caller-owned context the store reads through; an append uses its
+    /// connection and current transaction.</param>
     /// <param name="contexts">
-    /// Creates the context each append saves its one entry in, so the caller's own pending changes stay
-    /// pending. Its contexts must admit the same partition as <paramref name="database"/>. A pooled
-    /// factory is refused.
+    /// Creates the context each append saves its one entry in, so the caller's own pending changes
+    /// stay pending. Its contexts must be set to the same partition as <paramref name="database"/>.
+    /// A pooled factory is refused.
     /// </param>
-    /// <param name="partitionKey">The trusted opaque partition key.</param>
-    /// <param name="conversationKey">The trusted opaque conversation key.</param>
+    /// <param name="partitionKey">
+    /// The partition's key, which the caller has checked the request may use.
+    /// </param>
+    /// <param name="conversationKey">
+    /// The conversation's key, which the caller has checked the request may use.
+    /// </param>
     /// <param name="maxPayloadBytes">
     /// The largest UTF-8 byte length of one entry's JSON text. An append with a larger payload is
     /// refused with <see cref="JsonException"/> before it queries or saves anything. Defaults to
     /// 1 MiB.
     /// </param>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="database"/> or <paramref name="contexts"/> is null.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// A key is null, blank or longer than 200 characters.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="maxPayloadBytes"/> is not positive.
+    /// </exception>
     public EfConversationTranscript(
         TContext database,
         IDbContextFactory<TContext> contexts,
@@ -57,13 +76,24 @@ public sealed class EfConversationTranscript<TContext>
             .AsNoTracking()
             .Where(x => x.PartitionKey == _partitionKey && x.ConversationKey == _conversationKey);
 
-    /// <summary>Reads a bounded oldest-first page after an exclusive sequence cursor.</summary>
+    /// <summary>Reads the entries that follow a sequence number, oldest first.</summary>
+    /// <param name="afterSequence">
+    /// Only entries with a higher sequence are returned; 0 starts at the first.
+    /// </param>
+    /// <param name="maxCount">The most entries to return, from 1 to 1000.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The entries, not tracked by the context; empty when none follows.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="afterSequence"/> is negative, or <paramref name="maxCount"/> is not from 1
+    /// to 1000.
+    /// </exception>
     /// <exception cref="InvalidOperationException">The context's transaction was ended underneath
     /// EF.</exception>
-    /// <exception cref="OperationCanceledException">The token was cancelled before the read completed.
-    /// The exception of EF or the driver, if there was one, is the inner exception. SQLite doesn't
-    /// interrupt a wait for a lock: there the call ends only when the lock is released or the command
-    /// timeout passes.</exception>
+    /// <exception cref="OperationCanceledException">
+    /// The token was cancelled before the read completed. The exception of EF or the driver, if
+    /// there was one, is the inner exception. SQLite doesn't interrupt a wait for a lock: there the
+    /// call ends only when the lock is released or the command timeout passes.
+    /// </exception>
     public async Task<IReadOnlyList<ConversationEntry>> ReadAsync(
         long afterSequence = 0,
         int maxCount = 100,
@@ -93,17 +123,43 @@ public sealed class EfConversationTranscript<TContext>
         );
     }
 
-    /// <summary>Appends consumer-serialized payload with explicit identity/version and the occurrence time converted to UTC. Saves only the entry, in the caller's transaction, without committing.</summary>
-    /// <remarks>The returned entry is not tracked by the caller's context: attach it before relating an entity of your own to it.</remarks>
+    /// <summary>
+    /// Saves one entry after the last one, in the caller's transaction and without committing.
+    /// </summary>
+    /// <remarks>
+    /// Saves only the entry: the caller's pending changes stay pending. The returned entry is not
+    /// tracked by the caller's context: attach it before relating an entity of your own to it.
+    /// </remarks>
+    /// <param name="id">The entry's ID, unique within the conversation.</param>
+    /// <param name="type">
+    /// The consumer's name for the kind of payload, at most 100 characters.
+    /// </param>
+    /// <param name="schemaVersion">The consumer's version of the payload's shape, from 1.</param>
+    /// <param name="payload">The entry's content, as the consumer serialized it.</param>
+    /// <param name="occurredAt">When the entry happened; stored in UTC.</param>
+    /// <param name="cancellationToken">Cancels the append.</param>
+    /// <returns>The stored entry, with its sequence.</returns>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="id"/> is empty, <paramref name="type"/> is blank or longer than 100
+    /// characters, or <paramref name="payload"/> is undefined.
+    /// </exception>
+    /// <exception cref="ArgumentNullException"><paramref name="type"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="schemaVersion"/> is not positive.
+    /// </exception>
     /// <exception cref="InvalidOperationException">The context has no open transaction, the store's
     /// context factory pools its contexts, or the save guard refused the record, as for another
     /// partition; nothing is saved.</exception>
     /// <exception cref="JsonException">The payload's JSON text is longer than the store's budget;
     /// refused before any query.</exception>
-    /// <exception cref="OperationCanceledException">The token was cancelled before the append completed.
-    /// The exception of EF or the driver, if there was one, is the inner exception, and so is a refusal
-    /// of the save guard after the cancellation. SQLite doesn't interrupt a wait for a lock: there the
-    /// call ends only when the lock is released or the command timeout passes.</exception>
+    /// <exception cref="DbUpdateException">The database refused the insert, for example because the
+    /// ID is already used in the conversation or a concurrent append took the sequence.</exception>
+    /// <exception cref="OperationCanceledException">
+    /// The token was cancelled before the append completed. The exception of EF or the driver, if
+    /// there was one, is the inner exception, and so is a refusal of the save guard after the
+    /// cancellation. SQLite doesn't interrupt a wait for a lock: there the call ends only when the
+    /// lock is released or the command timeout passes.
+    /// </exception>
     public async Task<ConversationEntry> AppendAsync(
         Guid id,
         string type,
