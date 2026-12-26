@@ -3,7 +3,7 @@ using Gloaming.Messaging.EntityFrameworkCore.SqlServer;
 using Gloaming.Messaging.SqlServer;
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.Messaging.EntityFrameworkCoreSqlServer.IntegrationTests;
+namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 
 // One DDL text of SqlServerMessagingSchema, its mapping and its verification.
 internal sealed record MappedDdl(

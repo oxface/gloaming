@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.Messaging.EntityFrameworkCoreSqlServer.IntegrationTests;
+namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 
 // A consumer's context whose model holds only what the test configures, under the conventions, if
 // any, that the consumer gives every property of a type. It never opens a connection. With the
