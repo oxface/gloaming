@@ -2,8 +2,9 @@
 
 `builder.AddServiceDefaults()` is the sample's native OpenTelemetry and health-check wiring.
 The [API](../Api/README.md) calls it when it starts HTTP; its finite setup modes return before
-it. The [Worker](../Worker/README.md)'s long-running broker roles call it and add the
-`Gloaming.Messaging` trace source and meter. No Gloaming library references this project.
+it. In the [Worker](../Worker/README.md), only the broker's `run` role calls it, and
+[adds the messaging sources](../Worker/Broker/README.md#transport-and-diagnostics). No Gloaming
+library references this project.
 
 | Registration | Detail |
 | --- | --- |
