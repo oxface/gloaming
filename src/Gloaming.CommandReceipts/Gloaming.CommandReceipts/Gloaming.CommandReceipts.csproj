@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>The base class and types of the PostgreSQL, SQL Server and SQLite command receipt stores: a retried command returns its first result instead of running again.</Description>
+    <Description>The base class and types of the PostgreSQL, SQL Server and SQLite command receipt stores, which let a retried command return its first result instead of running again.</Description>
     <PackageTags>command-receipts;idempotency</PackageTags>
   </PropertyGroup>
 </Project>

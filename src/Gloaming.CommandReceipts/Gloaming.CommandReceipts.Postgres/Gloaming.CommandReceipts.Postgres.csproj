@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>The PostgreSQL store for command receipts, on the caller's Npgsql transaction: a retried command returns its first result instead of running again.</Description>
+    <Description>The PostgreSQL store for command receipts, on the caller's Npgsql transaction: it lets a retried command return its first result instead of running again.</Description>
     <PackageTags>command-receipts;idempotency;postgresql</PackageTags>
   </PropertyGroup>
   <ItemGroup>

@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Runs the reactions to the events that your EF Core entities raised as part of SaveChanges, so that both are saved in your transaction or not at all.</Description>
+    <Description>As part of SaveChanges, runs the reactions to the events that your EF Core entities raised, so that the reactions' changes and your own are saved together in your transaction, or not at all.</Description>
     <PackageTags>events;domain-events;event-reactions;efcore</PackageTags>
   </PropertyGroup>
   <ItemGroup>

@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Stages an audit entry in your EF Core context, so that it is saved and committed together with the change that it describes, or not at all.</Description>
+    <Description>Stages an audit entry that your code writes in your EF Core context, to be saved and committed in your transaction together with the change that it describes, or not at all.</Description>
     <PackageTags>auditing;audit-log;efcore</PackageTags>
   </PropertyGroup>
   <ItemGroup>

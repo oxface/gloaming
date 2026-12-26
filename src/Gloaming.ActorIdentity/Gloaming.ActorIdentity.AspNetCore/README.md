@@ -1,7 +1,7 @@
 # Gloaming.ActorIdentity.AspNetCore
 
-Sets the actor of each ASP.NET Core request, from the user that the endpoint's authorization policy
-authenticated and before authorization handlers run.
+Sets the actor of an ASP.NET Core request from its authenticated user, through a mapping that you write,
+before authorization handlers run.
 
 ## When to use it
 

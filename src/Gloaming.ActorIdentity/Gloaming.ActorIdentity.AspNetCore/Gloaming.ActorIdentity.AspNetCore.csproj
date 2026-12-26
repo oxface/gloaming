@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Sets the actor of each ASP.NET Core request, from the user that the endpoint's authorization policy authenticated and before authorization handlers run.</Description>
+    <Description>Sets the actor of an ASP.NET Core request from its authenticated user, through a mapping that you write, before authorization handlers run.</Description>
     <PackageTags>actor-identity;identity;aspnetcore;authentication</PackageTags>
   </PropertyGroup>
   <ItemGroup>

@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>The contracts of Gloaming's durable messaging, for every database and transport: message envelopes, the outbox and inbox roles, durable workflows, and traces and metrics.</Description>
+    <Description>The contracts of Gloaming's durable messaging, independent of database and transport: message envelopes, outbox, inbox, due intents, recurrence, workflows, and traces and metrics.</Description>
     <PackageTags>messaging;message-envelopes;outbox;inbox;recurrence;workflows</PackageTags>
   </PropertyGroup>
   <ItemGroup>
