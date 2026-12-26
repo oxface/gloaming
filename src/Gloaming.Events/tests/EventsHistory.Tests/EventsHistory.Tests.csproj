@@ -1,4 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Keep generated code out of a root namespace that would hide a referenced type. -->
+    <RootNamespace>Gloaming.Events.History.Tests</RootNamespace>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.Events.History/Gloaming.Events.History.csproj" />
   </ItemGroup>

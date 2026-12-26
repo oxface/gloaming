@@ -1,4 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Gloaming.StorageCompositionTests</RootNamespace>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.Postgres/Gloaming.CommandReceipts.Postgres.csproj" />
     <ProjectReference Include="../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.SqlServer/Gloaming.CommandReceipts.SqlServer.csproj" />

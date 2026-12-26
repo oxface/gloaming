@@ -3,14 +3,12 @@ using System.Text.RegularExpressions;
 namespace Gloaming.ArchitectureTests;
 
 // The Package IDs and Namespaces rules of docs/conventions/library-design.md and the suite names of
-// tests/STRATEGY.md: a project's folder, name and root namespace agree. A package keeps the SDK's
-// defaults, so that its name is its package ID and root namespace. The build derives a test
-// project's root namespace from its name and folder (Directory.Build.props).
+// tests/STRATEGY.md: a project's folder, name and namespaces agree. A package keeps the SDK's
+// defaults, so that its name is its package ID and root namespace. A test project's name and folder
+// give the root namespace of its sources.
 public sealed class ProjectNameTests
 {
     private const string Suite = "(Tests|IntegrationTests|SystemTests)";
-
-    private static readonly string[] NameOverrides = ["AssemblyName", "PackageId", "RootNamespace"];
 
     private static readonly string[] Places =
     [
@@ -32,21 +30,82 @@ public sealed class ProjectNameTests
                 || Path.GetFileName(path).StartsWith("Gloaming.", StringComparison.Ordinal)
             )
             .Where(path => !IsInItsPlace(path) || OverridesAName(path))
-            .Select(path => Path.GetRelativePath(RepositoryProjects.Root, path))
+            .Select(Relative)
             .ToArray();
 
-        Assert.Empty(disagreeing);
+        Assert.True(disagreeing.Length == 0, string.Join(Environment.NewLine, disagreeing));
     }
 
-    private static bool IsInItsPlace(string path)
+    [Fact]
+    public void Namespace_InATestProject_IsUnderTheRootNamespaceOfItsName()
     {
-        string relative = Path.GetRelativePath(RepositoryProjects.Root, path).Replace('\\', '/');
-        return Places.Any(place => Regex.IsMatch(relative, place));
+        string[] elsewhere = RepositoryProjects
+            .SolutionProjectPaths.Where(RepositoryProjects.IsTestProject)
+            .SelectMany(NamespacesElsewhere)
+            .ToArray();
+
+        Assert.True(elsewhere.Length == 0, string.Join(Environment.NewLine, elsewhere));
     }
 
+    private static string Relative(string path) =>
+        Path.GetRelativePath(RepositoryProjects.Root, path).Replace('\\', '/');
+
+    private static bool IsInItsPlace(string path) =>
+        Places.Any(place => Regex.IsMatch(Relative(path), place));
+
+    // A test project may state its root namespace, as the one its name gives.
     private static bool OverridesAName(string path) =>
         ProjectDeclaration
             .Load(path)
             .Document.Descendants()
-            .Any(element => NameOverrides.Contains(element.Name.LocalName));
+            .Any(element =>
+                element.Name.LocalName switch
+                {
+                    "AssemblyName" or "PackageId" => true,
+                    "RootNamespace" => !RepositoryProjects.IsTestProject(path)
+                        || element.Value != RootNamespace(path),
+                    _ => false,
+                }
+            );
+
+    // Gloaming.<Family>[.<Area>].<Suite> under src/, Gloaming.Samples.<Sample>.<Suite> under
+    // samples/ and Gloaming.<Subject>Tests under tests/.
+    private static string RootNamespace(string project)
+    {
+        string name = Path.GetFileNameWithoutExtension(project);
+        string[] folders = Relative(project).Split('/');
+        return folders[0] switch
+        {
+            "src" => "Gloaming."
+                + Regex.Replace(name, $@"^{folders[1]["Gloaming.".Length..]}(?=\w)", "$0."),
+            "samples" => "Gloaming.Samples." + name,
+            _ => "Gloaming." + Regex.Replace(name, @"\.\w*Tests$", "Tests"),
+        };
+    }
+
+    private static IEnumerable<string> NamespacesElsewhere(string project)
+    {
+        string root = RootNamespace(project);
+        string directory = Path.GetDirectoryName(project)!;
+        var sources = Directory
+            .EnumerateFiles(directory, "*.cs", SearchOption.AllDirectories)
+            .Where(file =>
+                Path.GetRelativePath(directory, file).Split(Path.DirectorySeparatorChar)[0]
+                    is not ("bin" or "obj")
+            );
+
+        foreach (string file in sources)
+        foreach (
+            Match declaration in Regex.Matches(
+                File.ReadAllText(file),
+                @"^namespace ([\w.]+)",
+                RegexOptions.Multiline
+            )
+        )
+        {
+            string declared = declaration.Groups[1].Value;
+            if (declared != root && !declared.StartsWith(root + ".", StringComparison.Ordinal))
+                yield return $"{Relative(file)}: {declared} is outside {root}";
+        }
+    }
 }
