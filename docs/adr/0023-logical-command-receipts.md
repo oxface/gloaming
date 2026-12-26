@@ -4,79 +4,55 @@ Date: 2026-10-23. Status: Implemented.
 
 ## Context
 
-Several HTTP deliveries or operator requests can represent one logical action. Delivery IDs,
-entity IDs and current workflow progress do not identify that action. An uncertain submission
-or old compensation retry must recover its original accepted result without making a new decision.
-A separately committed claim can strand unfinished work; a uniqueness check only at commit
-cannot serialize the preceding business decision.
+Several HTTP deliveries or operator requests can represent one logical action, and neither a delivery ID
+nor an entity ID nor the current progress of a workflow identifies it. A retry after an uncertain commit
+must get the original result without a new decision. A claim that commits separately can strand unfinished
+work, and a uniqueness check at the commit comes after the business decision that it should have prevented.
 
 ## Decision
 
-Use independently selected receipt stores with explicit Acquire and Retain operations on the
-caller's ADO.NET transaction, one package per database (`Gloaming.CommandReceipts.Postgres`,
-`.SqlServer` and `.Sqlite`) over the shared key, content and conflict types in
-`Gloaming.CommandReceipts` ([0050](0050-messaging-storage-seam.md#command-receipts-per-database)).
-None references EF: an EF caller passes the context's native transaction, a Dapper caller its
-own.
+A receipt store has two explicit operations on the caller's ADO.NET transaction. **Acquire** takes a lock on
+the full key of scope, operation and operation ID, and then compares the stored input: equal input returns
+the original result, other input conflicts, and without a receipt the caller may decide. **Retain** inserts
+one immutable receipt, which the caller commits with its business changes.
 
-Acquire serializes attempts on the full scope/operation/GUID key before comparing retained
-input: a transaction advisory lock on PostgreSQL, a transaction-owned exclusive application
-lock on the key within the database on SQL Server, and the database write lock on SQLite. Equal
-retained input exposes the original opaque versioned result; different input conflicts. A new
-accepted decision retains one immutable receipt by inserting it on the same transaction; the
-consumer commits it with its business changes. PostgreSQL and SQL Server require a ReadCommitted
-transaction, so the read after the lock sees the previous holder's commit.
-
-Every store must keep what it compares and returns exactly, so one text rule applies on every
-database: key text, comparison input and result payloads are well-formed UTF-16 with no NUL,
-and key text has no trailing space, which SQL Server ignores when it compares. Comparison input
-and result payloads are also each at most the store's budget in UTF-8: receipts are retained
-for the module's lifetime and read back on every replay, so without it one accepted action could
-retain as much as the caller passes. The budget is policy, so each store sets its own, 1 MiB unless
-it does, like the [JSON size budget](0034-durable-json-admission.md).
-Text outside the
-rule is refused before Acquire can grant execution and before anything is stored, never
-normalized. The core package holds that rule and, in the abstract `CommandReceiptStore` that
-every store derives, the acquire and retain sequence with its read and insert statements; each
-store keeps its own table DDL, quoting, lock and type mapping.
-
-The fixed six-column table, ordinal key and input meanings and the documented V1 lock frames are
-the current protocol. Each store publishes its table's DDL as text; schema placement, migrations
-and deployment stay with the consumer. Before 1.0, a release may change the table or a lock
-frame without reading receipts stored by an earlier Gloaming version or coordinating with its
-writers; the changelog's breaking changes state the change, and consumers migrate or drain
-([0037](0037-pre-1.0-distribution.md)). Rolling writers cannot silently change lock framing.
-
-Retain evidence for module lifetime without an automatic TTL. Explicit owner removal ends
-duplicate protection. Consumers must retire admission before removing evidence when repeating
-old actions would be forbidden. Result format/readers and sensitive-data policy belong to them.
+- **The lock comes before the read.** PostgreSQL uses a transaction advisory lock, SQL Server an application
+  lock owned by the transaction and SQLite its write lock. PostgreSQL and SQL Server require
+  `ReadCommitted`, so that the read after the lock sees what the previous holder committed.
+- **SQL Server's lock name leaves out the table.** SQL Server resolves several spellings of a name to one
+  table, and a hash of the spelling would give that table several locks. Receipt tables in one database
+  therefore share the lock space.
+- **One text rule holds on every database**, because each store must keep exactly what it compares and
+  returns: well-formed UTF-16 without NUL, and no trailing space in a key, which SQL Server ignores when it
+  compares. Other text is refused before Acquire can allow execution, and never normalized.
+- **Input and result have a size budget.** Receipts are kept for the module's lifetime and read back on every
+  replay, so without one an accepted action could store as much as the caller passes. The budget is policy:
+  each store sets its own, 1 MiB unless it does, like the [JSON size budget](0034-durable-json-admission.md).
+- **One package per database, none with EF**, over the core package `Gloaming.CommandReceipts`. The core
+  exists because the three stores share the key, content and conflict types and the sequence of Acquire and
+  Retain ([0049](0049-package-boundaries-without-friend-access.md),
+  [0050](0050-messaging-storage-seam.md#shared-sequences-and-no-provider-interface)). Each store keeps its
+  DDL, quoting, lock and type mapping. An EF mapping for migrations is an optional package of its own.
+- **The consumer owns the schema** and creates the table from the DDL text or the mapping. A release before
+  1.0 may change the table or the lock without reading stored receipts
+  ([0037](0037-pre-1.0-distribution.md)).
+- **Receipts don't expire.** Removing one ends its duplicate protection, so a time limit would let an old
+  action run again.
 
 ## Consequences and limits
 
-The library owns same-key serialization, comparison and the receipt insert. Consumers own
-authentication and authorization, logical identity, payload meaning, result readers,
-connections and transactions, credentials, migrations, commit and failure reconciliation. There
-is no handler runtime, chosen serializer, required registration, mandatory host or Messaging dependency.
+The library owns the serialization of equal keys, the comparison and the insert. Identity, authorization,
+the meaning of the stored text, readers for old results, migrations, the commit and what to do after a
+failure belong to the consumer. The [family README](../../src/Gloaming.CommandReceipts/README.md) states each
+of these obligations. There is no handler runtime, required registration, host or dependency on Messaging.
 
-Retain writes at once rather than staging a tracked row for a later save, so no save guard
-checks the receipt: a caller that commits after a failed business save commits the receipt
-without its work, and the contract tells callers to commit only when every write succeeded. The
-table's primary key rejects a second receipt for one key. Database permissions and row security
-apply to the stores' SQL; EF query filters do not.
-
-On SQLite, an attempt blocks every other writer while its transaction runs, and a deferred
-transaction that read before acquiring fails closed once another connection has committed.
-
-One behaviour suite proves on each database that concurrent attempts on one key execute once,
-equal attempts replay exactly, changed input conflicts, comparison input outside the text rule
-or over the size budget is refused before execution and such results before storage, text at
-the budget is kept exactly, rollback leaves no receipt,
-owner removal reopens a key and key text is ordinal; the PostgreSQL suite also holds the
-current V1 lock vector in process and checks the key text rule, and the SQL Server suite holds
-one lock for every spelling of a table. The suites kill no process: the database itself
-releases a dead session's lock and rolls back its transaction. Unknown result formats must
-never cause re-execution. This does not supply HTTP response replay, safe pruning with
-permanent protection, cross-database atomicity or exactly-once external effects.
-
-The [family contract](../../src/Gloaming.CommandReceipts/README.md) owns exact setup, the
-supported table, failure and deployment obligations.
+- Retain writes at once, so no save guard checks the receipt. A caller that commits after a failed business
+  save commits the receipt without its work, and the contract tells callers to commit only when every write
+  succeeded.
+- The table's primary key refuses a second receipt for one key. Database permissions and row security apply
+  to the stores' SQL; EF query filters don't.
+- On SQLite an attempt blocks every other writer while its transaction runs, and a deferred transaction
+  that read before it acquires fails once another connection has committed.
+- A result in a format that the application can't read must fail and never execute the action again.
+- Receipts don't cover the replay of an HTTP response, pruning that keeps the protection, atomicity across
+  databases or exactly-once external effects.

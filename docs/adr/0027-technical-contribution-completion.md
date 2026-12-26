@@ -4,65 +4,50 @@ Date: 2026-10-24. Status: Implemented.
 
 ## Context
 
-Independent replies need retained named content, duplicate comparison and one terminal technical
-outcome across concurrent arrivals and timeout. Consumers own participant and quorum choices,
-authorization, business approval and relevance. These mechanics are the same for every consumer, so
-the library owns them. The single-pending-request continuation runner
-([0014](0014-bounded-durable-continuations.md)) remains independently usable.
+A module that waits for several independent replies must store named content, compare repeats and reach one
+final outcome, while arrivals and a timeout compete. Who takes part, what a quorum means, authorization and
+approval are the consumer's. The mechanics are the same for every consumer, so the library owns them. A
+workflow ([0014](0014-bounded-durable-continuations.md)) waits for one request at a time and doesn't cover
+them.
 
 ## Decision
 
-The contract, `IContributionSets<TStore>`, and the `ContributionSets<TStore>` base with the shared
-sequence live in `Gloaming.Messaging`. A database package derives the sealed store that issues the
-SQL ([0050](0050-messaging-storage-seam.md)): `PostgresContributionSets<TStore>` in
-`Gloaming.Messaging.Postgres` and `SqliteContributionSets<TStore>` in `Gloaming.Messaging.Sqlite`.
-Neither needs EF. SQL Server follows after 0.4.0 ([0050](0050-messaging-storage-seam.md#scope)). An
-immutable complete work generation retains explicit expected contributor identities, a
-consumer-selected required distinct count and original completion and optional timeout envelopes.
-The database's own locks, a row lock on PostgreSQL and the write lock on SQLite, serialize
-cooperating arrivals and timeout. The selected count enqueues one completion notice; an eligible
-explicit timeout may win first. A technical count is not a weighted, permission or approval policy
-engine.
+The contract `IContributionSets<TStore>` and the shared sequence live in `Gloaming.Messaging`, and the
+PostgreSQL and SQLite packages implement them without EF ([0050](0050-messaging-storage-seam.md)). There is
+[no SQL Server store](0050-messaging-storage-seam.md#scope).
 
-Every operation writes at once on the caller's transaction and never commits, so progress, content
-and the one terminal notice commit together; there is no save guard. The set reaches its notices
-through the module's `IOutbox<TStore>` and its timeout signal through `IDueIntents<TStore>`
-([0024](0024-finite-due-intent-handoff.md)), on the same transaction. The notice goes first, so an
-outbox that refuses its size leaves nothing written. A signal whose row is gone leaves nothing to
-suppress, so the set still closes. Receivers check the relevance of an already released signal. No
-worker, clock or generic workflow graph is added. On PostgreSQL adding and timing out need
-ReadCommitted; registration only inserts and accepts any isolation level.
+**A set is an immutable definition**: the expected contributors, the number required, the completion message
+and an optional timeout with its messages. The number is a technical count and not a policy for weights,
+permissions or approval.
 
-The roster and original terminal envelopes are stored as versioned JSON (JSONB on PostgreSQL), and
-registration admits them before it writes. Contributions retain an opaque name, version and JSON
-payload. Producer payloads and templates pass [durable JSON
-admission](0034-durable-json-admission.md) before they are accepted, so JSONB's collapse of repeated
-property names cannot make an exact retry conflict or invalidate genuine stored evidence.
+**The database's lock on the set decides the one outcome.** Arrivals and the timeout wait for each other, and
+whichever closes the set enqueues its one message. Adding a contribution reads no clock, so it can still
+complete a set after the due instant when no timeout has closed it.
 
-A generation is outside the inbox and outbox recovery for unreadable rows: each operation acts on
-one generation the caller selects, and no intake, publication or release loop passes over
-generations, so an unreadable row stalls only its own generation. Add and timeout rebuild the
-retained definition under the generation lock. Add also rebuilds the contributor's own earlier
-contribution, to compare a repeat, and counts the others without reading them, so its cost does not
-grow with their content. What they cannot rebuild throws `InvalidDataException`, with any decoder or
-constructor error as its inner exception, before anything is written. Timeout reads no
-contributions, so it still closes a generation with an unreadable contribution when due. No
-operation closes a generation without its definition. While its timeout signal is pending it can be
-suppressed by its finite key; once released, the signal fails at its receiver under that inbox's
-failure policy. Repairing or removing such a row is consumer SQL.
+**Everything is written at once on the caller's transaction**, so progress, content and the final message
+commit together, without a save guard. The set uses the module's `IOutbox<TStore>` for its messages and
+`IDueIntents<TStore>` for its timeout signal. The final message is enqueued before the set's other writes,
+so an outbox that refuses its size leaves nothing written. A signal whose row is gone doesn't keep the set
+open.
 
-Consumers keep current-generation source locks, admission, threshold meaning, content readers,
-business acceptance, schema and grants, rollout and evidence retention. Retain original keys and
-content for the module lifetime; explicit removal ends protection. Before 1.0 a release may change
-the stored format without reading contribution rows stored by an earlier Gloaming version
-([0037](0037-pre-1.0-distribution.md#retained-data-before-10)); consumers still own readers for
-their own contribution content.
+**Payloads pass the [JSON admission rule](0034-durable-json-admission.md) before they are accepted.** JSONB
+collapses repeated property names, and without the rule an exact retry could conflict with its own stored
+content.
+
+**An unreadable set stops only itself**, because every operation acts on one set that the caller selects.
+Adding and timing out fail before anything is written when they can't read the definition. Other
+contributors' content is counted and not read, so the cost of adding doesn't grow with it, and one
+unreadable contribution doesn't prevent the outcome. Repairing a row is the consumer's SQL.
 
 ## Consequences
 
-One module concentrates repeated contribution, terminal and timeout atomicity without another
-package or dependency. Provider tests cover adoption, rollback and recovery, and consumer-selected
-required counts. Arrival reads no clock: the native lock winner determines terminal closure after
-timeout eligibility. Strict business deadlines, FIFO, fairness and exactly-once external effects
-are not supplied. The [owning contract](../../src/Gloaming.Messaging/docs/contributions.md) defines
-supported setup and limits; the provider proofs establish it.
+- PostgreSQL requires `ReadCommitted` for adding and timing out.
+- The receiver of a timeout signal checks that the work is still relevant, because a released signal can't
+  be recalled. A strict deadline is the consumer's check.
+- Sets are kept for the module's lifetime. Removing one ends the recognition of repeats.
+- No worker, clock, order, fairness or exactly-once external effect is supplied.
+- A release before 1.0 may change the stored form ([0037](0037-pre-1.0-distribution.md#retained-data-before-10)).
+  Readers for the contributions' own content stay with the consumer.
+
+The [contribution guide](../../src/Gloaming.Messaging/docs/contributions.md) has the setup, results and
+limits.
