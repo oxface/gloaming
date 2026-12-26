@@ -120,7 +120,7 @@ public sealed class WorkerStartupTests(PostgreSqlFixture postgres)
                 is not PostgresException { SqlState: PostgresErrorCodes.InsufficientPrivilege }
             )
                 allowed.Add(
-                    $"{statement}: {(failure as PostgresException)?.SqlState ?? "accepted"}"
+                    $"{statement}: {(failure as PostgresException)?.SqlState ?? failure?.GetType().Name ?? "accepted"}"
                 );
         }
 
