@@ -104,22 +104,15 @@ public sealed class StockIssueTests(PostgreSqlFixture postgres)
         await AssertReadAsync(provider, (6, 0));
     }
 
-    [Theory]
-    [InlineData("missing")]
-    [InlineData("behind")]
-    [InlineData("timestamp")]
-    public async Task StockIssue_WithAMissingOrMismatchedStateRow_IsRejectedAsCorrupt(string damage)
+    // StockStateRowTests has every way a state row can disagree with its stream. This case shows
+    // that an issue makes the same check.
+    [Fact]
+    public async Task StockIssue_WithAStateRowBehindItsStream_IsRejectedAsCorrupt()
     {
         string connection = await SeedAsync(postgres);
         await Sql.ExecuteAsync(
             connection,
-            damage switch
-            {
-                "missing" => "DELETE FROM inventory.stock_position_current",
-                "behind" => "UPDATE inventory.stock_position_current SET version = 2",
-                _ =>
-                    "UPDATE inventory.stock_position_current SET recorded_at = recorded_at - interval '1 second'",
-            },
+            "UPDATE inventory.stock_position_current SET version = 2",
             Token
         );
         await using var provider = Provider(connection);

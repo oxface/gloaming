@@ -1,4 +1,3 @@
-using Gloaming.Events.Serialization;
 using Gloaming.Samples.Wholesale.Inventory.StockPositions;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
@@ -39,6 +38,7 @@ public sealed class StockRebuildTests(PostgreSqlFixture postgres)
         );
         Rebuilt(await RebuildAsync(fresh));
         await freshTransaction.CommitAsync(Token);
+        await AssertReadAsync(provider, (3, 5m));
         Assert.Equal(3, await EventCountAsync(connection));
     }
 
@@ -68,30 +68,23 @@ public sealed class StockRebuildTests(PostgreSqlFixture postgres)
         await AssertReadAsync(provider, (3, 5m));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Rebuild_OfAnUnreadableOrImpossibleHistory_IsRejectedWithoutTracking(
-        bool invalidSequence
-    )
+    // The library's RebuildBehaviour proves this for an event that cannot be decoded. The order of
+    // the events is the sample's own rule.
+    [Fact]
+    public async Task Rebuild_OfAnImpossibleEventSequence_IsRejectedWithoutTracking()
     {
         string connection = await SeedAsync(postgres);
         string table = $"{Schema}.events";
         await Sql.ExecuteAsync(
             connection,
-            invalidSequence
-                ? $"UPDATE {table} AS target SET event_name = source.event_name, schema_version = source.schema_version, payload = source.payload FROM {table} AS source WHERE target.stream_version = 1 AND source.stream_version = 2"
-                : $"UPDATE {table} SET schema_version = 999 WHERE stream_version = 1",
+            $"UPDATE {table} AS target SET event_name = source.event_name, schema_version = source.schema_version, payload = source.payload FROM {table} AS source WHERE target.stream_version = 1 AND source.stream_version = 2",
             Token
         );
         await using var provider = RebuildProvider(connection);
         await using var repair = Scope(provider, Alpha);
         var database = Context(repair);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        if (invalidSequence)
-            await Assert.ThrowsAsync<InvalidOperationException>(() => RebuildAsync(repair));
-        else
-            await Assert.ThrowsAsync<EventDecodingException>(() => RebuildAsync(repair));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RebuildAsync(repair));
         Assert.Empty(database.ChangeTracker.Entries());
         await transaction.RollbackAsync(Token);
         await using var read = Scope(provider, Alpha);

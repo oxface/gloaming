@@ -16,13 +16,10 @@ public sealed class StockUpcastingTests(PostgreSqlFixture postgres)
 {
     private static readonly int[] MixedSchemaVersions = [1, 1, 1, 2];
 
-    [Theory]
-    [InlineData("none")]
-    [InlineData("missing")]
-    [InlineData("corrupt")]
-    public async Task MixedSchemaHistory_WhenReadAndRebuilt_GivesTheSameStockAndRewritesNoEvent(
-        string damage
-    )
+    // The library's RebuildBehaviour proves which damaged state rows a rebuild repairs. This case
+    // proves that the sample's rebuild replays both receipt schemas.
+    [Fact]
+    public async Task MixedSchemaHistory_WhenReadAndRebuilt_GivesTheSameStockAndRewritesNoEvent()
     {
         string connection = await SeedMixedSchemasAsync();
         string facts = await StoredFactsAsync(connection);
@@ -58,18 +55,7 @@ public sealed class StockUpcastingTests(PostgreSqlFixture postgres)
             Assert.Empty(Context(read).ChangeTracker.Entries());
         }
 
-        if (damage == "missing")
-            await Sql.ExecuteAsync(
-                connection,
-                "DELETE FROM inventory.stock_position_current",
-                Token
-            );
-        if (damage == "corrupt")
-            await Sql.ExecuteAsync(
-                connection,
-                "UPDATE inventory.stock_position_current SET state = '[]'::jsonb",
-                Token
-            );
+        await Sql.ExecuteAsync(connection, "DELETE FROM inventory.stock_position_current", Token);
         await using (var repair = Scope(provider, Alpha))
         {
             var database = Context(repair);
@@ -164,12 +150,9 @@ public sealed class StockUpcastingTests(PostgreSqlFixture postgres)
         Assert.Equal(originalFacts, await StoredFactsAsync(connection));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Rebuild_RolledBackOrFailingOnSave_LeavesTheCorruptStateForTheNextRebuild(
-        bool failSave
-    )
+    // The library's RebuildBehaviour proves the same for a rebuild whose save fails.
+    [Fact]
+    public async Task Rebuild_RolledBack_LeavesTheCorruptStateForTheNextRebuild()
     {
         string connection = await SeedMixedSchemasAsync();
         await Sql.ExecuteAsync(
@@ -179,32 +162,17 @@ public sealed class StockUpcastingTests(PostgreSqlFixture postgres)
         );
         string facts = await StoredFactsAsync(connection);
         string damagedState = await StoredAggregateAsync(connection);
-        if (failSave)
-            await Sql.ExecuteAsync(
-                connection,
-                "ALTER TABLE inventory.stock_position_current ADD CONSTRAINT upcast_repair_fault CHECK (state = '[]'::jsonb) NOT VALID",
-                Token
-            );
         await using var provider = RebuildProvider(connection);
         await using (var repair = Scope(provider, Alpha))
         {
             var database = Context(repair);
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            if (failSave)
-                await Assert.ThrowsAsync<DbUpdateException>(() => RebuildAsync(repair));
-            else
-                Rebuilt(await RebuildAsync(repair));
+            Rebuilt(await RebuildAsync(repair));
             await transaction.RollbackAsync(Token);
         }
 
         Assert.Equal(facts, await StoredFactsAsync(connection));
         Assert.Equal(damagedState, await StoredAggregateAsync(connection));
-        if (failSave)
-            await Sql.ExecuteAsync(
-                connection,
-                "ALTER TABLE inventory.stock_position_current DROP CONSTRAINT upcast_repair_fault",
-                Token
-            );
         await RepairMixedAsync(provider);
         await AssertReadAsync(provider, (4, 15m));
         Assert.Equal(facts, await StoredFactsAsync(connection));
