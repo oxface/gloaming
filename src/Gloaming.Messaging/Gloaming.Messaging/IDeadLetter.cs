@@ -10,6 +10,6 @@ public interface IDeadLetter
     /// <summary>The database time automatic processing stopped.</summary>
     DateTimeOffset DeadLetteredAt { get; }
 
-    /// <summary>The retained message identity.</summary>
+    /// <summary>The message's identity.</summary>
     Guid MessageId { get; }
 }

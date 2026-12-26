@@ -1,9 +1,13 @@
 namespace Gloaming.Messaging;
 
-/// <summary>A retained delivery identity was reused with incompatible envelope content.</summary>
+/// <summary>A delivery's identity was received again with other content.</summary>
 public sealed class InboxMessageConflictException : InvalidOperationException
 {
-    /// <summary>Identifies the conflicting delivery without exposing payload or tenant data.</summary>
+    /// <summary>Creates the exception for one conflicting delivery, without payload or tenant
+    /// data.</summary>
+    /// <param name="subscriptionKey">The subscription that received the delivery.</param>
+    /// <param name="producerKey">The producer of the delivery.</param>
+    /// <param name="messageId">The delivery's message ID.</param>
     public InboxMessageConflictException(string subscriptionKey, string producerKey, Guid messageId)
         : base("An inbox delivery identity was reused with incompatible content.")
     {
@@ -12,10 +16,10 @@ public sealed class InboxMessageConflictException : InvalidOperationException
         MessageId = messageId;
     }
 
-    /// <summary>The receiver's stable processing registration.</summary>
+    /// <summary>The subscription that received the delivery.</summary>
     public string SubscriptionKey { get; }
 
-    /// <summary>The receiver-assigned producer namespace.</summary>
+    /// <summary>The producer of the delivery.</summary>
     public string ProducerKey { get; }
 
     /// <summary>The conflicting delivery identity.</summary>

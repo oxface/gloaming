@@ -1,6 +1,7 @@
 namespace Gloaming.Messaging;
 
-/// <summary>The stored state of a due intent. The numbers are the stored values.</summary>
+/// <summary>The stored state of a due intent.</summary>
+/// <remarks>The numbers are the stored values.</remarks>
 public enum DueIntentState
 {
     /// <summary>Waiting for release or suppression.</summary>

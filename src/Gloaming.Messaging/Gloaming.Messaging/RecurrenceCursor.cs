@@ -16,7 +16,7 @@ internal sealed record RecurrenceCursor(
 {
     internal string Write() => JsonSerializer.Serialize(this);
 
-    // Every rebuild failure of the retained progress is InvalidDataException; the decoder's or
+    // Every rebuild failure of the stored progress is InvalidDataException; the decoder's or
     // the instant check's own error stays available as the inner exception.
     internal static RecurrenceCursor Read(string progress)
     {

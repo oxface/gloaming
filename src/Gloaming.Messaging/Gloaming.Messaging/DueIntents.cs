@@ -3,17 +3,16 @@ using Gloaming.Json;
 
 namespace Gloaming.Messaging;
 
-/// <summary>Finite future messages in one occurrence table, on the caller's transaction. The
-/// admission and decisions are the same on every database and live here; each database package
-/// derives a sealed store whose protected steps issue that database's statements.</summary>
+/// <summary>Keeps messages that are due later in one table, on the caller's transaction.</summary>
 /// <remarks>
 /// <para>
 /// Release is one step, not a loop over rows: the database selects, copies and marks a batch, so no
 /// envelope leaves it. The object opens no connection and holds no transaction.
 /// </para>
 /// <para>
-/// Gloaming's database packages derive this class; it is not a supported extension point, and its
-/// protected steps may change in any release together with those packages.
+/// The checks and decisions are the same on every database and live here. Gloaming's database
+/// packages derive this class with the statements of their database; it is not a supported
+/// extension point, and its protected steps may change in any release together with those packages.
 /// </para>
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's registration.</typeparam>
@@ -127,18 +126,20 @@ public abstract class DueIntents<TStore> : IDueIntents<TStore>
     }
 
     /// <summary>Refuses, before any statement, a transaction this database cannot suppress or
-    /// release with: an ambient <c>System.Transactions</c> transaction beside it, or an isolation
-    /// the locking depends on.</summary>
+    /// release with.</summary>
+    /// <remarks>Refused are an ambient <c>System.Transactions</c> transaction beside it and an
+    /// isolation the locking depends on.</remarks>
     /// <param name="transaction">The caller's transaction.</param>
     /// <exception cref="InvalidOperationException">The transaction is refused.</exception>
     protected abstract void RequireLocking(DbTransaction transaction);
 
     /// <summary>Inserts one pending occurrence, with a plain insert whose unique violation
-    /// propagates. Refuses an ambient <c>System.Transactions</c> transaction first; any isolation
-    /// is accepted.</summary>
+    /// propagates.</summary>
+    /// <remarks>Refuses an ambient <c>System.Transactions</c> transaction first; any isolation is
+    /// accepted.</remarks>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="key">The occurrence's identity.</param>
-    /// <param name="dueAt">The due instant, already admitted; it must round-trip exactly.</param>
+    /// <param name="dueAt">The due instant, already checked; it must round-trip exactly.</param>
     /// <param name="message">The envelope, already within the budget.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>A task that completes when the row is inserted.</returns>
@@ -175,8 +176,9 @@ public abstract class DueIntents<TStore> : IDueIntents<TStore>
     );
 
     /// <summary>Marks up to <paramref name="maxCount"/> pending occurrences of one schedule
-    /// cancelled, with the database's current time as their closing time, in order of due instant and
-    /// occurrence, waiting for rows another transaction holds.</summary>
+    /// cancelled, in order of due instant and occurrence.</summary>
+    /// <remarks>Their closing time is the database's current time. Waits for rows another
+    /// transaction holds.</remarks>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="scopeKey">The scope.</param>
     /// <param name="scheduleId">The schedule.</param>
@@ -205,19 +207,21 @@ public abstract class DueIntents<TStore> : IDueIntents<TStore>
         CancellationToken cancellationToken
     );
 
-    /// <summary>Selects up to <paramref name="maxCount"/> pending occurrences of the scope due at or
-    /// before <paramref name="cutoff"/>, in order of due instant, schedule and occurrence; copies
-    /// their envelope columns into the outbox table and marks exactly those released, with the
-    /// database's current time as their closing time. Where the
-    /// database locks rows, it locks only the selected ones and skips those another transaction
-    /// holds; a single-writer database takes its write lock first. The envelope never leaves the
-    /// database, and a unique violation propagates.</summary>
+    /// <summary>Copies the envelope columns of up to <paramref name="maxCount"/> due occurrences of
+    /// one scope into the outbox table and marks exactly those released.</summary>
+    /// <remarks>
+    /// Due are the pending occurrences at or before <paramref name="cutoff"/>, taken in order of
+    /// due instant, schedule and occurrence. Their closing time is the database's current time.
+    /// Where the database locks rows, only the taken ones are locked and those another transaction
+    /// holds are skipped; a single-writer database takes its write lock first. The envelope never
+    /// leaves the database, and a unique violation propagates.
+    /// </remarks>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="scopeKey">The scope.</param>
     /// <param name="cutoff">The latest eligible due instant.</param>
     /// <param name="maxCount">The most rows to release.</param>
     /// <param name="cancellationToken">The caller's token.</param>
-    /// <returns>The copied delivery identities, in selection order.</returns>
+    /// <returns>The copied message IDs, in release order.</returns>
     protected abstract Task<IReadOnlyList<Guid>> ReleaseBatchAsync(
         DbTransaction transaction,
         string scopeKey,

@@ -6,9 +6,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Gloaming.Messaging;
 
-/// <summary>One inbox processing step from one inbox table, in the caller's transaction. The step
-/// is the same on every database and lives here; each database package derives a sealed processor
-/// whose protected steps issue that database's statements.</summary>
+/// <summary>Processes one delivery at a time from one inbox table, in the caller's
+/// transaction.</summary>
 /// <remarks>
 /// <para>
 /// The caller begins the transaction, passes it with the subscription's handler and commits when a
@@ -18,7 +17,8 @@ namespace Gloaming.Messaging;
 /// delay and failure policy and opens no connection.
 /// </para>
 /// <para>
-/// Gloaming's database packages derive this class; it is not a supported extension point, and its
+/// The step is the same on every database and lives here. Gloaming's database packages derive this
+/// class with the statements of their database; it is not a supported extension point, and its
 /// protected steps may change in any release together with those packages.
 /// </para>
 /// </remarks>
@@ -36,9 +36,10 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
     /// there is no failure policy; zero makes it eligible at once. Other eligible work may proceed
     /// while the delivery waits.</param>
     /// <param name="failurePolicy">The consumer's policy for every subscription's handler and
-    /// completion failures, or null to retry after <paramref name="retryDelay"/>.
-    /// It is called after successful rollback to the savepoint, with the subscription key in
-    /// <see cref="InboxFailure.SubscriptionKey"/>; unreadable retained envelopes bypass it.</param>
+    /// completion failures, or null to retry after <paramref name="retryDelay"/>. It is called
+    /// after successful rollback to the savepoint, with the subscription key in
+    /// <see cref="InboxFailure.SubscriptionKey"/>; a delivery whose envelope cannot be rebuilt
+    /// bypasses it.</param>
     /// <param name="logger">Records each failure returned as a result, while its activity is
     /// current, or null. A thrown failure is left to the caller to log.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="retryDelay"/> is negative.</exception>
@@ -71,7 +72,7 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
         MessagingAttempt? attempt = null;
         try
         {
-            // One step locks the delivery and reads its retained envelope as text. Provider
+            // One step locks the delivery and reads its stored envelope as text. Database
             // failures are not evidence that the envelope is invalid and are not charged.
             var locked = await DatabaseCancellation.RunAsync(
                 token => LockNextAsync(transaction, subscriptionKey, token),
@@ -90,7 +91,7 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
                 when (materializationFailure is JsonException or ArgumentException)
             {
                 attempt = MessagingInstrumentation.StartProcess(locked.MessageId);
-                // The same retained values fail again on every selection, so stop the row with
+                // The same stored values fail again on every selection, so stop the row with
                 // a fixed technical code, as the outbox does. Operator redrive restarts it.
                 await AccountAsync(
                     transaction,
@@ -100,13 +101,13 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
                     materializationFailure
                 );
                 attempt.Fail(materializationFailure);
-                // Validation messages can describe retained values; log the identity only.
+                // Validation messages can describe stored values; log the identity only.
                 AttemptFailed(_logger, "process", locked.MessageId, null);
 
                 return InboxProcessingResult.FailureRecorded;
             }
 
-            // The delivery lock predates this savepoint, so rollback of local effects retains
+            // The delivery lock predates this savepoint, so rollback of local effects keeps
             // exclusion through failure accounting. Never schedule through a later transaction.
             await transaction.SaveAsync(Savepoint, cancellationToken);
             attempt = MessagingInstrumentation.StartProcess(delivery);
@@ -180,19 +181,23 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
     }
 
     /// <summary>Refuses, before any statement, a transaction this database cannot process a step
-    /// with: an ambient <c>System.Transactions</c> transaction beside it, or an isolation the
-    /// locking depends on. The step has already admitted the subscription key with
-    /// <see cref="MessagingStorageRules.AdmitKey"/>.</summary>
+    /// with.</summary>
+    /// <remarks>Refused are an ambient <c>System.Transactions</c> transaction beside it and an
+    /// isolation the locking depends on. The step has already checked the subscription key with
+    /// <see cref="MessagingStorageRules.AdmitKey"/>.</remarks>
     /// <param name="transaction">The caller's transaction.</param>
     /// <exception cref="InvalidOperationException">The transaction is refused.</exception>
     protected abstract void RequireLocking(DbTransaction transaction);
 
     /// <summary>Locks the first eligible delivery of <paramref name="subscriptionKey"/> in queue
-    /// order on <paramref name="transaction"/> until the caller's transaction ends: one that is
-    /// neither processed nor dead-lettered and is available. Where the database locks rows, the
-    /// step skips deliveries other steps hold instead of waiting; a single-writer database waits
-    /// for its write lock first. Reads the envelope columns as text, so a retained row that current
-    /// admission rejects is still locked and can be dead-lettered.</summary>
+    /// order on <paramref name="transaction"/> until the caller's transaction ends.</summary>
+    /// <remarks>
+    /// A delivery is eligible when it is neither processed nor dead-lettered and is available.
+    /// Where the database locks rows, the step skips deliveries other steps hold instead of
+    /// waiting; a single-writer database waits for its write lock first. Reads the envelope columns
+    /// as text, so a stored row that the envelope's rules now refuse is still locked and can be
+    /// dead-lettered.
+    /// </remarks>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="subscriptionKey">The receiver's subscription key.</param>
     /// <param name="cancellationToken">The caller's token.</param>
@@ -203,8 +208,9 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
         CancellationToken cancellationToken
     );
 
-    /// <summary>Marks the locked delivery processed on <paramref name="transaction"/> and adds one
-    /// to its revision, if it is still neither processed nor dead-lettered.</summary>
+    /// <summary>Marks the locked delivery processed on <paramref name="transaction"/>, if it is
+    /// still neither processed nor dead-lettered.</summary>
+    /// <remarks>Also adds one to the delivery's revision.</remarks>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="subscriptionKey">The receiver's subscription key.</param>
     /// <param name="delivery">The locked delivery.</param>
@@ -216,10 +222,11 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
     );
 
     /// <summary>Records <paramref name="failure"/> for the locked delivery on
-    /// <paramref name="transaction"/>, if it is still neither processed nor dead-lettered: adds one
-    /// to both failure counts and the revision, retains the code and failure time, then
-    /// dead-letters the delivery when the failure has no retry delay or makes it available after
-    /// the delay.</summary>
+    /// <paramref name="transaction"/>, if it is still neither processed nor
+    /// dead-lettered.</summary>
+    /// <remarks>Adds one to both failure counts and the revision, stores the code and failure time,
+    /// then dead-letters the delivery when the failure has no retry delay or makes it available
+    /// after the delay.</remarks>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="subscriptionKey">The receiver's subscription key.</param>
     /// <param name="delivery">The locked delivery.</param>

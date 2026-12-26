@@ -49,7 +49,7 @@ internal sealed class MessagingAttempt : IDisposable
     {
         _operation = operation;
 
-        // Supply links at creation so samplers can inspect the retained relationship.
+        // Supply links at creation so that samplers can see the link.
         ActivityLink[]? links = ActivityContext.TryParse(
             traceParent,
             traceState,
@@ -119,9 +119,9 @@ internal sealed class MessagingAttempt : IDisposable
     /// <remarks>
     /// The result is <c>failed</c>, the span status is <see cref="ActivityStatusCode.Error"/> and
     /// the span's <c>error.type</c> attribute is the full name of the failure's type. The message
-    /// isn't recorded, because it can describe retained values.
+    /// isn't recorded, because it can describe stored values.
     /// </remarks>
-    /// <param name="failure">The exception the provider propagates for this attempt.</param>
+    /// <param name="failure">The exception that ends this attempt.</param>
     public void Fail(Exception failure)
     {
         _result = "failed";

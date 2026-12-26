@@ -2,8 +2,8 @@ using System.Data.Common;
 
 namespace Gloaming.Messaging;
 
-/// <summary>Durable workflows of one definition: each call runs at most one of its saved
-/// methods.</summary>
+/// <summary>Starts, continues and reads the workflows of one definition, running at most one of its
+/// saved methods per call.</summary>
 /// <remarks>
 /// <para>
 /// A turn writes the workflow row and its request at once on the caller's open transaction and never
@@ -33,14 +33,16 @@ public interface IWorkflow<TStart, TState>
     /// and a commit would store the workflow without its request.</remarks>
     /// <param name="transaction">The caller's open transaction.</param>
     /// <param name="key">The new workflow's identity.</param>
-    /// <param name="input">The start input, retained for repeated starts.</param>
+    /// <param name="input">The start input, stored to compare with repeated starts.</param>
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>The progress after the start, or the current progress of a repeated one.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
     /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
     /// exception instead.</exception>
-    /// <exception cref="InvalidOperationException">The workflow exists with other input, the ID is
-    /// used under another tenant, or the start method returned an invalid turn.</exception>
+    /// <exception cref="InvalidOperationException">The workflow exists with other input, its ID is
+    /// used under another tenant or the login cannot see its row, or the start method returned an
+    /// invalid turn. Also when the transaction is refused, as the type's remarks
+    /// describe.</exception>
     /// <exception cref="InvalidDataException">The workflow exists and its stored definition version
     /// is another one, or its stored input, state or pending request ID can no longer be read; the
     /// inner exception can then quote a fragment of the stored value.</exception>
@@ -61,18 +63,20 @@ public interface IWorkflow<TStart, TState>
     /// <param name="transaction">The caller's open transaction, in an inbox handler the
     /// delivery's.</param>
     /// <param name="key">The workflow's identity.</param>
-    /// <param name="reply">The admitted reply.</param>
+    /// <param name="reply">The received reply.</param>
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>The progress after the turn.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
     /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
     /// exception instead.</exception>
-    /// <exception cref="InvalidDataException">The stored definition version is another one, the reply
-    /// doesn't match the pending request, doesn't fit its bound type or conflicts with a retained
-    /// outcome, or the stored state, operation ledger or pending request ID can no longer be read;
-    /// the inner exception can then quote a fragment of the payload or stored value.</exception>
+    /// <exception cref="InvalidDataException">The stored definition version is another one, the
+    /// reply doesn't match the pending request, doesn't fit its bound type or conflicts with a
+    /// stored outcome, or the stored state, operation ledger or pending request ID can no longer be
+    /// read; the inner exception can then quote a fragment of the payload or stored
+    /// value.</exception>
     /// <exception cref="InvalidOperationException">No workflow exists for the key, or the
-    /// continuation returned an invalid turn.</exception>
+    /// continuation returned an invalid turn. Also when the transaction is refused, as the type's
+    /// remarks describe.</exception>
     /// <exception cref="System.Data.DBConcurrencyException">The turn's own transaction changed the
     /// row while the continuation ran.</exception>
     /// <exception cref="System.Text.Json.JsonException">The state that the continuation
@@ -87,19 +91,20 @@ public interface IWorkflow<TStart, TState>
 
     /// <summary>Runs the signal binding a paused workflow waits at.</summary>
     /// <remarks>Signals have no identity, so a repeated signal is not recognized; the caller owns
-    /// admission and authorization. When this throws, roll the transaction back: the row can already
-    /// be written, and a commit would store the workflow without its request.</remarks>
+    /// checking and authorizing it. When this throws, roll the transaction back: the row can
+    /// already be written, and a commit would store the workflow without its request.</remarks>
     /// <typeparam name="TSignal">The bound signal type.</typeparam>
     /// <param name="transaction">The caller's open transaction.</param>
     /// <param name="key">The workflow's identity.</param>
-    /// <param name="signal">The admitted input.</param>
+    /// <param name="signal">The signal, which the caller has checked and authorized.</param>
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>The progress after the turn.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
     /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
     /// exception instead.</exception>
-    /// <exception cref="InvalidOperationException">No workflow exists for the key, it is not waiting
-    /// for this signal, or the signal method returned an invalid turn.</exception>
+    /// <exception cref="InvalidOperationException">No workflow exists for the key, it is not
+    /// waiting for this signal, or the signal method returned an invalid turn. Also when the
+    /// transaction is refused, as the type's remarks describe.</exception>
     /// <exception cref="InvalidDataException">The stored definition version is another one, or the
     /// stored state, operation ledger or pending request ID can no longer be read; the inner
     /// exception can then quote a fragment of the stored value.</exception>
@@ -126,6 +131,8 @@ public interface IWorkflow<TStart, TState>
     /// <returns>The progress, or null when no workflow exists for the key.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
     /// completed.</exception>
+    /// <exception cref="InvalidOperationException">An ambient transaction is current or the
+    /// transaction has ended.</exception>
     /// <exception cref="InvalidDataException">The stored definition version is another one, or the
     /// stored state or pending request ID can no longer be read; the inner exception can then quote
     /// a fragment of the stored value.</exception>

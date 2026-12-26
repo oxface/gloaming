@@ -3,7 +3,7 @@ namespace Gloaming.Messaging;
 /// <summary>Detached metadata for one current dead letter; excludes payload, tenant, diagnostic context and exception text.</summary>
 /// <param name="SubscriptionKey">Stable receiver registration.</param>
 /// <param name="ProducerKey">Receiver-assigned producer namespace.</param>
-/// <param name="MessageId">Retained delivery identity.</param>
+/// <param name="MessageId">The delivery's message identity.</param>
 /// <param name="ReceiptId">Observed receipt generation; a redrive rechecks it alongside Revision.</param>
 /// <param name="MessageName">Wire payload contract alias.</param>
 /// <param name="SchemaVersion">Wire payload version.</param>

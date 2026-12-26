@@ -9,12 +9,12 @@ namespace Gloaming.Messaging;
 /// such as an EF context, commits it through the same framework.</remarks>
 public interface IInboxTransaction : IAsyncDisposable
 {
-    /// <summary>The native transaction the step and its handler run in.</summary>
+    /// <summary>The database transaction the step and its handler run in.</summary>
     DbTransaction Transaction { get; }
 
     /// <summary>Commits the transaction.</summary>
     /// <remarks>Takes no token: a commit cancelled in flight would leave its outcome unknown. A
     /// failure propagates unchanged; a lost response does not establish rollback.</remarks>
-    /// <returns>A task that completes when the commit does.</returns>
+    /// <returns>A task that completes when the transaction has committed.</returns>
     Task CommitAsync();
 }

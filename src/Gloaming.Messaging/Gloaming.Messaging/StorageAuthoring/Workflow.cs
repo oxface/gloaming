@@ -4,18 +4,18 @@ using System.Text.Json;
 
 namespace Gloaming.Messaging.StorageAuthoring;
 
-/// <summary>Runs a definition's saved methods over one workflow table, on the caller's transaction.
-/// The rules for replies, turns and the ledger are the same on every database and live here; each
-/// database package derives a sealed store whose protected steps issue that database's
-/// statements.</summary>
+/// <summary>Runs a definition's saved methods over one workflow table, on the caller's
+/// transaction.</summary>
 /// <remarks>
 /// <para>
 /// A turn locks the workflow row, runs one method, writes the row and then enqueues the request. The
 /// object opens no connection, holds no transaction and keeps nothing between calls.
 /// </para>
 /// <para>
-/// Gloaming's database packages derive this class; it is not a supported extension point, and its
-/// protected steps may change in any release together with those packages.
+/// The rules for replies, turns and the stored operations are the same on every database and live
+/// here. Gloaming's database packages derive this class with the statements of their database; it
+/// is not a supported extension point, and its protected steps may change in any release together
+/// with those packages.
 /// </para>
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
@@ -55,7 +55,8 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
         var row = await LockAsync(transaction, key, cancellationToken);
         if (row is null)
         {
-            // Initial methods may create random business identities: invoke only after checking retained input.
+            // Initial methods may create random business identities: invoke only after checking the
+            // stored input.
             var context = new WorkflowContext(key, Guid.NewGuid(), null);
             await GuardTransactionAsync(transaction, cancellationToken);
             var proposal = Propose(
@@ -204,16 +205,18 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
         return row is null ? null : Snapshot(row);
     }
 
-    /// <summary>Refuses, before any statement, a transaction this database cannot run a turn with:
-    /// an ambient <c>System.Transactions</c> transaction beside it, or an isolation the locking
-    /// depends on.</summary>
+    /// <summary>Refuses, before any statement, a transaction this database cannot run a turn
+    /// with.</summary>
+    /// <remarks>Refused are an ambient <c>System.Transactions</c> transaction beside it and an
+    /// isolation the locking depends on.</remarks>
     /// <param name="transaction">The caller's transaction.</param>
     /// <exception cref="InvalidOperationException">The transaction is refused.</exception>
     protected abstract void RequireLocking(DbTransaction transaction);
 
-    /// <summary>Reads one row by type, ID and tenant, where no tenant matches only no tenant.
-    /// Refuses an ambient <c>System.Transactions</c> transaction first; a read outside a turn
-    /// accepts any isolation.</summary>
+    /// <summary>Reads one row by type, ID and tenant, where no tenant matches only no
+    /// tenant.</summary>
+    /// <remarks>Refuses an ambient <c>System.Transactions</c> transaction first; a read outside a
+    /// turn accepts any isolation.</remarks>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="workflowType">The definition's workflow type.</param>
     /// <param name="key">The workflow's identity.</param>
@@ -258,7 +261,8 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
     /// gone.</remarks>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="cancellationToken">The caller's token.</param>
-    /// <returns>A task that completes when the method may run.</returns>
+    /// <returns>A task that completes when the store has made any mark it needs, so the method may
+    /// run.</returns>
     protected virtual Task GuardTransactionAsync(
         DbTransaction transaction,
         CancellationToken cancellationToken

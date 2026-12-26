@@ -1,6 +1,6 @@
 namespace Gloaming.Messaging;
 
-// What one planning call decides: the progress to retain, the occurrences to stage in order, and
+// What one planning call decides: the progress to store, the occurrences to stage in order, and
 // the elapsed ones it stepped through.
 internal sealed record RecurrenceAdvance(
     RecurrenceCursor Cursor,

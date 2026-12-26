@@ -3,9 +3,9 @@ using System.Text.Json;
 namespace Gloaming.Messaging;
 
 /// <summary>The stored values of one contribution set, as the
-/// <see cref="ContributionSets{TStore}"/> steps write and read them. The JSON values are opaque text
-/// in a format Gloaming owns; a step that reads them from a column that re-renders JSON removes the
-/// whitespace the database added.</summary>
+/// <see cref="ContributionSets{TStore}"/> steps write and read them.</summary>
+/// <remarks>The JSON values are opaque text in a format Gloaming owns. A step that reads them from
+/// a column that re-renders JSON removes the whitespace the database added.</remarks>
 /// <param name="Expected">The expected contributors and required count, as JSON.</param>
 /// <param name="Completion">The completion notice, as JSON.</param>
 /// <param name="DueAt">The timeout's due instant, or null without a timeout.</param>

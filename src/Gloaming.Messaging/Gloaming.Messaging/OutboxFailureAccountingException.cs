@@ -4,13 +4,13 @@ namespace Gloaming.Messaging;
 /// <remarks>After a publisher error, transport acceptance may have occurred. Accounting commit may have occurred for either failure. Inspect fresh storage.</remarks>
 public sealed class OutboxFailureAccountingException : Exception
 {
-    /// <summary>Preserves message identity and both errors without retaining the envelope.</summary>
-    /// <param name="messageId">The retained outgoing identity.</param>
+    /// <summary>Keeps the message's identity and both errors without its envelope.</summary>
+    /// <param name="messageId">The message's identity.</param>
     /// <param name="publicationFailure">The original publisher or envelope rebuild error, which
     /// becomes the inner exception and can quote a fragment of a stored or published value.</param>
     /// <param name="accountingFailure">The error that stopped the failure's recording.</param>
     /// <param name="retainedEnvelopeUnreadable">Whether the original error came from rebuilding the
-    /// retained envelope.</param>
+    /// stored envelope.</param>
     public OutboxFailureAccountingException(
         Guid messageId,
         Exception publicationFailure,
@@ -28,17 +28,19 @@ public sealed class OutboxFailureAccountingException : Exception
         RetainedEnvelopeUnreadable = retainedEnvelopeUnreadable;
     }
 
-    /// <summary>The retained outgoing identity.</summary>
+    /// <summary>The message's identity.</summary>
     public Guid MessageId { get; }
 
-    /// <summary>The original envelope rebuild or publisher error, also the inner exception. A publisher error does not prove transport rejection.</summary>
-    /// <remarks>It can quote a fragment of a stored or published value.
+    /// <summary>The original envelope rebuild or publisher error, also the inner
+    /// exception.</summary>
+    /// <remarks>A publisher error does not prove that the transport rejected the message. The error
+    /// can quote a fragment of a stored or published value.
     /// <see cref="RetainedEnvelopeUnreadable"/> says when it is the rebuild error.</remarks>
     public Exception PublicationFailure { get; }
 
-    /// <summary>Whether <see cref="PublicationFailure"/> came from rebuilding the retained
+    /// <summary>Whether <see cref="PublicationFailure"/> came from rebuilding the stored
     /// envelope.</summary>
-    /// <remarks>When true, the retained values no longer form an envelope, the publisher was not
+    /// <remarks>When true, the stored values no longer form an envelope, the publisher was not
     /// called and the error can quote a fragment of a stored value: log its type, not its
     /// text.</remarks>
     public bool RetainedEnvelopeUnreadable { get; }
@@ -47,7 +49,7 @@ public sealed class OutboxFailureAccountingException : Exception
     public Exception AccountingFailure { get; }
 
     /// <summary>Describes this exception and both errors, so a log keeps the accounting error.</summary>
-    /// <returns>The native description followed by <see cref="AccountingFailure"/>.</returns>
+    /// <returns>The base description followed by <see cref="AccountingFailure"/>.</returns>
     public override string ToString() =>
         $"{base.ToString()}{Environment.NewLine}Accounting failure: {AccountingFailure}";
 }

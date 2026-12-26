@@ -4,27 +4,36 @@ using Gloaming.Json;
 
 namespace Gloaming.Messaging;
 
-/// <summary>A retained delivery identity and consumer-selected wire contract, independent of transport.</summary>
+/// <summary>A message to send, with its delivery identity, wire contract and payload, independent
+/// of transport.</summary>
 public sealed class OutgoingMessage
 {
-    /// <summary>Creates an immutable wire envelope and clones its JSON payload.</summary>
+    /// <summary>Checks a message to send and clones its JSON payload.</summary>
     /// <remarks>
-    /// Business text is admitted by <see cref="TextAdmission"/>: text longer than 256 UTF-16 code
-    /// units, or containing NUL or an unpaired surrogate, is rejected with
-    /// <see cref="ArgumentException"/>. The route key also follows
-    /// <see cref="MessagingStorageRules.AdmitKey"/>, which refuses a trailing space. Unusable trace
-    /// context is omitted instead of rejected.
+    /// The text values pass <see cref="TextAdmission"/>: at most 256 UTF-16 code units, no NUL and
+    /// no unpaired surrogate. The route key also passes
+    /// <see cref="MessagingStorageRules.AdmitKey"/>, which refuses a trailing space. The payload
+    /// passes <see cref="JsonAdmission.Admit(JsonElement, string)"/>; the store that writes it
+    /// checks its size. A <paramref name="traceParent"/> that is not in the 55-character lowercase
+    /// W3C form is omitted, and so is a <paramref name="traceState"/> without a kept parent or with
+    /// more than 512 characters or characters other than printable ASCII and tab: trace context
+    /// never rejects business work.
     /// </remarks>
-    /// <param name="messageId">Delivery identity retained unchanged across publication retries.</param>
-    /// <param name="routeKey">Logical routing key interpreted by the consumer's publisher.</param>
-    /// <param name="messageName">Stable wire-contract alias, independent of CLR type names and routing.</param>
-    /// <param name="schemaVersion">Positive version of the named wire contract.</param>
-    /// <param name="payload">Already serialized, non-null JSON admitted by <see cref="JsonAdmission"/>: at most 64 nested containers, only values jsonb can store, no property name repeated within an object and no number whose positional form is more than 320 characters longer than written. Its size is checked by the store that writes it; serialization policy belongs to the consumer.</param>
-    /// <param name="tenantKey">Optional opaque tenant metadata. This neither admits a tenant nor grants authority.</param>
-    /// <param name="correlationId">Optional conversation identity; does not deduplicate delivery.</param>
-    /// <param name="causationId">Optional identity of the immediate cause of this message.</param>
-    /// <param name="traceParent">Optional explicitly supplied W3C upstream context, retained only in the 55-character lowercase W3C form; any other value is omitted, so invalid values do not reject business work.</param>
-    /// <param name="traceState">Optional opaque W3C vendor state, retained only with a retained parent and when it is at most 512 printable ASCII or tab characters; otherwise omitted. Not an identity or admission credential.</param>
+    /// <param name="messageId">The ID of the delivery, the same on every publication retry.</param>
+    /// <param name="routeKey">The routing key that the consumer's publisher interprets.</param>
+    /// <param name="messageName">The stable name of the payload's contract, independent of CLR type
+    /// names and routing.</param>
+    /// <param name="schemaVersion">The positive version of that contract.</param>
+    /// <param name="payload">The serialized, non-null JSON payload.</param>
+    /// <param name="tenantKey">The tenant, or null; it grants no authority.</param>
+    /// <param name="correlationId">The conversation's ID, or null; it does not deduplicate
+    /// delivery.</param>
+    /// <param name="causationId">The ID of the immediate cause, or null.</param>
+    /// <param name="traceParent">The producer's W3C trace parent, or null.</param>
+    /// <param name="traceState">The W3C trace state of that parent, or null.</param>
+    /// <exception cref="ArgumentException">The message ID is empty, the version is not positive, a
+    /// key or text value is blank or refused, or the payload is null.</exception>
+    /// <exception cref="JsonException">The payload breaks an admission rule.</exception>
     public OutgoingMessage(
         Guid messageId,
         string routeKey,
@@ -70,24 +79,31 @@ public sealed class OutgoingMessage
         (TraceParent, TraceState) = EnvelopeText.TraceContext(traceParent, traceState);
     }
 
-    /// <summary>Serializes a typed payload using explicit consumer options and returns a non-generic envelope.</summary>
-    /// <remarks>Without <paramref name="traceParent"/>, the envelope takes its trace context from
-    /// <see cref="Activity.Current"/>, when there is one. The constructor reads no activity, so use it
-    /// for a message that must carry no trace context.</remarks>
-    /// <typeparam name="TPayload">The producer's wire payload type; it does not propagate into storage or dispatch.</typeparam>
-    /// <param name="messageId">Delivery identity retained unchanged across publication retries.</param>
-    /// <param name="routeKey">Logical routing key interpreted by the consumer's publisher.</param>
-    /// <param name="messageName">Stable wire-contract alias, independent of CLR type names.</param>
-    /// <param name="schemaVersion">Positive version of the named wire contract.</param>
-    /// <param name="payload">The non-null wire payload to serialize.</param>
-    /// <param name="serializerOptions">Consumer-selected JSON policy, including converters and type metadata.</param>
-    /// <param name="tenantKey">Optional opaque tenant metadata; grants no authority.</param>
-    /// <param name="correlationId">Optional conversation identity.</param>
-    /// <param name="causationId">Optional identity of the immediate cause.</param>
+    /// <summary>Serializes a typed payload with the consumer's options and creates the
+    /// message.</summary>
+    /// <remarks>Without <paramref name="traceParent"/>, the message takes its trace context from
+    /// <see cref="Activity.Current"/>, when there is one. The constructor reads no activity, so use
+    /// it for a message that must carry no trace context.</remarks>
+    /// <typeparam name="TPayload">The payload type, which storage and dispatch do not
+    /// know.</typeparam>
+    /// <param name="messageId">The ID of the delivery, the same on every publication retry.</param>
+    /// <param name="routeKey">The routing key that the consumer's publisher interprets.</param>
+    /// <param name="messageName">The stable name of the payload's contract, independent of CLR type
+    /// names.</param>
+    /// <param name="schemaVersion">The positive version of that contract.</param>
+    /// <param name="payload">The non-null payload to serialize.</param>
+    /// <param name="serializerOptions">The options, including converters and type metadata.</param>
+    /// <param name="tenantKey">The tenant, or null; it grants no authority.</param>
+    /// <param name="correlationId">The conversation's ID, or null.</param>
+    /// <param name="causationId">The ID of the immediate cause, or null.</param>
     /// <param name="traceParent">The W3C context of another producer activity than the current one, or
     /// null for the current one.</param>
-    /// <param name="traceState">The opaque vendor state of <paramref name="traceParent"/>; ignored
-    /// without it.</param>
+    /// <param name="traceState">The trace state of <paramref name="traceParent"/>; ignored without
+    /// it.</param>
+    /// <returns>The message.</returns>
+    /// <exception cref="ArgumentException">The message ID is empty, the version is not positive, a
+    /// key or text value is blank or refused, or the payload is null.</exception>
+    /// <exception cref="JsonException">The payload breaks an admission rule.</exception>
     public static OutgoingMessage FromPayload<TPayload>(
         Guid messageId,
         string routeKey,
@@ -121,7 +137,7 @@ public sealed class OutgoingMessage
         );
     }
 
-    /// <summary>Identifies this delivery; all retries retain the same value.</summary>
+    /// <summary>Identifies this delivery; all retries keep the same value.</summary>
     public Guid MessageId { get; }
 
     /// <summary>Consumer-defined logical routing key, not necessarily a physical queue or endpoint.</summary>
@@ -136,7 +152,8 @@ public sealed class OutgoingMessage
     /// <summary>Owned JSON value, independent of the source JsonDocument's lifetime.</summary>
     public JsonElement Payload { get; }
 
-    /// <summary>Optional opaque tenant metadata. Does not admit a tenant or grant access.</summary>
+    /// <summary>Optional opaque tenant metadata, which neither admits a tenant nor grants
+    /// access.</summary>
     public string? TenantKey { get; }
 
     /// <summary>Optional conversation identity, independent of delivery deduplication.</summary>
@@ -148,6 +165,7 @@ public sealed class OutgoingMessage
     /// <summary>W3C context of the producer activity; diagnostic only and independent of business identity.</summary>
     public string? TraceParent { get; }
 
-    /// <summary>Opaque vendor state accompanying TraceParent; interpreted by native diagnostics.</summary>
+    /// <summary>Vendor state that accompanies <see cref="TraceParent"/>, for the tracing system to
+    /// interpret.</summary>
     public string? TraceState { get; }
 }

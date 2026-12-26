@@ -2,7 +2,10 @@ using System.Text.Json;
 
 namespace Gloaming.Messaging;
 
-/// <summary>Immutable consumer definition; stable names are persisted, delegates and CLR names are not.</summary>
+/// <summary>Holds a workflow's bound methods and message contracts, of which only the type, version
+/// and names are stored.</summary>
+/// <typeparam name="TStart">The input that starts a workflow.</typeparam>
+/// <typeparam name="TState">The consumer's state.</typeparam>
 public sealed class WorkflowDefinition<TStart, TState>
     where TStart : class
     where TState : class
@@ -24,10 +27,12 @@ public sealed class WorkflowDefinition<TStart, TState>
         Signals = signals;
     }
 
-    /// <summary>Stable technical workflow type, independent of CLR type names.</summary>
+    /// <summary>The stored workflow type, independent of CLR type names.</summary>
     public string WorkflowType { get; }
 
-    /// <summary>Persisted definition version; mismatches require an explicit consumer migration.</summary>
+    /// <summary>The stored definition version.</summary>
+    /// <remarks>A workflow stored under another version is refused until the consumer migrates
+    /// it.</remarks>
     public int DefinitionVersion { get; }
     internal JsonSerializerOptions Json { get; }
     internal Func<WorkflowContext, TStart, WorkflowTurn<TState>> Start { get; }

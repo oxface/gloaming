@@ -1,13 +1,17 @@
 namespace Gloaming.Messaging;
 
-/// <summary>Detached aggregate observation of one exact route's visible retained outbox work.</summary>
-/// <param name="ObservedAt">Single database statement time used for all classifications.</param>
-/// <param name="Pending">Undispatched work excluding dead letters; the sum of Eligible, Delayed and Leased.</param>
-/// <param name="Eligible">Pending work whose availability has arrived and has no unexpired lease.</param>
-/// <param name="Delayed">Pending work without an unexpired lease whose availability is still in the future.</param>
-/// <param name="Leased">Pending work with an unexpired lease, regardless of availability.</param>
-/// <param name="DeadLetters">Undispatched work stopped by consumer failure policy.</param>
-/// <param name="OldestEligibleAge">Age since original queue insertion of the oldest eligible row, or null when none is eligible.</param>
+/// <summary>Counts of one route's outbox work at one moment, as far as the reader can see
+/// it.</summary>
+/// <param name="ObservedAt">The database time by which every row was counted.</param>
+/// <param name="Pending">Undispatched work that is not dead-lettered: the sum of
+/// <paramref name="Eligible"/>, <paramref name="Delayed"/> and <paramref name="Leased"/>.</param>
+/// <param name="Eligible">Pending work that is available and has no unexpired lease.</param>
+/// <param name="Delayed">Pending work without an unexpired lease that is not yet available.</param>
+/// <param name="Leased">Pending work with an unexpired lease, available or not.</param>
+/// <param name="DeadLetters">Dead-lettered work, whether a failure policy or an envelope that could
+/// not be rebuilt stopped it.</param>
+/// <param name="OldestEligibleAge">The time since the oldest eligible row was enqueued, or null
+/// when none is eligible.</param>
 public sealed record OutboxBacklogSnapshot(
     DateTimeOffset ObservedAt,
     long Pending,

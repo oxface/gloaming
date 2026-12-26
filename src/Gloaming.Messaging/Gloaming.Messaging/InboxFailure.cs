@@ -1,8 +1,9 @@
 namespace Gloaming.Messaging;
 
-/// <summary>A failed local operation, with proposed durable counts including this failure.</summary>
-/// <param name="SubscriptionKey">Receiver-selected processing lane.</param>
-/// <param name="Message">Unchanged retained envelope; its metadata grants no authority.</param>
+/// <summary>A failed processing attempt, as the failure policy receives it.</summary>
+/// <remarks>The counts include this failure and are stored only if the step records it.</remarks>
+/// <param name="SubscriptionKey">The subscription the delivery was processed for.</param>
+/// <param name="Message">The stored envelope, unchanged; its metadata grants no authority.</param>
 /// <param name="Exception">Original processing error, not a durable diagnostic string.</param>
 /// <param name="FailureCount">Confirmed failures in this receipt generation including this one.</param>
 /// <param name="FailuresSinceRedrive">Confirmed failures since the latest applied operator redrive.</param>

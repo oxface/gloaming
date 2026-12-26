@@ -8,18 +8,16 @@ namespace Gloaming.Messaging;
 /// </remarks>
 public static class MessagingFailureCodes
 {
-    /// <summary>
-    /// A retained inbox or outbox envelope could not be rebuilt under current admission. Both
-    /// dead-letter such a row with this fixed code; no failure policy is consulted.
-    /// </summary>
+    /// <summary>A stored inbox or outbox row no longer forms an envelope.</summary>
+    /// <remarks>Both roles dead-letter such a row with this code, without consulting a failure
+    /// policy.</remarks>
     public const string MaterializationFailed = "materialization-failed";
 
-    /// <summary>
-    /// Inbox handling failed in the handler, its save or completion, and no failure policy is
-    /// registered for the subscription.
-    /// </summary>
+    /// <summary>Inbox handling failed in the handler or its completion, and no inbox failure policy
+    /// is registered for the store.</summary>
     public const string ProcessingFailed = "processing-failed";
 
-    /// <summary>Outbox publication failed and no failure policy is registered.</summary>
+    /// <summary>Outbox publication failed and no outbox failure policy is registered for the
+    /// store.</summary>
     public const string PublicationFailed = "publication-failed";
 }

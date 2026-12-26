@@ -4,10 +4,8 @@ using System.Reflection;
 
 namespace Gloaming.Messaging;
 
-/// <summary>
-/// The names of the native trace and metric instrumentation that the outbox dispatchers and inbox
-/// processors emit for each dispatch or processing attempt.
-/// </summary>
+/// <summary>Names the trace and metric instrumentation of dispatch and processing
+/// attempts.</summary>
 /// <remarks>
 /// Hosts subscribe with <see cref="ActivitySourceName"/> and <see cref="MeterName"/>, for example
 /// through OpenTelemetry's <c>AddSource</c> and <c>AddMeter</c>; Gloaming adds no exporter or SDK.
@@ -64,7 +62,7 @@ public static class MessagingInstrumentation
     );
 
     // A gloaming.messaging.outbox.dispatch span of kind Internal under the current activity, linked
-    // to the message's retained trace context, recording metrics with operation dispatch.
+    // to the message's stored trace context, recording metrics with operation dispatch.
     internal static MessagingAttempt StartDispatch(OutgoingMessage message) =>
         new(
             MessagingAttempt.Operation.Dispatch,
@@ -75,13 +73,13 @@ public static class MessagingInstrumentation
             message.TraceState
         );
 
-    // A dispatch attempt for a retained row that no longer forms a message: the message identity
+    // A dispatch attempt for a stored row that no longer forms a message: the message identity
     // only, with no correlation, causation or upstream link.
     internal static MessagingAttempt StartDispatch(Guid messageId) =>
         new(MessagingAttempt.Operation.Dispatch, messageId, null, null, null, null);
 
-    // A gloaming.messaging.inbox.process span of kind Consumer under the current activity, linked to
-    // the message's retained trace context, recording metrics with operation process.
+    // A gloaming.messaging.inbox.process span of kind Consumer under the current activity, linked
+    // to the message's stored trace context, recording metrics with operation process.
     internal static MessagingAttempt StartProcess(IncomingMessage message) =>
         new(
             MessagingAttempt.Operation.Process,
@@ -92,7 +90,7 @@ public static class MessagingInstrumentation
             message.TraceState
         );
 
-    // A processing attempt for a retained row that no longer forms a message.
+    // A processing attempt for a stored row that no longer forms a message.
     internal static MessagingAttempt StartProcess(Guid messageId) =>
         new(MessagingAttempt.Operation.Process, messageId, null, null, null, null);
 }

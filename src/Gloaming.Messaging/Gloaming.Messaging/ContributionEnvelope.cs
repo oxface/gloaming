@@ -4,14 +4,14 @@ using Gloaming.Json;
 
 namespace Gloaming.Messaging;
 
-// The retained notice format. Every property name is fixed here, independently of
+// The stored notice format. Every property name is fixed here, independently of
 // the public OutgoingMessage shape, so a public rename cannot change stored text under protocol 1.
 internal sealed record ContributionEnvelope(
     [property: JsonPropertyName("Protocol")] int Protocol,
     [property: JsonPropertyName("Message")] ContributionEnvelope.StoredMessage? Message
 )
 {
-    // Two retained wrapper objects surround the admitted payload (ADR 0034).
+    // Two stored wrapper objects surround the admitted payload (ADR 0034).
     internal static readonly JsonSerializerOptions Json = new()
     {
         MaxDepth = JsonAdmission.MaxDepth + 2,

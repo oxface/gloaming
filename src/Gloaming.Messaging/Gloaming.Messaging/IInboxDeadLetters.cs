@@ -2,24 +2,31 @@ using System.Data.Common;
 
 namespace Gloaming.Messaging;
 
-/// <summary>Bounded metadata inspection and identity-preserving redrive of retained inbox dead letters.</summary>
+/// <summary>Reads and redrives the dead letters of one owning module's inbox.</summary>
 /// <remarks>Authorize each invocation in consumer code. Each operation runs on the caller's open
 /// transaction, which the caller commits.</remarks>
 /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
 public interface IInboxDeadLetters<TStore>
 {
-    /// <summary>Read a bounded live page in one exact subscription/producer lane, optionally filtered by failure code.</summary>
-    /// <remarks>Orders by dead-letter time then database UUID order. Cursors are positions, not authorization or snapshots.</remarks>
+    /// <summary>Reads one page of the dead letters of one subscription and producer, optionally
+    /// filtered by failure code.</summary>
+    /// <remarks>Orders by dead-letter time, then by the database's order of message IDs. A
+    /// continuation is a position: it grants no authority and holds no snapshot.</remarks>
     /// <param name="transaction">The caller's open transaction.</param>
     /// <param name="subscriptionKey">The exact subscription.</param>
-    /// <param name="producerKey">The exact producer namespace.</param>
+    /// <param name="producerKey">The exact producer.</param>
     /// <param name="query">Page size, code filter and continuation.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
-    /// <returns>A detached page.</returns>
+    /// <returns>The page.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
     /// completed.</exception>
     /// <exception cref="ArgumentException">A key is one that
-    /// <see cref="MessagingStorageRules.AdmitKey"/> refuses; nothing is read or written.</exception>
+    /// <see cref="MessagingStorageRules.AdmitKey"/> refuses, or the query's failure code or
+    /// continuation is refused; nothing is read or written.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The query's page size is not from 1 through
+    /// <see cref="DeadLetterPageRequest.MaxPageSize"/>.</exception>
+    /// <exception cref="InvalidOperationException">An ambient transaction is current or the
+    /// transaction has ended.</exception>
     /// <exception cref="InvalidDataException">The stored message ID or receipt ID of a delivery on
     /// the page can't be read, which can happen only where the database stores it as
     /// text.</exception>
@@ -31,17 +38,20 @@ public interface IInboxDeadLetters<TStore>
         CancellationToken cancellationToken = default
     );
 
-    /// <summary>Read current dead-letter metadata, or null for missing, invisible or no longer dead-lettered work.</summary>
+    /// <summary>Reads the metadata of one dead letter.</summary>
     /// <param name="transaction">The caller's open transaction.</param>
     /// <param name="subscriptionKey">The exact subscription.</param>
-    /// <param name="producerKey">The exact producer namespace.</param>
-    /// <param name="messageId">The retained identity.</param>
+    /// <param name="producerKey">The exact producer.</param>
+    /// <param name="messageId">The delivery's message ID.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
-    /// <returns>Detached metadata, or null.</returns>
+    /// <returns>The metadata, or null when the delivery is missing, not visible to the role or not
+    /// an unprocessed dead letter.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
     /// completed.</exception>
     /// <exception cref="ArgumentException">A key is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses; nothing is read or written.</exception>
+    /// <exception cref="InvalidOperationException">An ambient transaction is current or the
+    /// transaction has ended.</exception>
     /// <exception cref="InvalidDataException">The delivery's stored receipt ID can't be read, which
     /// can happen only where the database stores it as text.</exception>
     Task<InboxDeadLetter?> GetAsync(
@@ -52,22 +62,25 @@ public interface IInboxDeadLetters<TStore>
         CancellationToken cancellationToken = default
     );
 
-    /// <summary>Make one unprocessed dead letter eligible only in the observed receipt generation and revision.</summary>
-    /// <remarks>Retains total failures and the complete envelope. The transition takes effect when the caller
-    /// commits; do not infer rollback from a lost commit response.</remarks>
+    /// <summary>Makes one unprocessed dead letter eligible again, if it still has the given receipt
+    /// and revision.</summary>
+    /// <remarks>Keeps the total failure count and the complete envelope. The change takes effect
+    /// when the caller commits; a lost commit response does not prove a rollback.</remarks>
     /// <param name="transaction">The caller's open transaction.</param>
     /// <param name="subscriptionKey">The exact subscription.</param>
-    /// <param name="producerKey">The exact producer namespace.</param>
-    /// <param name="messageId">The retained identity.</param>
+    /// <param name="producerKey">The exact producer.</param>
+    /// <param name="messageId">The delivery's message ID.</param>
     /// <param name="expectedReceiptId">The receipt generation the operator observed.</param>
     /// <param name="expectedRevision">The revision the operator observed.</param>
     /// <param name="cancellationToken">Cancels the redrive.</param>
-    /// <returns>Whether the transition was written in the transaction.</returns>
+    /// <returns>Whether the change was written in the transaction.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
     /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
     /// exception instead.</exception>
     /// <exception cref="ArgumentException">A key is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses; nothing is read or written.</exception>
+    /// <exception cref="InvalidOperationException">An ambient transaction is current or the
+    /// transaction has ended.</exception>
     Task<DeadLetterRedriveResult> RedriveAsync(
         DbTransaction transaction,
         string subscriptionKey,

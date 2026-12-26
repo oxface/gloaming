@@ -1,7 +1,8 @@
 namespace Gloaming.Messaging;
 
 /// <summary>The complete identity of one contribution set: the consumer's scope, work item and
-/// generation. None of them grants authority.</summary>
+/// generation.</summary>
+/// <remarks>None of them grants authority.</remarks>
 public sealed record ContributionSetKey
 {
     /// <summary>Checks the identity without contacting a database.</summary>

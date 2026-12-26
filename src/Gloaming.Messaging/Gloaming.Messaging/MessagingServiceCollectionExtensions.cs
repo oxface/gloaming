@@ -2,7 +2,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging;
 
-/// <summary>Subscription-keyed inbox handler registration and each store's failure policies.</summary>
+/// <summary>Registers inbox handlers by subscription key and each store's failure
+/// policies.</summary>
 /// <remarks>A module that owns a handler or policy registers it here without referencing a worker
 /// package. The storage packages' processor and dispatcher registrations resolve the policies; a
 /// worker or the consumer's own loop resolves the keyed handler.</remarks>
@@ -30,10 +31,10 @@ public static class MessagingServiceCollectionExtensions
     }
 
     /// <summary>Registers one scoped inbox handler for a subscription of the store.</summary>
-    /// <remarks>Registered under the subscription key with native keyed DI. A second handler for the
-    /// same store and subscription is rejected rather than selected arbitrarily. The inbox worker
-    /// resolves the handler for its subscription and passes it to the processing step. The handler
-    /// must establish admitted context before business queries.</remarks>
+    /// <remarks>Registered under the subscription key with the framework's keyed services. A second
+    /// handler for the same store and subscription is refused. The inbox worker resolves the
+    /// handler for its subscription and passes it to the processing step. The handler must
+    /// establish its tenant and other context before business queries.</remarks>
     /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
     /// <typeparam name="THandler">The consumer handler.</typeparam>
     /// <param name="services">The service collection.</param>
@@ -41,7 +42,8 @@ public static class MessagingServiceCollectionExtensions
     /// <returns>The same service collection.</returns>
     /// <exception cref="ArgumentException"><see cref="MessagingStorageRules.AdmitKey"/> refuses
     /// <paramref name="subscriptionKey"/>.</exception>
-    /// <exception cref="InvalidOperationException">A handler is already registered for this store and subscription.</exception>
+    /// <exception cref="InvalidOperationException">A handler is already registered for this store
+    /// and subscription.</exception>
     public static IServiceCollection AddInboxHandler<TStore, THandler>(
         this IServiceCollection services,
         string subscriptionKey
@@ -57,13 +59,14 @@ public static class MessagingServiceCollectionExtensions
     }
 
     /// <summary>Registers one scoped outbox failure policy for the store.</summary>
-    /// <remarks>Without a policy, delayed retry continues indefinitely with durable
-    /// observations.</remarks>
+    /// <remarks>Without a policy, a failed publication is retried after the configured delay
+    /// without end.</remarks>
     /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
     /// <typeparam name="TPolicy">The consumer policy.</typeparam>
     /// <param name="services">The service collection.</param>
     /// <returns>The same service collection.</returns>
-    /// <exception cref="InvalidOperationException">A policy is already registered for this store.</exception>
+    /// <exception cref="InvalidOperationException">A policy is already registered for this
+    /// store.</exception>
     public static IServiceCollection AddOutboxFailurePolicy<TStore, TPolicy>(
         this IServiceCollection services
     )

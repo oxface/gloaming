@@ -1,8 +1,8 @@
 namespace Gloaming.Messaging;
 
 /// <summary>Detached current dead-letter metadata; excludes payload, tenant, diagnostic context, lease token and exception text.</summary>
-/// <param name="MessageId">Retained identity in the owning outbox.</param>
-/// <param name="RouteKey">Consumer-selected logical route.</param>
+/// <param name="MessageId">The message's identity in the outbox.</param>
+/// <param name="RouteKey">The logical route the message was enqueued with.</param>
 /// <param name="MessageName">Wire contract alias.</param>
 /// <param name="SchemaVersion">Wire contract version.</param>
 /// <param name="Revision">Observed lifecycle revision, rechecked by a redrive.</param>

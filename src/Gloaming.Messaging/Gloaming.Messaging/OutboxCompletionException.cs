@@ -4,13 +4,17 @@ namespace Gloaming.Messaging;
 /// <remarks>A missing commit response may leave the message completed. Inspect fresh storage.</remarks>
 public sealed class OutboxCompletionException : Exception
 {
-    /// <summary>Preserves message identity and the original completion error without retaining the envelope.</summary>
+    /// <summary>Creates the exception with the message ID and the completion's failure, without the
+    /// message itself.</summary>
+    /// <param name="messageId">The message the publisher accepted.</param>
+    /// <param name="completionFailure">The failure of the completion, kept as the inner
+    /// exception.</param>
     public OutboxCompletionException(Guid messageId, Exception completionFailure)
         : base("Outbox completion was not confirmed after publication.", completionFailure)
     {
         MessageId = messageId;
     }
 
-    /// <summary>The retained message whose completion was not confirmed.</summary>
+    /// <summary>The message whose completion was not confirmed.</summary>
     public Guid MessageId { get; }
 }
