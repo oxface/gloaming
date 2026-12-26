@@ -1,7 +1,7 @@
 namespace Gloaming.Messaging.Hosting;
 
-// Validated polling delays for a sequential worker. Both are positive and fit native
-// Task.Delay bounds, so the loop never spins and never waits beyond what Task.Delay accepts.
+// Validated polling delays for a sequential worker. Both are positive, so the loop never spins,
+// and no longer than int.MaxValue milliseconds.
 internal sealed class PollingDelays
 {
     private PollingDelays(TimeSpan idle, TimeSpan failure)

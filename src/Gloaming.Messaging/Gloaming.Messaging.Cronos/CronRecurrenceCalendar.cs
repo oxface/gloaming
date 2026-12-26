@@ -97,11 +97,10 @@ public sealed class CronRecurrenceCalendar : IRecurrenceCalendar
             .GetNextOccurrence(after < _anchor ? _anchor : after, _zone, inclusive: false)
             ?.ToUniversalTime();
 
-    // Only what places an occurrence. The display, standard and daylight names are left out:
-    // runtimes localize them from the UI culture and ICU data at first use. JSON numbers are
-    // culture-invariant. A rule's internal flag that fixes its offset for the whole period (Unix
-    // zones set it) has no public accessor and is left out; the host's zone source sets it, and a
-    // change of source is attested as a rules change (recurrence guide).
+    // Only what places an occurrence. The display, standard and daylight names are left out,
+    // because runtimes localize them from the UI culture and ICU data. A rule's internal flag that
+    // fixes its offset for the whole period (Unix zones set it) has no public accessor; the host's
+    // zone source sets it, and the consumer changes rulesVersion when that source changes.
     private static string ZoneRules(TimeZoneInfo zone) =>
         JsonSerializer.Serialize(
             new

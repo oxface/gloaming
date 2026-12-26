@@ -26,7 +26,7 @@ public static class EfMessagingDbContextExtensions
     /// </remarks>
     /// <param name="database">A context whose connection is closed.</param>
     /// <param name="cancellationToken">Cancels the open.</param>
-    /// <returns>The context's open native connection.</returns>
+    /// <returns>The context's ADO.NET connection, open.</returns>
     /// <exception cref="InvalidOperationException">The connection is not closed, as it is while the
     /// context has a transaction.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled before the connection was
