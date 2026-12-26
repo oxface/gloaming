@@ -216,8 +216,8 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         Assert.True(JsonElement.DeepEquals(expectedV2.RootElement, rows[1].Payload));
     }
 
-    // What each broker's receiver asks before intake; BrokerTests proves that its refusal rejects the
-    // delivery.
+    // What each broker's receiver asks before intake; BrokerTests proves that its refusal rejects
+    // the delivery.
     [Theory]
     [InlineData("{}")]
     [InlineData(V1)]

@@ -2,8 +2,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Messaging.WorkflowBehaviour;
 
-// A reply that arrives through the inbox: its turn, the next request and the completion of the delivery
-// are one processing step.
+// A reply that arrives through the inbox: its turn, the next request and the completion of the
+// delivery are one processing step.
 public abstract class WorkflowInboxBehaviour(WorkflowHarness harness) : WorkflowSuite(harness)
 {
     [Fact]

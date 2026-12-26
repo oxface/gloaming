@@ -8,9 +8,10 @@ namespace Gloaming.Messaging.Sqlite.Tests;
 
 public sealed class SqliteDueIntentTests : DueIntentBehaviour<BillingStore>
 {
-    // Every row gets one queue time, because this connection's clock stands still. The IDs descend, so
-    // an order by ID is the reverse of the order the rows were written in, which dispatch must keep:
-    // for messages enqueued one by one and for releases, whose occurrences were staged latest first.
+    // Every row gets one queue time, because this connection's clock stands still. The IDs descend,
+    // so an order by ID is the reverse of the order the rows were written in, which dispatch must
+    // keep: for messages enqueued one by one and for releases, whose occurrences were staged latest
+    // first.
     [Fact]
     public async Task OutboxRows_QueuedInOneMillisecond_AreDispatchedInTheOrderTheyWereWritten()
     {

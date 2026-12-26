@@ -4,7 +4,8 @@ using Gloaming.Tests.Infrastructure;
 namespace Gloaming.Messaging.Postgres.Tests;
 
 // Why the verification exists: without its claim index the outbox only gets slower, so nothing but
-// the verification reports it. PostgresWorkflowVerificationTests has the same proof for a workflow table.
+// the verification reports it. PostgresWorkflowVerificationTests has the same proof for a workflow
+// table.
 public sealed class SilentTableDifferenceTests(PostgreSqlFixture postgres)
     : StorageSuite<SilentTableDifferenceTests.Billing>
 {
