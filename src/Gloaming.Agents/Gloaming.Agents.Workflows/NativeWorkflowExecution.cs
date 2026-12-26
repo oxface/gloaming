@@ -59,16 +59,31 @@ public static class NativeWorkflowExecution
     /// ends.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// A failure the workflow reports throws <see cref="WorkflowTurnFailedException"/>, except a
     /// reported <see cref="OperationCanceledException"/> after the caller's token is cancelled,
     /// which surfaces as the caller's cancellation. Every other exception keeps its type.
     /// A failed or cancelled turn asks MAF to cancel the run. Disposal is awaited and can be
     /// delayed by executors that do not cooperate. A turn failure takes precedence over failures
     /// when requesting cancellation or disposing the run. After the events were read and the run
-    /// disposed, caller cancellation is checked before returning events. An input of a type that
-    /// the workflow does not accept is not refused: the returned list is empty.
+    /// disposed, caller cancellation is checked before returning events.
+    /// </para>
+    /// <para>
+    /// MAF decides by <typeparamref name="TInput"/>, not by the runtime type, whether the start
+    /// executor accepts the input. An input that it does not accept is refused before a handler
+    /// runs or a checkpoint is saved. A workflow that starts with a request port or a sub-workflow
+    /// takes every type, so its input is never refused, even if nothing in it handles the type.
+    /// </para>
+    /// <para>
+    /// After a refusal, as after any other start, a graph that holds an executor instance without
+    /// <see cref="IResettableExecutor"/> cannot be started again, unless the instance is declared
+    /// shareable across runs. Build the graph anew.
+    /// </para>
     /// </remarks>
-    /// <typeparam name="TInput">The type of the input, as the workflow declares it.</typeparam>
+    /// <typeparam name="TInput">
+    /// The declared type of the input. Unless the start executor takes every type, it must handle
+    /// this type, a base class or an interface of it.
+    /// </typeparam>
     /// <param name="graph">The workflow to run.</param>
     /// <param name="input">The workflow's input.</param>
     /// <param name="checkpoints">Saves the checkpoints of the run.</param>
@@ -78,6 +93,9 @@ public static class NativeWorkflowExecution
     /// <exception cref="ArgumentNullException">
     /// <paramref name="graph"/>, <paramref name="input"/> or <paramref name="checkpoints"/> is
     /// null.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// The start executor does not accept an input of type <typeparamref name="TInput"/>.
     /// </exception>
     /// <exception cref="InvalidOperationException">Another run holds the workflow
     /// instance.</exception>
@@ -103,7 +121,11 @@ public static class NativeWorkflowExecution
             checkpoints,
             cancellationToken: cancellationToken
         );
-        return await Turn(run, () => Drain(run, observer, cancellationToken), cancellationToken);
+        return await Turn(
+            run,
+            () => DrainStart(run, graph, input, observer, cancellationToken),
+            cancellationToken
+        );
     }
 
     /// <summary>
@@ -112,10 +134,13 @@ public static class NativeWorkflowExecution
     /// </summary>
     /// <remarks>
     /// Pending requests are neither answered nor saved. Failure, cancellation and disposal follow
-    /// the same rule as <see cref="StartAsync{TInput}"/>. As there, an input of a type that the
-    /// workflow does not accept is not refused: the returned list is empty.
+    /// the same rule as <see cref="StartAsync{TInput}"/>, and so do the refusal of an input and
+    /// starting the same graph again.
     /// </remarks>
-    /// <typeparam name="TInput">The type of the input, as the workflow declares it.</typeparam>
+    /// <typeparam name="TInput">
+    /// The declared type of the input. Unless the start executor takes every type, it must handle
+    /// this type, a base class or an interface of it.
+    /// </typeparam>
     /// <param name="graph">The workflow to run.</param>
     /// <param name="input">The workflow's input.</param>
     /// <param name="observer">Optionally receives each event as it is read.</param>
@@ -123,6 +148,9 @@ public static class NativeWorkflowExecution
     /// <returns>The turn's events, in order.</returns>
     /// <exception cref="ArgumentNullException">
     /// <paramref name="graph"/> or <paramref name="input"/> is null.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// The start executor does not accept an input of type <typeparamref name="TInput"/>.
     /// </exception>
     /// <exception cref="InvalidOperationException">Another run holds the workflow
     /// instance.</exception>
@@ -145,7 +173,11 @@ public static class NativeWorkflowExecution
             input,
             cancellationToken: cancellationToken
         );
-        return await Turn(run, () => Drain(run, observer, cancellationToken), cancellationToken);
+        return await Turn(
+            run,
+            () => DrainStart(run, graph, input, observer, cancellationToken),
+            cancellationToken
+        );
     }
 
     /// <summary>
@@ -267,6 +299,28 @@ public static class NativeWorkflowExecution
 
         cancellationToken.ThrowIfCancellationRequested();
         return events;
+    }
+
+    // MAF drops an input that the start executor cannot handle and ends the run without its start
+    // event; RunStreamingAsync discards the answer. The message leaves out the accepted types,
+    // because asking for them runs the executor factories again and disposes nothing they create.
+    private static async Task<IReadOnlyList<WorkflowEvent>> DrainStart<TInput>(
+        StreamingRun run,
+        Workflow graph,
+        TInput input,
+        IWorkflowEventObserver? observer,
+        CancellationToken cancellationToken
+    )
+    {
+        var events = await Drain(run, observer, cancellationToken);
+        if (events.OfType<WorkflowStartedEvent>().Any())
+            return events;
+
+        var start = graph.ReflectExecutors()[graph.StartExecutorId];
+        throw new ArgumentException(
+            $"The start executor '{start.Id}' ({start.ExecutorType}) does not accept an input of type {typeof(TInput)}.",
+            nameof(input)
+        );
     }
 
     private static async Task<IReadOnlyList<WorkflowEvent>> Drain(
