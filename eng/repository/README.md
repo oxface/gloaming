@@ -77,7 +77,8 @@ so minor and patch updates never wait for them; `agent-framework` is the excepti
 major arrives in the `dotnet` major pull request with the SDK major in `global.json`, because the
 net11.0 tests run on the runtime the SDK installs. Renovate changes no target framework or code, so
 that pull request is where the manual retarget is added: `TargetFramework` in
-`Directory.Build.props` and `tests/PackageSmoke/PackageSmoke.csproj`, references that the new
+`Directory.Build.props` and `tests/PackageSmoke/PackageSmoke.csproj`, the `net11.0` folder in the
+suite commands (`package.json` and `test-suite.ts`), references that the new
 shared framework contains, and the code changes the new majors need. SDK feature-band and patch
 updates arrive in their own pull request; Aspire, OpenTelemetry and Testcontainers have their own
 groups.
