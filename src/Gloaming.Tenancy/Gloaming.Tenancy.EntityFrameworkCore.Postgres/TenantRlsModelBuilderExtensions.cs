@@ -8,8 +8,8 @@ using Npgsql;
 
 namespace Gloaming.Tenancy.EntityFrameworkCore.Postgres;
 
-/// <summary>Declares the tenant setting that optional tenant row security uses.
-/// <see cref="TenantRlsEntityTypeBuilderExtensions"/> selects the tables.</summary>
+/// <summary>Declares the tenant setting that PostgreSQL tenant row security uses.</summary>
+/// <remarks><see cref="TenantRlsEntityTypeBuilderExtensions"/> selects the tables.</remarks>
 public static class TenantRlsModelBuilderExtensions
 {
     internal const string CapabilityKey = "postgres-tenant-rls";
@@ -21,12 +21,15 @@ public static class TenantRlsModelBuilderExtensions
     internal const string ExemptPolicy = "gloaming_tenant_exempt";
     private static readonly ConditionalWeakTable<IModel, RlsSelection> Selections = new();
 
-    /// <summary>Declares the context's one tenant setting, which every table selected with
-    /// <c>HasRls</c> or <c>HasRlsPolicy</c> uses. It selects no table by itself; a later call
-    /// replaces the name.</summary>
+    /// <summary>Declares the name of the context's tenant setting, which every selected table's
+    /// policy reads.</summary>
+    /// <remarks>It selects no table by itself; a later call replaces the name.</remarks>
     /// <param name="model">The context's model.</param>
     /// <param name="settingName">A qualified lowercase PostgreSQL custom setting name, such as
     /// <c>app.tenant_id</c>.</param>
+    /// <returns>The same model builder.</returns>
+    /// <exception cref="ArgumentException"><paramref name="settingName"/> is blank or not such a
+    /// name.</exception>
     public static ModelBuilder HasRlsSetting(this ModelBuilder model, string settingName)
     {
         ArgumentNullException.ThrowIfNull(model);
@@ -40,8 +43,6 @@ public static class TenantRlsModelBuilderExtensions
 
     internal static IReadOnlyList<PolicyTarget> Targets(IModel model) => Selected(model).Targets;
 
-    // Enables and forces RLS and creates the policies. Exempt roles add the lane's policy after
-    // gloaming_tenant.
     private static string EnableSql(
         string target,
         string predicate,
@@ -58,9 +59,8 @@ public static class TenantRlsModelBuilderExtensions
             : $"{sql}\n{CreateExemptPolicy(target, Roles(exemptRoles))}";
     }
 
-    // The deployment of one selected table: the reserved policies are dropped if they exist and
-    // created again from the model, after RLS is enabled and forced, so a repeated run leaves the
-    // same catalog state.
+    // Drops the reserved policies before creating them again, so a repeated run leaves the same
+    // catalog state.
     internal static string ApplySql(PolicyTarget target)
     {
         string table =

@@ -12,17 +12,11 @@ using Npgsql;
 
 namespace Gloaming.Tenancy.EntityFrameworkCore.Postgres;
 
-// One scoped native interceptor: initialize each EF-started transaction, then require that
-// transaction for protected commands. With RlsScope.TransactionOrConnection it also initializes
-// each connection EF opens and records that open lifetime's tenant until the connection leaves
-// the Open state. That record is the only connection state; there is no lease state machine.
-// Every initialized transaction is recorded in the scope's RlsTransactionLifetimes. An adopted
-// transaction is accepted only while such a record is open for the same setting and tenant, and
-// the adopting context stays bound to that one record: it can't commit or roll back the
-// transaction, and once the owner's lifetime ends, the adopter's commands and transaction
-// operations are rejected even if Npgsql reuses the native object for a new transaction.
-// Disposing the operation scope unsubscribes from connections that are still open, so a
-// connection that outlives the scope does not keep the interceptor or its provider alive.
+// Scoped. It sets the tenant on each transaction that EF starts, and on each connection that
+// EF opens under RlsScope.TransactionOrConnection, and then requires that transaction or
+// connection session for protected commands. A context that adopts another context's
+// transaction is bound to that one owner lifetime (RlsTransactionLifetimes), so that it is
+// refused afterwards even if Npgsql reuses the DbTransaction object.
 internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provider, RlsScope scope)
     : DbTransactionInterceptor,
         IDbConnectionInterceptor,
@@ -41,6 +35,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
 
     private sealed record Adoption(Guid TransactionId, RlsTransactionLifetime Lifetime);
 
+    // A connection that outlives the scope must not keep the interceptor or its provider alive.
     public void Dispose()
     {
         foreach (var (connection, _) in _sessions)
@@ -109,7 +104,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         catch
         {
             // EF has not yet published CurrentTransaction, so the caller cannot dispose it.
-            // Disposing a newly started native transaction rolls back failed/cancelled setup.
+            // Disposing the newly started transaction rolls back a failed or cancelled setup.
             result.Dispose();
             throw;
         }
@@ -176,9 +171,9 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     }
 
     // Only the owner ends the transaction: its EF connection then drops it, which the lifetime
-    // check observes. An adopting context's commit or rollback would end the native transaction
-    // behind the owner's back, so both are rejected before EF touches the native object. Ending
-    // it any other way, including through a context that selects no table, is unsupported.
+    // check observes. An adopting context's commit or rollback would end the DbTransaction behind
+    // the owner's back, so both are rejected before EF touches it. Ending it any other way,
+    // including through a context that selects no table, is unsupported.
     public override InterceptionResult TransactionCommitting(
         DbTransaction transaction,
         TransactionEventData eventData,
@@ -221,8 +216,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         return ValueTask.FromResult(result);
     }
 
-    // An adopting context may use savepoints only within the lifetime it joined; the owner keeps
-    // its unchanged path.
+    // An adopting context may use savepoints only within the lifetime it joined.
     public override InterceptionResult CreatingSavepoint(
         DbTransaction transaction,
         TransactionEventData eventData,
@@ -454,7 +448,6 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     private RlsTransactionLifetimes Lifetimes =>
         provider.GetRequiredService<RlsTransactionLifetimes>();
 
-    // Records the EF transaction this interceptor just initialized as one owner lifetime.
     private void Began(TransactionEndEventData eventData, DbTransaction native, string setting) =>
         Lifetimes.Began(
             new(
@@ -466,9 +459,9 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
             )
         );
 
-    // Adoption needs an open lifetime that a selected context in this operation scope began and
-    // initialized for this setting and tenant. A native transaction that no such owner began,
-    // including one begun on an initialized session, has no lifetime and is rejected.
+    // Adoption needs an open lifetime that a context of this operation scope began and initialized
+    // for this setting and tenant. A transaction that no such owner began, including one begun on
+    // an initialized session, has no lifetime and is rejected.
     private RlsTransactionLifetime Adoptable(
         DbContext? context,
         DbConnection connection,
@@ -522,7 +515,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     }
 
     // Applies only to a transaction this context adopted; EF gives each adopted wrapper its own
-    // transaction id. The joined lifetime must still be the open one on the same native object.
+    // transaction id. The joined lifetime must still be the open one on the same DbTransaction.
     private void RequireJoined(
         DbContext context,
         Guid transactionId,
