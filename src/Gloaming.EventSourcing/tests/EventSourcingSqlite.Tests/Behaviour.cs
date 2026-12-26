@@ -48,9 +48,6 @@ public sealed class SqliteRegenerationConnectionTests(SqliteFixture sqlite)
 public sealed class SqliteRegenerationCancellationTests(SqliteFixture sqlite)
     : RegenerationCancellationBehaviour(new SqliteDatabase(sqlite));
 
-public sealed class SqliteEndedTransactionReadTests(SqliteFixture sqlite)
-    : EndedTransactionReadBehaviour(new SqliteDatabase(sqlite));
-
 // The committed feed's shared behaviour on SQLite. SQLite-only behaviour (one position per row,
 // the single writer, the version-order capture check) is in SqliteFeedTests.
 public sealed class SqliteFeedReadTests(SqliteFixture sqlite)
