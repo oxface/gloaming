@@ -14,22 +14,6 @@ public sealed class RlsContextProcessingTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    [Fact]
-    public async Task ProcessingStep_UnderUseRls_CompletesOnlyItsTenantsDelivery()
-    {
-        await using var inbox = await TenantInbox.CreateAsync(postgres, Token);
-
-        Assert.Equal(InboxProcessingResult.Processed, await inbox.ProcessNextAsync("alpha", Token));
-        Assert.Equal(InboxProcessingResult.NoWork, await inbox.ProcessNextAsync("alpha", Token));
-
-        Assert.Equal(
-            [new("alpha", true, 0, 1), new("beta", false, 0, 0)],
-            await inbox.DeliveriesAsync(Token)
-        );
-        Assert.Equal(["alpha"], await inbox.TenantsAsync("note", Token));
-        Assert.Equal(["alpha"], await inbox.TenantsAsync("outbox", Token));
-    }
-
     // The loop of the store README's "Tenancy and row security" section, one tenant after the other.
     [Fact]
     public async Task Deliveries_OfTwoTenantsInALoopUnderUseRls_AreProcessedOnlyUnderTheirOwnTenant()
@@ -44,6 +28,8 @@ public sealed class RlsContextProcessingTests(PostgreSqlFixture postgres)
             [new("alpha", true, 0, 1), new("beta", false, 0, 0)],
             await inbox.DeliveriesAsync(Token)
         );
+        Assert.Equal(["alpha"], await inbox.TenantsAsync("note", Token));
+        Assert.Equal(["alpha"], await inbox.TenantsAsync("outbox", Token));
 
         Assert.Equal(
             [InboxProcessingResult.Processed, InboxProcessingResult.NoWork],
