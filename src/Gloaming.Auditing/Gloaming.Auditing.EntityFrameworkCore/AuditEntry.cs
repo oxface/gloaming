@@ -4,12 +4,46 @@ using Gloaming.Json;
 
 namespace Gloaming.Auditing.EntityFrameworkCore;
 
-/// <summary>An explicitly selected audit envelope; classification and trusted attribution belong to its consumer.</summary>
+/// <summary>
+/// One audit entry that the consumer builds and stages: who did what to which subject, and with
+/// what outcome.
+/// </summary>
+/// <remarks>
+/// The consumer decides which actions are audited, classifies what goes into the entry and vouches
+/// for the attribution.
+/// </remarks>
 public sealed class AuditEntry
 {
-    /// <summary>Captures immutable attribution and owned JSON before staging. Observation time is not commit time.</summary>
+    /// <summary>Creates an entry, with its own copy of the details.</summary>
+    /// <remarks>
+    /// <paramref name="occurredAt"/> is converted to UTC. It says when the action happened, not
+    /// when its transaction committed. Each text is at most 256 UTF-16 code units.
+    /// </remarks>
+    /// <param name="id">The entry's ID, which the consumer assigns.</param>
+    /// <param name="occurredAt">When the audited action happened.</param>
+    /// <param name="attribution">The actor who acted and, if any, the initiator.</param>
+    /// <param name="source">The consumer's name for where the action came from.</param>
+    /// <param name="action">The consumer's name for the action.</param>
+    /// <param name="subjectType">The consumer's name for the kind of business subject.</param>
+    /// <param name="subjectKey">
+    /// The subject's key, or null when the action concerns no single subject.
+    /// </param>
+    /// <param name="schemaVersion">The consumer's version of the details' shape, from 1.</param>
+    /// <param name="details">
+    /// The details of the action, which the consumer has judged safe to keep.
+    /// </param>
+    /// <param name="outcome">The consumer's name for the outcome.</param>
+    /// <param name="reasonCode">The consumer's code that explains the outcome, if any.</param>
+    /// <param name="tenantKey">The tenant the action belongs to, if any.</param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="id"/> is empty, or <paramref name="schemaVersion"/> is not positive.
+    /// </exception>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="attribution"/>, <paramref name="source"/>, <paramref name="action"/>,
+    /// <paramref name="subjectType"/> or <paramref name="outcome"/> is null.
+    /// </exception>
     /// <exception cref="ArgumentException">
-    /// An envelope value is missing, blank, out of range or JSON <c>null</c>, or envelope text
+    /// A text is blank, <paramref name="details"/> is undefined or JSON <c>null</c>, or a text
     /// fails <c>Gloaming.Json.TextAdmission</c>: it is longer than 256 UTF-16 code units, or
     /// contains NUL or an unpaired surrogate, which PostgreSQL text cannot store.
     /// </exception>
@@ -54,7 +88,7 @@ public sealed class AuditEntry
         if (tenantKey is not null)
             ArgumentException.ThrowIfNullOrWhiteSpace(tenantKey);
 
-        // Envelope text follows the message envelope rule: PostgreSQL text must store it, and
+        // The entry's text follows the message envelope rule: PostgreSQL text must store it, and
         // the length bound keeps the subject-timeline index entry within the B-tree limit.
         TextAdmission.Admit(source, nameof(source));
         TextAdmission.Admit(action, nameof(action));
@@ -64,8 +98,8 @@ public sealed class AuditEntry
         TextAdmission.Admit(reasonCode, nameof(reasonCode));
         TextAdmission.Admit(tenantKey, nameof(tenantKey));
 
-        // Apply the message and event payload rule. The native provider's default JSON codec
-        // handles at most 64 containers; the staging store bounds the size.
+        // The message and event payload rule: a provider's default JSON reader handles at most
+        // 64 containers. The staging store bounds the size.
         var admitted = JsonAdmission.Admit(details, "audit details value");
 
         Id = id;
@@ -82,39 +116,43 @@ public sealed class AuditEntry
         TenantKey = tenantKey;
     }
 
-    /// <summary>Consumer-assigned audit entry identity.</summary>
+    /// <summary>The entry's ID, which the consumer assigned.</summary>
     public Guid Id { get; }
 
-    /// <summary>Consumer-supplied UTC time of the selected audited action, not a database commit timestamp.</summary>
+    /// <summary>When the audited action happened, in UTC, as the consumer gave it.</summary>
+    /// <remarks>It is not the commit time.</remarks>
     public DateTimeOffset OccurredAt { get; }
 
-    /// <summary>The executing actor and optional trusted initiator captured for the audited action.</summary>
+    /// <summary>The actor who acted and, if any, the initiator.</summary>
     public ActorContext Attribution { get; }
 
-    /// <summary>Consumer-owned source vocabulary for the audited action.</summary>
+    /// <summary>The consumer's name for where the action came from.</summary>
     public string Source { get; }
 
-    /// <summary>Consumer-owned action name; staging does not infer which actions must be audited.</summary>
+    /// <summary>The consumer's name for the action.</summary>
+    /// <remarks>Nothing infers which actions must be audited.</remarks>
     public string Action { get; }
 
-    /// <summary>Consumer-owned type of the business subject.</summary>
+    /// <summary>The consumer's name for the kind of business subject.</summary>
     public string SubjectType { get; }
 
-    /// <summary>Opaque item/aggregate identity; null denotes a subject-wide or global event.</summary>
+    /// <summary>The subject's key, or null when the action concerns no single subject.</summary>
     public string? SubjectKey { get; }
 
-    /// <summary>The consumer-selected audited outcome, <c>accepted</c> unless set; it does not independently establish commit.</summary>
+    /// <summary>The consumer's name for the outcome, <c>accepted</c> unless set.</summary>
+    /// <remarks>It does not by itself show that the change committed.</remarks>
     public string Outcome { get; }
 
-    /// <summary>Positive version of the consumer safe-details schema.</summary>
+    /// <summary>The consumer's version of the details' shape, from 1.</summary>
     public int SchemaVersion { get; }
 
-    /// <summary>The retained JSON value of consumer-classified safe details.</summary>
+    /// <summary>The details of the action, which the consumer judged safe to keep.</summary>
     public JsonElement Details { get; }
 
-    /// <summary>Optional consumer-selected business explanation, distinct from the outcome.</summary>
+    /// <summary>The consumer's code that explains the outcome, if any.</summary>
     public string? ReasonCode { get; }
 
-    /// <summary>Optional opaque tenant attribution; it neither admits the tenant nor authorizes reading this audit.</summary>
+    /// <summary>The tenant the action belongs to, if any.</summary>
+    /// <remarks>It neither admits the tenant nor authorizes anyone to read the entry.</remarks>
     public string? TenantKey { get; }
 }

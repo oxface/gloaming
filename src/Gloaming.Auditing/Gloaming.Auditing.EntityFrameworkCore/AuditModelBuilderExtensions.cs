@@ -4,10 +4,30 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Gloaming.Auditing.EntityFrameworkCore;
 
-/// <summary>Editable native relational mapping of the audit record; <see cref="AuditServiceCollectionExtensions.AddAuditSaveGuard{TContext}"/> registers its save guard.</summary>
+/// <summary>Adds the audit record to a consumer's EF model.</summary>
+/// <remarks>
+/// The mapping is relational and the consumer can change it. It declares that the model's saves
+/// require the audit save guard, which
+/// <see cref="AuditServiceCollectionExtensions.AddAuditSaveGuard{TContext}"/> registers.
+/// </remarks>
 public static class AuditModelBuilderExtensions
 {
-    /// <summary>Maps one provided record per context; consumer supplies provider JSON mapping and ownership policy.</summary>
+    /// <summary>Maps the audit record to one table of the model.</summary>
+    /// <remarks>
+    /// Names every column in <c>snake_case</c> and sets no column type: give
+    /// <see cref="AuditRecord.Details"/> the database's JSON type, or a value converter where the
+    /// provider has no mapping for <see cref="System.Text.Json.JsonElement"/>. Row security and
+    /// other ownership rules are the consumer's.
+    /// </remarks>
+    /// <param name="model">The model of the context that stages the entries.</param>
+    /// <param name="schema">The table's schema.</param>
+    /// <param name="table">The table's name.</param>
+    /// <returns>The record's entity builder, for further mapping.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="model"/>, <paramref name="schema"/> or <paramref name="table"/> is null.
+    /// </exception>
+    /// <exception cref="ArgumentException"><paramref name="schema"/> or <paramref name="table"/> is
+    /// blank.</exception>
     public static EntityTypeBuilder<AuditRecord> ConfigureAudit(
         this ModelBuilder model,
         string schema,
