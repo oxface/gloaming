@@ -1,176 +1,133 @@
-# Explicit JSON event serialization
+# Gloaming.Events.Serialization
 
-A package-free .NET 11 codec for explicitly registered durable event identities and native
-JSON payloads. Adopt it without EF, HTTP, DI, actor identity, tenancy, messaging or the sample
-module layout. `Events` is a naming family; there is no umbrella package or shared event base.
+Writes events as JSON under names and schema versions that you register, and reads old versions through upcasters.
 
-## Consumer usage
+## When to use it
 
-Define your own family interface and concrete reference event types, then construct one codec
-with native `JsonSerializerOptions` and explicit registrations:
+- You store events or commands as JSON for longer than your C# types stay the same.
+- The stored name must not depend on a CLR type name.
+
+It works for the payloads of an event store, for messages, or for any other stored JSON. Nothing in Gloaming requires
+it.
+
+## Install
+
+```bash
+dotnet add package Gloaming.Events.Serialization
+```
+
+It brings no other package.
+
+## Example
 
 ```csharp
+public interface IStockEvent;
+public sealed record StockOpened(string Unit) : IStockEvent;
+public sealed record StockReceived(decimal ReceivedQuantity, string? DeliveryReference = null) : IStockEvent;
+
 var options = new JsonSerializerOptions(JsonSerializerDefaults.Web)
 {
     RespectNullableAnnotations = true,
     RespectRequiredConstructorParameters = true,
 };
-var codec = new JsonEventCodec<IStockPositionEvent>(options,
-[
-    EventRegistration<IStockPositionEvent>.For<StockPositionOpened>(
-        "inventory.stock-position.opened", 1),
-    EventRegistration<IStockPositionEvent>.For<StockPositionReceived>(
-        "inventory.stock-position.received", 1),
-]);
+var codec = new JsonEventCodec<IStockEvent>(
+    options,
+    [
+        EventRegistration<IStockEvent>.For<StockOpened>("inventory.stock.opened", 1),
+        EventRegistration<IStockEvent>.For<StockReceived>("inventory.stock.received", 2),
+    ],
+    [new ReceivedV1ToV2()]); // see Upcasting
 
-SerializedEvent stored = codec.Serialize(received);
-IStockPositionEvent decoded = codec.Deserialize(
-    stored.EventName, stored.SchemaVersion, stored.Payload);
+SerializedEvent stored = codec.Serialize(new StockReceived(5));
+IStockEvent decoded = codec.Deserialize(stored.EventName, stored.SchemaVersion, stored.Payload);
 ```
 
-See the complete Inventory [registration](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionCodec.cs).
+## Guides
 
-## Guarantees and errors
+- [Registrations](#registrations), [options](#options-are-yours) and [errors](#errors).
+- [Upcasting](#upcasting): read a stored version that no type has any more.
+- [Schema compatibility of messages](../../Gloaming.Messaging/docs/schema-compatibility.md): queued messages and the
+  order of a rollout.
 
-Construction copies registrations into private dictionaries and clones/freezes native JSON
-options. Each concrete event type has one write identity per codec; each exact name/version
-pair has one type. Conflicts fail with `ArgumentException` instead of depending on order.
-Names must be nonblank and versions positive. Accepted names are preserved and compared
-ordinally, without normalization. Abstract/interface registrations are rejected.
+## Registrations
 
-Serialization dispatches the exact runtime type, including when the value is passed through
-its family interface. An unregistered type raises `InvalidOperationException`; no base-type
-fallback, CLR-derived alias or additional payload discriminator is supplied. Serialized output
-contains its registered name/version and native `JsonElement`. `SerializedEvent` is an ordinary
-data record, not a validator for envelopes manually constructed by a consumer.
+- **Each concrete type has one name and version** in a codec, and each name and version one type. A conflict throws
+  `ArgumentException` from the constructor.
+- **Names are kept as you wrote them** and compared exactly, with case. A name is not blank and a version is at least
+  1.
+- **The runtime type decides** what `Serialize` writes, also when you pass the event as its interface. A type that
+  isn't registered throws `InvalidOperationException`; a registered base type doesn't stand in for it.
+- **`Deserialize` needs the exact name and version,** or an upcaster for it. It never takes the nearest version.
 
-Deserialization selects an exact registered pair or an explicitly configured upcasting path.
-Unknown names and unsupported versions raise `EventDecodingException` with the `Reason`
-`UnknownEvent = 1`; null results, undefined payloads and native `JsonException` failures use `InvalidPayload = 2`. The requested name/version are
-available on the exception. The outer message does not include the payload; native inner
-JSON exceptions are retained and can carry converter diagnostics. Consumers choose logging
-and attach stream/event position or product error context. No event is skipped or implicitly upgraded.
+The result of `Serialize` holds the name, the version and a `JsonElement` that you don't need to dispose anything for.
+`SerializedEvent` is a plain record: it checks nothing that you put into it yourself.
 
-Other converter/configuration exceptions retain their native type. Null arguments are caller
-errors. The caller parses source JSON and supplies a live element during decoding; malformed
-JSON text, disposed source documents and envelope-field extraction remain caller concerns.
-Serialization returns a payload without a caller-owned temporary document to keep alive.
+## Options are yours
 
-## Consumer choices and limits
+Your `JsonSerializerOptions` decide naming, enums, converters, unknown members and which members are required; the
+codec checks no business rule. See
+[required members](https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/required-properties)
+and
+[nullable annotations](https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/nullable-annotations).
+The codec copies the options and registrations, so later changes to them have no effect. It shares your converters and
+resolvers. When those can be used concurrently, so can the codec, and one instance is enough for the application.
 
-Required fields, optional defaults, converters, enum representation, naming and unmapped-field
-policy belong to your native options/event contract. The codec does not force the sample's
-JSON policy or validate business rules. See native
-[required fields/constructor parameters](https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/required-properties)
-and [nullable annotations and their limits](https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/nullable-annotations).
-Both sample families deliberately enforce their required fields in different native ways.
+## Errors
 
-Changing the original options or registration collection cannot rebind an established codec.
-Native converter/resolver objects are shared by reference, not deep-cloned; their mutable
-state, thread safety and lifetime remain your responsibility. With concurrently usable
-converters/resolvers, an established codec supports concurrent calls without rebinding its
-registry/options.
+| Exception from `Deserialize` | When |
+| --- | --- |
+| `EventDecodingException`, `Reason` `UnknownEvent` = 1 | The name and version have no registration and no upcaster. |
+| `EventDecodingException`, `Reason` `InvalidPayload` = 2 | The payload is undefined, decodes to null, or `System.Text.Json` refused it with `JsonException`; or an [upcaster failed](#upcasting) on it. |
 
-Use ordinary construction or your chosen DI lifetime. There is no disposal, operation scope or
-I/O inside the codec.
+The exception has the stored `EventName` and `SchemaVersion`, and its message contains no payload. **Its inner
+exception can:** a `JsonException` can quote what a converter reports, so decide what you log. Any other exception of
+a converter passes unchanged. No event is skipped.
 
-The typed registration factory has one local CA1000 suppression: the family type belongs
-on the registration and its method selects the concrete event type. No global analyzer disable
-or extra factory facade is required.
+## Upcasting
 
-## Explicit historical schema upgrades
-
-Register the current CLR event's write schema once, then supply consumer-owned upcasters as
-the optional third constructor argument:
+When the shape of an event changes, register its type under the new version and give the codec a step from each old
+one. Stored events don't change:
 
 ```csharp
-var codec = new JsonEventCodec<IStockPositionEvent>(options,
-[
-    EventRegistration<IStockPositionEvent>.For<StockPositionReceived>(
-        "inventory.stock-position.received", 2),
-],
-[
-    new ReceiptV1ToV2(),
-]);
+// Version 1 called the member "quantity".
+sealed class ReceivedV1ToV2() : JsonEventUpcaster("inventory.stock.received", 1, 2)
+{
+    public override JsonElement Upcast(JsonElement payload)
+    {
+        JsonObject json = JsonNode.Parse(payload.GetRawText())!.AsObject();
+        json["receivedQuantity"] = payload.GetProperty("quantity").GetDecimal();
+        json.Remove("quantity");
+        return JsonSerializer.SerializeToElement(json);
+    }
+}
 ```
 
-Derive from `JsonEventUpcaster`, passing the durable name and source/target schema versions
-to its protected constructor, and override `JsonElement Upcast(JsonElement payload)`.
-The Inventory [receipt transformation](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/ReceiptV1ToV2.cs)
-renames `quantity` to `receivedQuantity` without changing domain facts. The
-[upcasting tests](../tests/EventsSerialization.Tests/UpcastingTests.cs) chain steps through
-intermediate versions and jump versions explicitly. These transformations belong
-to their consumers; the codec owns route selection, ordered execution and terminal CLR dispatch.
+- **An added optional member usually needs no new version.** `string? DeliveryReference = null` reads as null when the
+  stored JSON has no such member. If your convention wants a new version all the same,
+  `JsonEventUpcaster.PassThrough(name, 1, 2)` passes the payload on unchanged; it adds no member and skips no check of
+  a required one.
+- **A step keeps the name and raises the version,** by one or more. Steps run one after another until a registered
+  version. The constructor throws `ArgumentException` for two steps from the same version, a step from a version that
+  a type has, and steps that end at no registered version.
+- **A step is pure and safe for concurrent use,** and returns JSON that is still readable, such as the result of
+  `SerializeToElement`. A disposed document throws `ObjectDisposedException`.
+- **A stored payload that a step can't read** throws `EventDecodingException` with `InvalidPayload` and the stored
+  name and version. That covers undefined or null input and output, `JsonException`, and the `KeyNotFoundException`,
+  `InvalidOperationException` and `FormatException` that methods such as `GetProperty` and `GetInt32` throw. Another
+  exception of your step passes unchanged.
+- **`Serialize` runs no step.** It writes the registered version.
 
-An additive optional field usually needs no transformation or version bump:
-`string? DeliveryReference = null` supplies null when absent under the sample's native options.
-Nullable alone need not make a constructor argument optional. If your schema convention requires
-a bump, register the current type at v2 and supply
-`JsonEventUpcaster.PassThrough("inventory.stock-position.received", 1, 2)`.
-This declares compatible JSON; it neither inserts fields nor bypasses required-field validation.
+**Deploy readers of a new version before its writers:** an older codec throws `UnknownEvent` for it. A new shape alone
+needs no rebuild of stored state. When the meaning of the state changes,
+[change its definition number](../../Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#changing-the-inline-state-or-evolve).
 
-Every step keeps its exact ordinal event name and increases its schema version. Explicit
-jumps are allowed. Duplicate sources, a source also registered as an exact CLR schema, and
-paths without an exact terminal registration fail construction with `ArgumentException`.
-Declared intermediate sources can be decoded directly. There is no nearest-version fallback
-or order-dependent branching. Distinct CLR types may hold exact
-registrations under one name at different versions; a single CLR type has one write registration.
-
-For an upgrade, the codec clones the live source and each live intermediate element. Upcasters
-must return defined, nonnull JSON and keep their result alive until the codec receives it;
-returning an already disposed document is a programmer error. `SerializeToElement` is a simple
-way to return owned JSON. Cloning owns document lifetime, not EF tracking or JSON mutation.
-Transforms must be pure and safe for concurrent use; the codec does not enforce consumer
-determinism, converter/transform thread safety or domain semantics.
-
-Undefined/null upgrade input or output and native `JsonException` from a step or terminal
-decode use `InvalidPayload`. So do `KeyNotFoundException`, `InvalidOperationException`
-and `FormatException` from a step, which `JsonElement` accessors such as `GetProperty`,
-`GetInt32` and `GetGuid` throw for a stored payload of the wrong shape; the original is the inner
-exception. Unknown/future/undeclared identities use `UnknownEvent`
-before payload inspection. Failures retain the original requested stored name/version.
-Other consumer failures and disposed elements (`ObjectDisposedException`) propagate natively.
-Serialization never invokes
-upcasters: the registered runtime type determines the current write identity.
-
-## Durable message payload adoption
-
-The [Rendering consumer](../../Gloaming.Messaging/samples/Delivery/Rendering/RenderExportHandler.cs) also uses this
-codec for explicit exports.render message schemas. Its receiver-local v1-to-v2 transformation
-renames Pages to PageCount without changing the retained message. A concrete command record can
-serve as TEvent; no event base, marker interface or event-store dependency is required.
-
-Only the receiving sample references Serialization. Messaging libraries and the native-JSON
-producer do not. Intake retains the original schema/payload for duplicate comparison; the
-handler decodes again during processing. EventDecodingException is translated into the
-consumer's admission/failure-policy boundary. Codec registrations do not grant operator authority
-or perform message retry. See the
-[Messaging contract](../../Gloaming.Messaging/docs/schema-compatibility.md) for the selected
-PostgreSQL/HTTP/RabbitMQ and deployment/rollback boundaries.
-
-## Event-store composition
-
-Wholesale uses this codec for event-store envelope encoding and explicit historical decoding.
-It maps each exact durable name/schema pair back to the concrete registered CLR fact shape; its
-[PostgreSQL replay tests](../../../samples/Wholesale/Tests/EventPersistence/StockUpcastingTests.cs)
-read and rebuild mixed-schema history without rewriting stored facts. The provided event store
-does not depend on this package: direct JSON or other explicit encoders remain possible.
-
-Upcasting changes read-time interpretation only. Stored JSONB, event IDs, positions and times
-remain untouched. Compatible readers must be deployed before newer-schema writers; older codecs
-cannot read those writes. A shape-only upgrade need not rebuild already correct inline state.
-Projection-meaning changes need consumer-controlled rollout and maintenance. EventSourcing's
-explicit regeneration and its separately selected
-[committed feed](../../Gloaming.EventSourcing/Gloaming.EventSourcing/README.md#committed-event-feed-contract)
-own persisted maintenance and secondary projections, independently of this codec.
+The Wholesale sample has a
+[codec](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionCodec.cs) with an upcaster,
+and
+[tests that read and rebuild mixed versions](../../../samples/Wholesale/Tests/EventPersistence/StockUpcastingTests.cs).
 
 ## Not supported
 
-- Generated or assembly-scanning registration, registration middleware, other serialization
-  engines and AOT.
-- Domain-event collection, a bus or handler registry, dispatch, persistence, transactions, retry
-  and stream metadata.
-- Reverse conversion, alias rename, event split/merge, stored-row migration, automatic acceptance
-  of historical schemas and orchestration of schema migrations or projection rebuilds.
-- Zero-downtime schema rollout is not certified, and transport or deployment topologies beyond
-  the demonstrated consumers are unproven.
+- Finding event types by scanning, source generation of registrations, other formats and AOT.
+- Changing stored events, reading a new version with an old type, renaming an event, and splitting or merging events.
+- Storing, sending and retrying.

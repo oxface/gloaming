@@ -1,23 +1,12 @@
 # Events family
 
-Two independent event utilities: explicit durable JSON identities and ordered history-range validation.
+Two independent tools for stored events, usable without the event store.
 
-This directory groups source, documentation and library tests. Each package retains its own
-public contract and dependencies; the family is not an umbrella runtime package.
-
-| Package | Responsibility and dependencies |
+| Package | Use it for |
 | --- | --- |
-| [Gloaming.Events.Serialization](Gloaming.Events.Serialization/README.md) | Package-free explicit durable name/schema registry, native System.Text.Json codec and opt-in forward payload upcasting. |
-| [Gloaming.Events.History](Gloaming.Events.History/README.md) | Package-free selected-range position/time integrity validation; no JSON or codec dependency. |
+| [Gloaming.Events.Serialization](Gloaming.Events.Serialization/README.md) | Events as JSON under names and schema versions that you register, and reading old versions through upcasters. |
+| [Gloaming.Events.History](Gloaming.Events.History/README.md) | Checking that a range of stored events has no gap, no duplicate and no time that goes back. |
 
-Each package README states its setup, errors, consumer obligations and what it does not support.
-Wholesale's [Inventory module](../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionCodec.cs) demonstrates adoption.
-
-Library tests:
-
-- [EventsSerialization.Tests](tests/EventsSerialization.Tests/EventsSerialization.Tests.csproj)
-- [EventsHistory.Tests](tests/EventsHistory.Tests/EventsHistory.Tests.csproj)
-
-Run a selected project from the repository root using `dotnet test --project <path>`.
-The [test guide](../../tests/README.md) lists suite ownership, selection and infrastructure needs;
-[development commands](../../docs/development.md) cover native/container setup.
+The Wholesale sample uses both for its
+[stock positions](../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionCodec.cs). The
+[test guide](../../tests/README.md#maintained-suites) lists the suites.
