@@ -51,17 +51,3 @@ public class GuidConsumerContext(DbContextOptions options, Guid? workspace) : Db
         optionsBuilder.UseGloamingSaveCoordinator<GuidConsumerContext>(Capabilities);
     }
 }
-
-public sealed class AccountReference
-{
-    public Guid Id { get; set; }
-    public Guid WorkspaceKey { get; set; }
-    public required string Label { get; set; }
-    public bool Archived { get; set; }
-}
-
-public sealed class GlobalLookup
-{
-    public Guid Id { get; set; }
-    public required string Label { get; set; }
-}

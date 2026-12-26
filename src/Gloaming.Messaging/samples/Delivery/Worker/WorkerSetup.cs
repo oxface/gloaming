@@ -65,5 +65,3 @@ internal static class WorkerSetup
         _ = await database.Set<RenderJob>().AnyAsync(cancellation);
     }
 }
-
-public sealed class WorkerAssemblyMarker;

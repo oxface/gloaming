@@ -2,8 +2,6 @@ using System.Data.Common;
 using System.Globalization;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.EventSourcing.FeedProof;
-using Gloaming.EventSourcing.Postgres;
-using Gloaming.EventSourcing.Sqlite;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -223,101 +221,4 @@ public abstract class FeedHarness(TestDatabase database)
         parameter.Value = value;
         command.Parameters.Add(parameter);
     }
-}
-
-public sealed class PostgresFeedHarness(PostgreSqlFixture postgres)
-    : FeedHarness(new PostgreSqlDatabase(postgres))
-{
-    public static readonly EventFeedLocation FeedLocation = PostgresLocation;
-
-    public override EventFeedLocation Location => FeedLocation;
-    public override string SourceSchema => "app";
-    public override EventFeed Feed { get; } = new PostgresEventFeed(FeedLocation);
-
-    public override string InstallSql(IEnumerable<EventFeedSource> sources) =>
-        PostgresEventFeedSchema.Create(FeedLocation, sources);
-
-    protected override string SchemaSql => PostgresSchema;
-
-    public override string FeedTable(string name) => "feed." + name;
-
-    public override string JsonParameter(string name) => $"CAST(@{name} AS jsonb)";
-
-    public override object Uuid(Guid id) => id;
-
-    public override object Instant(DateTimeOffset at) => at;
-
-    public override string ObservationSql => """
-        SELECT a.generation AS active_generation, c.definition AS definition_id, c.cursor
-        FROM (VALUES (CAST(@name AS text), CAST(@generation AS text))) AS requested(name, generation)
-        LEFT JOIN "feed".projection_active AS a ON a.name = requested.name
-        LEFT JOIN "feed".projection_checkpoints AS c
-            ON c.name = requested.name AND c.generation = requested.generation
-        """;
-
-    // A login granted only the README's observer privileges.
-    public override async Task<string> ObserverAsync(string connection)
-    {
-        // Both interpolated values are test-local; the variable parts are hexadecimal digits.
-        string role = $"projection_observer_{Guid.NewGuid():N}";
-        string password = Guid.NewGuid().ToString("N");
-        await SqlAsync(
-            connection,
-            $"""
-            CREATE ROLE {role} LOGIN PASSWORD '{password}';
-            GRANT USAGE ON SCHEMA "feed" TO {role};
-            GRANT SELECT (name, generation) ON "feed".projection_active TO {role};
-            GRANT SELECT (name, generation, definition, cursor) ON "feed".projection_checkpoints TO {role};
-            """
-        );
-        return new Npgsql.NpgsqlConnectionStringBuilder(connection)
-        {
-            Username = role,
-            Password = password,
-        }.ConnectionString;
-    }
-}
-
-public sealed class SqliteFeedHarness(SqliteFixture sqlite)
-    : FeedHarness(new SqliteDatabase(sqlite))
-{
-    public static readonly EventFeedLocation FeedLocation = new("main", FeedId);
-
-    public override EventFeedLocation Location => FeedLocation;
-    public override string SourceSchema => "main";
-    public override EventFeed Feed { get; } = new SqliteEventFeed(FeedLocation);
-
-    public override string InstallSql(IEnumerable<EventFeedSource> sources) =>
-        SqliteEventFeedSchema.Create(FeedLocation, sources);
-
-    protected override string SchemaSql => """
-        CREATE TABLE ledger(id TEXT NOT NULL PRIMARY KEY, stream_id TEXT NOT NULL, version INTEGER NOT NULL,
-            name TEXT NOT NULL, schema INTEGER NOT NULL, recorded_at TEXT NOT NULL, payload TEXT NOT NULL,
-            UNIQUE(stream_id, version));
-        CREATE TABLE reviews(tenant TEXT NOT NULL, id TEXT NOT NULL, review TEXT NOT NULL, version INTEGER NOT NULL,
-            name TEXT NOT NULL, schema INTEGER NOT NULL, payload TEXT NOT NULL,
-            PRIMARY KEY(tenant, id), UNIQUE(tenant, review, version));
-        CREATE TABLE ledger_view(generation TEXT NOT NULL, id TEXT NOT NULL, amount INTEGER NOT NULL,
-            PRIMARY KEY(generation, id));
-        CREATE TABLE review_view(generation TEXT NOT NULL, tenant TEXT NOT NULL, review TEXT NOT NULL,
-            amount INTEGER NOT NULL, PRIMARY KEY(generation, tenant, review));
-        """;
-
-    public override string FeedTable(string name) => "\"main\"." + name;
-
-    public override string JsonParameter(string name) => "@" + name;
-
-    public override object Uuid(Guid id) =>
-        id.ToString("D", CultureInfo.InvariantCulture).ToUpperInvariant();
-
-    public override object Instant(DateTimeOffset at) =>
-        at.ToString("yyyy-MM-dd HH:mm:ss.FFFFFFFzzz", CultureInfo.InvariantCulture);
-
-    public override string ObservationSql => """
-        SELECT a.generation AS active_generation, c.definition AS definition_id, c.cursor
-        FROM (SELECT @name AS name, @generation AS generation) AS requested
-        LEFT JOIN "main".projection_active AS a ON a.name = requested.name
-        LEFT JOIN "main".projection_checkpoints AS c
-            ON c.name = requested.name AND c.generation = requested.generation
-        """;
 }

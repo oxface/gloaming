@@ -125,11 +125,3 @@ public sealed class PostgresStatements : IDisposable
     private static string? Text(JsonElement node, string name) =>
         node.TryGetProperty(name, out var value) ? value.GetString() : null;
 }
-
-public sealed record PlanNode(
-    string Type,
-    string? Index,
-    string? IndexDefinition,
-    string? IndexCondition,
-    double RowsRemovedByFilter
-);

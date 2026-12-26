@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Transactions;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Hosting;
@@ -305,24 +304,5 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
             )
         );
         Assert.Empty(services);
-    }
-}
-
-public sealed class OtherModule(DbContextOptions<OtherModule> options) : DbContext(options)
-{
-    internal static readonly StorageTable Table = new("Other Module", "Quoted Queue");
-
-    protected override void OnModelCreating(ModelBuilder modelBuilder) =>
-        modelBuilder.MapOutboxRows(Table.Schema, Table.Name);
-}
-
-public sealed class OtherPublisher : IMessagePublisher
-{
-    public ConcurrentQueue<OutgoingMessage> Messages { get; } = new();
-
-    public Task PublishAsync(OutgoingMessage message, CancellationToken cancellationToken)
-    {
-        Messages.Enqueue(message);
-        return Task.CompletedTask;
     }
 }

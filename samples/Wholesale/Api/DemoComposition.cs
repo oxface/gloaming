@@ -133,5 +133,3 @@ public static class DemoComposition
         return TypedResults.Ok(new IdentityResponse(actor.Kind, actor.Id?.Value));
     }
 }
-
-public sealed record AntiforgeryResponse(string RequestToken);

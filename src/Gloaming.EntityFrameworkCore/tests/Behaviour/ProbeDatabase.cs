@@ -1,16 +1,8 @@
 using Gloaming.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.EntityFrameworkCore.Behaviour;
-
-// A consumer row.
-public sealed class ProbeRow
-{
-    public Guid Id { get; set; }
-    public string Name { get; set; } = null!;
-}
 
 // A context whose model requires the probe capability, so the save coordinator runs it.
 public sealed class ProbeDatabase(DbContextOptions<ProbeDatabase> options) : DbContext(options)
@@ -66,41 +58,5 @@ public sealed class ProbeDatabase(DbContextOptions<ProbeDatabase> options) : DbC
             .OrderBy(row => row.Name)
             .Select(row => row.Name)
             .ToArrayAsync(cancellationToken);
-    }
-}
-
-// The refusal of ProbeGuard, which no library exception can stand in for.
-public sealed class ProbeRefusedException : Exception;
-
-// Counts the coordinator's calls and can refuse a save, as a capability's guard would.
-public sealed class ProbeGuard : ISaveCapability<ProbeDatabase>
-{
-    public int Calls { get; set; }
-
-    public string[] Tracked { get; set; } = [];
-
-    public bool Refuse { get; set; }
-
-    public string Key => ProbeDatabase.Capability;
-
-    public SaveCapabilityPhase Phase => SaveCapabilityPhase.Validate;
-
-    public static ServiceProvider Register(ProbeGuard guard) =>
-        new ServiceCollection()
-            .AddSingleton<ISaveCapability<ProbeDatabase>>(guard)
-            .BuildServiceProvider();
-
-    public void Run(ProbeDatabase context)
-    {
-        Calls++;
-        Tracked =
-        [
-            .. context
-                .ChangeTracker.Entries<ProbeRow>()
-                .Where(entry => entry.State == EntityState.Added)
-                .Select(entry => entry.Entity.Name),
-        ];
-        if (Refuse)
-            throw new ProbeRefusedException();
     }
 }

@@ -75,11 +75,3 @@ internal sealed class TenantEstablishmentMatcherPolicy : MatcherPolicy, IEndpoin
     private static bool IsShortCircuit(Endpoint endpoint) =>
         endpoint.Metadata.GetMetadata<IShortCircuitMetadata>() is not null;
 }
-
-/// <summary>Request feature present while the pipeline downstream of tenant establishment runs.</summary>
-internal sealed class TenantEstablishmentDownstream
-{
-    internal static readonly TenantEstablishmentDownstream Instance = new();
-
-    private TenantEstablishmentDownstream() { }
-}

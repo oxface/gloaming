@@ -1,4 +1,3 @@
-using System.Data.Common;
 using Gloaming.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -43,28 +42,5 @@ public static class ModelOnlySave
             context.SaveChanges();
         }
         catch (ConnectionNotOpenedException) { }
-    }
-
-    private sealed class ConnectionNotOpenedException()
-        : Exception(
-            "The save passed the save coordinator; a model-only proof opens no connection."
-        );
-
-    private sealed class StopBeforeConnecting : DbConnectionInterceptor
-    {
-        internal static readonly StopBeforeConnecting Instance = new();
-
-        public override InterceptionResult ConnectionOpening(
-            DbConnection connection,
-            ConnectionEventData eventData,
-            InterceptionResult result
-        ) => throw new ConnectionNotOpenedException();
-
-        public override ValueTask<InterceptionResult> ConnectionOpeningAsync(
-            DbConnection connection,
-            ConnectionEventData eventData,
-            InterceptionResult result,
-            CancellationToken cancellationToken = default
-        ) => throw new ConnectionNotOpenedException();
     }
 }

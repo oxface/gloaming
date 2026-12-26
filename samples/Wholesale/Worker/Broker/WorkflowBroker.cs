@@ -316,15 +316,3 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
 
     public ValueTask DisposeAsync() => _session.DisposeAsync();
 }
-
-public sealed class SalesCommandPublisher(WorkflowBroker broker) : IMessagePublisher
-{
-    public Task PublishAsync(OutgoingMessage message, CancellationToken cancellationToken) =>
-        broker.PublishCommandAsync(message, cancellationToken);
-}
-
-public sealed class InventoryReplyPublisher(WorkflowBroker broker) : IMessagePublisher
-{
-    public Task PublishAsync(OutgoingMessage message, CancellationToken cancellationToken) =>
-        broker.PublishReplyAsync(message, cancellationToken);
-}

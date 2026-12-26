@@ -13,35 +13,3 @@ public interface IMembershipAdministration
         CancellationToken cancellationToken
     );
 }
-
-public enum MembershipStatus
-{
-    Active = 1,
-    Suspended = 2,
-}
-
-public sealed record OrganizationMembership(
-    Guid Id,
-    UserId User,
-    MembershipStatus Status,
-    long Revision,
-    bool CanAdministerMemberships
-);
-
-public sealed record MembershipChange(Guid MembershipId, long ExpectedRevision);
-
-public abstract record MembershipChangeResult
-{
-    public sealed record Changed(OrganizationMembership Membership) : MembershipChangeResult;
-
-    public sealed record AlreadyInRequestedState(OrganizationMembership Membership)
-        : MembershipChangeResult;
-
-    public sealed record NotFound : MembershipChangeResult;
-
-    public sealed record Conflict : MembershipChangeResult;
-
-    public sealed record SelfSuspensionNotAllowed : MembershipChangeResult;
-
-    public sealed record LastAdministrator : MembershipChangeResult;
-}

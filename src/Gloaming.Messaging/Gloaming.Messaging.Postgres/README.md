@@ -232,7 +232,7 @@ shared [storage behaviour suite](../tests/Behaviour/Storage/StorageBehaviour.cs)
 
 ### Dapper sample
 
-The [Dapper sample](../samples/Dapper/Billing.cs) compiles the produce and consume paths above:
+The [Dapper sample](../samples/Dapper/) compiles the produce and consume paths above:
 one Billing module keyed by the marker type `DapperModule`, its `InvoiceIssuer` writing an
 invoice with Dapper and enqueueing its message on the caller's transaction, and an
 `OrderPlacedHandler` writing the invoice for a consumed order on the delivery's transaction. Its

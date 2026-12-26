@@ -39,26 +39,17 @@ public static class PartitionedRecordsServiceCollectionExtensions
         // A dropped second call would hide another selector.
         if (
             services.Any(item =>
-                !item.IsKeyedService && item.ImplementationInstance is Guard<TContext>
+                !item.IsKeyedService
+                && item.ImplementationInstance is PartitionedRecordsGuard<TContext>
             )
         )
             throw new InvalidOperationException(
                 $"{typeof(ISaveCapability<TContext>)} is already registered for partitioned records; register it once."
             );
 
-        services.AddSingleton<ISaveCapability<TContext>>(new Guard<TContext>(partitionKey));
+        services.AddSingleton<ISaveCapability<TContext>>(
+            new PartitionedRecordsGuard<TContext>(partitionKey)
+        );
         return services.InstallSaveCoordinator<TContext>();
-    }
-
-    private sealed class Guard<TContext>(Func<TContext, string> partitionKey)
-        : ISaveCapability<TContext>
-        where TContext : DbContext
-    {
-        public string Key => PartitionedRecords.CapabilityKey;
-
-        public SaveCapabilityPhase Phase => SaveCapabilityPhase.Validate;
-
-        public void Run(TContext context) =>
-            PartitionedRecords.ValidateTracked(context, () => partitionKey(context));
     }
 }

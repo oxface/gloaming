@@ -127,6 +127,6 @@ Suppression, SQL/bulk writes, arbitrary tracker changes, options without the sav
 automatic same-context retry are outside this contract. No tracker mirror, repository, durable queue,
 event log, serializer, integration-message mapping or aggregate base is provided.
 
-See [compiled registration](../tests/Behaviour/DirectOrders.cs),
+See [compiled registration](../tests/Behaviour/DirectOrdersRegistration.cs),
 [scoped source tests](../tests/Behaviour/AdHocSourceBehaviour.cs) and the
 [execution contract](../docs/local-dispatch.md).

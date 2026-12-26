@@ -301,9 +301,7 @@ public static class TenantRls
         await VerifyLaneSessionAsync(connection, exemptRole, cancellationToken);
     }
 
-    internal static IReadOnlyList<TenantRlsModelBuilderExtensions.PolicyTarget> SelectedTargets(
-        DbContext context
-    )
+    internal static IReadOnlyList<PolicyTarget> SelectedTargets(DbContext context)
     {
         var targets = NamedTargets(context);
         if (targets.Count == 0)
@@ -315,9 +313,7 @@ public static class TenantRls
     }
 
     // The model's selected tables, whose names deployment and verification take to PostgreSQL.
-    private static IReadOnlyList<TenantRlsModelBuilderExtensions.PolicyTarget> NamedTargets(
-        DbContext context
-    )
+    private static IReadOnlyList<PolicyTarget> NamedTargets(DbContext context)
     {
         var targets = TenantRlsModelBuilderExtensions.Targets(context.Model);
         foreach (var target in targets)
@@ -339,7 +335,7 @@ public static class TenantRls
 
     private static async Task<IReadOnlyList<TenantRlsTable>> VerifySessionAsync(
         NpgsqlConnection connection,
-        IReadOnlyList<TenantRlsModelBuilderExtensions.PolicyTarget> targets,
+        IReadOnlyList<PolicyTarget> targets,
         CancellationToken cancellationToken
     )
     {
@@ -363,7 +359,7 @@ public static class TenantRls
         IReadOnlyList<TenantRlsTable> Verified
     )> CheckSessionAsync(
         NpgsqlConnection connection,
-        IReadOnlyList<TenantRlsModelBuilderExtensions.PolicyTarget> targets,
+        IReadOnlyList<PolicyTarget> targets,
         CancellationToken cancellationToken
     ) => RlsRules.Apply(await ReadFactsAsync(connection, targets, cancellationToken));
 
@@ -435,7 +431,7 @@ public static class TenantRls
 
     private static async Task<RlsFacts> ReadFactsAsync(
         NpgsqlConnection connection,
-        IReadOnlyList<TenantRlsModelBuilderExtensions.PolicyTarget> targets,
+        IReadOnlyList<PolicyTarget> targets,
         CancellationToken cancellationToken
     )
     {
@@ -696,7 +692,7 @@ public static class TenantRls
     private static async Task<RlsFacts.Relation?> ReadRelationAsync(
         NpgsqlTransaction transaction,
         string[] searchPath,
-        TenantRlsModelBuilderExtensions.PolicyTarget target,
+        PolicyTarget target,
         CancellationToken cancellationToken
     )
     {

@@ -37,18 +37,3 @@ internal sealed class RlsTransactionLifetimes
         && current.TransactionId == lifetime.TransactionId
         && ReferenceEquals(current.GetDbTransaction(), lifetime.Native);
 }
-
-internal sealed class RlsTransactionLifetime(
-    DbTransaction native,
-    Guid transactionId,
-    IRelationalConnection owner,
-    string setting,
-    string tenant
-)
-{
-    internal DbTransaction Native { get; } = native;
-    internal Guid TransactionId { get; } = transactionId;
-    internal IRelationalConnection Owner { get; } = owner;
-    internal string Setting { get; } = setting;
-    internal string Tenant { get; } = tenant;
-}

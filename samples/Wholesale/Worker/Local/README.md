@@ -9,7 +9,7 @@ states what in-process delivery must preserve.
 ## Handoff
 
 The [Sales outbox dispatcher](LocalWorkflowComposition.cs) claims only `inventory.reserve-stock`
-and `inventory.release-reservation`. The [command publisher](Delivery/ReservationPublishers.cs)
+and `inventory.release-reservation`. The [command publisher](Delivery/ReservationCommandPublisher.cs)
 delivers those messages to Inventory's
 [IStockReservationIntake](../../modules/Inventory/Inventory.Contracts/IStockReservationIntake.cs).
 `Reservations/Local/RouteSelectionTests` checks that a reservation publishes while an unselected

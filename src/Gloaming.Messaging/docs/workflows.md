@@ -231,5 +231,5 @@ separate consumer decisions and proofs before runtime expansion.
 
 - [Sales bindings](../../../samples/Wholesale/modules/Sales/Sales/ReservationOrders/ReservationWorkflow.cs) reserve two stock lines and compensate explicitly after refusal.
 - [Sales application](../../../samples/Wholesale/modules/Sales/Sales/ReservationOrders/StockReservationOrders.cs) owns start/read/operator commit; its [reply handler](../../../samples/Wholesale/modules/Sales/Sales/ReservationOrders/StockReservationReplyHandler.cs) retains admission.
-- [Workspace consumer](../tests/Behaviour/Workflow/WorkspaceConsumer.cs) owns a different schema, JSON, contracts and business branches.
+- [Workspace consumer](../tests/Behaviour/Workflow/WorkspaceMethods.cs) owns a different schema, JSON, contracts and business branches.
 - [Behaviour tests](../tests/Behaviour/Workflow) run on PostgreSQL, SQL Server and SQLite, and [deployment tests](../tests/MessagingWorkflowDeployment.IntegrationTests) exercise PostgreSQL composition and compatible consumer replacement.

@@ -7,10 +7,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.EventReactions.Behaviour;
 
-public sealed record OrderState(Guid Id, decimal Amount, bool Submitted, long Version);
-
-public sealed record AllowanceState(decimal Reserved, long Version, int Receipts, int Allocations);
-
 // A test harness over one independently composed native EF consumer.
 internal sealed class Scenario : IAsyncDisposable
 {

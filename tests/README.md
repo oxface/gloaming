@@ -16,7 +16,7 @@ use. The other shared projects, with what uses them:
 
 | Project | Contents | Consumers |
 | --- | --- | --- |
-| [`TestSupport.EntityFrameworkCore`](Support/EntityFrameworkCore/TestDatabases.cs) | The PostgreSQL and SQL Server implementations of `TestDatabase`; it references the SQLite project below. | Shared behaviour suites and the database suites that derive them. |
+| [`TestSupport.EntityFrameworkCore`](Support/EntityFrameworkCore/) | The PostgreSQL and SQL Server implementations of `TestDatabase`; it references the SQLite project below. | Shared behaviour suites and the database suites that derive them. |
 | [`TestSupport.EntityFrameworkCoreSqlite`](Support/EntityFrameworkCoreSqlite/TestDatabase.cs) | `TestDatabase` and its SQLite implementation: an EF provider, a fresh database and the per-database SQL a shared behaviour suite needs. It brings no server database's driver or container. | The Messaging workflow behaviour, the CommandReceipts behaviour and the CommandReceipts mapping suite on SQLite; every other suite through `TestSupport.EntityFrameworkCore`. |
 | [`TestSupport.PostgreSql`](Support/PostgreSql/PostgreSqlFixture.cs) | Disposable PostgreSQL 18 container with a fresh database per call. | PostgreSQL provider suites, the Messaging delivery and workflow deployment suites, the composition suites, `TestSupport.EntityFrameworkCore` and `Wholesale.TestSupport`. |
 | [`TestSupport.SqlServer`](Support/SqlServer/SqlServerFixture.cs) | Disposable SQL Server 2022 container; each proof creates its own database in it. | SQL Server provider suites, the storage composition suite and `TestSupport.EntityFrameworkCore`. |

@@ -15,9 +15,9 @@ could break it, and it would see data that was never meant for it. When others n
 module writes a public event of its own.
 
 In the Wholesale sample, the
-[stock events](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionEvents.cs)
+[stock events](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/modules/Inventory/Inventory/StockPositions/IStockPositionEvent.cs)
 are `internal`. What leaves Inventory has its own versioned type,
-[`StockReservationDecidedV1`](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/modules/Inventory/Inventory.Contracts/StockReservationMessages.cs).
+[`StockReservationDecidedV1`](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/modules/Inventory/Inventory.Contracts/StockReservationDecidedV1.cs).
 That type is a reply to the module that asked, not a public event that others subscribe to.
 
 ## React inside the module

@@ -21,6 +21,3 @@ public static class Consumer
             JsonAdmission.Admit(payload, "smoke payload")
         );
 }
-
-// The outbox registration's store key; the consumer uses no EF context.
-public sealed class SmokeStore;

@@ -10,11 +10,6 @@ using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.Tests;
 
-// The attempts that FailureLoggingTests runs emit process-wide spans and metrics, which
-// InstrumentationTests counts.
-[CollectionDefinition(DisableParallelization = true)]
-public sealed class AttemptsOutsideInstrumentationTests;
-
 // What the dispatcher, the inbox step and their workers log when an attempt throws. The step and the
 // worker are the shipped ones over storage steps that fail on demand, so no database is needed.
 [Collection(typeof(AttemptsOutsideInstrumentationTests))]

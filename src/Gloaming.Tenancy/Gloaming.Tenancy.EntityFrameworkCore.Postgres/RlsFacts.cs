@@ -20,10 +20,7 @@ internal sealed record RlsFacts(RlsFacts.Login Runtime, IReadOnlyList<RlsFacts.T
 
     // One table the model selects. Relation is null when PostgreSQL has no such relation. Expected
     // is null for a table without a policy to compare.
-    internal sealed record Table(
-        TenantRlsModelBuilderExtensions.PolicyTarget Target,
-        Relation? Relation
-    )
+    internal sealed record Table(PolicyTarget Target, Relation? Relation)
     {
         internal Rendering? Expected { get; init; }
     }

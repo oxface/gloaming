@@ -1,4 +1,3 @@
-using System.Text.Json.Serialization;
 using Gloaming.Samples.Wholesale.Api.HttpIntegration;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Microsoft.AspNetCore.Authorization;
@@ -201,23 +200,3 @@ public static class DraftOrderEndpoints
             : TypedResults.Ok(draft);
     }
 }
-
-public sealed record DraftOrderLineEdit(Guid LineId, decimal Quantity, decimal UnitPrice);
-
-public sealed record SubmitDraft(long ExpectedVersion, Guid? OperationId = null);
-
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record CreateDraft(
-    Guid OperationId,
-    Guid CustomerId,
-    string Currency,
-    decimal TotalLimit,
-    DraftOrderLine[] Lines
-);
-
-public sealed record DraftLinesEdit(
-    long ExpectedVersion,
-    DraftOrderLine[] Add,
-    DraftOrderLineEdit[] Change,
-    Guid[] Remove
-);

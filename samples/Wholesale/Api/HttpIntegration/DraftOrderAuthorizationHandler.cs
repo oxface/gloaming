@@ -3,11 +3,6 @@ using Microsoft.AspNetCore.Authorization;
 
 namespace Gloaming.Samples.Wholesale.Api.HttpIntegration;
 
-internal sealed record DraftOrderRequirement(DraftOrderAction Permission)
-    : IAuthorizationRequirement;
-
-internal sealed record DraftOrderResource(Guid Id, CancellationToken CancellationToken);
-
 internal sealed class DraftOrderAuthorizationHandler(IDraftOrderAuthorization authorization)
     : AuthorizationHandler<DraftOrderRequirement, DraftOrderResource>
 {

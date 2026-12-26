@@ -506,27 +506,3 @@ public abstract partial class PersistenceBehaviour
             },
         };
 }
-
-// The consumer's operation scope admits one partition before its context saves.
-public sealed class AdmittedPartition
-{
-    public string? Key { get; set; } = "demo";
-}
-
-// The consumer's own refusal, which no library exception can stand in for.
-public sealed class NoPartitionAdmittedException : Exception;
-
-public sealed class CoordinatedContext(
-    DbContextOptions<CoordinatedContext> options,
-    AdmittedPartition admitted
-) : DbContext(options)
-{
-    public string Partition => admitted.Key ?? throw new NoPartitionAdmittedException();
-
-    protected override void OnModelCreating(ModelBuilder modelBuilder)
-    {
-        modelBuilder.ConfigureAgentHistory("documents");
-        modelBuilder.ConfigureAgentCheckpoints("documents");
-        modelBuilder.ConfigureConversationTranscript("documents");
-    }
-}

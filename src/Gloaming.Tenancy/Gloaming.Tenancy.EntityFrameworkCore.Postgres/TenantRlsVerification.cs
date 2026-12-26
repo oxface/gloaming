@@ -39,9 +39,7 @@ internal sealed class TenantRlsVerification<TContext>(IServiceScopeFactory scope
     // Only a context can build its model, and its options decide what the model selects. So the
     // container creates one as it does for the application, in a scope that ends before the checks
     // and in which nothing established a tenant.
-    private async Task<
-        IReadOnlyList<TenantRlsModelBuilderExtensions.PolicyTarget>
-    > ReadTargetsAsync()
+    private async Task<IReadOnlyList<PolicyTarget>> ReadTargetsAsync()
     {
         await using var scope = scopes.CreateAsyncScope();
         TContext context;

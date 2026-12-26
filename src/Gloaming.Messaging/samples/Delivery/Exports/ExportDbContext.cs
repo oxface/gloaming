@@ -1,7 +1,6 @@
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Design;
 
 namespace Gloaming.Samples.Messaging.Exports;
 
@@ -31,10 +30,4 @@ public sealed class ExportDbContext(DbContextOptions<ExportDbContext> options) :
         request.Property(row => row.Version).IsConcurrencyToken();
         modelBuilder.ConfigurePostgresOutboxTable(Outbox);
     }
-}
-
-public sealed class ExportDesignTimeFactory : IDesignTimeDbContextFactory<ExportDbContext>
-{
-    public ExportDbContext CreateDbContext(string[] args) =>
-        ExportDbContext.Create("Host=localhost;Database=not-opened;Username=not-used");
 }

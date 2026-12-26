@@ -10,14 +10,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Tests.Infrastructure;
 
-/// <summary>The databases a provider-neutral behaviour suite runs on.</summary>
-public enum DatabaseProvider
-{
-    PostgreSql = 1,
-    SqlServer = 2,
-    Sqlite = 3,
-}
-
 // A provider harness for a provider-neutral EF behaviour suite: it creates a fresh database per
 // call, selects the EF provider, maps what the consumer maps per provider, and supplies the few
 // SQL fragments a proof writes by hand. Each database suite derives every behaviour class once

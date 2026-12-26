@@ -80,7 +80,7 @@ Always map the result to a response. Returned as it is, its JSON does not say wh
 the OpenAPI schema is an empty object.
 
 Wholesale's
-[`ProfileChangeResult`](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/modules/Sales/Sales.Contracts/CustomerProfile.cs)
+[`ProfileChangeResult`](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/modules/Sales/Sales.Contracts/ProfileChangeResult.cs)
 and [its endpoint](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/Api/Endpoints/CustomerProfileEndpoints.cs)
 are a compiled example of the `abstract` form.
 
