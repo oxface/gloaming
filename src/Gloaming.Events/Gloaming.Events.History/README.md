@@ -1,93 +1,68 @@
-# Ordered history range validation
+# Gloaming.Events.History
 
-A package-free .NET 11 integrity utility for a consumer-selected range. It has no JSON,
-persistence, identity, tenancy, messaging or required event-type dependency. The
-[EventSourcing EF adapter](../../Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#bounded-event-history)
-references this package for its provided bounded history reader. Wholesale's replay paths use
-that reader with the separate JSON codec; the independent counter uses it without selecting the
-JSON codec.
+Checks that a range of stored events is complete and in order, before you decode it.
 
-It is a package of its own, not part of EventSourcing, so that it can later carry domain events
-that are not event-sourced.
+## When to use it
 
-## Explicit consumer usage
+You read events from your own store or query and must not rebuild state from a history with a gap. The
+[history reader](../../Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#bounded-event-history)
+of the EF event store already calls this package.
 
-The consumer selects and orders rows, materializes them once, validates their metadata,
-then decodes and hydrates those same rows:
+## Install
 
-```csharp
-EventHistory.ValidateRange(
-    rows.Select(row => new HistoryPosition(row.StreamVersion, row.RecordedAt)),
-    afterVersion,
-    throughVersion);
-var events = rows.Select(row => codec.Deserialize(
-    row.EventName, row.SchemaVersion, row.Payload));
-var state = MyDomain.Rehydrate(events);
+```bash
+dotnet add package Gloaming.Events.History
 ```
 
-The validator receives only positions/timestamps. It has no payload generic, event base
-class, retained collection, selector, decoder or domain reducer. Native EF filtering,
-ordering and materialization belong to the consumer or its explicitly selected EventSourcing
-reader before this call. Wholesale's
-[Inventory history reads](../../../samples/Wholesale/Tests/EventPersistence/HistoryReadTests.cs)
-show the EventSourcing reader selecting PostgreSQL rows before validation.
+It brings no other package.
 
-## Contract and failures
+## Example
 
-The supplied positions must cover `(afterVersion, throughVersion]` exactly, already ordered.
-The exclusive lower bound is nonnegative and the upper bound cannot precede it. Equal bounds
-require an empty range; `(0, 0]` represents no selected events, not an event at stored version 0.
-A normal prefix uses lower bound 0, and a later range can start after a nonzero version.
+```csharp
+// rows: the selected events, ordered by version and read into memory.
+EventHistory.ValidateRange(
+    rows.Select(row => new HistoryPosition(row.StreamVersion, row.RecordedAt)),
+    afterVersion: 0,
+    throughVersion: header.Version);
 
-A single `foreach` tracks the last validated version and previous recorded timestamp.
-Gaps, duplicate/reordered positions, missing tails and excess rows fail. Recorded timestamps
-must be nondecreasing within the returned range; equal times are allowed. The validator
-compares DateTimeOffset instants without requiring zero offsets. The EventSourcing EF reader
-separately requires UTC metadata and checks captured stream endpoints. This standalone utility
-does not compare the first row against an excluded predecessor or inspect excluded rows.
+var events = rows.Select(row => codec.Deserialize(row.EventName, row.SchemaVersion, row.Payload));
+```
 
-`EventHistoryException` has a fixed payload-free message and a `Reason`:
+## Guides
 
-| Reason | Version context |
-| --- | --- |
-| `UnexpectedVersion = 1` | Expected next position and observed row position. |
-| `RangeMismatch = 2` | Expected upper bound and last validated/first excess position; an empty range reports the exclusive lower bound. |
-| `RecordedTimeRegression = 3` | Expected version is null; observed version identifies the offending row. |
+- [What it checks](#what-it-checks) and [when it fails](#when-it-fails).
+- [Gloaming.Events.Serialization](../Gloaming.Events.Serialization/README.md) decodes the events afterwards.
 
-Null input and invalid bounds retain native argument errors. Consumers attach stream identity,
-tenant/product context and response policy. Stream versions remain separate from codec schema
-versions; recorded time is not a claim about wall-clock commit order or business occurrence time.
+## What it checks
 
-## Scope and limits
+- **Versions.** The rows must be exactly the versions after `afterVersion` up to and including `throughVersion`, in
+  order. A history from the start has `afterVersion` 0. Equal bounds need an empty range.
+- **Recorded times.** They must not go back from one row to the next. Equal times are allowed. Two times are compared
+  as instants, whatever their offsets.
 
-Validation enumerates the metadata once, using O(n) work and O(1) validation state, without
-counting, copying or retaining rows. This is an implementation property; no allocation benchmark
-is claimed. The caller owns stable materialized rows during validation and hydration.
+It enumerates the rows once and keeps none of them.
 
-Selection by version/time stays in consumer queries. For a time read, the sample first finds
-the highest qualifying version within the supplied head, then reads the complete prefix through
-that version. Filtering rows by time alone could omit intermediate positions.
+**It says nothing about what you didn't pass:** events outside the range, the stream's header or owner, whether the
+first time fits the event before it, or whether the range was still current. Select by version: to read up to a point
+in time, find the last version recorded by then and read every version up to it, because a filter on the time alone
+can leave out versions in between.
 
-Successful validation certifies only the supplied range. Selected reads do not certify
-corruption elsewhere, tenant scoping, stream metadata or a committed captured head.
-Wholesale's native PostgreSQL suites exercise queries, captured-head races and persistence
-beyond this range validator.
+## When it fails
 
-## Event-store composition
+`EventHistoryException` has a message without any payload, and:
 
-The EF adapter's EventHistoryReader applies this validator after fetching the selected range
-and before consumer-owned decoding. Wholesale's history reader derives from it and its rebuilder
-uses that reader; both decode through Events.Serialization and run their own reducers. The
-[counter history reader](../../Gloaming.EventSourcing/tests/Fixtures/CounterStorage/CounterHistoryReader.cs)
-inherits it and decodes direct JSON. Required inline aggregate rebuilding and complete
-regeneration are supplied by the EventSourcing adapter as explicit maintenance.
+| `Reason` | `ExpectedVersion` | `ObservedVersion` |
+| --- | --- | --- |
+| `UnexpectedVersion` = 1: a gap, a duplicate or a wrong order | The version that should come next | The version of the row |
+| `RangeMismatch` = 2: the range ends early or has too many rows | `throughVersion` | The last valid version, or the version of the first row too many. Without any row it is `afterVersion` |
+| `RecordedTimeRegression` = 3: a time goes back | null | The version of the row |
+
+A null sequence throws `ArgumentNullException`. A negative `afterVersion`, or a `throughVersion` before it, throws
+`ArgumentOutOfRangeException`.
 
 ## Not supported
 
-- Row selection or loading, snapshots, snapshot-plus-tail loading, an immutable-history wrapper
-  and automatic fallback.
-- Appending, saving, transactions, retry and publication.
-- A committed feed or secondary projector: range success establishes neither excluded history
-  nor global progress. The separately selected
-  [committed feed](../../Gloaming.EventSourcing/Gloaming.EventSourcing/README.md#committed-event-feed-contract)
-  supplies both.
+- Selecting, loading or decoding events, and snapshots.
+- Appending, saving and retrying.
+- Progress across streams: that is the
+  [committed feed](../../Gloaming.EventSourcing/Gloaming.EventSourcing/README.md#committed-event-feed-contract).
