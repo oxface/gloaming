@@ -416,5 +416,5 @@ step on such a context.
 A processor that serves several tenants therefore loops over the tenants it admits. For each one it
 runs steps until `NoWork`, each in a new scope with that tenant initialized and in its own
 transaction. The
-[row security tests](../tests/MessagingInboxPostgres.IntegrationTests/RowSecurityTests.cs) run the
+[row security tests](../tests/MessagingInboxPostgres.Tests/RowSecurityTests.cs) run the
 step, its failure accounting and the dead-letter store under a tenant policy, without `UseRls`.

@@ -70,7 +70,7 @@ Run the day-to-day commands from the repository root. Test projects belong to a 
 | Run the Fast suite (`*.Tests`) | `npm test` |
 | Run the Library suite (`*.IntegrationTests`) | `npm run test:integration` |
 | Run the Wholesale system and browser suite | `npm run test:app` |
-| Run selected test projects | `npm run nx -- run-many -t test -p MessagingInboxPostgres.IntegrationTests` |
+| Run selected test projects | `npm run nx -- run-many -t test -p MessagingInboxPostgres.Tests` |
 | Pack the libraries and run the package smoke | `npm run package` |
 | Run the formatting and tooling checks | `npm run verify` |
 | Start Wholesale with the configured AppHost | `DOTNET_ENVIRONMENT=Development aspire start` |

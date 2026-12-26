@@ -201,8 +201,8 @@ The [host example](../samples/Delivery/README.md) supplies native OTLP configura
 exports through it. In-process listeners prove the signals Gloaming emits: the
 [instrumentation tests](../tests/Messaging.Tests/InstrumentationTests.cs) cover the shipped
 source and meter names, attempt identity, links, result status and metrics; the
-[outbox](../tests/MessagingOutboxPostgres.IntegrationTests/TelemetryTests.cs) and
-[inbox](../tests/MessagingInboxPostgres.IntegrationTests/TelemetryTests.cs) telemetry tests cover
+[outbox](../tests/MessagingOutboxPostgres.Tests/TelemetryTests.cs) and
+[inbox](../tests/MessagingInboxPostgres.Tests/TelemetryTests.cs) telemetry tests cover
 links from fresh attempts to retained context, failure logs inside the attempt, ambiguous
 acceptance, rollback and unreadable envelopes. The
 [broker tests](../tests/MessagingDelivery.IntegrationTests/Rendering/BrokerTests.cs) cover the

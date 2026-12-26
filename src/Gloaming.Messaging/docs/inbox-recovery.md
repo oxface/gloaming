@@ -237,5 +237,5 @@ without one. Column grants cannot distinguish trusted processor SQL
 from arbitrary SQL issued by the credential holder. Review application authority and row security
 explicitly. Restricted roles need explicit grants; finite provisioning is not a role reconciler
 and startup performs no DDL. The
-[row security tests](../tests/MessagingInboxPostgres.IntegrationTests/RowSecurityTests.cs) run a
+[row security tests](../tests/MessagingInboxPostgres.Tests/RowSecurityTests.cs) run a
 processor and an operator with these grants under a tenant policy.

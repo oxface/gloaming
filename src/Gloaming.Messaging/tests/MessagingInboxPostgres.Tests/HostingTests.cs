@@ -1,0 +1,171 @@
+using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.TestSupport;
+using Gloaming.Tests.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using static Gloaming.Messaging.InboxPostgres.Tests.InboxProof;
+
+namespace Gloaming.Messaging.InboxPostgres.Tests;
+
+public sealed class HostingTests(PostgreSqlFixture fixture)
+{
+    [Fact]
+    public async Task InboxWorker_AddedExplicitly_RetriesAFailedDeliveryInAFreshScope()
+    {
+        string connection = await DatabaseAsync(fixture);
+        int attempts = 0;
+        var scenario = new HandlerScenario
+        {
+            OnHandle = (database, message, _) =>
+            {
+                if (Interlocked.Increment(ref attempts) == 1)
+                    throw new IOException("first handling failed");
+                database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
+                return Task.CompletedTask;
+            },
+        };
+        var services = Services(connection, scenario);
+        Assert.DoesNotContain(services, item => item.ServiceType == typeof(IHostedService));
+        services.AddScoped<
+            IInboxTransactionSource<InboxConsumer>,
+            EfInboxTransactionSource<InboxConsumer>
+        >();
+        services.AddInboxWorker<InboxConsumer>(
+            "render",
+            new()
+            {
+                IdleDelay = TimeSpan.FromMilliseconds(10),
+                FailureDelay = TimeSpan.FromMilliseconds(10),
+            }
+        );
+        await using var provider = services.BuildServiceProvider();
+        await ReceiveAsync(provider, Message());
+        var worker = Assert.Single(provider.GetServices<IHostedService>());
+        await worker.StartAsync(Token);
+        try
+        {
+            await WaitAsync(async () =>
+            {
+                await using var read = Context(connection);
+                var row = await read.Set<InboxRow>().SingleAsync(Token);
+                return row.AvailableAt > row.ReceivedAt.AddSeconds(5);
+            });
+            await ReadyAsync(connection);
+            await WaitAsync(async () =>
+            {
+                await using var read = Context(connection);
+                return await read.Set<InboxRow>().AnyAsync(row => row.ProcessedAt != null, Token);
+            });
+        }
+        finally
+        {
+            await worker.StopAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
+        }
+        Assert.Equal(2, attempts);
+        Assert.Equal(2, scenario.Contexts.Distinct().Count());
+    }
+
+    [Fact]
+    public async Task InboxWorker_AfterARecordedFailure_LogsItOnceAndProcessesTheNextDeliveryWithoutTheFailureDelay()
+    {
+        string connection = await DatabaseAsync(fixture);
+        var failing = Message();
+        var processable = Message();
+        var scenario = new HandlerScenario
+        {
+            OnHandle = (database, message, _) =>
+            {
+                if (message.MessageId == failing.MessageId)
+                    throw new IOException("handling refused");
+                database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
+                return Task.CompletedTask;
+            },
+        };
+        var logs = new RecordingLogs();
+        var services = Services(connection, scenario);
+        logs.Install(services);
+        var idleDelay = TimeSpan.FromMinutes(1);
+        var failureDelay = TimeSpan.FromMinutes(5);
+        var clock = new TimerSignallingTimeProvider();
+        services.AddSingleton<TimeProvider>(clock);
+        services.AddScoped<
+            IInboxTransactionSource<InboxConsumer>,
+            EfInboxTransactionSource<InboxConsumer>
+        >();
+        services.AddInboxWorker<InboxConsumer>(
+            "render",
+            new() { IdleDelay = idleDelay, FailureDelay = failureDelay }
+        );
+        await using var provider = services.BuildServiceProvider();
+        await ReceiveAsync(provider, failing);
+        await ReceiveAsync(provider, processable);
+        var worker = Assert.Single(provider.GetServices<IHostedService>());
+        await worker.StartAsync(Token);
+        try
+        {
+            // The worker's first delay is the one after it found no more work. The failure delay
+            // would come first if the recorded failure were followed by it.
+            Assert.Equal(
+                idleDelay,
+                await clock
+                    .TimerStartedAsync([idleDelay, failureDelay], Token)
+                    .WaitAsync(TimeSpan.FromSeconds(30), Token)
+            );
+        }
+        finally
+        {
+            await worker.StopAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
+        }
+
+        Assert.True(Assert.Single(logs.Alerts()).Names(failing.MessageId));
+        await using var fresh = Context(connection);
+        var row = await fresh
+            .Set<InboxRow>()
+            .SingleAsync(item => item.MessageId == failing.MessageId, Token);
+        Assert.Equal(1, row.FailureCount);
+        Assert.Null(row.ProcessedAt);
+        var next = await fresh
+            .Set<InboxRow>()
+            .SingleAsync(item => item.MessageId == processable.MessageId, Token);
+        Assert.NotNull(next.ProcessedAt);
+    }
+
+    [Fact]
+    public async Task InboxHandler_DuplicateOrMissingForASubscription_IsRejectedOnRegistrationOrStartup()
+    {
+        string connection = await DatabaseAsync(fixture);
+        var services = Services(connection);
+        Assert.Throws<InvalidOperationException>(() =>
+            services.AddInboxHandler<InboxConsumer, LocalHandler>("render")
+        );
+        services.AddScoped<
+            IInboxTransactionSource<InboxConsumer>,
+            EfInboxTransactionSource<InboxConsumer>
+        >();
+        services.AddInboxWorker<InboxConsumer>(
+            "not-registered",
+            new() { IdleDelay = TimeSpan.FromSeconds(1), FailureDelay = TimeSpan.FromSeconds(1) }
+        );
+        await using var provider = services.BuildServiceProvider();
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            provider.GetRequiredService<IHostedService>().StartAsync(Token)
+        );
+    }
+
+    [Fact]
+    public async Task InboxWorker_WithoutATransactionSource_IsRejectedOnStartup()
+    {
+        string connection = await DatabaseAsync(fixture);
+        var services = Services(connection);
+        services.AddInboxWorker<InboxConsumer>(
+            "render",
+            new() { IdleDelay = TimeSpan.FromSeconds(1), FailureDelay = TimeSpan.FromSeconds(1) }
+        );
+        await using var provider = services.BuildServiceProvider();
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            provider.GetRequiredService<IHostedService>().StartAsync(Token)
+        );
+    }
+}
