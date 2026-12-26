@@ -65,7 +65,8 @@ public static class NativeWorkflowExecution
     /// A failed or cancelled turn asks MAF to cancel the run. Disposal is awaited and can be
     /// delayed by executors that do not cooperate. A turn failure takes precedence over failures
     /// when requesting cancellation or disposing the run. After the events were read and the run
-    /// disposed, caller cancellation is checked before returning events.
+    /// disposed, caller cancellation is checked before returning events. An input of a type that
+    /// the workflow does not accept is not refused: the returned list is empty.
     /// </remarks>
     /// <typeparam name="TInput">The type of the input, as the workflow declares it.</typeparam>
     /// <param name="graph">The workflow to run.</param>
@@ -111,7 +112,8 @@ public static class NativeWorkflowExecution
     /// </summary>
     /// <remarks>
     /// Pending requests are neither answered nor saved. Failure, cancellation and disposal follow
-    /// the same rule as <see cref="StartAsync{TInput}"/>.
+    /// the same rule as <see cref="StartAsync{TInput}"/>. As there, an input of a type that the
+    /// workflow does not accept is not refused: the returned list is empty.
     /// </remarks>
     /// <typeparam name="TInput">The type of the input, as the workflow declares it.</typeparam>
     /// <param name="graph">The workflow to run.</param>
@@ -172,7 +174,9 @@ public static class NativeWorkflowExecution
     /// <exception cref="InvalidOperationException">
     /// The request is not pending at this checkpoint, or another run holds the workflow instance.
     /// </exception>
-    /// <exception cref="InvalidDataException">The checkpoint does not fit the workflow.</exception>
+    /// <exception cref="InvalidDataException">
+    /// The checkpoint does not fit the workflow, or the store can no longer read it.
+    /// </exception>
     /// <exception cref="KeyNotFoundException">The checkpoint store has no such
     /// checkpoint.</exception>
     /// <exception cref="WorkflowTurnFailedException">The workflow reported a failure.</exception>

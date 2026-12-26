@@ -16,9 +16,8 @@ namespace Gloaming.CommandReceipts.EntityFrameworkCore.SqlServer;
 /// <para>
 /// To add another setting to the table, take its entity from the model by name, as in
 /// <c>model.Entity("Gloaming.CommandReceipt:app.command_receipts")</c>. A property is named like
-/// its
-/// column, in PascalCase, as in <c>ScopeKey</c> for <c>scope_key</c>, and keeps that name when a
-/// later version renames the column.
+/// its column, in PascalCase, as in <c>ScopeKey</c> for <c>scope_key</c>, and keeps that name
+/// when a later version renames the column.
 /// </para>
 /// </remarks>
 public static class SqlServerCommandReceiptsModelBuilderExtensions

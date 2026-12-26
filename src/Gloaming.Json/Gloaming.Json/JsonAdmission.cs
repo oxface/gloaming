@@ -27,8 +27,8 @@ public static class JsonAdmission
     // Any larger exponent is outside the numeric range; clamping keeps the arithmetic finite.
     private const long ExponentClamp = 1_000_000_000_000;
 
-    // The limits of PostgreSQL's numeric, the strictest number type of the supported databases,
-    // which holds every jsonb number (ADR 0034). It also refuses a large exponent whatever the
+    // The limits of the strictest number type of the supported databases, which holds every JSON
+    // number stored there (ADR 0034 names it). It also refuses a large exponent whatever the
     // digits; some of its versions refuse the exponent after this one, others the one after that.
     private const long MaxIntegerDigits = 131_072;
     private const long MaxFractionDigits = 16_383;

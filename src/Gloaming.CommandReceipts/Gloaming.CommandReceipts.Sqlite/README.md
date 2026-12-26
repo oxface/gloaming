@@ -75,7 +75,9 @@ SQLite has one writer per database. `AcquireAsync` first runs a write statement 
 row, so the transaction holds the write lock before it reads the retained receipt; a competing
 attempt waits behind it for the connection's busy timeout (`Default Timeout`, 30 seconds unless
 set). The default `BeginTransaction()` begins `IMMEDIATE` and already holds the lock; a
-`deferred` transaction takes it at that statement.
+`deferred` transaction takes it at that statement. Cancellation does not interrupt the wait: a call
+whose token is cancelled while it waits ends with the driver's exception when the busy timeout
+passes.
 
 Limits that follow from the single writer:
 

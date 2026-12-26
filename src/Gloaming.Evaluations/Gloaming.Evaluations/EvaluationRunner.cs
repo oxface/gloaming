@@ -37,9 +37,10 @@ public static class EvaluationRunner
     /// <exception cref="ArgumentOutOfRangeException">A number or the timeout of
     /// <paramref name="options"/> is out of its range.</exception>
     /// <exception cref="ArgumentException">
-    /// An ID, version or name is blank or repeated, a target's kind is undefined, a check declares
-    /// no metric, the options name an unknown case or target, nothing is left to run, the baseline
-    /// does not run, or the matrix exceeds <see cref="EvaluationRunOptions.MaxOperations"/>.
+    /// An ID, a tag or a metric name is blank or repeated; a version, or a key or value of a
+    /// target's metadata, is blank; a target's kind is undefined; a check declares no metric; the
+    /// options name an unknown case or target; nothing is left to run; the baseline does not run;
+    /// or the matrix exceeds <see cref="EvaluationRunOptions.MaxOperations"/>.
     /// </exception>
     public static async Task<EvaluationReport<TOutput>> RunAsync<TInput, TOutput>(
         EvaluationSuite<TInput, TOutput> suite,

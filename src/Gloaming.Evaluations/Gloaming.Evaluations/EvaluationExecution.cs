@@ -65,8 +65,9 @@ public sealed class EvaluationExecution
     /// <para>
     /// A call of the wrapper throws <see cref="EvaluationCallLimitException"/> when the budget is
     /// spent, and <see cref="OperationCanceledException"/> when the call's token or the attempt's
-    /// is
-    /// cancelled, in both cases without calling <paramref name="client"/>.
+    /// is already cancelled, in both cases without calling <paramref name="client"/>. A
+    /// cancellation that arrives while the call runs reaches <paramref name="client"/> through its
+    /// token, and the call stays counted.
     /// </para>
     /// </remarks>
     /// <param name="client">The chat client to wrap.</param>

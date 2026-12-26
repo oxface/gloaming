@@ -13,8 +13,7 @@ public interface IAudit<TContext>
     /// <remarks>
     /// <para>
     /// Staging does no I/O and neither saves nor commits; the caller does both. It is not
-    /// idempotent:
-    /// staging an entry that the context already tracks is refused.
+    /// idempotent: staging an entry that the context already tracks is refused.
     /// </para>
     /// <para>
     /// Register the save guard with
