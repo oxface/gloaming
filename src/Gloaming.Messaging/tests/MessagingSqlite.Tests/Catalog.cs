@@ -1,7 +1,7 @@
 using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 
-namespace Gloaming.Messaging.EntityFrameworkCoreSqlite.Tests;
+namespace Gloaming.Messaging.Sqlite.Tests;
 
 // Every table, column, key, index, foreign key and check of a database, each on one line. Left out
 // are the order of the columns, because EF sorts them by name and Gloaming's SQL names each one,

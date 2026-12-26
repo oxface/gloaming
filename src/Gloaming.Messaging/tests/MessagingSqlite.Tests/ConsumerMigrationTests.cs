@@ -1,9 +1,9 @@
-using Gloaming.Messaging.EntityFrameworkCoreSqlite.Tests.Consumer;
 using Gloaming.Messaging.Sqlite;
+using Gloaming.Messaging.Sqlite.Tests.Consumer;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.Messaging.EntityFrameworkCoreSqlite.Tests;
+namespace Gloaming.Messaging.Sqlite.Tests;
 
 // EF applies a migration from the text that `dotnet ef` wrote, the mark of a STRICT table
 // included. If the package reads that mark under another name, a consumer's older migrations lose

@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 
-namespace Gloaming.Messaging.EntityFrameworkCorePostgres.Tests;
+namespace Gloaming.Messaging.Postgres.Tests;
 
 // An application's snapshot of today, which `dotnet ef` wrote for the Exports sample, against the
 // mapping of a later release. The release renames two columns of one type: without their property

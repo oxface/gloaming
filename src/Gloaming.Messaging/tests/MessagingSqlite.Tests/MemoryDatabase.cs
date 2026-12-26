@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage;
 
-namespace Gloaming.Messaging.EntityFrameworkCoreSqlite.Tests;
+namespace Gloaming.Messaging.Sqlite.Tests;
 
 // One database in memory, which lives as long as its connection, and what an application does to
 // it.

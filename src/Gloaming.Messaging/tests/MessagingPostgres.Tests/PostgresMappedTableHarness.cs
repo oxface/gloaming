@@ -4,7 +4,7 @@ using Gloaming.Messaging.MappingBehaviour;
 using Gloaming.Messaging.Postgres;
 using Gloaming.Tests.Infrastructure;
 
-namespace Gloaming.Messaging.EntityFrameworkCorePostgres.Tests;
+namespace Gloaming.Messaging.Postgres.Tests;
 
 internal sealed class PostgresMappedTableHarness(PostgreSqlFixture postgres)
     : MappedTableHarness(new PostgreSqlDatabase(postgres))

@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
-namespace Gloaming.Messaging.EntityFrameworkCoreSqlite.Tests.Consumer.Migrations;
+namespace Gloaming.Messaging.Sqlite.Tests.Consumer.Migrations;
 
 /// <inheritdoc />
 public partial class _20261225095241_InitialOrders : Migration

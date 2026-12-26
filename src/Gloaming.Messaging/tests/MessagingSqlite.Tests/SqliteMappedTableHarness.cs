@@ -7,7 +7,7 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.Messaging.EntityFrameworkCoreSqlite.Tests;
+namespace Gloaming.Messaging.Sqlite.Tests;
 
 internal sealed class SqliteMappedTableHarness(SqliteFixture sqlite)
     : MappedTableHarness(new SqliteDatabase(sqlite))

@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Reflection;
+using Gloaming.Messaging.MappingBehaviour;
 using Gloaming.Messaging.StorageBehaviour;
 using Gloaming.Messaging.WorkflowBehaviour;
 using Gloaming.Tests.Infrastructure;
@@ -311,3 +312,7 @@ public sealed class PostgresWorkflowIsolationTests(PostgreSqlFixture postgres)
 
 public sealed class PostgresWorkflowCancellationTests(PostgreSqlFixture postgres)
     : ServerWorkflowCancellationBehaviour(new PostgresWorkflowHarness(postgres));
+
+// The EF mapping of each table against the package's DDL text.
+public sealed class MappedTableTests(PostgreSqlFixture postgres)
+    : MappedTableBehaviour(new PostgresMappedTableHarness(postgres));

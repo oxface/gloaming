@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore.Design;
 
-namespace Gloaming.Messaging.EntityFrameworkCoreSqlite.Tests.Consumer;
+namespace Gloaming.Messaging.Sqlite.Tests.Consumer;
 
 // `dotnet ef` builds the context here.
 internal sealed class OrdersDesignTimeFactory : IDesignTimeDbContextFactory<OrdersDbContext>

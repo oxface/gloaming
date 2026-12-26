@@ -2,7 +2,7 @@ using Gloaming.EntityFrameworkCore.Sqlite;
 using Gloaming.Messaging.EntityFrameworkCore.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.Messaging.EntityFrameworkCoreSqlite.Tests.Consumer;
+namespace Gloaming.Messaging.Sqlite.Tests.Consumer;
 
 // An application that maps its outbox as the package README shows. `dotnet ef migrations add` wrote
 // its migration.
