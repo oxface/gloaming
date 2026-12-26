@@ -9,8 +9,8 @@ using Npgsql;
 namespace Gloaming.Samples.Wholesale.Tests;
 
 // Protects: only the Worker's setup role creates tables, its Inventory login holds no right beyond
-// its declaration, and both hosts check that login. WorkerRoleTests has the Sales login and the
-// started executable.
+// its declaration and none on the stock catalog, and both hosts check that login. WorkerRoleTests
+// has the Sales login and the started executable.
 public sealed class WorkerStartupTests(PostgreSqlFixture postgres)
 {
     // The owner's login could create tables in these databases, so only the role itself refrains.
@@ -94,6 +94,37 @@ public sealed class WorkerStartupTests(PostgreSqlFixture postgres)
         }
 
         Assert.True(undetected.Count == 0, string.Join(Environment.NewLine, undetected));
+    }
+
+    // The catalog shares the schema with the worker's tables, and no worker host uses it.
+    [Fact(Timeout = 60_000)]
+    public async Task InventoryWorkerLogin_ReadingOrWritingTheStockCatalog_IsDeniedByTheDatabase()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var proof = await LocalWorkflowProof.CreateAsync(postgres, token);
+        var allowed = new List<string>();
+        foreach (
+            string statement in new[]
+            {
+                "SELECT count(*) FROM inventory.stock_availability",
+                "INSERT INTO inventory.stock_availability DEFAULT VALUES",
+                "UPDATE inventory.stock_availability SET available_quantity = 0",
+            }
+        )
+        {
+            var failure = await Record.ExceptionAsync(() =>
+                Sql.ExecuteAsync(proof.InventoryLogin, statement, token)
+            );
+            if (
+                failure
+                is not PostgresException { SqlState: PostgresErrorCodes.InsufficientPrivilege }
+            )
+                allowed.Add(
+                    $"{statement}: {(failure as PostgresException)?.SqlState ?? "accepted"}"
+                );
+        }
+
+        Assert.True(allowed.Count == 0, string.Join(Environment.NewLine, allowed));
     }
 
     // The Sales login is the right one, so only the check of the Inventory login can refuse. A host
