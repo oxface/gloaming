@@ -92,9 +92,18 @@ In these cases the reaction doesn't run, and nothing reports it:
   captured, and the event was raised in a request scope through `IEventSink` or a scoped source.
 - **A context was built by hand with options that got the root provider,** its type isn't registered, and the event
   comes from a scoped `CollectSources` source.
+- **The container wraps `IServiceProvider` anew for each resolution, as Autofac's does,** the context comes from a
+  pool, a singleton factory or options that got the root provider, and the event was raised through `IEventSink` or a
+  scoped source. Microsoft's container refuses [such a save](#one-instance-of-the-context).
 - **You don't call `SaveChanges`,** because the change went through SQL, `ExecuteUpdate` or a bulk write.
 
-A singleton source with its own buffer is worse than lost: the save of another operation handles the event.
+In two more cases nothing is reported, although a reaction does run:
+
+- **A singleton source has its own buffer.** The first save takes the buffer, whichever operation it belongs to. When
+  another operation saves before yours, or yours never saves, the other one's save can handle your event.
+- **An interceptor after the save coordinator suppresses the save.** The reactions have run and the events are gone,
+  but nothing is written. This is
+  [not supported](../../Gloaming.EntityFrameworkCore/README.md#failures-transactions-and-other-interceptors).
 
 ## One instance of the context
 
@@ -113,10 +122,13 @@ Event reactions of OrdersContext would receive another instance of it than the o
 | A scoped factory, or a transient registration | When events are pending |
 | Your own `new`, when the type is also registered | When events are pending, or always when its options got the root provider |
 
-The refusals without events, and of an event raised through `IEventSink`, are tested on Microsoft's container only. On
-a container that wraps `IServiceProvider` anew for each resolution, a pool or a singleton factory is refused for an
-event of an entity and not for the others. With DI scope validation on, a pool, a singleton factory and singleton
-options fail earlier, with the container's own `Cannot resolve scoped service … from root provider.`
+**The first two rows, and "always" in the last, are tested on Microsoft's container.** On one that wraps
+`IServiceProvider` anew for each resolution, as Autofac's does, those contexts are refused only for an event of an
+entity. A save without events passes, and an event raised through `IEventSink` or a scoped source
+[is lost](#events-that-are-lost-without-an-error).
+
+With DI scope validation on, a pool, a singleton factory and singleton options fail earlier, with the container's own
+`Cannot resolve scoped service … from root provider.`
 
 A context that you build by hand resolves the registered one from the provider in its options. When that one can't be
 built there, even a save without events fails: give it a provider that doesn't register the type.

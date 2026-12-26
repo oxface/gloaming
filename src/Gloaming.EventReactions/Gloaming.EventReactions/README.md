@@ -85,10 +85,10 @@ does for the same instance twice for one event.
 
 ## After a failure
 
-When a reaction or a source throws, the limit is reached, a reaction dispatches again or you cancel, the dispatcher
-refuses every later call. The events were removed before they were handled, and no rollback puts them back or undoes a
-change to your objects. Roll back, discard the dispatcher, the buffers and the objects, load again and decide again.
-That also holds when the dispatch succeeds and your save or commit fails afterwards.
+When a dispatch fails for any reason, or you cancel it, the dispatcher refuses every later call. The events were
+removed before they were handled, and no rollback puts them back or undoes a change to your objects. Roll back,
+discard the dispatcher, the buffers and the objects, load again and decide again. That also holds when the dispatch
+succeeds and your save or commit fails afterwards.
 
 One operation uses a dispatcher, its buffers and its reactions, and doesn't use them concurrently. You can dispatch
 again after a success; only new events are handled.
