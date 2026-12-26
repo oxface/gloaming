@@ -13,9 +13,9 @@ public static class PostgresEventFeedSchema
 
     /// <summary>Returns the script that installs the feed over a set of source tables.</summary>
     /// <remarks>The script locks the source tables, checks their shape, copies their existing rows
-    /// as the first entries and installs capture. Run the whole script in one migration transaction
-    /// with source writers paused. The migration role owns the security-definer functions; runtime
-    /// roles must not own these objects.</remarks>
+    /// as the first entries and installs capture, which runs in the writer's transaction. Run the
+    /// whole script in one migration transaction with source writers paused. The migration role
+    /// owns the security-definer functions; runtime roles must not own these objects.</remarks>
     /// <param name="location">The feed's schema, which the consumer created, and identity.</param>
     /// <param name="sources">One to 32 sources with distinct names and tables.</param>
     /// <returns>The installation script.</returns>

@@ -52,12 +52,15 @@ public abstract class EventHistoryReader<TEvent, TStreamRecord, TStoredEventReco
     /// <remarks>When it returns null, <see cref="ReadAsync"/> throws
     /// <see cref="InvalidDataException"/>.</remarks>
     /// <param name="record">The stored row.</param>
-    /// <returns>The event.</returns>
+    /// <returns>The event, never null.</returns>
     protected abstract TEvent DecodeEvent(TStoredEventRecord record);
 
     /// <summary>Reads and decodes a stream's events from version 1 through a version of an observed
     /// stream header.</summary>
-    /// <remarks>A read needs no transaction.</remarks>
+    /// <remarks>A read needs no transaction. An exception from <see cref="DecodeEvent"/> passes
+    /// unchanged: a decoder that uses the <c>JsonEventCodec</c> of
+    /// <c>Gloaming.Events.Serialization</c> throws <c>EventDecodingException</c> for an event that
+    /// it cannot decode.</remarks>
     /// <param name="observedStream">The stream's header, as read earlier.</param>
     /// <param name="throughVersion">The last version to read, or null for the header's
     /// version.</param>

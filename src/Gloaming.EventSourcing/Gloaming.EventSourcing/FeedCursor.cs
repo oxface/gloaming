@@ -54,7 +54,7 @@ public sealed class FeedCursor : IEquatable<FeedCursor>
     /// <summary>Returns the cursor before every event of a feed, those copied at installation
     /// included.</summary>
     /// <param name="feedId">The installed feed's identity.</param>
-    /// <returns>The starting cursor.</returns>
+    /// <returns>A cursor at position zero, with no source.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The identity is empty.</exception>
     public static FeedCursor Start(Guid feedId)
     {
@@ -67,7 +67,7 @@ public sealed class FeedCursor : IEquatable<FeedCursor>
     /// <remarks>Pass only a value that a feed returned: a caller-chosen position can skip
     /// events.</remarks>
     /// <param name="value">A <see cref="Value"/> that a feed returned.</param>
-    /// <returns>The cursor.</returns>
+    /// <returns>A cursor whose <see cref="Value"/> is <paramref name="value"/>.</returns>
     /// <exception cref="ArgumentException">The value is null, empty or blank.</exception>
     /// <exception cref="FormatException">The value is not a version 1 feed cursor.</exception>
     public static FeedCursor Parse(string value)

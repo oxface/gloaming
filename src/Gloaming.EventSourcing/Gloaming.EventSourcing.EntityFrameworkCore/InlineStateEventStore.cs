@@ -11,7 +11,7 @@ namespace Gloaming.EventSourcing.EntityFrameworkCore;
 /// <typeparam name="TAggregate">The consumer's aggregate.</typeparam>
 /// <typeparam name="TEvent">The type its events share.</typeparam>
 /// <typeparam name="TStreamRecord">The mapped stream header.</typeparam>
-/// <typeparam name="TStoredEventRecord">The mapped event envelope.</typeparam>
+/// <typeparam name="TStoredEventRecord">The mapped event row.</typeparam>
 /// <typeparam name="TInlineStateRecord">The mapped state row, one per complete stream key.</typeparam>
 public abstract class InlineStateEventStore<
     TAggregate,

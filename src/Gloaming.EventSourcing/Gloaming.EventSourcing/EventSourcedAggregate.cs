@@ -84,7 +84,7 @@ public abstract class EventSourcedAggregate<TState, TEvent> : IEventSourcedAggre
     /// <param name="state">The state before the events, or null for a stream without
     /// events.</param>
     /// <param name="events">The events to apply, in order.</param>
-    /// <returns>The resulting state.</returns>
+    /// <returns>The resulting state, never null.</returns>
     protected abstract TState Evolve(TState? state, IReadOnlyList<TEvent> events);
 
     /// <summary>Refuses a resulting state that breaks the aggregate's rules, by throwing.</summary>
