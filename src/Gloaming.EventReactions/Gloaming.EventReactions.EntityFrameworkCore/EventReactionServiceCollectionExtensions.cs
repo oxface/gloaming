@@ -5,12 +5,33 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Gloaming.EventReactions.EntityFrameworkCore;
 
-/// <summary>Context-typed dependency registration for local reactions run by the save coordinator.</summary>
+/// <summary>Registers event reactions for an EF context.</summary>
 public static class EventReactionServiceCollectionExtensions
 {
     internal const string CapabilityKey = "event-reactions";
 
-    /// <summary>Registers scoped reactions and explicit sources for one typed context/module, and installs the save coordinator that dispatches to them.</summary>
+    /// <summary>Registers the reactions and event sources of one context and module, and installs
+    /// the save coordinator that runs them.</summary>
+    /// <remarks>
+    /// <para>Call it once for a context, with a <typeparamref name="TModule"/> that no other
+    /// context uses, and call
+    /// <see cref="EventReactionModelBuilderExtensions.ConfigureEventReactions"/> in the context's
+    /// model. It registers a scoped <see cref="EventReactionDispatcher{TModule}"/> and
+    /// <see cref="IEventSink{TModule}"/>.</para>
+    /// <para>The sink refuses an event with <see cref="InvalidOperationException"/> when the
+    /// context's model does not declare event reactions. A save fails with the same type when it
+    /// has events to dispatch and the context has no open transaction, or when its reactions would
+    /// receive another instance of the context than the one that saves.</para>
+    /// </remarks>
+    /// <typeparam name="TContext">The context whose saves run the reactions.</typeparam>
+    /// <typeparam name="TModule">The type that names the consumer's module.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configure">Adds the reactions and sources.</param>
+    /// <returns>The same service collection.</returns>
+    /// <exception cref="InvalidOperationException">Event reactions are already registered for
+    /// <typeparamref name="TContext"/> or with <typeparamref name="TModule"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><see cref="EventReactionRegistration{TContext, TModule}.MaxReactionInvocations"/>
+    /// is zero or negative.</exception>
     public static IServiceCollection AddEventReactions<TContext, TModule>(
         this IServiceCollection services,
         Action<EventReactionRegistration<TContext, TModule>> configure

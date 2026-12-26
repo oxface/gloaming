@@ -1,9 +1,15 @@
 namespace Gloaming.EventReactions;
 
-/// <summary>One consumer-selected asynchronous reaction to an exact event type.</summary>
+/// <summary>A reaction to events of one exact type.</summary>
+/// <typeparam name="TEvent">The type of the event.</typeparam>
 public interface IEventReaction<in TEvent>
     where TEvent : notnull
 {
-    /// <summary>Handles one captured occurrence inside the caller-owned operation and transaction; external effects need durable handoff.</summary>
+    /// <summary>Reacts to one event, inside the operation that dispatches it.</summary>
+    /// <remarks>The operation's transaction can still roll back, so hand an external effect off
+    /// durably, for example as an outbox message.</remarks>
+    /// <param name="fact">The event.</param>
+    /// <param name="cancellationToken">The token of the dispatch.</param>
+    /// <returns>A task that completes when the reaction has run.</returns>
     Task HandleAsync(TEvent fact, CancellationToken cancellationToken);
 }

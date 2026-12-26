@@ -1,4 +1,5 @@
 namespace Gloaming.EventReactions;
 
-/// <summary>A scoped event sink selected for one consumer module and serialized operation.</summary>
+/// <summary>The event sink of one consumer module.</summary>
+/// <typeparam name="TModule">The type that names the consumer's module.</typeparam>
 public interface IEventSink<TModule> : IEventSink { }

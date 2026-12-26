@@ -1,15 +1,14 @@
 namespace Gloaming.EventReactions;
 
-/// <summary>
-/// Selects the buffers a dispatch drains alongside its operation sink. The dispatcher calls
-/// <see cref="Collect"/> again on every wave, so a buffer added while reactions run is collected
-/// in the next wave. No buffer is discovered: one this source omits is not drained.
-/// </summary>
+/// <summary>Returns the event buffers that a dispatch takes events from besides its sink.</summary>
+/// <remarks>The dispatcher calls <see cref="Collect"/> again on every wave, so a buffer added while
+/// reactions run is collected in the next wave. No buffer is discovered: events in a buffer that
+/// the source omits are not dispatched.</remarks>
 public interface IPendingEventSource
 {
-    /// <summary>
-    /// Returns the buffers to drain in this wave, in any order; occurrences are drained in capture
-    /// order across all of them, and a buffer returned twice is drained once.
-    /// </summary>
+    /// <summary>Returns the buffers to take events from in this wave.</summary>
+    /// <remarks>Their order does not matter: events run in the order they were raised, across all
+    /// buffers. A buffer returned twice is taken once.</remarks>
+    /// <returns>The buffers.</returns>
     IEnumerable<PendingEvents> Collect();
 }

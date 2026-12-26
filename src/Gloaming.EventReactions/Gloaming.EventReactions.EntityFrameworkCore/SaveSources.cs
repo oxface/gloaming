@@ -4,7 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.EventReactions.EntityFrameworkCore;
 
-// A save's buffers on each wave: the registration's selected sources. Handling any pending
+// A save's buffers on each wave, from the sources that the registration names. Handling any pending
 // event requires the owning transaction.
 internal sealed class SaveSources<TContext, TModule>(
     TContext context,

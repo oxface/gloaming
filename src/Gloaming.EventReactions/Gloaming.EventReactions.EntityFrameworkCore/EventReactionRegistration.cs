@@ -4,7 +4,9 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Gloaming.EventReactions.EntityFrameworkCore;
 
-/// <summary>Explicit context/module reaction bindings and selected tracked or scoped event sources.</summary>
+/// <summary>Configures the reactions and event sources of one context and module.</summary>
+/// <typeparam name="TContext">The context whose saves run the reactions.</typeparam>
+/// <typeparam name="TModule">The type that names the consumer's module.</typeparam>
 public sealed class EventReactionRegistration<TContext, TModule>
     where TContext : DbContext
 {
@@ -16,10 +18,20 @@ public sealed class EventReactionRegistration<TContext, TModule>
 
     internal EventReactionRegistration(IServiceCollection services) => _services = services;
 
-    /// <summary>Positive maximum reaction invocations across all waves of one save dispatch.</summary>
+    /// <summary>The most reaction calls that one save makes, across all its waves.</summary>
+    /// <remarks>128 unless set. It must be positive, and a save that needs more calls fails with
+    /// <see cref="InvalidOperationException"/>.</remarks>
     public int MaxReactionInvocations { get; set; } = 128;
 
-    /// <summary>Adds one exact-type reaction to this context/module before bindings are frozen; consumer registration order is retained, and a repeated event/handler pair is rejected.</summary>
+    /// <summary>Adds a reaction to events of exactly one type.</summary>
+    /// <remarks>The reactions to a type run in the order they were added.
+    /// <typeparamref name="THandler"/> is registered as scoped unless it is already registered, and
+    /// is resolved when its first event is dispatched.</remarks>
+    /// <typeparam name="TEvent">The type of the event.</typeparam>
+    /// <typeparam name="THandler">The reaction.</typeparam>
+    /// <returns>This registration.</returns>
+    /// <exception cref="InvalidOperationException">This reaction is already added for this event
+    /// type.</exception>
     public EventReactionRegistration<TContext, TModule> AddReaction<TEvent, THandler>()
         where TEvent : notnull
         where THandler : class, IEventReaction<TEvent>
@@ -55,12 +67,13 @@ public sealed class EventReactionRegistration<TContext, TModule>
         return this;
     }
 
-    /// <summary>
-    /// Selects additional event buffers explicitly for each save; no source discovery is inferred.
-    /// On every wave the save resolves <typeparamref name="TSource"/> from the operation provider that
-    /// the context's options were built with, so a source can take that operation's scoped
-    /// services in its constructor. It registers the source as scoped unless it is already registered.
-    /// </summary>
+    /// <summary>Adds a source whose buffers each save takes events from.</summary>
+    /// <remarks>On every wave the save resolves <typeparamref name="TSource"/> from the provider
+    /// that the context's options were built with, so a source can take the operation's scoped
+    /// services in its constructor. It is registered as scoped unless it is already registered. No
+    /// source is found by itself.</remarks>
+    /// <typeparam name="TSource">The source.</typeparam>
+    /// <returns>This registration.</returns>
     public EventReactionRegistration<TContext, TModule> CollectSources<TSource>()
         where TSource : class, IPendingEventSource
     {
@@ -69,7 +82,12 @@ public sealed class EventReactionRegistration<TContext, TModule>
         return this;
     }
 
-    /// <summary>Selects a PendingEvents buffer on tracked entities assignable to <typeparamref name="TEntity"/>.</summary>
+    /// <summary>Adds the buffer of each tracked entity of a type to the buffers that a save takes
+    /// events from.</summary>
+    /// <typeparam name="TEntity">The entity type, or a base type or interface of the
+    /// entities.</typeparam>
+    /// <param name="selectEvents">Returns an entity's buffer.</param>
+    /// <returns>This registration.</returns>
     public EventReactionRegistration<TContext, TModule> CollectFrom<TEntity>(
         Func<TEntity, PendingEvents> selectEvents
     )
