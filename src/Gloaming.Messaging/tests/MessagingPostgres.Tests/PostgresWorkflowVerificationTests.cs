@@ -1,9 +1,11 @@
 using Gloaming.Messaging.WorkflowBehaviour;
+using Gloaming.Tests.Infrastructure;
 using Npgsql;
 
 namespace Gloaming.Messaging.Postgres.Tests;
 
-public sealed partial class PostgresWorkflowBehaviour
+public sealed class PostgresWorkflowVerificationTests(PostgreSqlFixture postgres)
+    : WorkflowSuite(new PostgresWorkflowHarness(postgres))
 {
     // SilentTableDifferenceTests has the same proof for an outbox without its claim index.
     [Fact]
@@ -13,7 +15,7 @@ public sealed partial class PostgresWorkflowBehaviour
         await using var checks = new NpgsqlConnection(connection);
         await checks.OpenAsync(Token);
         await PostgresMessagingSchema.VerifyWorkflowTableAsync(checks, Processes, Token);
-        await SqlAsync(
+        await PostgresWorkflowHarness.SqlAsync(
             connection,
             """
             ALTER TABLE operations.processes DROP CONSTRAINT ck_workflow_versions;

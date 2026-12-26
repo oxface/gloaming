@@ -2,7 +2,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Messaging.WorkflowBehaviour;
 
-public abstract partial class WorkflowBehaviour
+// A reply that arrives through the inbox: its turn, the next request and the completion of the delivery
+// are one processing step.
+public abstract class WorkflowInboxBehaviour(WorkflowHarness harness) : WorkflowSuite(harness)
 {
     [Fact]
     public async Task ProcessingStep_WithAReply_CommitsTheTurnTheNextRequestAndTheCompletion()
@@ -35,7 +37,7 @@ public abstract partial class WorkflowBehaviour
         var first = await Start(connection, methods, new(Guid.NewGuid()));
         await using var provider = Services(connection, methods);
         await Receive(provider, Reply(first, true));
-        var (schema, table) = (Outbox.Schema, Outbox.Name);
+        var (schema, table) = (Harness.Outbox.Schema, Harness.Outbox.Name);
         await using (var db = Context(connection))
             await db.Database.ExecuteSqlRawAsync(
                 Provider.AddCheckSql(schema, table, "reject_activation", row =>

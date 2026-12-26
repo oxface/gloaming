@@ -1,6 +1,10 @@
+using Gloaming.Messaging.WorkflowBehaviour;
+using Gloaming.Tests.Infrastructure;
+
 namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 
-public sealed partial class SqlServerWorkflowBehaviour
+public sealed class SqlServerWorkflowUnreadableRowTests(SqlServerFixture sqlServer)
+    : WorkflowUnreadableRowBehaviour(new SqlServerWorkflowHarness(sqlServer))
 {
     // nvarchar and ISJSON accept half a surrogate pair, which .NET cannot read as JSON text and
     // reports as ArgumentException.

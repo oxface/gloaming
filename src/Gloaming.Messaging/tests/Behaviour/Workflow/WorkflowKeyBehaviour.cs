@@ -5,7 +5,7 @@ namespace Gloaming.Messaging.WorkflowBehaviour;
 
 // Another tenant or a key in other letter case finds no workflow, whatever the database's default
 // collation.
-public abstract partial class WorkflowBehaviour
+public abstract class WorkflowKeyBehaviour(WorkflowHarness harness) : WorkflowSuite(harness)
 {
     [Theory]
     [InlineData("beta", "workspace")]

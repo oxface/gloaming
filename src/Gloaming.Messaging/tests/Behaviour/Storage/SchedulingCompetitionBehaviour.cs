@@ -2,7 +2,7 @@ namespace Gloaming.Messaging.StorageBehaviour;
 
 // Two operations on one occurrence or set, each in its own transaction. The second waits until the
 // first ends and then answers as if it had been called after it.
-public abstract partial class SchedulingBehaviour<TStore>
+public abstract class SchedulingCompetitionBehaviour<TStore> : SchedulingSuite<TStore>
 {
     protected static readonly TimeSpan Bound = TimeSpan.FromSeconds(10);
 

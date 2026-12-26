@@ -3,10 +3,10 @@ using System.Text.Json;
 
 namespace Gloaming.Messaging.StorageBehaviour;
 
-// The due-intent and contribution-set behaviours every storage path keeps. A suite derives this
-// class once and supplies the harness. Every fact holds on every database; what needs row locks is in
-// CompetingSchedulingBehaviour.
-public abstract partial class SchedulingBehaviour<TStore>
+// What the shared due-intent and contribution-set classes have in common: the occurrences, sets and
+// envelopes their proofs use, single operations in transactions of their own, and reads of the stored
+// rows.
+public abstract class SchedulingSuite<TStore>
 {
     protected const string Scope = "billing";
     protected static readonly DateTimeOffset Due = new(2030, 3, 15, 9, 0, 0, TimeSpan.Zero);
@@ -25,10 +25,10 @@ public abstract partial class SchedulingBehaviour<TStore>
     protected static JsonElement Json(string text) => JsonElement.Parse(text);
 
     // A JSON string value whose text has exactly this many bytes.
-    private static JsonElement Sized(int bytes) => Json($"\"{new string('x', bytes - 2)}\"");
+    protected static JsonElement Sized(int bytes) => Json($"\"{new string('x', bytes - 2)}\"");
 
     // Every envelope field, with a payload at the deepest nesting admission allows.
-    private static OutgoingMessage Complete() =>
+    protected static OutgoingMessage Complete() =>
         new(
             Guid.NewGuid(),
             "selected-route",
@@ -95,7 +95,7 @@ public abstract partial class SchedulingBehaviour<TStore>
         return publisher.Messages;
     }
 
-    private static void AssertSameEnvelope(OutgoingMessage expected, OutgoingMessage actual)
+    protected static void AssertSameEnvelope(OutgoingMessage expected, OutgoingMessage actual)
     {
         Assert.Equal(expected.MessageId, actual.MessageId);
         Assert.Equal(expected.RouteKey, actual.RouteKey);
@@ -110,7 +110,7 @@ public abstract partial class SchedulingBehaviour<TStore>
     }
 
     // Asserts the call is refused and the transaction it was given still works and holds nothing.
-    private static async Task<TException> RefusedAsync<TException>(
+    protected static async Task<TException> RefusedAsync<TException>(
         SchedulingHarness<TStore> harness,
         Func<DbTransaction, Task> call
     )
@@ -121,6 +121,50 @@ public abstract partial class SchedulingBehaviour<TStore>
         await transaction.CommitAsync();
         return refused;
     }
+
+    protected static ContributionSetKey Set() => new(Scope, Guid.NewGuid(), Guid.NewGuid());
+
+    // Three expected contributors, two required, and a timeout at Due.
+    protected static ContributionSetDefinition Definition() =>
+        new(
+            ["ana", "ben", "cyd"],
+            2,
+            Message("billing.completed"),
+            new(Due, Message("billing.timeout-signal"), Message("billing.timed-out"))
+        );
+
+    protected static ContributionValue Value(string payload = """{"value":17}""") =>
+        new("billing.answer", 1, Json(payload));
+
+    protected static Task RegisterAsync(
+        SchedulingHarness<TStore> harness,
+        ContributionSetKey key,
+        ContributionSetDefinition definition
+    ) =>
+        harness.CommitAsync(transaction =>
+            harness.ContributionSets().RegisterAsync(transaction, key, definition, Token)
+        );
+
+    protected static Task<ContributionResult> AddAsync(
+        SchedulingHarness<TStore> harness,
+        ContributionSetKey key,
+        string contributor,
+        ContributionValue? value = null
+    ) =>
+        harness.CommitAsync(transaction =>
+            harness
+                .ContributionSets()
+                .AddAsync(transaction, key, contributor, value ?? Value(), Token)
+        );
+
+    protected static Task<ContributionTimeoutResult> TimeoutAsync(
+        SchedulingHarness<TStore> harness,
+        ContributionSetKey key,
+        DateTimeOffset observedAt
+    ) =>
+        harness.CommitAsync(transaction =>
+            harness.ContributionSets().TimeoutAsync(transaction, key, observedAt, Token)
+        );
 
     private sealed class CapturingPublisher : IMessagePublisher
     {

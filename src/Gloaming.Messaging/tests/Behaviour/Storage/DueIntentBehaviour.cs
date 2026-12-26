@@ -4,7 +4,9 @@ using System.Transactions;
 
 namespace Gloaming.Messaging.StorageBehaviour;
 
-public abstract partial class SchedulingBehaviour<TStore>
+// Occurrences staged for a due instant: their release into the outbox, their suppression and their
+// retention.
+public abstract class DueIntentBehaviour<TStore> : SchedulingSuite<TStore>
 {
     [Fact]
     public async Task DueIntent_OnRelease_ReachesThePublisherUnchangedAndOnce()

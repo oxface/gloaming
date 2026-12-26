@@ -7,7 +7,7 @@ namespace Gloaming.Messaging.WorkflowBehaviour;
 // Two operations on one workflow, each in its own transaction. The second waits until the first
 // ends and then answers as if it had been called after it. The first runs on a connection without
 // EF, the second through a context.
-public abstract partial class WorkflowBehaviour
+public abstract class WorkflowCompetitionBehaviour(WorkflowHarness harness) : WorkflowSuite(harness)
 {
     [Theory]
     [InlineData(true)]
@@ -116,107 +116,5 @@ public abstract partial class WorkflowBehaviour
             signal,
             startCommits
         );
-    }
-
-    // The turn runs on its own connection string, which can name another login, and after a step
-    // that prepares its transaction.
-    protected async Task AssertTurnWaitsForAnOpenStart(
-        string connection,
-        string turnConnection,
-        WorkflowKey key,
-        bool signal,
-        bool startCommits,
-        Func<DbTransaction, Task>? prepareTurn = null
-    )
-    {
-        var methods = new WorkspaceMethods { PauseAtStart = signal };
-        var workflow = Runner(methods);
-        var (_, turn) = await Compete(
-            connection,
-            turnConnection,
-            startCommits,
-            transaction => workflow.StartAsync(transaction, key, new("workspace"), Token),
-            async (transaction, started) =>
-            {
-                if (prepareTurn is not null)
-                    await prepareTurn(transaction);
-
-                return signal
-                    ? await workflow.SignalAsync(transaction, key, new RetryRelease(), Token)
-                    : await workflow.HandleReplyAsync(
-                        transaction,
-                        key,
-                        Reply(started, true),
-                        Token
-                    );
-            }
-        );
-
-        if (!startCommits)
-        {
-            await Assert.ThrowsAsync<InvalidOperationException>(() => turn);
-            Assert.Equal(["start"], methods.Invocations);
-            await AssertStored(connection, methods, key, null, 0);
-            return;
-        }
-
-        var second = await turn;
-        Assert.Equal(2, second.Version);
-        await AssertStored(connection, methods, key, second, signal ? 1 : 2);
-    }
-
-    // Waits until the competitor waits for the open transaction, where the database shows it.
-    protected virtual async Task WaitUntilBlocked(string connection, Task competitor)
-    {
-        await Provider.WaitForBlockedSessionAsync(connection, Token);
-        Assert.False(competitor.IsCompleted);
-    }
-
-    // Ends the first transaction once the second operation waits for it. The second commits even
-    // after a refusal, so anything a refused operation wrote would be stored.
-    private Task<(T First, Task<T> Competitor)> Compete<T>(
-        string connection,
-        bool firstCommits,
-        Func<DbTransaction, Task<T>> operation
-    ) =>
-        Compete(connection, connection, firstCommits, operation, (transaction, _) =>
-            operation(transaction)
-        );
-
-    private async Task<(T First, Task<T> Competitor)> Compete<T>(
-        string connection,
-        string competitorConnection,
-        bool firstCommits,
-        Func<DbTransaction, Task<T>> operation,
-        Func<DbTransaction, T, Task<T>> competing
-    )
-    {
-        await using var plain = Provider.Connect(connection);
-        await plain.OpenAsync(Token);
-        await using var open = await plain.BeginTransactionAsync(Token);
-        var first = await operation(open);
-        var competitor = Task.Run(
-            async () =>
-            {
-                await using var db = Context(competitorConnection);
-                await using var tx = await db.Database.BeginTransactionAsync(Token);
-                try
-                {
-                    return await competing(tx.GetDbTransaction(), first);
-                }
-                finally
-                {
-                    await tx.CommitAsync(Token);
-                }
-            },
-            Token
-        );
-        await WaitUntilBlocked(connection, competitor);
-        if (firstCommits)
-            await open.CommitAsync(Token);
-        else
-            await open.RollbackAsync(Token);
-
-        return (first, competitor.WaitAsync(TimeSpan.FromSeconds(30), Token));
     }
 }

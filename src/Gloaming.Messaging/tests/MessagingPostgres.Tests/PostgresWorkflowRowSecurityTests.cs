@@ -1,10 +1,13 @@
 using System.Data.Common;
 using Gloaming.Messaging.WorkflowBehaviour;
+using Gloaming.Tests.Infrastructure;
 using Npgsql;
 
 namespace Gloaming.Messaging.Postgres.Tests;
 
-public sealed partial class PostgresWorkflowBehaviour
+// Turns under PostgreSQL's row security, where a policy shows a login only its tenant's workflows.
+public sealed class PostgresWorkflowRowSecurityTests(PostgreSqlFixture postgres)
+    : WorkflowSuite(new PostgresWorkflowHarness(postgres))
 {
     // A login that only continues workflows: it cannot start one, and reads no outbox row.
     [Fact]
@@ -25,7 +28,10 @@ public sealed partial class PostgresWorkflowBehaviour
         );
 
         // With the workflow visible, the outbox policy still refuses the other tenant's request.
-        await SqlAsync(connection, "ALTER POLICY tenant ON operations.processes USING (true)");
+        await PostgresWorkflowHarness.SqlAsync(
+            connection,
+            "ALTER POLICY tenant ON operations.processes USING (true)"
+        );
         var denied = await Assert.ThrowsAsync<PostgresException>(() =>
             Continue(restricted, methods, foreign, true)
         );
@@ -151,7 +157,7 @@ public sealed partial class PostgresWorkflowBehaviour
     )
     {
         string role = "workflow_" + Guid.NewGuid().ToString("N");
-        await SqlAsync(
+        await PostgresWorkflowHarness.SqlAsync(
             connection,
             $"""
             CREATE ROLE "{role}" LOGIN PASSWORD 'workflow-proof' NOSUPERUSER NOBYPASSRLS;
@@ -169,13 +175,5 @@ public sealed partial class PostgresWorkflowBehaviour
             Username = role,
             Password = "workflow-proof",
         }.ConnectionString;
-    }
-
-    private static async Task SqlAsync(string connection, string sql)
-    {
-        await using var owner = new NpgsqlConnection(connection);
-        await owner.OpenAsync(Token);
-        await using var command = new NpgsqlCommand(sql, owner);
-        await command.ExecuteNonQueryAsync(Token);
     }
 }

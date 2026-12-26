@@ -21,6 +21,14 @@ public static class SqliteScheduling
         {SqliteMessagingSchema.CreateRecurringIntentTableSql(Generations)}
         """;
 
+    // The scheduling tables beside SqliteBilling's.
+    internal static async Task<SchedulingHarness<TStore>> CreateAsync<TStore>()
+    {
+        var harness = new Harness<TStore>(await SqliteCaller.CreateAsync<TStore>());
+        await harness.ExecuteAsync(Ddl);
+        return harness;
+    }
+
     public sealed class Harness<TStore>(StorageHarness<TStore> storage)
         : SchedulingHarness<TStore>(storage)
     {

@@ -80,5 +80,5 @@ public sealed class SqliteRecurrenceTests : RecurrenceBehaviour<SqliteRecurrence
     }
 
     protected override async Task<RecurrenceHarness<Billing>> HarnessAsync() =>
-        await SqliteSchedulingTests.CreateAsync<Billing>();
+        await SqliteScheduling.CreateAsync<Billing>();
 }

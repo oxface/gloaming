@@ -3,52 +3,9 @@ using System.Text.Json;
 
 namespace Gloaming.Messaging.StorageBehaviour;
 
-public abstract partial class SchedulingBehaviour<TStore>
+// Contribution sets: the last required contribution or the timeout closes a set with one notice.
+public abstract class ContributionBehaviour<TStore> : SchedulingSuite<TStore>
 {
-    protected static ContributionSetKey Set() => new(Scope, Guid.NewGuid(), Guid.NewGuid());
-
-    // Three expected contributors, two required, and a timeout at Due.
-    protected static ContributionSetDefinition Definition() =>
-        new(
-            ["ana", "ben", "cyd"],
-            2,
-            Message("billing.completed"),
-            new(Due, Message("billing.timeout-signal"), Message("billing.timed-out"))
-        );
-
-    protected static ContributionValue Value(string payload = """{"value":17}""") =>
-        new("billing.answer", 1, Json(payload));
-
-    protected static Task RegisterAsync(
-        SchedulingHarness<TStore> harness,
-        ContributionSetKey key,
-        ContributionSetDefinition definition
-    ) =>
-        harness.CommitAsync(transaction =>
-            harness.ContributionSets().RegisterAsync(transaction, key, definition, Token)
-        );
-
-    protected static Task<ContributionResult> AddAsync(
-        SchedulingHarness<TStore> harness,
-        ContributionSetKey key,
-        string contributor,
-        ContributionValue? value = null
-    ) =>
-        harness.CommitAsync(transaction =>
-            harness
-                .ContributionSets()
-                .AddAsync(transaction, key, contributor, value ?? Value(), Token)
-        );
-
-    protected static Task<ContributionTimeoutResult> TimeoutAsync(
-        SchedulingHarness<TStore> harness,
-        ContributionSetKey key,
-        DateTimeOffset observedAt
-    ) =>
-        harness.CommitAsync(transaction =>
-            harness.ContributionSets().TimeoutAsync(transaction, key, observedAt, Token)
-        );
-
     [Fact]
     public async Task LastRequiredContribution_OnArrival_EnqueuesOneNoticeAndSuppressesTheTimeoutSignal()
     {
@@ -487,5 +444,23 @@ public abstract partial class SchedulingBehaviour<TStore>
             completes ? definition.Completion : definition.Timeout!.Outcome,
             Assert.Single(await DispatchAsync(harness))
         );
+    }
+
+    [Fact]
+    public async Task ContributionConflict_InOneOfTwoSets_NamesTheSetAndTheContributor()
+    {
+        await using var harness = await HarnessAsync();
+        var key = Set();
+        await RegisterAsync(harness, Set(), Definition());
+        await RegisterAsync(harness, key, Definition());
+        await AddAsync(harness, key, "ana", Value("""{"a":1}"""));
+
+        var conflict = await RefusedAsync<ContributionConflictException>(harness, transaction =>
+            harness
+                .ContributionSets()
+                .AddAsync(transaction, key, "ana", Value("""{"a":2}"""), Token)
+        );
+
+        Assert.Equal((key, "ana"), (conflict.Key, conflict.ContributorId));
     }
 }
