@@ -1,85 +1,118 @@
-# SQLite messaging storage
+# Gloaming.Messaging.Sqlite
 
-SQLite storage for the [outbox and inbox roles](../Gloaming.Messaging/README.md#role-contracts),
-[due intents and contribution sets](#due-intents-and-contribution-sets), [recurrence](#recurrence)
-and [workflows](#workflows) over the caller's ADO.NET connection and transaction: enqueue, leased
-dispatch, deduplicated intake, processing steps, dead letters, retention, backlog diagnostics and
-the tables' DDL. The package references only `Gloaming.Messaging` and
-`Gloaming.StorageVerification.Sqlite`: it uses the base ADO.NET types,
-and the caller's connection supplies the driver, so your project references `Microsoft.Data.Sqlite`
-itself. It references no EF, transport, hosting or business contract. Plain Microsoft.Data.Sqlite,
-Dapper and EF callers use the same types.
+The SQLite stores for Gloaming.Messaging, on the caller's Microsoft.Data.Sqlite connection and
+transaction: outbox, inbox, dead letters, retention, backlog reads, due intents, contribution sets,
+recurrence and workflows, with the DDL of their tables.
 
-The shared contracts are in the guides the [family README](../README.md#guides) lists, and the
-setup steps follow the [PostgreSQL package](../Gloaming.Messaging.Postgres/README.md). This page
-states what differs because SQLite has one writer per database. Read [the limits](#limits)
-before choosing it: one dispatcher per database, releases that run one at a time, and a running
-inbox handler that blocks every other writer.
+## When to use it
+
+Your module keeps its data in one SQLite database on one host, through Microsoft.Data.Sqlite, Dapper or
+EF Core, and its messages must commit with its business writes. Read [the limits](#limits) first, because
+SQLite has one writer per database: one dispatcher per database, releases that run one at a time, and a
+running inbox handler that blocks every other writer.
+
+## Install
 
 ```bash
 dotnet add package Gloaming.Messaging.Sqlite
 ```
 
-An EF caller also selects [Gloaming.Messaging.EntityFrameworkCore](../Gloaming.Messaging.EntityFrameworkCore/README.md)
-for the dispatch connection and the EF inbox handler base.
+It brings `Gloaming.Messaging` and `Gloaming.StorageVerification.Sqlite`, and no EF Core, transport or
+workers. It uses the base ADO.NET types and the driver of your connection, so your project references
+`Microsoft.Data.Sqlite` itself.
+
+## Example
+
+A business write with Dapper and its message, in one transaction. The store key is any type, here
+`public sealed class Billing;`:
+
+```csharp
+using Dapper;
+using Gloaming.Messaging;
+using Gloaming.Messaging.Sqlite;
+using Microsoft.Data.Sqlite;
+
+var outbox = new SqliteOutbox<Billing>(new StorageTable("main", "outbox"));
+await using var connection = new SqliteConnection(connectionString);
+await connection.OpenAsync(cancellationToken);
+await using var transaction = connection.BeginTransaction();
+await connection.ExecuteAsync(new CommandDefinition(
+    "INSERT INTO invoices (id, amount) VALUES (@Id, @Amount)",
+    new { Id = invoiceId, Amount = amount }, transaction,
+    cancellationToken: cancellationToken));
+await outbox.EnqueueAsync(transaction, message, cancellationToken);
+await transaction.CommitAsync(cancellationToken);
+```
+
+Dispatch, intake and processing are as in the
+[PostgreSQL examples](../Gloaming.Messaging.Postgres/README.md#without-ef), with the `Sqlite` types.
+
+## Guides
+
+- [The guides of the family](../README.md#guides): the contract for every database. This page adds what is
+  specific to SQLite.
+- [Gloaming.Messaging.EntityFrameworkCore](../Gloaming.Messaging.EntityFrameworkCore/README.md): for an EF
+  application, the dispatch connection and the base class of an inbox handler. Begin the transaction
+  through the context and pass `GetDbTransaction()`.
+- [Gloaming.Messaging.EntityFrameworkCore.Sqlite](../Gloaming.Messaging.EntityFrameworkCore.Sqlite/README.md):
+  an EF application can map the tables instead of copying the DDL, and EF writes the migrations.
+- [Gloaming.Messaging.Hosting](../Gloaming.Messaging.Hosting/README.md): workers that poll.
+- [Storage verification](../../Gloaming.StorageVerification/README.md): what the check of a table reports.
 
 ## Tables
 
 A `StorageTable(schema, name)` names one table. The schema is a database name on the
 connection: `main`, `temp` or an attached database. Names are quoted with double quotes, a `"`
-doubled, so they may contain any other character. SQLite matches quoted names without regard to
-ASCII case: `Outbox` and `outbox` are one table.
+doubled, so they may contain any other character that `StorageTable` accepts. SQLite matches quoted names
+without regard to ASCII case: `Outbox` and `outbox` are one table.
 
-`SqliteMessagingSchema.CreateOutboxTableSql(table)` and `CreateInboxTableSql(table)` return the
-DDL as text: one `STRICT` table with its check constraints, followed by three partial indexes for
-pending work, dead-letter reads and retention, named after the table with the suffixes
-`_pending`, `_dead_letters` and `_completed` or `_processed`. Nothing runs it: copy the literal
-text into a migration you own (`migrationBuilder.Sql(...)`, a DbUp script or a plain SQL file).
-Or map the tables with the optional
-[Gloaming.Messaging.EntityFrameworkCore.Sqlite](../Gloaming.Messaging.EntityFrameworkCore.Sqlite/README.md),
-and EF writes the migrations.
+These methods of `SqliteMessagingSchema` return the DDL as text. Nothing runs it: copy the literal text
+into a migration you own, such as `migrationBuilder.Sql(...)`, a DbUp script or a plain SQL file.
+[Before 1.0 a release may change a table](../../../docs/compatibility.md#pre-10-versions).
+
+| Method | Table | Indexes, named after the table |
+| --- | --- | --- |
+| `CreateOutboxTableSql(table)` | [Outbox](../docs/outbox.md) | `_pending`, `_dead_letters`, `_completed` |
+| `CreateInboxTableSql(table)` | [Inbox](../docs/inbox.md) | `_pending`, `_dead_letters`, `_processed` |
+| `CreateDueIntentTableSql(table)` | [Due intents](../docs/due-intents.md) | `_pending`, `_closed` |
+| `CreateContributionTablesSql(sets, contributions)` | [Contribution sets](../docs/contributions.md) and their contributions | None |
+| `CreateRecurringIntentTableSql(table)` | [Recurring generations](../docs/recurrence.md) | None |
+| `CreateWorkflowTableSql(table)` | [Workflows](../docs/workflows.md) | None |
 
 ```csharp
 Console.WriteLine(SqliteMessagingSchema.CreateOutboxTableSql(new StorageTable("main", "outbox")));
 Console.WriteLine(SqliteMessagingSchema.CreateInboxTableSql(new StorageTable("main", "inbox")));
 ```
 
-`CreateDueIntentTableSql(table)` and `CreateContributionTablesSql(sets, contributions)` return the
-DDL of the optional [due-intent](../docs/due-intents.md) and
-[contribution-set](../docs/contributions.md) tables the same way. The due-intent table has a unique
-message ID and two partial indexes: `_pending`, over pending occurrences in release order, and
-`_closed`, over released and cancelled ones for retention. Contributions reference their set, and
-SQLite resolves a foreign key inside one database, so both contribution tables must have the same
-schema. Two different schemas throw `ArgumentException`. All tables of a module belong in one
-database, because the operations write them in one transaction.
+Each table is `STRICT`, with check constraints. All tables of a module belong in one database, because
+the operations write them in one transaction. Contributions reference their set, and SQLite resolves a
+foreign key inside one database, so two contribution tables with different schemas throw
+`ArgumentException`.
 
-The columns are the PostgreSQL tables' columns with SQLite types:
+The columns are those of the PostgreSQL tables with SQLite types:
 
-- GUIDs (message ID, lease token, receipt ID) are lowercase `D`-format `TEXT`, written by the
-  package rather than in the driver's GUID format. Ordered as text, they sort as PostgreSQL sorts
-  `uuid`. The stores find a row by this text, so the `ck_…_id_format` checks refuse a row whose
-  identifiers are in another form. The lease token has no check, because each claim replaces it.
-- If you read or write a table yourself, bind an identifier as the text of `id.ToString()`.
+- **IDs** (message ID, lease token, receipt ID) are lowercase `D`-format `TEXT`. Ordered as text, they sort
+  as PostgreSQL sorts `uuid`. The stores find a row by this text, so the `ck_…_id_format` checks refuse a
+  row whose identifiers are in any other form that has no NUL. The lease token has no check, because each
+  claim replaces it. The package generates the receipt ID at intake, because SQLite has no UUID function.
+- **If you read or write a table yourself,** bind an identifier as the text of `id.ToString()`.
   Microsoft.Data.Sqlite sends a `Guid` parameter in upper case, so a read finds nothing and a
   write is refused. `INSERT OR IGNORE` skips a refused row without an error.
-- An identifier that can't be read, for example in a table without those checks, throws
+- **An identifier that can't be read,** for example in a table without those checks, throws
   `InvalidDataException`, which names the table and the column.
-- Times are `INTEGER` Unix milliseconds from the host clock, which SQLite keeps constant within
-  one statement step. Leases, delays and retention cutoffs therefore have millisecond
-  resolution; a positive lease or delay below one millisecond counts as one, and a cutoff is
-  rounded down. Results such as `OutboxDeadLetter.DeadLetteredAt` are UTC with whole
-  milliseconds.
-- A due instant, `due_at`, is `INTEGER` Unix **micro**seconds. It is the caller's value, stored
+- **Times** are `INTEGER` Unix milliseconds from the host clock, which SQLite keeps constant within
+  one statement step. A lease or a delay is rounded up to a whole millisecond, and a retention cutoff is
+  rounded down. Results such as `OutboxDeadLetter.DeadLetteredAt` are UTC with whole milliseconds.
+- **A due instant,** `due_at`, is `INTEGER` Unix **micro**seconds. It is the caller's value, stored
   exactly, not a clock reading.
-- The payload is `TEXT`, checked with `json_valid` and stored minified by SQLite's `json()`.
-- The receipt ID is generated by the package at intake; SQLite has no UUID function.
+- **The payload** is `TEXT`, checked with `json_valid` and stored minified by SQLite's `json()`.
 
-Journal mode stays the consumer's: set `PRAGMA journal_mode = WAL` once on the database file, so
-readers don't wait for a committing writer. The proofs run in WAL mode.
+You choose the journal mode; the DDL doesn't. Set `PRAGMA journal_mode = WAL` once on the database file, so
+that readers don't wait for a committing writer. The stores are tested in WAL mode only.
 
 ## Verifying the tables
 
-Beside each DDL function, a `Verify…TableAsync` method compares a live table with the table that this
+Beside each DDL method, a `Verify…TableAsync` method compares a live table with the table that this
 version's DDL text creates:
 
 ```csharp
@@ -90,16 +123,12 @@ await SqliteMessagingSchema.VerifyInboxTableAsync(connection, inboxTable, cancel
 ```
 
 Each returns when the table lacks nothing. Otherwise it throws `InvalidOperationException`, whose
-message lists every difference of that table. `VerifyDueIntentTableAsync`,
-`VerifyContributionTablesAsync`, `VerifyRecurringIntentTableAsync` and `VerifyWorkflowTableAsync` do
-the same for the other tables. Gloaming calls none of them. Call them in a test that runs your
-migrations, in a deployment step after the migrations, or at startup, so that an application stops
+message lists every difference of that table. Gloaming calls none of them. Call them in a test that runs
+your migrations, in a deployment step after the migrations, or at startup, so that an application stops
 instead of running on a table it can't use.
 
-[What a verification
-reports](../../Gloaming.StorageVerification/README.md#what-a-verification-reports), accepts and
-doesn't see, and [what the connection and the login
-need](../../Gloaming.StorageVerification/README.md#what-it-needs), are the same for every storage
+[What a verification reports](../../Gloaming.StorageVerification/README.md#what-a-verification-reports) and
+[what it needs](../../Gloaming.StorageVerification/README.md#what-it-needs) are the same for every storage
 package. Messaging's tables also accept a `tenant_key` tightened to `NOT NULL`.
 
 ## Transactions
@@ -123,77 +152,66 @@ package. Messaging's tables also accept a `tenant_key` tightened to `NOT NULL`.
 | `SqliteMessagingSchema.Verify…Async` | An open connection with no transaction on it | Takes no write lock on the table's database | Nobody; the method rolls it back |
 | `SqliteOutboxRetention.DeleteCompletedBatchAsync`, `SqliteInboxRetention.DeleteProcessedBatchAsync`, `SqliteDueIntentRetention.DeleteClosedBatchAsync` | The caller's transaction | Its delete takes the write lock | The caller |
 
-SQLite transactions are serializable, so there is no isolation level to require. Every operation
-rejects a transaction ended through the driver, whose connection Microsoft.Data.Sqlite clears, with
-`InvalidOperationException` before any SQL. The driver does not learn of a `COMMIT` sent as SQL
-text, so an operation called after one still runs.
+Microsoft.Data.Sqlite's `BeginTransaction()` and EF's `BeginTransaction` begin `IMMEDIATE`: the caller
+holds the write lock from `BEGIN`. `BeginTransaction(deferred: true)` leaves the lock to the first write,
+and the stores then take it themselves. SQLite transactions are serializable, so there is no isolation
+level to require.
+
 Every operation that reads before it writes takes the write lock first, so it reads the last
 writer's commit and never has to upgrade a read.
 
-Microsoft.Data.Sqlite's `BeginTransaction()` and EF's `BeginTransaction` begin `IMMEDIATE`: the
-caller holds the write lock from `BEGIN`. `BeginTransaction(deferred: true)` defers it to the
-first write; the stores then take it themselves. A deferred caller that has already **read**
-before calling a store cannot always get it: if another connection committed after that read,
-SQLite refuses to upgrade the read (`SQLITE_BUSY`, extended code 517 `SQLITE_BUSY_SNAPSHOT`), and
-waiting doesn't help. Microsoft.Data.Sqlite retries it like any busy error all the same, so the
-error arrives only after the connection's whole default timeout. The operation then fails closed:
-nothing is written, and the caller retries in a new transaction. Without WAL, the caller and the
-other writer block each other instead, until either of them times out. Begin `IMMEDIATE`, or call
-the store before reading.
+An operation refuses with `InvalidOperationException`, before any SQL, a transaction that was ended through
+the driver and any call beside an ambient `System.Transactions` transaction.
 
-Commands set no `CommandTimeout`, so each inherits its connection's default timeout, which also
-bounds every wait for the write lock. That is the connection string's `Default Timeout` (30 seconds
-by default), until `SqliteConnection.DefaultTimeout` is set. You can set it, and so does EF's
-SQLite provider: with its `CommandTimeout` option set, it writes that value to a connection that EF
-creates or that you pass to `UseSqlite`, so the package's commands take it too. A connection set
-with `SetDbConnection` keeps its own default.
+### How long a call waits for the write lock
 
-Microsoft.Data.Sqlite stores an unpaired UTF-16 surrogate as U+FFFD, which would make two
-different keys equal. Such text never reaches it: keys, route selections and failure codes follow
-the [shared key rule](../Gloaming.Messaging/README.md#shared-storage-rules), which refuses it
-before any SQL, and the envelopes refuse it in their text.
+A call that finds the write lock taken waits for it. The package sets no `CommandTimeout`, so the wait ends
+at the default timeout of the connection, as for each of its commands. That is the connection string's
+`Default Timeout`, 30 seconds unless set, until something sets `SqliteConnection.DefaultTimeout`. EF does,
+when its `CommandTimeout` option is set: it writes that value to a connection that it creates or that you
+pass to `UseSqlite`, so the package's commands take it too. A connection set with `SetDbConnection` keeps
+its own default.
 
-## Without EF
+When the timeout passes, the call throws the driver's `SqliteException`, `SQLITE_BUSY`, and has written
+nothing. A dispatcher that waits to record the outcome of a publication throws
+`OutboxCompletionException` or `OutboxFailureAccountingException` instead, with the driver's exception
+inside, and [the outcome is not recorded](../docs/outbox-recovery.md#accounting-and-completion-faults-supervision).
 
-The store key is any type, here `public sealed class Billing;`. Dapper's extension methods use the
-same connection and transaction:
+**Cancelling the token doesn't end the wait**, because the driver waits synchronously. What a cancelled call
+does depends on which comes first:
 
-```csharp
-using Dapper;
-using Gloaming.Messaging;
-using Gloaming.Messaging.Sqlite;
-using Microsoft.Data.Sqlite;
+| | The timeout passes | The lock is released |
+| --- | --- | --- |
+| `DispatchNextAsync` that waits to claim, `ProcessNextAsync` | `OperationCanceledException` | `OperationCanceledException` |
+| `EfInboxTransactionSource<TContext>` | `OperationCanceledException` | It returns the transaction, and the processing step throws `OperationCanceledException` |
+| Any other operation | `SQLITE_BUSY` | It throws `OperationCanceledException` before its next statement; one that needs no other statement, such as an enqueue, completes |
 
-var outbox = new SqliteOutbox<Billing>(new StorageTable("main", "outbox"));
-await using var connection = new SqliteConnection(connectionString);
-await connection.OpenAsync(cancellationToken);
-await using var transaction = connection.BeginTransaction();
-await connection.ExecuteAsync(new CommandDefinition(
-    "INSERT INTO invoices (id, amount) VALUES (@Id, @Amount)",
-    new { Id = invoiceId, Amount = amount }, transaction,
-    cancellationToken: cancellationToken));
-await outbox.EnqueueAsync(transaction, message, cancellationToken);
-await transaction.CommitAsync(cancellationToken);
-```
+A worker that is stopped while it waits to claim or to begin a step therefore ends without an error.
 
-Dispatch, intake and processing follow the
-[PostgreSQL examples](../Gloaming.Messaging.Postgres/README.md#without-ef) with the `Sqlite`
-types. The [plain-driver classes](../tests/MessagingSqlite.Tests/Behaviour.cs) run the shared
-[storage behaviour suite](../tests/Behaviour/Storage) this way, all of it except the cases that need
-two open writers or a chosen isolation level, with no `DbContext` and nothing registered. Their caller
-transactions begin deferred, so that each operation must take the write lock itself.
+### After a read in a deferred transaction
 
-## With EF
+A deferred transaction that has already **read** before it calls a store cannot always get the write lock.
+If another connection committed after that read, SQLite refuses to upgrade the read (`SQLITE_BUSY`,
+extended code 517 `SQLITE_BUSY_SNAPSHOT`), and waiting doesn't help. Microsoft.Data.Sqlite retries it like
+any busy error all the same, so the error arrives only after the connection's whole default timeout. The
+operation writes nothing; retry in a new transaction. Without WAL, the caller and the other writer block
+each other instead, until either of them times out.
 
-Begin the transaction through the context and pass `GetDbTransaction()`, as on
-[PostgreSQL](../Gloaming.Messaging.Postgres/README.md#with-ef). EF's SQLite provider begins
-`IMMEDIATE`. Open the dispatcher's connection with `OpenDispatchConnectionAsync`, and
-process in a transaction begun through the handler's context, for example by
-`EfInboxTransactionSource<TContext>`. [`EfContextStorageTests`](../tests/MessagingSqlite.Tests/Behaviour.cs)
-runs the suite's [cases about what the caller brings](../tests/Behaviour/Storage/CallerBehaviour.cs)
-through a context, in `IMMEDIATE` transactions, and the
-[EF caller tests](../tests/MessagingSqlite.Tests/EfCallerTests.cs) commit and
-roll back a saved business change with its message and run an `EfInboxHandler<TContext>`.
+Begin `IMMEDIATE`, or call the store before reading.
+
+### A `COMMIT` sent as SQL text
+
+Microsoft.Data.Sqlite does not learn of a `COMMIT` or `ROLLBACK` that is sent as SQL text, so the stores
+don't either. **An operation called after one still runs, and what it writes is committed at once**, outside
+the transaction that you passed. If nothing began another transaction, your own commit or rollback then
+throws `SqliteException`, and what was written stays. End a transaction only through the driver or EF.
+
+- **In an inbox handler,** the completion commits on its own, and the step then throws
+  `InboxFailureAccountingException` because its savepoint is gone. The delivery is processed all the same
+  ([handler obligations](../docs/inbox.md#separate-local-processing)).
+- **In a workflow's method,** the turn returns, and it is stored outside your transaction. It does not
+  refuse the `COMMIT`, so keep to the
+  [rule that a method does not commit](../docs/workflows.md#guaranteed-protocol-and-integration-obligations).
 
 ## Registration
 
@@ -211,20 +229,24 @@ roll back a saved business change with its message and run an `EfInboxHandler<TC
 | `AddSqliteWorkflow<TStore, TStart, TState>(table, definition)` | `IWorkflow<TStart, TState>`, over the store's registered `IOutbox` | Scoped |
 
 They resolve their dependencies as the
-[role contracts](../Gloaming.Messaging/README.md#role-contracts) state. The dispatcher
-registration applies the dispatcher's option and route-key rules, so a route key with an unpaired
-surrogate fails at registration rather than when the dispatcher is first resolved.
+[role contracts](../Gloaming.Messaging/README.md#role-contracts) state. Invalid options and route keys fail
+at registration.
 
 Each method also records its tables under `TStore`, so that
 [one call](../../Gloaming.StorageVerification/README.md#verify-everything-that-is-registered)
 verifies the storage of everything registered.
 
+Keys, route names and failure codes follow the
+[shared key rule](../Gloaming.Messaging/README.md#shared-storage-rules), which refuses an unpaired UTF-16
+surrogate before any SQL. Microsoft.Data.Sqlite would store it as U+FFFD, which would make two different
+keys equal.
+
 ## Outbox dispatch
 
 Each call claims the oldest eligible message with one `UPDATE … RETURNING` in a short `IMMEDIATE`
-transaction. Completion and failure accounting each run in another short transaction under the
-write lock and match the row by message ID and lease token alone, so an expired lease that no
-successor claimed still records the outcome.
+transaction. Completion and failure accounting each run in another short transaction and match the row by
+message ID and lease token alone, so an expired lease that no successor claimed still records the outcome.
+No transaction is open while the publisher runs.
 
 Messages that became available in the same millisecond are claimed in the order they were written,
 which for a release is the due order. SQLite documents that `VACUUM` may renumber rows, so that
@@ -232,62 +254,48 @@ order is promised only until a `VACUUM`.
 
 ## Inbox intake and processing
 
-Intake inserts the delivery or compares it with the retained one under the write lock its insert
-took, so no concurrent intake or retention can change the row between the two statements; one
-insert-and-compare observation is made. Payloads compare as JSON values, as on
+Intake inserts the delivery or compares it with the stored one under the write lock its insert
+took, so no concurrent intake or retention can change the row between the two statements. It makes one
+such attempt. Payloads compare as JSON values, as on
 [every database](../docs/inbox.md#intake-before-acceptance).
 
-The processing step takes the write lock, selects the oldest eligible delivery of the
+The processing step takes the write lock, reads the oldest eligible delivery of the
 subscription, sets a savepoint and calls the handler, holding the lock until the caller's
 transaction ends.
 
 ## Due intents and contribution sets
 
-The operations are those of the [due-intent](../docs/due-intents.md) and
-[contribution-set](../docs/contributions.md) guides. A release is an `INSERT … SELECT` that copies
-the envelopes into the outbox table and an `UPDATE` that marks the same rows released. The payload
-never leaves the database. Suppression, adding a contribution and timing out a set take the write
-lock before they read, so a competing call decides on what the first one committed.
+A release is an `INSERT … SELECT` that copies the envelopes into the outbox table and an `UPDATE` that marks
+the same rows released. The payload never leaves the database. There is no `SKIP LOCKED`: a second releaser
+waits for the first one's commit and then releases what is left, so another releaser adds no throughput.
 
-There is no `SKIP LOCKED`: a second releaser waits for the first one's commit and then releases
-what is left. Another releaser therefore adds no throughput.
-
-The driver waits for the write lock synchronously, so cancelling the token doesn't end the wait.
+Suppression, adding a contribution and timing out a set take the write lock before they read, so a competing
+call decides on what the first one committed.
 
 ## Recurrence
 
-`SqliteRecurringIntents` stores [recurring generations](../docs/recurrence.md) in
-the `STRICT` table that `SqliteMessagingSchema.CreateRecurringIntentTableSql(table)` describes. It
-stages and suppresses occurrences through the module's `IDueIntents<TStore>`, so register
-`AddSqliteDueIntents` too, with a table in the same database.
+`SqliteRecurringIntents` stores [recurring generations](../docs/recurrence.md). It stages and suppresses
+occurrences through the module's `IDueIntents<TStore>`, so register `AddSqliteDueIntents` too, with a table
+in the same database.
 
 Planning and stopping take the write lock before they read the generation, so no other writer
-proceeds until the caller's transaction ends: it waits up to its connection's default timeout, then
-fails with `SQLITE_BUSY`. Plan in short transactions.
+proceeds until the caller's transaction ends. Plan in short transactions.
 
 ## Workflows
 
-`SqliteWorkflow` stores [durable continuations](../docs/workflows.md) in the `STRICT` table that
-`SqliteMessagingSchema.CreateWorkflowTableSql(table)` describes: one row per workflow with the
+`SqliteWorkflow` stores [durable continuations](../docs/workflows.md), one row per workflow with the
 primary key `(workflow_type, id)` and `TEXT` input, state and operations checked with `json_valid`.
 `status` is 1 while the workflow waits for a reply, 2 when it is completed and 3 while it waits for
 input.
 
-A turn takes the write lock before it reads its row, so while a turn's transaction is open no other
-writer proceeds: it waits up to its connection's default timeout, then fails with `SQLITE_BUSY`. The
-driver waits synchronously, so cancelling the token doesn't end the wait.
-
-Microsoft.Data.Sqlite does not learn of a `COMMIT` sent as SQL text: when a workflow method sends
-one, the turn returns and is written outside the caller's transaction. If the method begins no other
-transaction, the turn stays stored although the caller's commit or rollback then throws
-`SqliteException`. The turn does not refuse it, so keep to the
-[rule that a method does not commit](../docs/workflows.md#guaranteed-protocol-and-integration-obligations).
+A turn takes the write lock before it reads its row, so no other writer proceeds until the turn's
+transaction ends.
 
 ## Dead letters, retention and diagnostics
 
 The dead-letter readers, retention and backlog diagnostics take the same arguments as on the
 other databases. SQLite has no logins, grants or row security: every caller sees every row of
-the lane, so authorize each call in consumer code. Diagnostics read the caller transaction's
+the table, so authorize each call in your own code. Diagnostics read the caller transaction's
 snapshot, including its own uncommitted writes.
 
 ## Limits
@@ -295,44 +303,35 @@ snapshot, including its own uncommitted writes.
 The guarantees of the shared guides hold on SQLite, within these limits:
 
 - **No parallel dispatch.** Every claim, completion and failure record is a write transaction on
-  the one database lock, so dispatchers serialize and one can take all the work. Run one
+  the one database lock, so dispatchers wait for each other and one can take all the work. Run one
   dispatcher per database.
 - **An inbox handler blocks every other writer** for as long as its step's transaction is open,
-  business writes and dispatch included. A blocked writer waits up to its connection's default
-  timeout, then fails with `SQLITE_BUSY`. Keep handlers short.
-- **A cancelled token doesn't end a wait for the write lock.** The driver waits synchronously, until
-  the connection's default timeout. The dispatcher then throws `OperationCanceledException`, so a
-  stopping outbox worker ends without an error. A processing step does the same in a deferred
-  transaction, where the step itself takes the lock. `EfInboxTransactionSource` begins its
-  transaction with `BEGIN IMMEDIATE`, so it waits there, before the step, and throws the same: a
-  stopping inbox worker ends without an error too. Every other operation throws the driver's
-  `SQLITE_BUSY`.
-- **A draining dispatcher can starve other writers.** SQLite queues no writers:
-  Microsoft.Data.Sqlite 11 tries a busy lock again every 150 ms, and during a backlog the
-  dispatcher takes the write lock back almost as soon as it releases it. A waiting writer can
-  miss every gap for most of the drain and fail with `SQLITE_BUSY` after its default timeout. No
-  transaction is open during publication, so a publisher that awaits about 200 ms every few
-  seconds gives writers a turn. A draining inbox worker holds the write lock for each handler and
-  takes it again at once, so it can starve writers too. Pause in the
-  `IInboxTransactionSource<TStore>`, before it begins the transaction (with EF, in a source of
-  your own that pauses and then calls `EfInboxTransactionSource<TContext>`); a pause inside the
-  handler would only hold the lock longer. For either pause, keep the time of the last one in a
-  static field or a singleton: the worker resolves a scoped publisher or source anew for each
-  message.
-- **A draining releaser can starve other writers** in the same way: each release holds the write
-  lock until the caller commits, and a loop that begins the next one at once takes it back before a
-  waiting writer tries again. While a loop drained batches of 100 for 40 seconds, the longest wait
-  of another writer was 5 to 12 seconds. Pause between transactions, not inside one: 200 to 300 ms
-  every two seconds brought it down to two to three seconds on a disk that nothing else used. An
-  empty release takes the write lock too, so don't poll in a tight loop. A retention loop also
-  holds the lock for each batch, so pause it the same way.
+  business writes and dispatch included. Keep handlers short.
 - **Any open default transaction holds the write lock** from `BEGIN`, before it writes anything.
-- **A deferred caller that read first can fail closed** with `SQLITE_BUSY_SNAPSHOT`, as described
-  under [Transactions](#transactions).
+- **A blocked writer fails with `SQLITE_BUSY`** when the
+  [default timeout of its connection](#how-long-a-call-waits-for-the-write-lock) passes, and cancelling
+  its token doesn't end the wait.
+- **A deferred transaction that read first can fail** with
+  [`SQLITE_BUSY_SNAPSHOT`](#after-a-read-in-a-deferred-transaction).
+- **A loop that writes can starve other writers.** SQLite queues no writers: Microsoft.Data.Sqlite 11 tries
+  a busy lock again every 150 ms, and a draining dispatcher, inbox worker, releaser or retention job takes
+  the lock back almost as soon as it releases it. A waiting writer can miss every gap and fail with
+  `SQLITE_BUSY`. [Pause between the transactions](#pauses-for-other-writers).
 - **One host.** Database time is the host clock, and SQLite's file locking needs a local file
   system.
 
-[`SingleWriterTests`](../tests/MessagingSqlite.Tests/SingleWriterTests.cs) proves that a
-processing step in a deferred transaction blocks a competing writer until it ends, that another
-writer commits while the dispatcher's publisher runs, and that a deferred caller that read
-before another commit cannot enqueue.
+### Pauses for other writers
+
+This is advice, not a contract. A pause gives another writer a turn only while no transaction is open and
+when it is longer than the 150 ms between two tries of the driver:
+
+- **Outbox dispatcher.** Pause in the publisher, because no transaction is open while it runs. Start with
+  about 200 ms every few seconds.
+- **Inbox worker.** Pause in the `IInboxTransactionSource<TStore>`, before it begins the transaction. With
+  EF, write a source that pauses and then calls `EfInboxTransactionSource<TContext>`. A pause in the handler
+  only holds the lock longer.
+- **Release and retention.** Pause between the transactions. Start with 200 to 300 ms every two seconds. An
+  empty release takes the write lock too, so don't poll in a tight loop.
+
+The worker resolves a scoped publisher or source anew for each message, so keep the time of the last pause
+in a static field or a singleton.
