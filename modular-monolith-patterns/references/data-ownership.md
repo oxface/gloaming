@@ -50,33 +50,42 @@ writes the rows:
 | --- | --- | --- |
 | The module's own, projections included | By the module | The module's EF model |
 | Audit entries, events with their inline state, agent and conversation records | By Gloaming through EF Core | The same EF model, in which the module maps them |
-| Messages, workflows, scheduled work, command receipts | By Gloaming with SQL, [on the transaction the module passes](https://github.com/oxface/gloaming/blob/main/docs/adr/0050-messaging-storage-seam.md#produce-side-one-contract-that-writes-on-the-callers-transaction) | The storage package's DDL text |
+| Messages, workflows, scheduled work, command receipts | By Gloaming with SQL, [on the transaction the module passes](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md#transactions-and-isolation) | The storage package's DDL text |
 
 For example, Orders maps its order rows, and copies the text for its outbox into the same migration
 as a literal. The text of a later release then
 [never changes an applied migration](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md#tables).
 
 EF's query filters and save checks do not see rows written with SQL; database grants and row
-security do. Gloaming derives a
-[tenant policy](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#policy-only-tables)
-from the EF model, and a table written with SQL is not in it. When such a table needs the policy,
-map only its key and its tenant column, exclude it from migrations, and select the policy with
-`HasRlsPolicy`. A table that is not selected gets no policy, and the policy verification does not
-check it.
-[`RlsContextProcessingTests`](https://github.com/oxface/gloaming/blob/main/tests/ContextComposition.Tests/RlsContextProcessingTests.cs)
-maps an inbox and an outbox this way, in `MapTenant`, and shows that an inbox processing step then
-completes only its own tenant's delivery. A command receipts table can instead be
-[mapped in full](https://github.com/oxface/gloaming/blob/main/src/Gloaming.CommandReceipts/README.md#schema-deployment-and-result-readers),
-with the optional mapping package of its database or by the module itself, as Sales does in
-Wholesale, so that the migration takes it from the model. The outbox, inbox,
-due-intent, contribution, recurrence and workflow tables can also be
-[mapped with `Gloaming.Messaging.EntityFrameworkCore.Postgres`](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md),
-so that the migration takes them from the model and
-[the policy goes on the mapped entity](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#row-security).
+security do. Gloaming derives a tenant policy from the EF model, so a table that needs one must be in
+the model:
 
-A tenant policy on the outbox also applies to its dispatcher, which then needs a login that the
-policies admit: on a `UseRls` context with the default scope they hide every row, and dispatch
-[returns `NoWork`](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore/README.md#transactions-from-the-context).
+- Map only its key and its tenant column, and exclude it from migrations.
+  [`RlsContextProcessingTests`](https://github.com/oxface/gloaming/blob/main/tests/ContextComposition.Tests/RlsContextProcessingTests.cs)
+  maps an inbox and an outbox this way, in `MapTenant`.
+- Or map it in full, so that the migration takes it from the model. Gloaming has an optional mapping
+  package for the
+  [messaging tables](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#row-security)
+  and for the
+  [receipts table](https://github.com/oxface/gloaming/blob/main/src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md#row-security).
+  The module can also map the receipts table itself, as Sales does in Wholesale.
+
+Mapping alone protects nothing. Either way:
+
+- **Select the policy** with [`HasRlsPolicy`](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#policy-only-tables),
+  or with `HasRls` where the entity has tenant ownership. A table that is not selected gets no
+  policy, and the policy verification does not check it.
+- **Set up the context once,** with the tenant setting and the
+  [registration](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#setup-once)
+  that passes the tenant to PostgreSQL.
+- **Deploy the policies** after the migrations, then verify them with the runtime login
+  ([apply, then verify](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify)).
+- **Write the tenant's key in every row.** A row without one is hidden, and inserting one is
+  refused. For a receipt, the whole scope key must be the tenant's key.
+
+A tenant policy on the outbox also applies to its dispatcher. Give the dispatcher a login that the
+policies admit: on a `UseRls` context under the default scope it
+[finds no work](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore/README.md#transactions-from-the-context).
 
 ## Read another module's data
 
