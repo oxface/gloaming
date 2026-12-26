@@ -1,8 +1,9 @@
 namespace Gloaming.EventReactions;
 
-/// <summary>Captures ordinary event objects for later explicit reaction dispatch.</summary>
+/// <summary>Records events for a later dispatch to react to.</summary>
 public interface IEventSink
 {
-    /// <summary>Records one nonnull occurrence in capture order without executing reactions.</summary>
+    /// <summary>Records one event without running any reaction.</summary>
+    /// <param name="fact">The event.</param>
     void Raise(object fact);
 }

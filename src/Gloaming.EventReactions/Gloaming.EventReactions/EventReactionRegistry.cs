@@ -1,12 +1,20 @@
 namespace Gloaming.EventReactions;
 
-/// <summary>Explicit exact-type reaction bindings, frozen when used by a dispatcher.</summary>
+/// <summary>The reactions of one module, by the exact type of the event they react to.</summary>
+/// <remarks>Creating a dispatcher over it freezes it.</remarks>
+/// <typeparam name="TModule">The type that names the consumer's module.</typeparam>
 public sealed class EventReactionRegistry<TModule>
 {
     private readonly Dictionary<Type, List<Handler>> _handlers = [];
     private bool _frozen;
 
-    /// <summary>Adds an exact-type reaction in registration order before the registry is frozen.</summary>
+    /// <summary>Adds a reaction to events of exactly one type.</summary>
+    /// <remarks>The reactions to a type run in the order they were added.</remarks>
+    /// <typeparam name="TEvent">The event's runtime type; a reaction to a base type or interface
+    /// does not receive it.</typeparam>
+    /// <param name="handler">The reaction.</param>
+    /// <exception cref="InvalidOperationException">A dispatcher has frozen the registry, or this
+    /// instance is already added for this event type.</exception>
     public void Add<TEvent>(IEventReaction<TEvent> handler)
         where TEvent : notnull
     {

@@ -3,10 +3,17 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.EventReactions.EntityFrameworkCore;
 
-/// <summary>Model selection for local reactions run by the save coordinator.</summary>
+/// <summary>Declares in an EF model that its saves run event reactions.</summary>
 public static class EventReactionModelBuilderExtensions
 {
-    /// <summary>Marks this native model as requiring the event-reactions capability, which AddEventReactions registers with the save coordinator.</summary>
+    /// <summary>Declares that the save coordinator must run event reactions for contexts of this
+    /// model.</summary>
+    /// <remarks>Register them with
+    /// <see cref="EventReactionServiceCollectionExtensions.AddEventReactions{TContext, TModule}"/>.
+    /// Where the save coordinator is installed without that registration, a save fails; where it is
+    /// not installed, nothing dispatches events.</remarks>
+    /// <param name="model">The model being built.</param>
+    /// <returns>The same model builder.</returns>
     public static ModelBuilder ConfigureEventReactions(this ModelBuilder model) =>
         model.HasSaveCapability(
             EventReactionServiceCollectionExtensions.CapabilityKey,
