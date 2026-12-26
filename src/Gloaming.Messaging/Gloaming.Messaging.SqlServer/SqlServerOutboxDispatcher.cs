@@ -4,8 +4,8 @@ using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.SqlServer;
 
-/// <summary>One-message SQL Server dispatch from one outbox table. No transaction is held across
-/// transport publication.</summary>
+/// <summary>Dispatches one message at a time from a SQL Server outbox table, holding no transaction
+/// while it publishes.</summary>
 /// <remarks>
 /// <see cref="OutboxDispatcher{TStore}"/> holds the dispatch sequence; this class issues its SQL
 /// Server statements, each step in a ReadCommitted transaction. Construct it directly or register
@@ -74,18 +74,15 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         CancellationToken cancellationToken
     )
     {
-        // In place of FOR UPDATE SKIP LOCKED. UPDLOCK holds every row it reads, not only the row
-        // taken, when the plan tests a condition or sorts above the read, and the other workers
-        // then find no work. So "pending" lists the eligible rows from the pending index in the
-        // claim's order and keeps no lock on them. "claimed" then locks one row by its key, or skips
-        // it when another transaction holds it, and checks it again: another claim may have
-        // committed since the index was read, and without the check this one would take the same
-        // message under a live lease. The inner TOP admits every row; it is there because SQL
-        // Server moves no condition across a TOP, so none is left to test after the lock. Without
-        // it, a selection of 200 routes was tested there. READCOMMITTEDLOCK lets READPAST skip
-        // locked rows with READ_COMMITTED_SNAPSHOT on too, and FORCESEEK keeps a plan from scanning
-        // the table. The statement clock is one instant, so eligibility and the new lease use the
-        // same time.
+        // In place of FOR UPDATE SKIP LOCKED. When the plan filters or sorts above the read,
+        // UPDLOCK keeps every row it reads, and the other workers find no work. So "pending" lists
+        // the eligible rows in claim order without keeping locks, and "claimed" locks one by its
+        // key, or skips a locked one, and checks it again: another claim may have committed since,
+        // and this one would take the same message under a live lease. The inner TOP admits every
+        // row and is there because SQL Server moves no condition across a TOP, so none is left to
+        // test after the lock. READCOMMITTEDLOCK lets READPAST skip locked rows with
+        // READ_COMMITTED_SNAPSHOT on too, and FORCESEEK keeps a plan from scanning the table. The
+        // statement clock gives eligibility and the new lease one instant.
         await using var command = SqlServerSql.Command(transaction, "");
         SqlServerSql.Parameter(command, "token", leaseToken);
         string leaseUntil = SqlServerSql.Later(

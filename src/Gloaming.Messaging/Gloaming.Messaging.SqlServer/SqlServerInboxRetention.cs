@@ -2,7 +2,9 @@ using System.Data.Common;
 
 namespace Gloaming.Messaging.SqlServer;
 
-/// <summary>Explicit SQL Server maintenance that expires retained processed-receipt evidence.</summary>
+/// <summary>Deletes old processed deliveries from a SQL Server inbox table, only when the consumer
+/// calls it.</summary>
+/// <remarks>A deleted delivery is no longer recognized as a duplicate.</remarks>
 public static class SqlServerInboxRetention
 {
     /// <summary>Deletes one bounded batch of processed receipts in an exact subscription and producer
@@ -28,8 +30,8 @@ public static class SqlServerInboxRetention
     /// <exception cref="ArgumentOutOfRangeException">The batch size is out of range.</exception>
     /// <exception cref="ArgumentException">A key is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
-    /// <exception cref="InvalidOperationException">The transaction is not ReadCommitted, or an ambient
-    /// transaction exists.</exception>
+    /// <exception cref="InvalidOperationException">The transaction has ended or is not
+    /// ReadCommitted, or an ambient transaction is current.</exception>
     public static async Task<int> DeleteProcessedBatchAsync(
         DbTransaction transaction,
         StorageTable table,

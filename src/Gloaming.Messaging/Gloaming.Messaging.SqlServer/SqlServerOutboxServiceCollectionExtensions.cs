@@ -88,6 +88,8 @@ public static class SqlServerOutboxServiceCollectionExtensions
     /// <returns>The same service collection.</returns>
     /// <exception cref="ArgumentException">The route selection is empty or holds a key that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or the retry delay
+    /// is negative.</exception>
     /// <exception cref="InvalidOperationException">A dispatcher is already registered for
     /// <typeparamref name="TStore"/>.</exception>
     public static IServiceCollection AddSqlServerOutboxDispatcher<TStore, TPublisher>(

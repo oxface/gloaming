@@ -28,7 +28,8 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
     /// <param name="failurePolicy">The consumer's policy for every subscription's handler and
     /// completion failures, or null to retry after <paramref name="retryDelay"/>.
     /// It is called after successful rollback to the savepoint, with the subscription key in
-    /// <see cref="InboxFailure.SubscriptionKey"/>; unreadable retained envelopes bypass it.</param>
+    /// <see cref="InboxFailure.SubscriptionKey"/>; a delivery whose envelope cannot be
+    /// rebuilt bypasses it.</param>
     /// <param name="logger">Records each failure returned as a result, while its activity is
     /// current, or null. A thrown failure is left to the caller to log.</param>
     /// <exception cref="ArgumentException">A table name is longer than 128 characters.</exception>
@@ -55,26 +56,18 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
         CancellationToken cancellationToken
     )
     {
-        // In place of FOR UPDATE SKIP LOCKED, in the shape of the outbox claim: "pending" lists the
-        // eligible deliveries in order and keeps no lock on them, then "claimed" locks one, or skips
-        // it when another step holds it, and checks it again in case it changed since it was read.
-        // The inner TOP admits every row; it keeps a sort and the first check below the lock.
+        // In place of FOR UPDATE SKIP LOCKED: "pending" lists the eligible deliveries without
+        // keeping locks, and "claimed" locks one, or skips a locked one, and checks it again. The
+        // step holds its locks while the handler runs (README, "Locking"), so: the inner TOP keeps
+        // a sort and the first check below the lock; ix_pending is named because through the
+        // primary key a backlog of thousands locks the whole table; the lock is taken through the
+        // clustered index, so that intake, which locks key ranges of the primary key, does not
+        // wait for the handler; the seek gives both clustered keys, because deliveries can share a
+        // received_at; and MAXDOP 1 stops a parallel plan from locking a delivery per thread.
         //
-        // The step holds its locks for as long as the handler runs, so the hints exclude the plans
-        // that were seen to lock more. They don't exclude a sort, which another key order in the
-        // pending index causes: if thousands of sorted candidates are processed before the step
-        // reaches them, its locks can still end in a table lock. The pending index is named because the primary key starts with
-        // the subscription too: read through that key, a backlog of thousands ended in a lock on the
-        // whole table. The lock is taken through the clustered index, which always has ID 1, because
-        // a lock on the primary key would make intake, which locks key ranges there, wait for the
-        // handler. The seek needs both clustered keys, so that it visits one row: deliveries can
-        // share a received_at, and passing thousands of them also ended in a table lock. MAXDOP 1 is
-        // there because each thread of a parallel plan locks a delivery of its own.
-        //
-        // The lock order of the inbox is the primary key entry first, then the clustered row. The step
-        // starts at the row, so from here on it must not ask for the entry: an operation that found the
-        // delivery by its identity can hold that entry and wait for the row. Completion and failure
-        // accounting therefore write through the clustered key read here.
+        // Other operations lock the primary key entry before the row, so from here on the step
+        // never asks for the entry: completion and failure accounting write through the clustered
+        // key read here.
         await using var command = SqlServerSql.Command(
             transaction,
             $"""

@@ -7,15 +7,14 @@ namespace Gloaming.Messaging.SqlServer;
 
 /// <summary>SQL Server intake into one inbox table, on the caller's transaction.</summary>
 /// <remarks>
-/// Inserts the delivery, or compares it with the retained one under the same subscription, producer
+/// Inserts the delivery, or compares it with the stored one under the same subscription, producer
 /// and message identity. The caller commits. The object holds only the table identity and opens no
 /// connection, so it can be constructed directly or registered with
-/// <see cref="SqlServerInboxServiceCollectionExtensions.AddSqlServerInbox{TStore}"/>.
-/// Intake locks the identity's key range until the caller's transaction ends, so two
-/// transactions that each take intakes of distinct identities can deadlock. With
-/// <c>READ_COMMITTED_SNAPSHOT</c> off, a duplicate's intake can also deadlock with retention of the
-/// same receipt. SQL Server then ends one of the two with error 1205, and the caller decides whether
-/// to retry.
+/// <see cref="SqlServerInboxServiceCollectionExtensions.AddSqlServerInbox{TStore}"/>. Intake locks
+/// the identity's key range until the caller's transaction ends, so two transactions that each take
+/// intakes of distinct identities can deadlock. With <c>READ_COMMITTED_SNAPSHOT</c> off, a
+/// duplicate's intake can also deadlock with retention of the same receipt. SQL Server then ends
+/// one of the two with error 1205, and the caller decides whether to retry.
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
 public sealed class SqlServerInbox<TStore> : IInbox<TStore>
@@ -40,7 +39,7 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
     }
 
     /// <inheritdoc />
-    /// <exception cref="DBConcurrencyException">The insert found a retained row that the following
+    /// <exception cref="DBConcurrencyException">The insert found a stored row that the following
     /// read could not see.</exception>
     public async Task<InboxReceiveResult> ReceiveAsync(
         DbTransaction transaction,
@@ -55,12 +54,12 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
         JsonAdmission.AdmitSize(message.Payload, "message payload", _maxPayloadBytes);
         SqlServerSql.RequireTransaction(transaction, "Inbox intake", readCommitted: true);
 
-        // UPDLOCK, HOLDLOCK takes a key-range lock on the identity, held until the caller's
-        // transaction ends: a concurrent intake of the same identity waits for this one and then
-        // sees its row, and retention cannot delete the retained row before the comparison reads
-        // it. No unique violation is raised or classified. Two deadlocks (error 1205) are possible,
-        // which the README documents: intakes of distinct identities in crossing key gaps, and, with
-        // READ_COMMITTED_SNAPSHOT off, a duplicate's intake beside retention of the same receipt.
+        // UPDLOCK, HOLDLOCK takes a key-range lock on the identity until the caller's transaction
+        // ends: a concurrent intake of the same identity waits and then sees the row, and retention
+        // cannot delete the row before the comparison reads it. No unique violation is raised. Two
+        // deadlocks (error 1205) are possible, which the README documents: intakes of distinct
+        // identities in crossing key gaps, and, with READ_COMMITTED_SNAPSHOT off, a duplicate's
+        // intake beside retention of the same receipt.
         await using (
             var insert = SqlServerSql.Command(
                 transaction,
@@ -84,7 +83,7 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
         }
 
         // Compare business content only (RetainedIncoming.HasSameContent): a retry may carry a
-        // different transport span, and the first committed intake retains its diagnostic context.
+        // different transport span, and the first committed intake keeps its trace context.
         await using var compare = SqlServerSql.Command(
             transaction,
             $"""

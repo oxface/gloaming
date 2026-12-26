@@ -2,8 +2,8 @@ using System.Data.Common;
 
 namespace Gloaming.Messaging.SqlServer;
 
-/// <summary>Callable, read-only SQL Server observations of one outbox table, independent of dispatch and
-/// recovery registration.</summary>
+/// <summary>Reads the backlog of a SQL Server outbox table, without any dispatch or dead-letter
+/// registration.</summary>
 public static class SqlServerOutboxDiagnostics
 {
     /// <summary>Reads one exact route's counts and oldest eligible age at a single database clock
@@ -23,8 +23,8 @@ public static class SqlServerOutboxDiagnostics
     /// completed.</exception>
     /// <exception cref="ArgumentException">A key is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
-    /// <exception cref="InvalidOperationException">The transaction is not ReadCommitted, or an ambient
-    /// transaction exists.</exception>
+    /// <exception cref="InvalidOperationException">The transaction has ended or is not
+    /// ReadCommitted, or an ambient transaction is current.</exception>
     public static async Task<OutboxBacklogSnapshot> ReadBacklogAsync(
         DbTransaction transaction,
         StorageTable table,
