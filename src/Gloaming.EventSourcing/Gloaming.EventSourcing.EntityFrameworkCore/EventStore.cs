@@ -177,9 +177,6 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
     /// changed its expected version, has no pending events or has a version that doesn't count
     /// them, the event or state mapping returned a row that is already tracked, or the context
     /// already tracks the header or the state row.</exception>
-    /// <exception cref="ArgumentException">The event mapping returned a row with a blank or too
-    /// long event name, a schema version below 1, no payload or another stream key, or the recorded
-    /// time is before the Unix epoch.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled before the events were
     /// added.</exception>
     public Task<EventAppendResult> AppendAsync(
