@@ -4,7 +4,9 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Messaging.WorkflowBehaviour;
 
-public abstract partial class WorkflowBehaviour
+// A stored workflow that .NET can no longer read.
+public abstract class WorkflowUnreadableRowBehaviour(WorkflowHarness harness)
+    : WorkflowSuite(harness)
 {
     private const string StoredFragment = "stored-fragment";
 

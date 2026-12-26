@@ -6,7 +6,9 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.WorkflowBehaviour;
 
-public abstract partial class WorkflowBehaviour
+// What a start, a reply and a signal do to the stored workflow: which continuation runs, what is
+// answered again from the row, and what is refused.
+public abstract class WorkflowTurnBehaviour(WorkflowHarness harness) : WorkflowSuite(harness)
 {
     [Theory]
     [InlineData(false)]
@@ -297,12 +299,12 @@ public abstract partial class WorkflowBehaviour
     public void Registration_RepeatedForOneStartInputAndState_IsRejected()
     {
         var services = new ServiceCollection();
-        AddWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
+        Harness.AddWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
             services,
             new WorkspaceMethods().Define()
         );
         Assert.Throws<InvalidOperationException>(() =>
-            AddWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
+            Harness.AddWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
                 services,
                 new WorkspaceMethods().Define(type: "other")
             )

@@ -1,8 +1,9 @@
 namespace Gloaming.Messaging.StorageBehaviour;
 
-// The scheduling behaviours plus what only a database with row locks can keep: a release passes the
+// The competing operations plus what only a database with row locks can keep: a release passes the
 // occurrences another transaction holds, and a cancelled token ends a wait for a lock.
-public abstract class CompetingSchedulingBehaviour<TStore> : SchedulingBehaviour<TStore>
+public abstract class ServerSchedulingCompetitionBehaviour<TStore>
+    : SchedulingCompetitionBehaviour<TStore>
 {
     protected abstract Task<ServerSchedulingHarness<TStore>> ServerHarnessAsync();
 

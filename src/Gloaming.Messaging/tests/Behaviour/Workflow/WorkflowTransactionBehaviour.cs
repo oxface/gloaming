@@ -7,7 +7,9 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.WorkflowBehaviour;
 
-public abstract partial class WorkflowBehaviour
+// A turn is part of its caller's transaction: it commits and rolls back with it, and a method can't end
+// or replace it.
+public abstract class WorkflowTransactionBehaviour(WorkflowHarness harness) : WorkflowSuite(harness)
 {
     [Fact]
     public async Task Signal_WhileAReplyIsPendingOrOfAnotherType_IsRejected()

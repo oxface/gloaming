@@ -1,11 +1,14 @@
 using System.Text.Json;
 using Gloaming.Messaging.WorkflowBehaviour;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Messaging.Sqlite.Tests;
 
-// What the runner decides from the definition or the turn, the same on every database, so it is proven here once and without a server.
-public sealed partial class SqliteWorkflowBehaviour
+// What the runner decides from the definition or the turn, the same on every database, so it is proven
+// here once and without a server.
+public sealed class SqliteWorkflowDefinitionTests(SqliteFixture sqlite)
+    : WorkflowSuite(new SqliteWorkflowHarness(sqlite))
 {
     [Theory]
     [InlineData(true)]
