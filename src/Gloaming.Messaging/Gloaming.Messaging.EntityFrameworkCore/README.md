@@ -69,11 +69,15 @@ var result = await dispatcher.DispatchNextAsync(
   a transaction. The dispatcher refuses an ambient transaction.
 - The connection stays open until the context closes it or is disposed.
 - EF's connection interceptors run before the dispatcher sends anything, such as the tenant setup of
-  `UseRls` under `RlsScope.TransactionOrConnection`.
+  `UseRls` under `RlsScope.TransactionOrConnection`. That setup needs a tenant: without one the open throws
+  `TenantRequiredException`, and with one, tenant policies on the outbox table admit only that tenant's
+  messages.
 - EF's transaction interceptors don't run for the dispatcher's transactions, because it begins them with
-  ADO.NET ([ADR 0050](../../../docs/adr/0050-messaging-storage-seam.md)). **On a `UseRls` context under the
-  default `RlsScope.Transaction`, no tenant setup reaches the dispatcher**, so tenant policies on the
-  outbox table hide every row and dispatch returns `NoWork`. Dispatch on a
+  ADO.NET
+  ([ADR 0050](../../../docs/adr/0050-messaging-storage-seam.md#transactions-and-connections-come-from-the-caller)).
+  **On a `UseRls` context under the default `RlsScope.Transaction`, no tenant setup reaches the
+  dispatcher**, so tenant policies on the outbox table hide every row and dispatch returns `NoWork`.
+  Dispatch on a
   [tenantless lane](../../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#tenantless-lanes),
   or on a context without `UseRls` whose login the outbox policies admit to the rows it dispatches.
 
