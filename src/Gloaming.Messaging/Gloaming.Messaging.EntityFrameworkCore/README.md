@@ -9,8 +9,9 @@ Events, EventSourcing or Tenancy dependency. Optional workers live in
 reference; its connection and transaction sources are what those workers resolve for a
 context-backed store.
 
-The adapter references no database provider. The shared
-[storage behaviour suite](../tests/Behaviour/Storage/StorageBehaviour.cs) runs through a context,
+The adapter references no database provider. The shared storage behaviour suite's
+[cases about what the caller brings](../tests/Behaviour/Storage/CallerBehaviour.cs), which are its
+transaction, its dispatch connection and its business writes, run through a context,
 as `EfContextStorageTests`, on PostgreSQL
 ([PostgreSQL suite](../tests/MessagingPostgres.Tests/Behaviour.cs)),
 SQL Server ([SQL Server suite](../tests/MessagingSqlServer.IntegrationTests/Behaviour.cs))

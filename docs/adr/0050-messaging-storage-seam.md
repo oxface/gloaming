@@ -454,7 +454,7 @@ Neither feed package classifies database errors.
 ### Provider test seam
 
 One behaviour suite lives in a non-packable test-support library as abstract xUnit classes.
-Each database has its own suite project, derives each class once and supplies a harness
+Each database has its own suite project, derives the classes and supplies a harness
 (connections, DDL and that database's stores). No source file is linked; xUnit v3 discovers the
 inherited facts in each deriving assembly.
 
@@ -464,13 +464,20 @@ none, and SQL Server suites are Library projects (`.IntegrationTests`), as the
 [suite suffixes](../../tests/STRATEGY.md#suite-suffixes) require: each SQL Server suite starts one
 SQL Server 2022 container, a 1.69 GB image (Microsoft requires 2 GB of memory for it).
 
-The Messaging storage suite runs on each database with the plain driver and through an EF
-context, which also proves the Messaging EF adapter on all three; SQLite runs it with deferred
-and `IMMEDIATE` caller transactions. A storage proof never asks which database it runs on. What
-needs two open writers is in a class that only the PostgreSQL and SQL Server suites derive; SQL
-Server repeats that class, with the plain driver, with `READ_COMMITTED_SNAPSHOT` off. SQLite's
-own suite proves what a second writer meets there; mutations of SQLite's write lock, lease fences
-and intake comparison each turn a proof red. The command-receipt suites, and the
+The Messaging storage suite is split into classes by subject and runs in full on each database with
+the plain driver. An EF context on each database, and the Dapper sample on PostgreSQL, run only its
+[`CallerBehaviour`](../../src/Gloaming.Messaging/tests/Behaviour/Storage/CallerBehaviour.cs): the
+cases about the transaction the caller begins and ends, the connection it opens for dispatch and its
+business writes. The stores take the caller's `DbTransaction` or `DbConnection` and don't know how it
+was opened, so the other cases would run the same code again
+([second runs](../../tests/STRATEGY.md#second-runs)). Through EF these cases also run the Messaging
+EF adapter's dispatch connection on all three databases. On SQLite the plain driver's caller
+transactions are deferred, so that each operation must take the write lock itself, and EF's are
+`IMMEDIATE`. A storage proof never asks which database it runs on. What needs two open writers is in
+a class that only the PostgreSQL and SQL Server suites derive, with the plain driver; SQL Server
+repeats that class with `READ_COMMITTED_SNAPSHOT` off. SQLite's own suite proves what a second writer
+meets there; mutations of SQLite's write lock, lease fences and intake comparison each turn a proof
+red. The command-receipt suites, and the
 provider-neutral EF packages with an EF harness that supplies provider options, also share one
 suite per family; some of their proofs still branch on the database ([database
 support](../compatibility.md#database-support)). The workflow suite is shared too and, like the

@@ -20,7 +20,7 @@ covers what SQL Server changes. An EF caller also selects
 [Gloaming.Messaging.EntityFrameworkCore](../Gloaming.Messaging.EntityFrameworkCore/README.md)
 for the dispatch connection and the EF inbox handler base. Polling workers come from the
 optional [hosting package](../Gloaming.Messaging.Hosting/README.md). Every storage package runs
-one shared [storage behaviour suite](../tests/Behaviour/Storage/StorageBehaviour.cs).
+one shared [storage behaviour suite](../tests/Behaviour/Storage).
 
 ## Tables
 
@@ -346,15 +346,16 @@ await transaction.CommitAsync(cancellationToken);
 Dispatch takes an open connection with no transaction on it, and the processing step the
 caller's ReadCommitted transaction, exactly as the
 [PostgreSQL examples](../Gloaming.Messaging.Postgres/README.md#without-ef) show with the
-`SqlServer` types. [`SqlClientStorageTests`](../tests/MessagingSqlServer.IntegrationTests/Behaviour.cs)
-runs the shared behaviour suite this way, with no `DbContext` and nothing registered.
+`SqlServer` types. The [`SqlClient…Tests`](../tests/MessagingSqlServer.IntegrationTests/Behaviour.cs)
+classes run the whole shared behaviour suite this way, with no `DbContext` and nothing registered.
 
 ## With EF
 
 Begin the transaction through the context so EF's transaction interceptors run, and pass
 `GetDbTransaction()`; open the dispatch connection with `OpenDispatchConnectionAsync`.
 [`EfContextStorageTests`](../tests/MessagingSqlServer.IntegrationTests/Behaviour.cs)
-runs the shared behaviour suite through a SQL Server context, and the
+runs the suite's [cases about what the caller brings](../tests/Behaviour/Storage/CallerBehaviour.cs)
+through a SQL Server context, and the
 [EF adapter tests](../tests/MessagingSqlServer.IntegrationTests/EfAdapterTests.cs) save an
 `EfInboxHandler`'s tracked changes in a step begun by `EfInboxTransactionSource<TContext>`. The
 [EF adapter](../Gloaming.Messaging.EntityFrameworkCore/README.md) describes the EF path.

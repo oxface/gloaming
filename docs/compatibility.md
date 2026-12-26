@@ -90,7 +90,7 @@ in the shared proof asserts that, and the difference is listed below the table.
 | [`Gloaming.Agents.EntityFrameworkCore`, `Gloaming.Agents.Workflows.EntityFrameworkCore`, `Gloaming.Conversations.EntityFrameworkCore`](../src/Gloaming.Agents/tests/Behaviour) | History, checkpoint and transcript persistence, restoration, branches and isolation, byte budgets, atomic rollback, the unique sequence index, coordinated adoption, lifecycle boundaries and the refusal of a store read or write after the transaction ended underneath EF. | PostgreSQL only: append-only grants on the runtime role. PostgreSQL and SQL Server only: concurrent unlocked appends colliding on a sequence, consumer lock acquisition, and cancelling a store call while its statement waits on a lock. SQLite only: a cancelled history store that waits for the write lock ends at the command timeout. |
 | [`Gloaming.EventReactions.EntityFrameworkCore`](../src/Gloaming.EventReactions/tests/Behaviour) | None: the package runs no SQL. | SQLite only: ordered capture, source selection, registration, saves with their rollback and the refusal of pending events after the transaction ended underneath EF. PostgreSQL only: a save with reactions stays in the caller's uncommitted transaction. |
 | [`Gloaming.EventSourcing.EntityFrameworkCore`](../src/Gloaming.EventSourcing/tests/Behaviour/EventStore) | Appends and payload admission, constraint names and key queries, history reads, inline state, rebuilding and its save, and regeneration. | The committed feed is not an EF package: see **Committed feed** below. On SQLite only, because the outcome depends on nothing the database does: registration, key mappings the model rejects, and refused appends, history reads, rebuilds and regenerations. The refusal of a history or inline state read after the transaction ended underneath EF is proven on SQLite and SQL Server, and on PostgreSQL only for an inline state read with a cancelled token. PostgreSQL only: faults that only PL/pgSQL can raise with SQLSTATE 40001 or 40P01. PostgreSQL and SQL Server only: competing writers, conflict classification and retries, and cancelling a load, a history or inline state read or a rebuild while a statement of its waits on a lock. |
-| [`Gloaming.Messaging.EntityFrameworkCore`](../src/Gloaming.Messaging/tests/Behaviour/Storage/StorageBehaviour.cs) | The outbox and inbox behaviours through a context, with the database's storage package: enqueue on the context's transaction, dispatch on the connection the adapter opens, intake, processing, dead letters and retention. | PostgreSQL and SQL Server only, since SQLite has one writer: dispatch beside an open producer transaction, concurrent intakes of one identity, concurrent processing steps, and concurrent dispatchers sharing the backlog. PostgreSQL and SQL Server only: the EF inbox handler base's refusal to save after its handler ended the transaction underneath EF. |
+| [`Gloaming.Messaging.EntityFrameworkCore`](../src/Gloaming.Messaging/tests/Behaviour/Storage/CallerBehaviour.cs) | What the outbox and inbox do on a context's transaction and on the connection the adapter opens, with the database's storage package: enqueue, intake, a processing step, dead letters and retention that commit or roll back with the context's transaction and its business write; dispatch, a recorded failure, and a claim that other dispatchers contest. The other storage behaviours are proven with the plain driver only (**Messaging storage** below). | PostgreSQL and SQL Server only: the EF inbox handler base's refusal to save after its handler ended the transaction underneath EF. |
 
 **Committed feed.** The feed contract is in `Gloaming.EventSourcing` and is implemented by one
 ADO.NET package per database:
@@ -105,11 +105,15 @@ and inbox storage is one ADO.NET package per database:
 [`Gloaming.Messaging.Postgres`](../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md),
 [`Gloaming.Messaging.SqlServer`](../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md) and
 [`Gloaming.Messaging.Sqlite`](../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md). The same
-[storage behaviour suite](../src/Gloaming.Messaging/tests/Behaviour/Storage/StorageBehaviour.cs) proves each
-one with the plain driver and through an EF context, which also proves the
-`Gloaming.Messaging.EntityFrameworkCore` adapter on all three databases; on SQL Server the proofs
-with competing writers run again with `READ_COMMITTED_SNAPSHOT` off, through the plain driver only,
-and on SQLite the suite runs with deferred and `IMMEDIATE` caller transactions. Where SQL Server behaves
+[storage behaviour suite](../src/Gloaming.Messaging/tests/Behaviour/Storage) proves each
+one in full with the plain driver. Through an EF context on all three databases, and through the
+Dapper sample's code on PostgreSQL, only the cases about
+[what the caller brings](../src/Gloaming.Messaging/tests/Behaviour/Storage/CallerBehaviour.cs) run
+again: its transaction, its dispatch connection and its business writes. The stores take a native
+transaction or connection from every caller, so the other cases are not repeated. The proofs with
+competing writers, which need two open transactions, run on PostgreSQL and SQL Server through the
+plain driver, and on SQL Server again with `READ_COMMITTED_SNAPSHOT` off. On SQLite the plain driver's
+caller transactions begin deferred and EF's begin `IMMEDIATE`. Where SQL Server behaves
 differently, its README lists the [differences](../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md#differences-from-postgresql):
 intakes of distinct identities that can deadlock and handler errors that end the whole
 transaction going uncharged. Keys, failure codes and payload comparison follow one rule on all
