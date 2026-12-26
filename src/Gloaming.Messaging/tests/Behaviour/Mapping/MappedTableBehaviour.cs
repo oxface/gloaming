@@ -176,22 +176,36 @@ public abstract partial class MappedTableBehaviour(MappedTableHarness harness)
     public async Task MappedTable_CreatedByAMigration_PassesVerificationWithExactlyTheCatalogOfTheDdlText()
     {
         await using var connection = await harness.DatabaseAsync(Token);
-        await AssertEveryRoleAsync(async ddl =>
+        Assert.NotEmpty(NamedTables);
+        await Assert.AllAsync(NamedTables, async table =>
         {
-            foreach (string name in harness.TableNames.Prepend("work"))
-            {
-                StorageTable first = Table(name),
-                    second = Table("p" + name[1..]);
+            var (ddl, name) = table;
+            StorageTable first = Table(name),
+                second = Table("p" + name[1..]);
 
+            string[] mapped = await CreatedCatalogAsync(async () =>
+            {
                 await MigrateAsync(connection, null, model => ddl.Map(model, first, second));
                 await ddl.Verify(connection, first, second, Token);
-                string[] mapped = await CatalogAsync(connection);
-                await DropAsync(connection, first, second);
-                await ExecuteAsync(connection, ddl.Text(first, second));
-                string[] written = await CatalogAsync(connection);
-                await DropAsync(connection, first, second);
+            });
+            string[] written = await CreatedCatalogAsync(() =>
+                ExecuteAsync(connection, ddl.Text(first, second))
+            );
 
-                Assert.Equal(written, mapped);
+            Assert.Equal(written, mapped);
+
+            // The next table takes the same names, so these go even when their creation fails.
+            async Task<string[]> CreatedCatalogAsync(Func<Task> create)
+            {
+                try
+                {
+                    await create();
+                    return await CatalogAsync(connection);
+                }
+                finally
+                {
+                    await DropAsync(connection, first, second);
+                }
             }
         });
     }
@@ -222,17 +236,17 @@ public abstract partial class MappedTableBehaviour(MappedTableHarness harness)
     }
 
     [Fact]
-    public void MappedTable_MappedTwice_GivesTheSameMigration() =>
-        AssertEveryRole(ddl =>
+    public void MappedTable_MappedTwice_GivesTheSameMigration()
+    {
+        Assert.NotEmpty(NamedTables);
+        Assert.All(NamedTables, table =>
         {
-            foreach (string name in harness.TableNames.Prepend("work"))
-            {
-                Action<ModelBuilder> map = model =>
-                    ddl.Map(model, Table(name), Table("p" + name[1..]));
+            var (ddl, name) = table;
+            Action<ModelBuilder> map = model => ddl.Map(model, Table(name), Table("p" + name[1..]));
 
-                AssertTheSameMigration(map, map + map);
-            }
+            AssertTheSameMigration(map, map + map);
         });
+    }
 
     [Fact]
     public void MappedTable_InAContextWithConventionsForItsTypes_GivesTheSameMigration() =>
@@ -292,6 +306,10 @@ public abstract partial class MappedTableBehaviour(MappedTableHarness harness)
             unused = Table("parts");
         string quoted = harness.Database.Table(table.Schema, table.Name);
         string text = outbox.Text(table, unused);
+        // A replacement that finds nothing would compare the table with itself.
+        Assert.Matches(RevisionDefault(), text);
+        Assert.Contains("route_key", text, StringComparison.Ordinal);
+        Assert.Contains("schema_version > 0", text, StringComparison.Ordinal);
         string older = RevisionDefault()
             .Replace(text, "${column}1")
             .Replace("route_key", "destination", StringComparison.Ordinal)
@@ -350,6 +368,12 @@ public abstract partial class MappedTableBehaviour(MappedTableHarness harness)
     private static partial Regex RevisionDefault();
 
     private StorageTable Table(string name) => new(harness.Schema, name);
+
+    // Every table of the package under every name. A failure names both.
+    private IEnumerable<(MappedDdl Ddl, string Name)> NamedTables =>
+        harness.Tables.SelectMany(ddl =>
+            harness.TableNames.Prepend("work").Select(name => (ddl, name))
+        );
 
     private void AssertEveryRole(Action<MappedDdl> assert)
     {
