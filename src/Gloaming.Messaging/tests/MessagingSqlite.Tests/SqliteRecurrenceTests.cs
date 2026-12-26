@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Gloaming.Messaging.StorageBehaviour;
 using Microsoft.Data.Sqlite;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Sqlite.Tests;
 
@@ -63,20 +62,6 @@ public sealed class SqliteRecurrenceTests : RecurrenceBehaviour<SqliteRecurrence
 
         Assert.Equal(new(1, 0, false), plan);
         Assert.Equal(5, busy?.SqliteErrorCode);
-    }
-
-    [Fact]
-    public void Registration_OfRecurrence_ResolvesItsStore()
-    {
-        using var provider = new ServiceCollection()
-            .AddSqliteDueIntents<Billing>(SqliteScheduling.DueIntents, SqliteBilling.Outbox)
-            .AddSqliteRecurrence<Billing>(new("main", "recurring_intents"))
-            .BuildServiceProvider(
-                new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
-            );
-        using var scope = provider.CreateScope();
-
-        Assert.NotNull(scope.ServiceProvider.GetRequiredService<SqliteRecurringIntents<Billing>>());
     }
 
     protected override async Task<RecurrenceHarness<Billing>> HarnessAsync() =>

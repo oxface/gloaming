@@ -3,7 +3,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Sqlite.Tests;
 
-// The rule for a repeated registration on each registration method of the package.
+// What the registration of a scheduling store resolves to, and the rule for a repeated registration
+// on each registration method of the package.
 public sealed class RegistrationTests
 {
     [Fact]
@@ -88,6 +89,43 @@ public sealed class RegistrationTests
             (services, table) =>
                 services.AddSqliteWorkflow<Billing, Order, OrderState>(table, definition)
         );
+    }
+
+    [Fact]
+    public void Registration_OfDueIntentsAndContributionSets_ResolvesBothForTheirStore()
+    {
+        using var provider = new ServiceCollection()
+            .AddSqliteOutbox<Billing>(SqliteBilling.Outbox)
+            .AddSqliteDueIntents<Billing>(SqliteScheduling.DueIntents, SqliteBilling.Outbox)
+            .AddSqliteContributionSets<Billing>(
+                SqliteScheduling.Sets,
+                SqliteScheduling.Contributions
+            )
+            .BuildServiceProvider(
+                new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
+            );
+        using var scope = provider.CreateScope();
+
+        Assert.IsType<SqliteDueIntents<Billing>>(
+            scope.ServiceProvider.GetRequiredService<IDueIntents<Billing>>()
+        );
+        Assert.IsType<SqliteContributionSets<Billing>>(
+            scope.ServiceProvider.GetRequiredService<IContributionSets<Billing>>()
+        );
+    }
+
+    [Fact]
+    public void Registration_OfRecurrence_ResolvesItsStore()
+    {
+        using var provider = new ServiceCollection()
+            .AddSqliteDueIntents<Billing>(SqliteScheduling.DueIntents, SqliteBilling.Outbox)
+            .AddSqliteRecurrence<Billing>(new("main", "recurring_intents"))
+            .BuildServiceProvider(
+                new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
+            );
+        using var scope = provider.CreateScope();
+
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<SqliteRecurringIntents<Billing>>());
     }
 
     private sealed class Billing;
