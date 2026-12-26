@@ -1,14 +1,20 @@
 namespace Gloaming.Agents.EntityFrameworkCore;
 
 /// <summary>
-/// A history snapshot's serialized messages exceed the provider's byte budget. The provider
-/// refused it before staging, so nothing was added or saved and the session keeps its previous
-/// snapshot.
+/// A history snapshot's serialized messages exceed the provider's byte budget.
 /// </summary>
+/// <remarks>
+/// The provider refused it before staging, so nothing was added or saved and the session keeps
+/// its previous snapshot.
+/// </remarks>
 public sealed class AgentHistorySnapshotTooLargeException : InvalidOperationException
 {
-    /// <summary>Creates the refusal for a snapshot that requires <paramref name="bytes"/>.</summary>
-    /// <param name="bytes">The UTF-8 byte length of the refused snapshot's serialized messages.</param>
+    /// <summary>
+    /// Creates the refusal for a snapshot that requires <paramref name="bytes"/>.
+    /// </summary>
+    /// <param name="bytes">
+    /// The UTF-8 byte length of the refused snapshot's serialized messages.
+    /// </param>
     /// <param name="maxBytes">The provider's per-snapshot budget in UTF-8 bytes.</param>
     public AgentHistorySnapshotTooLargeException(int bytes, int maxBytes)
         : base(

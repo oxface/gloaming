@@ -5,7 +5,12 @@ using Microsoft.Agents.AI.Workflows.Checkpointing;
 
 namespace Gloaming.Agents.Workflows;
 
-/// <summary>Bounded native in-process turns; graph, admission, head selection and transaction remain caller-owned.</summary>
+/// <summary>Runs one turn of a Microsoft Agent Framework workflow in process.</summary>
+/// <remarks>
+/// A turn starts or resumes the workflow and reads its events until it has a pending request or
+/// ends. The caller owns the workflow graph, the decision who may run it, the choice of the
+/// checkpoint to resume and any transaction.
+/// </remarks>
 public static class NativeWorkflowExecution
 {
     private static readonly JsonSerializerOptions DefaultSerializerOptions = new(
@@ -16,27 +21,29 @@ public static class NativeWorkflowExecution
         AllowOutOfOrderMetadataProperties = true,
     };
 
-    /// <summary>Constructs MAF's JSON checkpoint manager over the selected native store.</summary>
+    /// <summary>Creates MAF's JSON checkpoint manager over a checkpoint store.</summary>
     /// <remarks>
     /// <para>
     /// The options are passed to MAF as its custom serializer options. MAF decides which values
     /// they serialize, so they need not change the stored property names. See the
-    /// <see href="https://learn.microsoft.com/agent-framework/workflows/checkpoints">MAF checkpoint documentation</see>
+    /// <see href="https://learn.microsoft.com/agent-framework/workflows/checkpoints">MAF checkpoint
+    /// documentation</see>
     /// and this package's README.
     /// </para>
     /// <para>
     /// Allow out-of-order metadata in options you pass: a checkpoint whose <c>$type</c> property a
-    /// store has moved from first place is otherwise refused. Restore retained checkpoints with
+    /// store has moved from first place is otherwise refused. Restore stored checkpoints with
     /// options compatible with those that wrote them.
     /// </para>
     /// </remarks>
-    /// <param name="store">The native checkpoint store.</param>
+    /// <param name="store">The store that keeps the checkpoints.</param>
     /// <param name="serializerOptions">
     /// MAF's custom serializer options, or <see langword="null"/> for
     /// <see cref="JsonSerializerDefaults.Web"/> with <see cref="DefaultJsonTypeInfoResolver"/>
     /// metadata and out-of-order metadata allowed.
     /// </param>
-    /// <returns>A native checkpoint manager.</returns>
+    /// <returns>A MAF checkpoint manager.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="store"/> is null.</exception>
     public static CheckpointManager Checkpoints(
         ICheckpointStore<JsonElement> store,
         JsonSerializerOptions? serializerOptions = null
@@ -47,16 +54,34 @@ public static class NativeWorkflowExecution
         return CheckpointManager.CreateJson(store, serializerOptions ?? DefaultSerializerOptions);
     }
 
-    /// <summary>Starts with the declared input type and drains through the native pending-request halt.</summary>
+    /// <summary>
+    /// Starts a workflow with checkpoints and returns its events once it has a pending request or
+    /// ends.
+    /// </summary>
     /// <remarks>
     /// A failure the workflow reports throws <see cref="WorkflowTurnFailedException"/>, except a
     /// reported <see cref="OperationCanceledException"/> after the caller's token is cancelled,
     /// which surfaces as the caller's cancellation. Every other exception keeps its type.
-    /// A failed or cancelled turn requests native cancellation. Disposal is awaited and can be
+    /// A failed or cancelled turn asks MAF to cancel the run. Disposal is awaited and can be
     /// delayed by executors that do not cooperate. A turn failure takes precedence over failures
-    /// when requesting cancellation or disposing the run. After successful drain and disposal,
-    /// caller cancellation is checked before returning events.
+    /// when requesting cancellation or disposing the run. After the events were read and the run
+    /// disposed, caller cancellation is checked before returning events.
     /// </remarks>
+    /// <typeparam name="TInput">The type of the input, as the workflow declares it.</typeparam>
+    /// <param name="graph">The workflow to run.</param>
+    /// <param name="input">The workflow's input.</param>
+    /// <param name="checkpoints">Saves the checkpoints of the run.</param>
+    /// <param name="observer">Optionally receives each event as it is read.</param>
+    /// <param name="cancellationToken">Cancels the turn.</param>
+    /// <returns>The turn's events, in order.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="graph"/>, <paramref name="input"/> or <paramref name="checkpoints"/> is
+    /// null.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">Another run holds the workflow
+    /// instance.</exception>
+    /// <exception cref="WorkflowTurnFailedException">The workflow reported a failure.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     public static async Task<IReadOnlyList<WorkflowEvent>> StartAsync<TInput>(
         Workflow graph,
         TInput input,
@@ -81,12 +106,26 @@ public static class NativeWorkflowExecution
     }
 
     /// <summary>
-    /// Starts with the declared input type without checkpointing and drains through the native pending-request halt.
+    /// Starts a workflow without checkpoints and returns its events once it has a pending request
+    /// or ends.
     /// </summary>
     /// <remarks>
-    /// Pending requests are not answered or retained. Failure, cancellation and disposal follow
+    /// Pending requests are neither answered nor saved. Failure, cancellation and disposal follow
     /// the same rule as <see cref="StartAsync{TInput}"/>.
     /// </remarks>
+    /// <typeparam name="TInput">The type of the input, as the workflow declares it.</typeparam>
+    /// <param name="graph">The workflow to run.</param>
+    /// <param name="input">The workflow's input.</param>
+    /// <param name="observer">Optionally receives each event as it is read.</param>
+    /// <param name="cancellationToken">Cancels the turn.</param>
+    /// <returns>The turn's events, in order.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="graph"/> or <paramref name="input"/> is null.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">Another run holds the workflow
+    /// instance.</exception>
+    /// <exception cref="WorkflowTurnFailedException">The workflow reported a failure.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     public static async Task<IReadOnlyList<WorkflowEvent>> StartWithoutCheckpointsAsync<TInput>(
         Workflow graph,
         TInput input,
@@ -107,10 +146,37 @@ public static class NativeWorkflowExecution
         return await Turn(run, () => Drain(run, observer, cancellationToken), cancellationToken);
     }
 
-    /// <summary>Restores the selected checkpoint, answers only the matching native typed request and returns continuation events.</summary>
+    /// <summary>
+    /// Restores a checkpoint, answers its pending request and returns the events that follow.
+    /// </summary>
     /// <remarks>
-    /// Failure, cancellation and disposal follow the same rule as <see cref="StartAsync{TInput}"/>.
+    /// Only a pending request with this ID and with exactly these request and response types is
+    /// answered. The returned events leave out those of the restoration. Failure, cancellation and
+    /// disposal follow the same rule as <see cref="StartAsync{TInput}"/>.
     /// </remarks>
+    /// <typeparam name="TRequest">The data type of the pending request.</typeparam>
+    /// <typeparam name="TResponse">The type of the answer that the request expects.</typeparam>
+    /// <param name="graph">The workflow that wrote the checkpoint.</param>
+    /// <param name="head">The checkpoint to resume from, which the caller chose.</param>
+    /// <param name="checkpoints">Reads the checkpoint and saves the following ones.</param>
+    /// <param name="requestId">The ID of the pending request.</param>
+    /// <param name="response">The answer to the request.</param>
+    /// <param name="observer">Optionally receives each event as it is read.</param>
+    /// <param name="cancellationToken">Cancels the turn.</param>
+    /// <returns>The events after the answer, in order.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="graph"/>, <paramref name="head"/>, <paramref name="checkpoints"/> or
+    /// <paramref name="requestId"/> is null.
+    /// </exception>
+    /// <exception cref="ArgumentException"><paramref name="requestId"/> is blank.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The request is not pending at this checkpoint, or another run holds the workflow instance.
+    /// </exception>
+    /// <exception cref="InvalidDataException">The checkpoint does not fit the workflow.</exception>
+    /// <exception cref="KeyNotFoundException">The checkpoint store has no such
+    /// checkpoint.</exception>
+    /// <exception cref="WorkflowTurnFailedException">The workflow reported a failure.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     public static async Task<IReadOnlyList<WorkflowEvent>> ResumeAsync<TRequest, TResponse>(
         Workflow graph,
         CheckpointInfo head,
@@ -155,10 +221,8 @@ public static class NativeWorkflowExecution
         }
     }
 
-    // The one turn rule: a failed or cancelled turn requests native cancellation, the turn's own
-    // failure stays primary over cancellation and disposal failures, a disposal failure after a
-    // successful turn fails it, and caller cancellation observed through disposal prevents a
-    // successful return.
+    // The turn's own failure stays primary over cancellation and disposal failures, and a
+    // cancellation observed during disposal still prevents a successful return.
     private static async Task<IReadOnlyList<WorkflowEvent>> Turn(
         StreamingRun run,
         Func<Task<IReadOnlyList<WorkflowEvent>>> body,
@@ -180,7 +244,7 @@ public static class NativeWorkflowExecution
             }
             catch
             {
-                // A native cancellation callback must not replace the turn failure.
+                // A cancellation callback of the workflow must not replace the turn failure.
             }
 
             throw;
@@ -193,7 +257,7 @@ public static class NativeWorkflowExecution
             }
             catch when (failed)
             {
-                // Keep the turn failure primary if native cleanup also fails.
+                // Keep the turn failure primary if disposing the run also fails.
             }
         }
 
@@ -226,7 +290,7 @@ public static class NativeWorkflowExecution
         return events;
     }
 
-    // A cancelled caller sees its own cancellation, even when the native run reports the
+    // A cancelled caller sees its own cancellation, even when the MAF run reports the
     // cancellation as a failure; every other reported failure is wrapped.
     private static WorkflowTurnFailedException Failed(
         string? executorId,
