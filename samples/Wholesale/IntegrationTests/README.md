@@ -19,10 +19,10 @@ The container fixtures and the process helper come from the
 
 ## Start reading here
 
-Each journey takes one module through its main path on the application's real registration:
+Each of these takes one module through its main path on the application's real registration:
 
-- [Access](../Tests/Journeys/AccessTests.cs): an administrator suspends a member and reactivates
-  them.
+- [Access](../Tests/Api/MembershipTests.cs): an administrator suspends a member and reactivates
+  them, in the first test of the class.
 - [Sales](../Tests/Journeys/SalesTests.cs): a draft order is created, changed and submitted
   against the customer's allowance.
 - [Inventory](../Tests/Journeys/InventoryTests.cs): received stock is reserved for an order that
@@ -47,7 +47,7 @@ them.
 
 | Folder | Project | Families composed |
 | --- | --- | --- |
-| `Journeys` | Tests | One main path per module, as listed above. |
+| `Journeys` | Tests | The main paths of Sales and Inventory, as listed above. |
 | `Api` | Tests | ActorIdentity and Tenancy in the HTTP pipeline, with Auditing, CommandReceipts, EventReactions and tenant RLS for Sales. |
 | `Api` | IntegrationTests | The Api's finite setup command, as a process. |
 | `Domain` | Tests | EventSourcing inline state with Events serialization, for the replay of a stock position and the refusal of an invalid old receipt. The other classes compose nothing: Sales profile and reservation-state rules. All run in memory. |
