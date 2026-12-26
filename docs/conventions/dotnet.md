@@ -78,18 +78,17 @@ the rest.
 
 ### Collections
 
-A public collection is never null: it is empty by default and typed `IReadOnlyList<T>` or
-`IReadOnlySet<T>`. Callers then need no null check. **Check:** review. The exceptions are:
+A list or set that a caller reads from a Gloaming type, as a property or a returned value, is never
+null, is empty when there is nothing in it and is typed `IReadOnlyList<T>` or `IReadOnlySet<T>`, so
+the caller needs no null check. A member that a consumer implements for Gloaming to read, and that
+no public Gloaming type implements, is outside this rule. So is a parameter: an optional collection
+parameter can be null, which means the same as empty. A dictionary in the public API is a non-null
+`IReadOnlyDictionary<TKey, TValue>`. **Check:** review. The exceptions are:
 
 - `OutboxDispatchOptions.RouteKeys`, an `IReadOnlyCollection<string>?`, where null selects every route
   and an empty list is refused: a list that came out empty by mistake must not claim every route.
-- Three optional parameters that can be null, which means the same as empty: `exemptRoles` of `HasRls`
-  and `HasRlsPolicy` (`IReadOnlyCollection<string>`), `Tags` of the `EvaluationCase` constructor, and
-  `upcasters` of the `JsonEventCodec` constructor (`IEnumerable<JsonEventUpcaster>`).
-- `IEvaluationCheck.EvaluationMetricNames`, an `IReadOnlyCollection<string>`, and
-  `EfCheckpointStore.RetrieveIndexAsync`, which returns an `IEnumerable<CheckpointInfo>`. Each has the
-  type that the framework's own interface has, `IEvaluator` and `ICheckpointStore`.
-- `IPendingEventSource.Collect()`, which returns an `IEnumerable<PendingEvents>`.
+- `EfCheckpointStore.RetrieveIndexAsync`, which returns an `IEnumerable<CheckpointInfo>`, as the
+  framework's `ICheckpointStore` does.
 
 ### Payload in records
 
