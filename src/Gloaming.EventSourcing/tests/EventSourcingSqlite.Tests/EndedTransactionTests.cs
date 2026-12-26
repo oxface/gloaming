@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.EventSourcing.EventStoreBehaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -9,7 +10,8 @@ using static Gloaming.EventSourcing.EventStoreBehaviour.RebuildConsumer;
 namespace Gloaming.EventSourcing.Sqlite.Tests;
 
 // The caller's transaction was committed underneath EF, which keeps it as the context's current
-// one. The refusals run no command, so one database file is enough.
+// one. The Gloaming.EntityFrameworkCore suites prove on every database that CallerTransaction no
+// longer finds it; what an operation then does needs no database of its own kind, so SQLite is enough.
 public sealed class EndedTransactionTests(SqliteFixture sqlite)
 {
     private readonly SqliteDatabase _provider = new(sqlite);
@@ -82,6 +84,37 @@ public sealed class EndedTransactionTests(SqliteFixture sqlite)
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             new LedgerRebuilder(database).RebuildAsync(id, Token)
         );
+
+        Assert.Empty(commands.Commands);
+    }
+
+    // A read may run without a transaction, but not outside the one that the caller believes it is in.
+    [Theory]
+    [InlineData("history")]
+    [InlineData("state")]
+    public async Task Read_AfterTheTransactionEndedUnderneathEf_IsRejectedBeforeAnyQuery(
+        string read
+    )
+    {
+        var (connection, _) = await SeedAsync(_provider);
+        var commands = new CommandTrace();
+        await using var database = Open(_provider, connection, commands);
+        var stream = await database.Set<LedgerStream>().AsNoTracking().SingleAsync(Token);
+        Func<Task> reading =
+            read == "history"
+                ? () =>
+                    new LedgerHistoryReader(database).ReadAsync(stream, cancellationToken: Token)
+                : () =>
+                    new InlineStateReader<LedgerStream, BalanceRow>(database).ReadAsync(
+                        stream,
+                        Token
+                    );
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        await reading();
+        await transaction.GetDbTransaction().CommitAsync(Token);
+        commands.Commands.Clear();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(reading);
 
         Assert.Empty(commands.Commands);
     }
