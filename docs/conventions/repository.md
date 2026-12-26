@@ -22,13 +22,15 @@ worktree and publish the topic branch to its own remote branch.
 The release notes are built from commit messages and are meant to list only library changes. A
 breaking commit and a `revert` are listed whatever their type or scope
 ([changelog selection](../releases.md#changelog-selection)). Commitlint checks the
-[form of a message](../../eng/repository/README.md#commit-messages); these rules are for review.
+[form of a message](../../eng/repository/README.md#commit-messages); these rules are for review,
+and Commitlint also checks the shape of a breaking footer.
 
 - Never use `feat`, `fix` or `perf` for work that does not change a shipped package.
 - Mark a commit breaking, with `!` or a `BREAKING CHANGE:` footer, only when a consumer of a
   package must act.
 - A breaking entry is one line that says what a consumer changes; the detail belongs in the
-  pull request.
+  pull request. Commitlint accepts one footer of one paragraph, which starts on the marker's line
+  and may wrap, and refuses a blank line, an indent, a `-` or `*` list or a `####` heading in it.
 
 ## Validation and compatibility
 
