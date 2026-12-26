@@ -10,8 +10,8 @@ Use [library design conventions](library-design.md) when changing a capability b
 A change that touches every package (public API files, a rename, formatting) is handed over
 alone, with no other pull request ready. While several pull requests are open, the only
 documentation a code pull request edits is its package README and XML documentation; ADRs,
-[package compatibility](../compatibility.md) and the changelog are changed by a documentation
-pull request.
+[package compatibility](../compatibility.md), [upgrading](../upgrading.md) and the changelog are
+changed by a documentation pull request.
 
 Work on topic branches and integrate through pull requests. Preserve a user's staged review
 snapshot; for authorized PR delivery, stage only task-owned changes in the task's isolated
@@ -76,6 +76,15 @@ docs/internal/. Consult that directory only when it exists and the current task 
 working context. Public guides and package READMEs must work in a clean checkout without it.
 Keep essential consumer obligations and supported limitations in the public contract even
 when their discussion is internal.
+
+A published document describes what `main` does now. Only three may speak of the past:
+[decision records](../adr/README.md), for the context of a decision and the alternatives it rejected;
+the [changelog](../../CHANGELOG.md), with the GitHub releases; and [upgrading](../upgrading.md), for
+what changed since the previous release. How something came to be is in Git and its pull requests, so a
+document does not say what older code did, when a rule came or what a test run once measured. An
+exception that stays is named beside its rule; other code that breaks a rule is a defect. Work that is
+still to do is an issue, not a sentence about a later release. What a running system can meet, such as
+a row that an earlier version stored, is current behavior and stays.
 
 ## Pull request handoff
 
