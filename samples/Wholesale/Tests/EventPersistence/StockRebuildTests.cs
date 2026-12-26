@@ -1,20 +1,19 @@
 using Gloaming.Events.Serialization;
-using Gloaming.EventSourcing;
-using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.StockPositions;
-using Gloaming.Samples.Wholesale.Tests.Scenarios.EventPersistence;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using static Gloaming.Samples.Wholesale.Tests.EventPersistence.StockPositionProof;
 
 namespace Gloaming.Samples.Wholesale.Tests.EventPersistence;
 
 // Composes: EventSourcing rebuild, Events serialization and Tenancy.
 // Protects: the Inventory rebuild command.
-public sealed partial class AppendTests
+public sealed class StockRebuildTests(PostgreSqlFixture postgres)
 {
     [Fact]
     public async Task Rebuild_OfHealthyStock_KeepsHistoryAndFindsNothingFromAnotherOrganization()
     {
-        string connection = await SeedAsync();
+        string connection = await SeedAsync(postgres);
         await using var provider = RebuildProvider(connection);
         await using (var foreign = Scope(provider, Beta))
         {
@@ -46,7 +45,7 @@ public sealed partial class AppendTests
     [Fact]
     public async Task Rebuild_BeforeItsCommit_DoesNotBlockTheSameIdInAnotherOrganization()
     {
-        string connection = await SeedAsync();
+        string connection = await SeedAsync(postgres);
         await using var provider = RebuildProvider(connection);
         await using var repair = Scope(provider, Alpha);
         var database = Context(repair);
@@ -76,7 +75,7 @@ public sealed partial class AppendTests
         bool invalidSequence
     )
     {
-        string connection = await SeedAsync();
+        string connection = await SeedAsync(postgres);
         string table = $"{Schema}.events";
         await Sql.ExecuteAsync(
             connection,
@@ -103,7 +102,7 @@ public sealed partial class AppendTests
     [Fact]
     public async Task Rebuild_OfAHistoryThatReservesMoreThanWasAvailable_RestoresThatReservation()
     {
-        string connection = await SeedAsync();
+        string connection = await SeedAsync(postgres);
         // Today's reservation rule refuses 100 of the 2 available, but the fact already happened.
         await Sql.ExecuteAsync(
             connection,
@@ -133,27 +132,4 @@ public sealed partial class AppendTests
             .ReadCurrentAsync(Id, Token);
         Assert.Equal((2m, 100m), (history!.OnHand, history.Reserved));
     }
-
-    private static ServiceProvider RebuildProvider(string connection)
-    {
-        var services = DemoComposition.CreateServices(connection);
-        services.AddStockPositionRebuilding();
-        services.AddScoped<TestClock>();
-        services.AddScoped<TimeProvider>(provider => provider.GetRequiredService<TestClock>());
-        return services.BuildServiceProvider(
-            new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
-        );
-    }
-
-    private static async Task<AggregateRebuildResult?> RebuildAsync(AsyncServiceScope scope) =>
-        await scope
-            .ServiceProvider.GetRequiredService<IAggregateRebuilder<StockPositionAggregate>>()
-            .RebuildAsync(Id, Token);
-
-    private static (long Version, DateTimeOffset RecordedAt) Rebuilt(
-        AggregateRebuildResult? result
-    ) =>
-        result is null
-            ? throw new InvalidOperationException("Expected a saved rebuild.")
-            : (result.Version, result.RecordedAt);
 }

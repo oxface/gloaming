@@ -171,7 +171,7 @@ does: it is one statement, and the row carries its own version and recorded time
 the header first and then calls `InlineStateReader.ReadAsync` throws `StreamVersionMismatchException`
 when an append [commits between the two](../tests/Behaviour/EventStore/StoreBehaviour.cs). The row alone does not
 reveal that a stream's row is missing or behind its header; a load for writing
-[refuses both](../../../samples/Wholesale/Tests/EventPersistence/AppendTests.InlineViews.cs).
+[refuses both](../../../samples/Wholesale/Tests/EventPersistence/StockStateRowTests.cs).
 
 InlineStateReader<TStreamRecord,TInlineStateRecord>.ReadAsync supports filtered state lookup; Validate checks an
 already fetched row without another query. Consumers build Queries/Filters with native LINQ,
@@ -338,14 +338,14 @@ Consumers still bound their own collection sizes and decoder limits. See
 ## Executable examples
 
 - Aggregate writes: [StockPositionCommands](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionCommands.cs)
-  shows load/create, state-dependent decisions and append; [Inventory issue tests](../../../samples/Wholesale/Tests/EventPersistence/AppendTests.StateDependent.cs)
+  shows load/create, state-dependent decisions and append; [Inventory issue tests](../../../samples/Wholesale/Tests/EventPersistence/StockIssueTests.cs)
   supply explicit transactions, save/commit and rollback.
 - Required inline aggregate: [StockPositionStateMapping](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionStateMapping.cs)
   converts domain/persistence state; [StockPositionQueries](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionQueries.cs)
   reads that stored state in one statement. This is the single required aggregate,
   not an additional persisted read projection.
 - Explicit rebuild: [StockPositionRebuilder](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionRebuilder.cs)
-  delegates history loading and evolution; [Inventory rebuild tests](../../../samples/Wholesale/Tests/EventPersistence/AppendTests.Rebuilding.cs)
+  delegates history loading and evolution; [Inventory rebuild tests](../../../samples/Wholesale/Tests/EventPersistence/StockRebuildTests.cs)
   run it inside a caller transaction that commits or rolls back.
 - Minimal consumer without tenant or codec setup: [Ledger consumer](../tests/Behaviour/EventStore/RebuildConsumer.cs)
   and [executable rebuild tests](../tests/Behaviour/EventStore/RebuildBehaviour.cs).

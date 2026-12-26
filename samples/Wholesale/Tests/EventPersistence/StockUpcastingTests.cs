@@ -1,18 +1,18 @@
 using System.Text.Json;
 using Gloaming.Events.Serialization;
 using Gloaming.Samples.Wholesale.Inventory;
-using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Inventory.StockPositions;
 using Gloaming.Samples.Wholesale.Tests.Scenarios.EventPersistence;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using static Gloaming.Samples.Wholesale.Tests.EventPersistence.StockPositionProof;
 
 namespace Gloaming.Samples.Wholesale.Tests.EventPersistence;
 
 // Composes: EventSourcing and Events serialization upcasting.
-public sealed partial class AppendTests
+public sealed class StockUpcastingTests(PostgreSqlFixture postgres)
 {
     private static readonly int[] MixedSchemaVersions = [1, 1, 1, 2];
 
@@ -88,7 +88,7 @@ public sealed partial class AppendTests
     [Fact]
     public async Task ReceivedEvent_WrittenAsAVersion2Literal_AddsTheSameQuantityToStock()
     {
-        string connection = await DatabaseAsync();
+        string connection = await DatabaseAsync(postgres);
         string fixtures = Path.Combine(AppContext.BaseDirectory, "Fixtures");
         using var document = JsonDocument.Parse(
             File.ReadAllText(Path.Combine(fixtures, "Inventory", "received.v2.json"))
@@ -212,7 +212,7 @@ public sealed partial class AppendTests
 
     private async Task<string> SeedMixedSchemasAsync()
     {
-        string connection = await DatabaseAsync();
+        string connection = await DatabaseAsync(postgres);
         await using var provider = Provider(connection);
         await using (var seed = Scope(provider, Alpha))
         {
