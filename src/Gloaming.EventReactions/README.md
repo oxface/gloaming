@@ -20,14 +20,12 @@ the operation sink; it need not represent a module or impose a repository struct
 The [native EF tests](tests/Behaviour) raise plain-record facts
 from a [dependency-free model](tests/Fixtures/ReactionFacts/README.md) and retain consumer-owned
 inheritance and scoped non-entity source variants. The packages run no SQL, so
-EventReactionsSqlite.Tests runs them on SQLite only; EventReactionsPostgres.Tests checks on
-PostgreSQL that a save with reactions leaves the caller's transaction uncommitted. The
+EventReactionsSqlite.Tests runs them on SQLite only. The
 [Sales consumer](../../samples/Wholesale/modules/Sales/Sales/DraftOrders/DraftOrderAggregate.cs) supplies private domain facts
 without making them framework types.
 
 ```sh
 dotnet test --project src/Gloaming.EventReactions/tests/EventReactions.Tests/EventReactions.Tests.csproj
-dotnet test --project src/Gloaming.EventReactions/tests/EventReactionsPostgres.Tests/EventReactionsPostgres.Tests.csproj
 dotnet test --project src/Gloaming.EventReactions/tests/EventReactionsSqlite.Tests/EventReactionsSqlite.Tests.csproj
 ```
 
