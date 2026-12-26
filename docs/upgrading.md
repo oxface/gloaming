@@ -57,8 +57,8 @@ and workflows on 0.3.0 before you switch.
 
 In the tables below, a name with `…` stands for every name of that form. Where a table gives only a
 new name, the arguments are the same. A `transaction` argument is a `DbTransaction`; with EF, pass
-`database.Database.CurrentTransaction!.GetDbTransaction()`. Where a line says that something throws,
-fails or is refused and names no type, the exception is `InvalidOperationException`.
+`database.Database.CurrentTransaction!.GetDbTransaction()`. Where a line says that 0.4.0
+throws, fails or refuses something and names no type, the exception is `InvalidOperationException`.
 
 ### Packages
 
@@ -138,7 +138,7 @@ A `catch` of the old type still compiles and no longer matches, so search for th
 | A stream isn't at your `expectedVersion`, or `InlineStateReader` finds a state row ahead of the header | `DbUpdateConcurrencyException` | `StreamVersionMismatchException`, an `InvalidOperationException`. A race lost at the save [stays a `DbUpdateException`](#event-sourcing) |
 | An upcasting step of `JsonEventCodec` throws | The step's own exception | `EventDecodingException` with `InvalidPayload` |
 | A stored event row, header or time doesn't fit the others | `ArgumentException` in some cases | `InvalidDataException` or `EventHistoryException` |
-| Your own `IEventHistoryReader` returns a history with a gap or a wrong order to `RebuildAsync` | `InvalidDataException` | `EventHistoryException` |
+| Your own `IEventHistoryReader` returns an incomplete history or a wrong order to `RebuildAsync` | `InvalidDataException` | `EventHistoryException` |
 | A message, contribution, transcript entry or agent checkpoint that you pass holds invalid UTF-8 | `InvalidOperationException` | `JsonException` |
 | The payload of a due intent or a contribution repeats a property name | `ArgumentException` | `JsonException` |
 | An inbox intake finds no stored delivery three times | `DbUpdateConcurrencyException` | `System.Data.DBConcurrencyException` |
@@ -496,8 +496,8 @@ What the compiler doesn't tell you:
   ([failure codes](../src/Gloaming.Messaging/Gloaming.Messaging/README.md#failure-codes)).
 - **Commit after a redrive and after a retention batch.** 0.3.0 committed them itself.
 - **A backlog read sees the writes of its own transaction.**
-- **A retention cutoff in the future is no longer refused** and deletes all completed work of the route
-  or subscription, so check the one that you compute.
+- **A retention cutoff in the future is no longer refused** and deletes all completed work of the
+  route, or of the subscription's producer, so check the one that you compute.
 
 **Telemetry** has other names. Update dashboards, alerts and samplers
 ([observability](../src/Gloaming.Messaging/docs/observability.md)):
@@ -561,8 +561,10 @@ abandon every running workflow on 0.3.0 first.
 - **A turn writes at once and needs no `SaveChanges`.** Roll back after one that threw.
 - **The definition's methods run concurrently** on one instance, so they capture no scoped service.
 - **Competing operations on one workflow wait for each other.** 0.3.0 let the later one fail at its
-  save. A reply that arrives while the start is uncommitted waits too, and is refused when the start
-  rolls back.
+  save, a start with `DbUpdateException`, a reply or signal with `DbUpdateConcurrencyException`. A retry
+  on these no longer runs: the later one now answers as if you had called it after the other. An equal
+  start or reply returns the stored workflow, and a signal that the workflow no longer waits for throws.
+  A reply that arrives while the start is uncommitted waits too, and is refused when the start rolls back.
 - **A turn throws in a transaction that isn't `ReadCommitted`;** `ReadAsync` takes any.
 - **A failure of the database is the driver's exception,** not `DbUpdateException`.
 - **A method that returns null throws `InvalidOperationException`.** An inbox failure policy that
