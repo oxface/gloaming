@@ -317,8 +317,8 @@ with its base, so update the list with the type. Review for the rest: whether th
 what its constructors take, that both failures are kept, and that no payload is exposed.
 
 The operations that own their transaction state how they report failure in their own guides, for
-example [aggregate regeneration](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#complete-regeneration-operations)
-and the [projection runner](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#committed-feed-projection-runner).
+example [aggregate regeneration](../../src/Gloaming.EventSourcing/docs/maintenance.md#regenerate-one-stream)
+and the [projection runner](../../src/Gloaming.EventSourcing/docs/maintenance.md#run-a-projection).
 
 ### Exception reasons
 

@@ -1,0 +1,248 @@
+# Rebuild, regenerate and project
+
+Three operations of
+[Gloaming.EventSourcing.EntityFrameworkCore](../Gloaming.EventSourcing.EntityFrameworkCore/README.md) that you call
+yourself. An ordinary load, append or read never starts one of them.
+
+| You want to | Use | Scope, transaction and commit |
+| --- | --- | --- |
+| Compute the inline state of one stream again from its events, in your own transaction | [`AggregateRebuilder`](#rebuild-one-stream) | Yours |
+| Do the same as one complete operation, with a retry after a lost race | [`AggregateRegenerator`](#regenerate-one-stream) | Its own |
+| Apply the next page of a committed feed to a projection, or activate a generation | [`ProjectionRunner`](#run-a-projection) | Its own |
+
+The library has no worker, schedule or progress report for them: your host decides when to call, for which streams,
+how often to repeat and what to log.
+
+## Rebuild one stream
+
+A rebuild replaces the inline state of one stream with the state that its events give. It repairs a state row that is
+missing, behind its header, recorded at another time or unreadable, because it doesn't decode the old body. Use it too
+after you
+[change the inline state or `Evolve`](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#changing-the-inline-state-or-evolve).
+
+Derive `AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInlineStateRecord>` and register it with
+`AddAggregateRebuilder<TAggregate, TRebuilder>()`. It needs no event store:
+
+```csharp
+public sealed class LedgerRebuilder(LedgerDatabase database, IEventHistoryReader<Movement, LedgerStream> history)
+    : AggregateRebuilder<Ledger, Movement, LedgerStream, BalanceRow>(
+        database, "ledger", new LedgerStateMapping(), history)
+{
+    protected override Ledger Rehydrate(LedgerStream stream, IReadOnlyList<Movement> events) =>
+        new(stream.Id, stream.Version, Ledger.Fold(events));
+}
+
+// In the operation, with the injected IAggregateRebuilder<Ledger>:
+await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+var result = await rebuilder.RebuildAsync(id, cancellationToken); // Null: no such stream.
+await transaction.CommitAsync(cancellationToken);
+```
+
+`Rehydrate` replays facts that already happened. Make it deterministic, without outside effects, without pending
+events and without the rules that a command checks today.
+
+- **You commit.** `RebuildAsync` saves its repair in your open transaction and calls no commit. Without one it throws
+  `InvalidOperationException` ("A rebuild requires the caller's open transaction.").
+- **The context tracks nothing.** The rebuild's save writes everything that the context tracks, so a context with
+  tracked entities is refused ("Rebuild in a context that tracks no entities.").
+- **It changes no event.** The stream's version and its recorded times stay; its header gets a new concurrency stamp.
+- **It checks the history,** also when your own `IEventHistoryReader` read it: every version from 1 to the header's,
+  in order, with recorded times in UTC that don't go back and that fit the header. `EventHistoryException` reports a
+  gap, a missing or extra version or a time that goes back; `InvalidDataException` reports the rest.
+- **State ahead of its header is not repaired.** It throws `InvalidDataException`.
+- **After a success** the rebuild stops tracking both rows, so the same context can rebuild another stream in the same
+  transaction. **After a failure** they can stay tracked: roll back, discard the context and start again.
+
+The whole history is in memory during a rebuild. A rebuild doesn't undo a decision that a command already made from
+wrong state.
+
+### Rebuilds and writers
+
+Gloaming takes no lock before a rebuild reads. Each append and each rebuild gives the header a new stamp, so when two
+operations loaded the same header, the one that saves second fails at its save: an append that decided from the state
+before the repair, a rebuild that read before an append, or one of two rebuilds.
+[`EventStreamConflicts`](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#classifying-a-lost-race) recognizes
+that failure. A command that committed before the rebuild read the stream is not affected.
+
+- **SQL Server with `READ_COMMITTED_SNAPSHOT` off,** its default: a load that starts after another writer saved waits
+  for that writer's transaction on the stream and reads what it committed, so it doesn't lose. SQL Server can also end
+  one of two interleaved operations as a deadlock victim (error 1205).
+- **SQLite** has one writer at a time. `BeginTransactionAsync` waits for an open one and can fail with `SQLITE_BUSY`
+  before anything is read; from then on every other writer waits for your commit. A transaction that asks for read
+  committed is serializable.
+
+If a rebuild must not compete, stop the writers yourself.
+
+## Regenerate one stream
+
+`AggregateRegenerator<TAggregate, TContext>` runs a rebuild as one complete operation. Each attempt creates a scope
+from your `IServiceScopeFactory`, resolves the context and the rebuilder, begins a `ReadCommitted` transaction
+(serializable on SQLite), rebuilds and commits:
+
+```csharp
+var regenerator = new AggregateRegenerator<Ledger, LedgerDatabase>(scopes);
+var result = await regenerator.RegenerateAsync(
+    id,
+    new AggregateRegenerationOptions { MaxAttempts = 3, RetryDelay = TimeSpan.FromMilliseconds(100) },
+    cancellationToken);
+```
+
+The defaults are one attempt and no delay. The rebuilder must use the `TContext` of its scope, because the regenerator
+commits only that context's transaction.
+
+**The scope factory gives a fresh context.** The context tracks nothing, has no transaction and its connection is
+closed; otherwise, and inside an ambient transaction, the call throws `InvalidOperationException`. When the context
+needs a tenant or another operation context, pass a factory that establishes it before it returns the scope, and that
+disposes the scope when this fails.
+[Stock-position maintenance](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionMaintenance.cs)
+does both for a tenant that its caller has already authorized. Such a failure is thrown and not retried.
+
+| Status | Meaning |
+| --- | --- |
+| `Completed` | The commit was acknowledged. `CapturedHead` has the version and time of the rebuilt stream. |
+| `NotFound` | The context sees no such stream. Nothing was written. |
+| `Conflict` | Every attempt lost a race. Nothing was written. |
+
+Every other ending is thrown, after the attempt's transaction and scope are disposed:
+
+| Exception | Meaning |
+| --- | --- |
+| `OperationCanceledException` | You cancelled before the commit began, or before an attempt that commits nothing had ended. The attempt's work is discarded. |
+| `CommitNotConfirmedException` | The commit began and was not acknowledged, so **the repair can be stored**. `StreamId` names the stream, and the inner exception is what the commit threw. It is not retried. |
+| Any other | What failed before the commit, such as invalid stored data, a scope that couldn't be created or a SQL error. |
+
+You can call it again, after you corrected the cause of a failure: it replays the whole current history and gives the
+header another stamp.
+
+**Only a lost race is retried,** one that `EventStreamConflicts` recognizes and whose entries all belong to the
+attempt's context. A deadlock, a serialization failure, another constraint or invalid data is thrown at once. Two
+rebuilds that insert the same missing state row lose with a unique violation. On SQL Server, set
+`AggregateRegenerationOptions.UniqueViolations` to
+[the database's rule](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#classifying-a-lost-race); without it,
+that attempt fails without a retry. If your classifier throws, the save's own failure is thrown and not retried.
+
+[Stock-position regeneration](../../../samples/Wholesale/Worker/Maintenance/stock-regeneration.md) is a complete
+command, with exit codes and what an operator does after each outcome.
+
+## Run a projection
+
+`ProjectionRunner<TContext>` runs one turn or one activation of a
+[committed feed](../Gloaming.EventSourcing/README.md#committed-event-feed-contract) for a reducer that writes through
+EF. It takes the `EventFeed` of [PostgreSQL](../Gloaming.EventSourcing.Postgres/README.md) or
+[SQLite](../Gloaming.EventSourcing.Sqlite/README.md):
+
+```csharp
+var runner = new ProjectionRunner<ReportingDatabase>(scopes, new PostgresEventFeed(location));
+var generation = new ProjectionGeneration("balances", "2026-v2", "balances-reader-v2");
+var turn = await runner.ProjectNextAsync(generation, new BalancesProjection(), limits, cancellationToken);
+
+sealed class BalancesProjection : IProjection<ReportingDatabase>
+{
+    public async Task ApplyAsync(
+        ReportingDatabase database, string generation, FeedPage page, CancellationToken cancellationToken)
+    {
+        foreach (var fact in page.Events)
+        {
+            var id = fact.StreamKey[0].GetGuid();
+            var row = await database.Balances.FindAsync([generation, id], cancellationToken);
+            if (row is null)
+                database.Balances.Add(row = new BalanceView { Generation = generation, Id = id });
+            row.Amount += fact.Envelope.GetProperty("payload").GetProperty("amount").GetInt32();
+        }
+    }
+}
+```
+
+Each call uses a scope of its own, with a fresh context as in [a regeneration](#regenerate-one-stream), and a
+`ReadCommitted` transaction (serializable on SQLite). The runner saves what the reducer left staged, the feed advances
+the checkpoint, and the runner commits both together. It commits only `Applied` and `Activated`.
+
+### What a reducer may do
+
+- **Write rows of its generation.** It stages them, saves them itself or runs SQL on the context's connection, always
+  in the turn's transaction. The turn's credentials must be able to write every row that a page produces, and a page
+  can hold events of several owners.
+- **Run more than once for the same events,** because a turn that rolled back is repeated by the next one. So it has
+  no outside effects and appends no source events.
+- **Leave the transaction alone.** When the reducer commits, rolls back or disposes it through EF or the driver, or
+  closes the connection, the turn fails with "The callback replaced or completed the owning transaction." What the
+  reducer committed stays stored, and the next turn applies the same events again.
+- **Bound its own work.** The page limits bound the events, not the rows that they produce.
+
+### What the runner doesn't notice
+
+- **Undetected changes.** With automatic change detection off, call `ChangeTracker.DetectChanges()` in the reducer. An
+  edit that nothing detected is not written, and **the checkpoint still advances**.
+- **A save that your own code changes.** After its save the runner checks only the tracker. A staged insert or update
+  that is still pending or was detached, and a staged deletion that is still pending, fail the turn with "The
+  projection save left staged writes unsaved or detached." An interceptor that accepts changes without writing them,
+  detaches a deletion or rolls a savepoint back is not noticed, nor is a trigger that changes an output row or what
+  the reducer writes with SQL.
+- **An interceptor that ends the transaction.** The turn fails with the feed's or the driver's exception. When the
+  interceptor commits after the save, or ends the transaction through EF before it, the output is stored without its
+  checkpoint, and the next turn applies the same events again.
+- **A transaction that the reducer replaces through ADO.NET.** Npgsql reuses its transaction object for the next
+  transaction on the connection, so the runner's check passes when the reducer ends one and begins another. The
+  PostgreSQL feed [fails such a turn](../Gloaming.EventSourcing.Postgres/README.md#reads-and-turns) after the save,
+  and the runner rolls both back. The check can also pass when the reducer disposed the transaction and closed the
+  connection, and another connection then began one on the same pooled session; that turn fails in the save or in the
+  feed. On SQLite, a [`COMMIT` sent as SQL text](../Gloaming.EventSourcing.Sqlite/README.md#the-sqlite-contract) is
+  not noticed at all.
+
+### How a turn ends
+
+A failure is thrown as it occurred, after the transaction and scope are disposed: an event that the reducer can't
+apply, a constraint, a failed save. Nothing skips an event, so the next turn meets it again.
+`CommitNotConfirmedException` means that the commit began and was not acknowledged; it names the projection and
+generation. Read the stored checkpoint and pointer
+([PostgreSQL](../Gloaming.EventSourcing.Postgres/README.md#inspect-state-after-an-indeterminate-commit),
+[SQLite](../Gloaming.EventSourcing.Sqlite/README.md#inspect-state-after-an-indeterminate-commit)) before you decide
+how to go on.
+
+The feed's own SQL takes the default timeout of the context's connection, and the runner's save takes EF's command
+timeout. On PostgreSQL the first is `Command Timeout` in the connection string, so set both. On SQLite, EF's
+`CommandTimeout` option [also sets the first](../Gloaming.EventSourcing.Sqlite/README.md#the-sqlite-contract), except
+on a connection that you set with `SetDbConnection`.
+
+## Cancellation and cleanup
+
+This applies to a regeneration, a turn and an activation.
+
+- **Before the commit,** a cancelled call throws `OperationCanceledException` on every database. When the driver
+  reported a failure instead, that failure is the inner exception. The operation recognizes it by a `DbException` in
+  its chain, so a real database error after you cancelled is reported as the cancellation too. Outside a rebuild's own
+  reads and save, a failure without one is thrown as it is: your reducer's own exception, and the
+  `InvalidOperationException` that SqlClient rarely reports for a cancelled command.
+- **Once the commit has begun,** cancellation is not observed. The driver's timeout bounds the commit, on PostgreSQL
+  `Command Timeout` in the connection string, and the call then throws `CommitNotConfirmedException`.
+- **Your own `Rehydrate` and `Evolve`** are not interrupted.
+- **When disposing the transaction or the scope fails** after an acknowledged commit, the result keeps its status and
+  `CleanupFailure` holds the error. It never replaces the operation's own failure. When nothing was committed and only
+  the cleanup failed, it is thrown and nothing is retried.
+
+## Retrying execution strategies
+
+A regeneration and a turn begin a transaction themselves. With `EnableRetryOnFailure` on the context that they
+resolve, EF refuses a query or save in a transaction that was not begun inside its execution strategy, so every
+regeneration and every turn that has events throws `InvalidOperationException` ("The configured execution strategy …
+does not support user-initiated transactions"). Nothing is stored, and neither `MaxAttempts` nor the next turn helps.
+A turn without new events and an activation work, because they run no EF query or save.
+
+Do one of these:
+
+- **Leave `EnableRetryOnFailure` off** on the context that the operation's scope resolves.
+- **Call the whole operation inside a strategy.** Take it from another instance of the context; the operation still
+  resolves its own from a fresh scope at each repeat:
+
+  ```csharp
+  await using var scope = scopes.CreateAsyncScope();
+  var strategy = scope.ServiceProvider.GetRequiredService<LedgerDatabase>().Database.CreateExecutionStrategy();
+  var result = await strategy.ExecuteAsync(
+      token => regenerator.RegenerateAsync(id, options, token), cancellationToken);
+  ```
+
+  A failure that the strategy takes for transient then repeats the operation. A commit that was not confirmed is not
+  repeated: `CommitNotConfirmedException` reaches you.
+
+`RebuildAsync` in your own transaction needs the
+[same care as an append](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#retrying-execution-strategies).
