@@ -9,18 +9,28 @@ public sealed class ReservationStateTests
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    [Fact]
-    public void StoredStatus_Compensated_IsWrittenAsFiveAndReadBack()
+    [Theory]
+    [InlineData(StockReservationOrderStatus.AwaitingFirst, 1)]
+    [InlineData(StockReservationOrderStatus.AwaitingSecond, 2)]
+    [InlineData(StockReservationOrderStatus.Reserved, 3)]
+    [InlineData(StockReservationOrderStatus.Releasing, 4)]
+    [InlineData(StockReservationOrderStatus.Compensated, 5)]
+    [InlineData(StockReservationOrderStatus.Declined, 6)]
+    [InlineData(StockReservationOrderStatus.NeedsAttention, 7)]
+    public void StoredStatus_OfEachKind_IsWrittenAsItsNumberAndReadBack(
+        StockReservationOrderStatus status,
+        int number
+    )
     {
         var state = ReservationState.Create(
             new(Guid.NewGuid(), new(Guid.NewGuid(), 1, 2), new(Guid.NewGuid(), 1, 3))
         ) with
         {
-            Status = StockReservationOrderStatus.Compensated,
+            Status = status,
         };
         var payload = JsonSerializer.SerializeToElement(state, Json);
 
-        Assert.Equal(5, payload.GetProperty("status").GetInt32());
+        Assert.Equal(number, payload.GetProperty("status").GetInt32());
         Assert.Equal(state, payload.Deserialize<ReservationState>(Json));
     }
 
