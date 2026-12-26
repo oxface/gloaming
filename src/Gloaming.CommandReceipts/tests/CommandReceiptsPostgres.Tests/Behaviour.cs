@@ -6,6 +6,9 @@ namespace Gloaming.CommandReceipts.Postgres.Tests;
 public sealed class PostgresReceiptBehaviour(PostgreSqlFixture postgres)
     : ReceiptBehaviour(new PostgresHarness(postgres));
 
+public sealed class PostgresReceiptContentionBehaviour(PostgreSqlFixture postgres)
+    : ReceiptContentionBehaviour(new PostgresHarness(postgres));
+
 public sealed class PostgresReceiptRegistrationBehaviour(PostgreSqlFixture postgres)
     : ReceiptRegistrationBehaviour(new PostgresHarness(postgres));
 

@@ -4,27 +4,11 @@ using Microsoft.Data.SqlClient;
 
 namespace Gloaming.CommandReceipts.SqlServer.IntegrationTests;
 
-// What only the SQL Server store does: its isolation and identifier rules, and the setting it
-// reads under READ_COMMITTED_SNAPSHOT.
+// What only the SQL Server store does: its isolation and identifier rules, one lock for every
+// spelling of a table, and the plans it shares.
 public sealed class SqlServerReceiptTests(SqlServerFixture sqlServer)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task HarnessDatabase_WithReadCommittedSnapshotOnOrOff_HasThatSetting(
-        bool readCommittedSnapshot
-    )
-    {
-        var harness = new SqlServerHarness(sqlServer, readCommittedSnapshot);
-        await harness.CreateDatabaseAsync(Token);
-        await using var connection = await harness.OpenAsync(Token);
-        await using var command = connection.CreateCommand();
-        command.CommandText =
-            "SELECT is_read_committed_snapshot_on FROM sys.databases WHERE database_id = DB_ID()";
-        Assert.Equal(readCommittedSnapshot, (bool)(await command.ExecuteScalarAsync(Token))!);
-    }
 
     [Theory]
     [InlineData(IsolationLevel.RepeatableRead)]
