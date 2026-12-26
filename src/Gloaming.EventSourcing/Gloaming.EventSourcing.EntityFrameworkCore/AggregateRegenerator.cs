@@ -35,11 +35,13 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
     /// <see cref="AggregateRegenerationOptions.MaxAttempts"/> attempts in total.</summary>
     /// <remarks>Any failure other than a lost race is thrown after the attempt's transaction and
     /// scope are disposed, and a cleanup failure never replaces it. When nothing was committed and
-    /// only cleanup failed, that failure is thrown.</remarks>
+    /// only cleanup failed, that failure is thrown. An exception from the event decoding passes
+    /// unchanged; with <c>JsonEventCodec</c> that is an <c>EventDecodingException</c>.</remarks>
     /// <param name="id">The stream to regenerate.</param>
     /// <param name="options">The attempt limit, retry delay and unique-violation rule.</param>
     /// <param name="cancellationToken">Cancels the operation before its commit begins.</param>
-    /// <returns>The outcome.</returns>
+    /// <returns>The outcome, returned once the attempt's transaction and scope are
+    /// disposed.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The ID is empty, or
     /// <see cref="AggregateRegenerationOptions.MaxAttempts"/> or
     /// <see cref="AggregateRegenerationOptions.RetryDelay"/> is outside its range.</exception>
@@ -51,8 +53,8 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
     /// context is not fresh (it tracks an entity, has a transaction, or its connection is not
     /// closed), no rebuilder is registered, or the rebuild refused.</exception>
     /// <exception cref="InvalidDataException">The stored stream or state is not valid.</exception>
-    /// <exception cref="Gloaming.Events.History.EventHistoryException">The stream's
-    /// events have a gap, a missing or extra version, or recorded times that go back.</exception>
+    /// <exception cref="Gloaming.Events.History.EventHistoryException">The stream's events have a
+    /// gap, a missing or extra version, or recorded times that go back.</exception>
     /// <exception cref="DbUpdateException">The rebuild's save failed for another reason than a lost
     /// race.</exception>
     public async Task<AggregateRegenerationResult> RegenerateAsync(

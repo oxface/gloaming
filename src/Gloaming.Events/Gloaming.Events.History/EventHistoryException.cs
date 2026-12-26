@@ -24,10 +24,12 @@ public sealed class EventHistoryException : Exception
     /// <summary>The rule that the history broke.</summary>
     public EventHistoryFailure Reason { get; }
 
-    /// <summary>The version that was expected, or null when the failure concerns no particular
-    /// version.</summary>
+    /// <summary>The version that was expected, or null when a recorded time goes back.</summary>
     public long? ExpectedVersion { get; }
 
-    /// <summary>The version that was found where the history failed.</summary>
+    /// <summary>The version at which the history failed.</summary>
+    /// <remarks>When a recorded time goes back, it is the version with the earlier time. When the
+    /// history ends before the range does, it is the last version reached, which is the version
+    /// before the range if there is no position at all.</remarks>
     public long? ObservedVersion { get; }
 }

@@ -49,7 +49,7 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
     /// <remarks>The store sets its ID and stream type, and the append sets its version, times and
     /// concurrency stamp. The header must be untracked and have version zero.</remarks>
     /// <param name="id">The stream's ID.</param>
-    /// <returns>The header.</returns>
+    /// <returns>A new, untracked header at version zero.</returns>
     protected abstract TStreamRecord CreateStream(Guid id);
 
     /// <summary>Loads the aggregate of an existing stream at the version its header has.</summary>
@@ -94,6 +94,8 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
     /// command; null to accept the current one.</param>
     /// <param name="cancellationToken">Cancels the load.</param>
     /// <returns>The aggregate, or null when the stream does not exist.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The ID is empty or the expected version is
+    /// negative.</exception>
     /// <exception cref="StreamVersionMismatchException">The stream exists at a version other than
     /// <paramref name="expectedVersion"/>.</exception>
     /// <exception cref="InvalidOperationException">The context has no open transaction, its

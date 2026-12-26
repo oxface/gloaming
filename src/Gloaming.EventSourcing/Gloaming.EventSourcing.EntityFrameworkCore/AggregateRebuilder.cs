@@ -62,7 +62,7 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
     /// <see cref="InvalidDataException"/>.</remarks>
     /// <param name="observedStream">The stream's header.</param>
     /// <param name="events">All the stream's events, in order.</param>
-    /// <returns>The aggregate.</returns>
+    /// <returns>The aggregate, at the header's version and without pending events.</returns>
     protected abstract TAggregate Rehydrate(
         TStreamRecord observedStream,
         IReadOnlyList<TEvent> events
@@ -73,11 +73,13 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
     /// <remarks>Call it in a context that tracks no entities, inside a transaction of that context.
     /// The rebuild stages only the stream header and the state row, saves the context, then stops
     /// tracking both. A failed rebuild can leave them tracked: discard the context and the
-    /// transaction. The caller commits.</remarks>
+    /// transaction. The caller commits. An exception from the history reader's decoding passes
+    /// unchanged; with <c>JsonEventCodec</c> that is an <c>EventDecodingException</c>.</remarks>
     /// <param name="id">The stream's ID.</param>
     /// <param name="cancellationToken">Cancels the rebuild.</param>
     /// <returns>The version and time of the rebuilt stream, or null when the stream does not
     /// exist.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The ID is empty.</exception>
     /// <exception cref="InvalidOperationException">The context has no open transaction or tracks
     /// entities, in which case nothing is read; or the state mapping returned a row that is already
     /// tracked.</exception>

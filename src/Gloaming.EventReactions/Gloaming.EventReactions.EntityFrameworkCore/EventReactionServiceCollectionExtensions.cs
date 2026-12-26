@@ -20,8 +20,9 @@ public static class EventReactionServiceCollectionExtensions
     /// <see cref="IEventSink{TModule}"/>.</para>
     /// <para>The sink refuses an event with <see cref="InvalidOperationException"/> when the
     /// context's model does not declare event reactions. A save fails with the same type when it
-    /// has events to dispatch and the context has no open transaction, or when its reactions would
-    /// receive another instance of the context than the one that saves.</para>
+    /// has events to dispatch and the context has no open transaction. It also fails when the
+    /// reactions would receive another instance of the context than the one that saves, and either
+    /// it has events to dispatch or the context's options were built with the root provider.</para>
     /// </remarks>
     /// <typeparam name="TContext">The context whose saves run the reactions.</typeparam>
     /// <typeparam name="TModule">The type that names the consumer's module.</typeparam>

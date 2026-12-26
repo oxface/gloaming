@@ -22,6 +22,6 @@ public abstract class EventRecordMapping<TEvent, TStreamRecord, TStoredEventReco
     /// the header's. Don't keep or change the row afterwards.</remarks>
     /// <param name="eventData">The event.</param>
     /// <param name="observedStream">The header of the stream that the event is appended to.</param>
-    /// <returns>The row.</returns>
+    /// <returns>A new row for this event, which the context does not track.</returns>
     public abstract TStoredEventRecord ToRow(TEvent eventData, TStreamRecord observedStream);
 }
