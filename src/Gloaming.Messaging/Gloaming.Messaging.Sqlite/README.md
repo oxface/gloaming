@@ -178,10 +178,10 @@ await transaction.CommitAsync(cancellationToken);
 
 Dispatch, intake and processing follow the
 [PostgreSQL examples](../Gloaming.Messaging.Postgres/README.md#without-ef) with the `Sqlite`
-types. The [plain-driver suite](../tests/MessagingSqlite.Tests/SqliteStorageTests.cs) runs the
-shared [storage behaviour suite](../tests/Behaviour/Storage/StorageBehaviour.cs) this way, once
-with deferred and once with `IMMEDIATE` caller transactions, with no `DbContext` and nothing
-registered.
+types. The [plain-driver classes](../tests/MessagingSqlite.Tests/Behaviour.cs) run the shared
+[storage behaviour suite](../tests/Behaviour/Storage) this way, all of it except the cases that need
+two open writers or a chosen isolation level, with no `DbContext` and nothing registered. Their caller
+transactions begin deferred, so that each operation must take the write lock itself.
 
 ## With EF
 
@@ -190,7 +190,8 @@ Begin the transaction through the context and pass `GetDbTransaction()`, as on
 `IMMEDIATE`. Open the dispatcher's connection with `OpenDispatchConnectionAsync`, and
 process in a transaction begun through the handler's context, for example by
 `EfInboxTransactionSource<TContext>`. [`EfContextStorageTests`](../tests/MessagingSqlite.Tests/Behaviour.cs)
-runs the same behaviour suite through a context, and the
+runs the suite's [cases about what the caller brings](../tests/Behaviour/Storage/CallerBehaviour.cs)
+through a context, in `IMMEDIATE` transactions, and the
 [EF caller tests](../tests/MessagingSqlite.Tests/EfCallerTests.cs) commit and
 roll back a saved business change with its message and run an `EfInboxHandler<TContext>`.
 

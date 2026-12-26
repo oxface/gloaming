@@ -91,9 +91,11 @@ dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTe
 ```
 
 Provider tests require a reachable Docker Engine; the SQLite suites need none. The [storage
-behaviour suite](tests/Behaviour/Storage/StorageBehaviour.cs) states the outbox and inbox behaviours
-once; the PostgreSQL, SQL Server and SQLite suites each run it through the plain driver (Npgsql,
-SqlClient or Microsoft.Data.Sqlite) and through an EF context. The [scheduling
+behaviour suite](tests/Behaviour/Storage) states the outbox and inbox behaviours
+once. The PostgreSQL and SQL Server suites run all of it through the plain driver (Npgsql or
+SqlClient); the SQLite suite, through Microsoft.Data.Sqlite, runs all of it except the cases that need
+two open writers or a chosen isolation level. Each runs its [cases about what the caller
+brings](tests/Behaviour/Storage/CallerBehaviour.cs) again through an EF context. The [scheduling
 suite](tests/Behaviour/Storage/SchedulingBehaviour.cs) does the same for due intents and contribution
 sets, and the [recurrence suite](tests/Behaviour/Storage/RecurrenceBehaviour.cs) for recurrence, on
 plain Npgsql and plain Microsoft.Data.Sqlite. The PostgreSQL, inbox and outbox suites each share one

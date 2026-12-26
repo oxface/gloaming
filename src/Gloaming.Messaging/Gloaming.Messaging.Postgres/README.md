@@ -226,8 +226,8 @@ public sealed class InvoiceHandler(Func<IncomingMessage, (Guid Id, decimal Amoun
 ```
 
 Commit the step when a result returns. When it throws, dispose the transaction, which rolls it
-back. Without EF, [`NpgsqlStorageTests`](../tests/MessagingPostgres.Tests/Behaviour.cs) runs the
-shared [storage behaviour suite](../tests/Behaviour/Storage/StorageBehaviour.cs) this way, with no
+back. Without EF, the [`Npgsql…Tests`](../tests/MessagingPostgres.Tests/Behaviour.cs) classes run the
+whole shared [storage behaviour suite](../tests/Behaviour/Storage) this way, with no
 `DbContext` and nothing registered.
 
 ### Dapper sample
@@ -236,9 +236,12 @@ The [Dapper sample](../samples/Dapper/) compiles the produce and consume paths a
 one Billing module keyed by the marker type `DapperModule`, its `InvoiceIssuer` writing an
 invoice with Dapper and enqueueing its message on the caller's transaction, and an
 `OrderPlacedHandler` writing the invoice for a consumed order on the delivery's transaction. Its
-test, [`DapperSampleTests`](../tests/MessagingPostgres.Tests/Behaviour.cs), runs the shared storage
-behaviour suite through that code against PostgreSQL. Commit keeps the invoice and its message, rollback
-leaves neither, and a redelivered order leaves one invoice.
+test, [`DapperSampleTests`](../tests/MessagingPostgres.Tests/DapperSampleTests.cs), runs the suite's
+[cases about what the caller brings](../tests/Behaviour/Storage/CallerBehaviour.cs) through that code
+against PostgreSQL. Commit keeps the invoice and its message, rollback leaves neither, a redelivered
+order leaves one invoice, and a failed handler leaves none. It also verifies the tables that the
+sample's migration creates. The storage behaviours that don't depend on the caller are proven with
+plain Npgsql only.
 
 The consumer owns everything around the stores: the
 [migration](../samples/Dapper/BillingMigration.cs), with the outbox and inbox DDL copied in as
@@ -279,8 +282,9 @@ var result = await processor.ProcessNextAsync(
 await transaction.CommitAsync(CancellationToken.None);
 ```
 
-[`EfContextStorageTests`](../tests/MessagingPostgres.Tests/Behaviour.cs) runs the same
-behaviour suite through a context.
+[`EfContextStorageTests`](../tests/MessagingPostgres.Tests/Behaviour.cs) runs the behaviour suite's
+[cases about what the caller brings](../tests/Behaviour/Storage/CallerBehaviour.cs) through a context:
+its transaction, its dispatch connection and its business writes.
 
 ## Registration
 
