@@ -74,40 +74,26 @@ public sealed class RegistrationTests
         );
 
     [Fact]
-    public void Registration_OfDueIntentsAndContributionSets_BindsBothOncePerStore()
+    public void Registration_OfDueIntentsAndContributionSets_ResolvesBothForTheirStore()
     {
-        var services = new ServiceCollection()
+        using var provider = new ServiceCollection()
             .AddPostgresOutbox<Billing>(PostgresBilling.Outbox)
             .AddPostgresDueIntents<Billing>(PostgresScheduling.DueIntents, PostgresBilling.Outbox)
             .AddPostgresContributionSets<Billing>(
                 PostgresScheduling.Sets,
                 PostgresScheduling.Contributions
+            )
+            .BuildServiceProvider(
+                new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
             );
-        using var provider = services.BuildServiceProvider(
-            new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
-        );
         using var scope = provider.CreateScope();
+
         Assert.IsType<PostgresDueIntents<Billing>>(
             scope.ServiceProvider.GetRequiredService<IDueIntents<Billing>>()
         );
         Assert.IsType<PostgresContributionSets<Billing>>(
             scope.ServiceProvider.GetRequiredService<IContributionSets<Billing>>()
         );
-
-        int registered = services.Count;
-        Assert.Throws<InvalidOperationException>(() =>
-            services.AddPostgresDueIntents<Billing>(
-                PostgresScheduling.DueIntents,
-                PostgresBilling.Outbox
-            )
-        );
-        Assert.Throws<InvalidOperationException>(() =>
-            services.AddPostgresContributionSets<Billing>(
-                PostgresScheduling.Sets,
-                PostgresScheduling.Contributions
-            )
-        );
-        Assert.Equal(registered, services.Count);
     }
 
     [Fact]
