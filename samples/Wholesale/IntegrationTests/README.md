@@ -56,7 +56,7 @@ them.
 | `EventPersistence` | Both | EventSourcing with Events serialization, Tenancy and the Messaging outbox. IntegrationTests holds stock regeneration. |
 | `Reservations/Broker` | IntegrationTests | Messaging workflows, inbox, outbox and RabbitMQ with EventSourcing, on the worker's restricted logins. |
 | `Reservations/Local` | Both | The same reservation flow without a broker. IntegrationTests adds CommandReceipts for operator signals, process recovery and the worker's login check. |
-| Root | Both | Worker settings in Tests. In IntegrationTests, Tenancy and Messaging workflow admission for the configured Organizations, and the Worker's Inventory operator commands. |
+| Root | Both | Worker settings and startup checks in Tests. In IntegrationTests, Tenancy and Messaging workflow admission for the configured Organizations, and the Worker's Inventory operator commands. |
 
 A class that uses `ChildHost` or RabbitMQ belongs in `Wholesale.IntegrationTests`, with all its
 cases. Every other class belongs in `Wholesale.Tests`.
