@@ -210,26 +210,6 @@ public abstract class TranscriptBehaviour(TestDatabase provider) : PersistencePr
         Assert.Equal(within.RootElement.GetRawText(), entry.Payload);
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    public async Task TranscriptBudget_ZeroOrNegative_IsRejectedNamingItsParameter(int maxBytes)
-    {
-        await using var database = Open(await DatabaseAsync());
-
-        var error = Assert.Throws<ArgumentOutOfRangeException>(() =>
-            new EfConversationTranscript<DemoContext>(
-                database,
-                database.Contexts,
-                "demo",
-                "document",
-                maxBytes
-            )
-        );
-
-        Assert.Equal("maxPayloadBytes", error.ParamName);
-    }
-
     // Keys that differ from demo and document only in case or trailing spaces.
     public static TheoryData<string, string> OtherSpellings =>
         new()

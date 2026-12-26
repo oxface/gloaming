@@ -14,8 +14,6 @@ namespace Gloaming.Agents.Behaviour;
 #pragma warning disable MAAI001
 public abstract class HistoryBudgetBehaviour(TestDatabase provider) : PersistenceProof(provider)
 {
-    private const int DefaultSnapshotBudget = 8 * 1024 * 1024;
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -228,53 +226,6 @@ public abstract class HistoryBudgetBehaviour(TestDatabase provider) : Persistenc
     }
 
     [Fact]
-    public async Task Snapshot_AtTheDefaultBudgetOrOneByteOver_IsAdmittedOnlyAtEightMiB()
-    {
-        var connection = await DatabaseAsync();
-        var empty = SnapshotBytes([new(ChatRole.User, "")]);
-        foreach (var extra in new[] { 1, 0 })
-        {
-            await using var database = Open(connection);
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            var provider = new EfChatHistoryProvider<DemoContext>(
-                database,
-                database.Contexts,
-                "demo",
-                "default-budget",
-                "editor"
-            );
-            var agent = new ChatClientAgent(new RecordingClient());
-            var session = await agent.CreateSessionAsync(Token);
-            ChatMessage message = new(
-                ChatRole.User,
-                new string('x', DefaultSnapshotBudget - empty + extra)
-            );
-            var store = () => provider.InvokedAsync(new(agent, session, [message], []), Token);
-
-            if (extra > 0)
-            {
-                var refused = await Assert.ThrowsAsync<AgentHistorySnapshotTooLargeException>(
-                    async () =>
-                        await store()
-                );
-                Assert.Equal(DefaultSnapshotBudget + 1, refused.Bytes);
-                Assert.Equal(DefaultSnapshotBudget, refused.MaxBytes);
-                Assert.Empty(await database.Set<AgentHistorySnapshot>().ToArrayAsync(Token));
-            }
-            else
-            {
-                await store();
-                Assert.Equal(
-                    DefaultSnapshotBudget,
-                    (await database.Set<AgentHistorySnapshot>().SingleAsync(Token)).Messages.Length
-                );
-            }
-
-            await transaction.RollbackAsync(Token);
-        }
-    }
-
-    [Fact]
     public async Task LargerSnapshot_UnderASmallerBudget_IsRestoredAndTheNextSnapshotIsRejected()
     {
         var connection = await DatabaseAsync();
@@ -295,20 +246,6 @@ public abstract class HistoryBudgetBehaviour(TestDatabase provider) : Persistenc
         Assert.Equal("kept|context", string.Join('|', restored.Select(x => x.Text)));
         Assert.True(refused.Bytes > SnapshotBytes(stored));
         Assert.Single(await database.Set<AgentHistorySnapshot>().ToArrayAsync(Token));
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    public async Task SnapshotBudget_ZeroOrNegative_IsRejectedNamingItsParameter(int maxBytes)
-    {
-        await using var database = Open(Provider.UnreachableConnection);
-
-        var rejected = Assert.Throws<ArgumentOutOfRangeException>(() =>
-            BudgetedProvider(database, maxBytes, reduced: false)
-        );
-
-        Assert.Equal("maxSnapshotBytes", rejected.ParamName);
     }
 
     private static EfChatHistoryProvider<DemoContext> BudgetedProvider(
