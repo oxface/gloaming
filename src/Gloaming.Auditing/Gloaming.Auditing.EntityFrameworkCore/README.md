@@ -82,24 +82,31 @@ query filter and no tenant ownership.
 
 - **It needs your open transaction,** the same one until the save. You can save several times in it, and one context can
   run several operations one after the other.
-- **After a failed save, a rollback or a cancellation, go on with a new context.** The guard refuses to save a staged
-  entry in another transaction, so a retry on the same context fails. Run each attempt of an execution strategy on a
-  context of its own.
+- **When a save or another part of the work fails, or is cancelled, roll back and go on with a new context.**
+  An entry that the context still holds as added is refused in another transaction, so a retry on the same context fails.
+  An entry that EF took as saved is not refused, and after a rollback it is silently missing. Run each attempt of an
+  execution strategy on a context of its own.
+- **`SaveChanges(acceptAllChangesOnSuccess: false)` leaves a written entry as added.** A save in a later transaction on
+  that context then fails, even without new changes, until you accept the changes. Accept them only after the commit.
+- **When a commit fails without telling you its outcome,** find out what was stored before you repeat the work.
 - **In a transactional inbox handler, only stage.** The base class `EfInboxHandler` saves, and the caller of the
   processing step commits.
 - **Staging twice stores two entries,** unless they have the same ID: the context refuses a second entry with an ID that
   it tracks, and the database one that is stored. When a message or a request is repeated, recognizing that is yours to
   do.
 
-Don't use a context for two things at once, and don't replace its transaction while an entry is staged.
+Don't use a context for two things at once. Keep the actor and the tenant the same for the whole operation, and don't
+replace or nest the transaction while an entry is staged.
 
 ## What an entry holds
 
-The constructor of `AuditEntry` checks the values, before anything is staged:
+The constructor of `AuditEntry` checks the values, before anything is staged. A value that is missing, blank, out of range
+or undefined, a text that fails the text rule, and JSON `null` as details throw `ArgumentException` or a class derived from
+it, which names the parameter. Details that fail the [admission rule](#details-admission) throw `JsonException`:
 
 | Parameter | Rule |
 | --- | --- |
-| `id` | Not empty, and unique in the table. |
+| `id` | Not empty, which the constructor checks. It must also be unique in the table: the context and the database check that when you stage and save. |
 | `occurredAt` | When it happened by your clock, converted to UTC. It is not the commit time and gives no total order. PostgreSQL keeps whole microseconds. |
 | `attribution` | An `ActorContext`: the actor who acted and, if any, the initiator. |
 | `source`, `action`, `subjectType` | Your names for them. Required, not blank. |
@@ -124,9 +131,9 @@ an index entry within PostgreSQL's limit. Text is kept exactly.
 
 ### Details admission
 
-The constructor applies the [admission rule](../../Gloaming.Json/README.md#admission-rule) of `Gloaming.Json` and also
-refuses JSON `null`. A value that fails the rule throws `JsonException`. The entry keeps its own copy of the text, so you
-can dispose the `JsonDocument`.
+The constructor refuses an undefined value and JSON `null` with `ArgumentException`, and then applies the
+[admission rule](../../Gloaming.Json/README.md#admission-rule) of `Gloaming.Json`. A value that fails the rule throws
+`JsonException`. The entry keeps its own copy of the text, so you can dispose the `JsonDocument`.
 
 `Stage` checks the size, and throws `JsonException` for details over the
 [size budget](../../Gloaming.Json/README.md#size-budget): 1 MiB unless you pass `maxDetailsBytes` to `EfAudit`:
@@ -180,8 +187,8 @@ var timeline = await db.Set<AuditRecord>()
     .ToArrayAsync(cancellationToken);
 ```
 
-- **The query sees every tenant's entries** unless you add a filter on `TenantKey` or a tenant query filter. Who may read
-  them is yours to check too.
+- **The query sees every tenant's entries** unless you add a filter on `TenantKey` or a tenant query filter, or the
+  database applies a row security policy to the table. Who may read them is yours to check too.
 - **The order is for display.** It is not the order of the commits.
 - **On SQLite, EF can't translate the order by `OccurredAt`.** Order in memory there.
 
@@ -192,8 +199,9 @@ On every save, synchronous or not, the guard throws before EF writes anything, f
 - A tracked audit record is modified or deleted, whether you staged it or read it.
 - A staged entry isn't saved yet, and its transaction is no longer the open one of the context.
 
-It reads only what the context tracks, so it needs no right in the database and runs no query. A saved entry that nobody
-changes never blocks a later save.
+It reads only what the context tracks, so it needs no right in the database and runs no query. A saved entry that EF
+accepted and nobody changes never blocks a later save. One that a save with `acceptAllChangesOnSuccess: false` wrote still
+counts as not saved.
 
 These throw `InvalidOperationException`:
 
