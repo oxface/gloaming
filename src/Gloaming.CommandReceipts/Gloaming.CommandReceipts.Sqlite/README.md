@@ -90,7 +90,7 @@ Limits that follow from the single writer:
   attempt then fails closed, executes nothing and retains nothing; retry in a new transaction.
   Acquire before reading, or begin the transaction `IMMEDIATE`.
 - **One host.** File locking needs a local file system. The consumer sets the journal mode; the
-  DDL doesn't, and the proofs run in WAL mode only.
+  DDL doesn't, and the shared receipt behaviour runs in WAL mode only.
 
 ## Proofs
 

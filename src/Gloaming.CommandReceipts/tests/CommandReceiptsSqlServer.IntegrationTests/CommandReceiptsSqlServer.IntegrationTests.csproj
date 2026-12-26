@@ -4,8 +4,10 @@
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../Gloaming.CommandReceipts.EntityFrameworkCore.SqlServer/Gloaming.CommandReceipts.EntityFrameworkCore.SqlServer.csproj" />
     <ProjectReference Include="../../Gloaming.CommandReceipts.SqlServer/Gloaming.CommandReceipts.SqlServer.csproj" />
     <ProjectReference Include="../Behaviour/CommandReceipts.Behaviour.csproj" />
+    <ProjectReference Include="../../../../tests/Support/EntityFrameworkCore/TestSupport.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../../../tests/Support/SqlServer/TestSupport.SqlServer.csproj" />
     <PackageReference Include="Microsoft.Data.SqlClient" />
     <PackageReference Include="xunit.v3.mtp-v2" />

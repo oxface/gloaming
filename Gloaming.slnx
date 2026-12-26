@@ -48,9 +48,6 @@
   <Folder Name="/Libraries/CommandReceipts/Tests/">
     <Project Path="src/Gloaming.CommandReceipts/tests/Behaviour/CommandReceipts.Behaviour.csproj" />
     <Project Path="src/Gloaming.CommandReceipts/tests/CommandReceipts.Tests/CommandReceipts.Tests.csproj" />
-    <Project Path="src/Gloaming.CommandReceipts/tests/CommandReceiptsEntityFrameworkCorePostgres.Tests/CommandReceiptsEntityFrameworkCorePostgres.Tests.csproj" />
-    <Project Path="src/Gloaming.CommandReceipts/tests/CommandReceiptsEntityFrameworkCoreSqlServer.IntegrationTests/CommandReceiptsEntityFrameworkCoreSqlServer.IntegrationTests.csproj" />
-    <Project Path="src/Gloaming.CommandReceipts/tests/CommandReceiptsEntityFrameworkCoreSqlite.Tests/CommandReceiptsEntityFrameworkCoreSqlite.Tests.csproj" />
     <Project Path="src/Gloaming.CommandReceipts/tests/CommandReceiptsPostgres.Tests/CommandReceiptsPostgres.Tests.csproj" />
     <Project Path="src/Gloaming.CommandReceipts/tests/CommandReceiptsSqlite.Tests/CommandReceiptsSqlite.Tests.csproj" />
     <Project Path="src/Gloaming.CommandReceipts/tests/CommandReceiptsSqlServer.IntegrationTests/CommandReceiptsSqlServer.IntegrationTests.csproj" />

@@ -16,3 +16,6 @@ public sealed class SqlServerReceiptRegistrationBehaviour(SqlServerFixture sqlSe
 
 public sealed class SqlServerReceiptTableBehaviour(SqlServerFixture sqlServer)
     : ReceiptTableBehaviour(new SqlServerHarness(sqlServer, readCommittedSnapshot: false));
+
+public sealed class SqlServerMappedTableTests(SqlServerFixture sqlServer)
+    : MappedTableBehaviour(new SqlServerMappedTableHarness(sqlServer));
