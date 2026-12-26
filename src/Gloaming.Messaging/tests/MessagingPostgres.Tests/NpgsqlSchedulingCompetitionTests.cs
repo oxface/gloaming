@@ -1,19 +1,18 @@
-namespace Gloaming.Messaging.StorageBehaviour;
+using Gloaming.Messaging.StorageBehaviour;
+using Gloaming.Tests.Infrastructure;
 
-// The competing operations plus what only a database with row locks can keep: a release passes the
-// occurrences another transaction holds, and a cancelled token ends a wait for a lock.
-public abstract class ServerSchedulingCompetitionBehaviour<TStore>
-    : SchedulingCompetitionBehaviour<TStore>
+namespace Gloaming.Messaging.Postgres.Tests;
+
+// The shared competing operations through plain Npgsql, plus what only a database with row locks can
+// keep: a release passes the occurrences another transaction holds, and a cancelled token ends a
+// wait for a lock.
+public sealed class NpgsqlSchedulingCompetitionTests(PostgreSqlFixture postgres)
+    : SchedulingCompetitionBehaviour<BillingStore>
 {
-    protected abstract Task<ServerSchedulingHarness<TStore>> ServerHarnessAsync();
-
-    protected sealed override async Task<SchedulingHarness<TStore>> HarnessAsync() =>
-        await ServerHarnessAsync();
-
     [Fact]
     public async Task Release_BesideAnOpenRelease_TakesOtherOccurrencesWithoutWaiting()
     {
-        await using var harness = await ServerHarnessAsync();
+        await using var harness = await HarnessAsync();
         List<Guid> staged = [];
         for (int day = 0; day < 4; day++)
             staged.Add((await StageAsync(harness, Occurrence(), Due.AddDays(day))).MessageId);
@@ -39,7 +38,7 @@ public abstract class ServerSchedulingCompetitionBehaviour<TStore>
         bool suppressionCommits
     )
     {
-        await using var harness = await ServerHarnessAsync();
+        await using var harness = await HarnessAsync();
         var key = Occurrence();
         await StageAsync(harness, key, Due);
         await using var suppression = await harness.Storage.BeginAsync();
@@ -60,7 +59,7 @@ public abstract class ServerSchedulingCompetitionBehaviour<TStore>
     [Fact]
     public async Task Suppression_CancelledWhileWaiting_LeavesTheOccurrenceToTheHoldingRelease()
     {
-        await using var harness = await ServerHarnessAsync();
+        await using var harness = await HarnessAsync();
         var key = Occurrence();
         await StageAsync(harness, key, Due);
         await using var release = await harness.Storage.BeginAsync();
@@ -85,7 +84,7 @@ public abstract class ServerSchedulingCompetitionBehaviour<TStore>
     [Fact]
     public async Task Contribution_CancelledWhileItWaitsForTheSet_AddsNothingAndCanBeRepeated()
     {
-        await using var harness = await ServerHarnessAsync();
+        await using var harness = await HarnessAsync();
         var key = Set();
         await RegisterAsync(harness, key, Definition());
         await using var first = await harness.Storage.BeginAsync();
@@ -108,9 +107,12 @@ public abstract class ServerSchedulingCompetitionBehaviour<TStore>
         Assert.Equal(1L, await OutboxAsync(harness));
     }
 
+    protected override async Task<SchedulingHarness<BillingStore>> HarnessAsync() =>
+        await PostgresScheduling.CreateAsync<BillingStore>(postgres);
+
     // A release that waits after all is cancelled, so it ends before the harness is disposed.
     private static async Task<IReadOnlyList<Guid>> ReleaseWithoutWaitingAsync(
-        SchedulingHarness<TStore> harness,
+        SchedulingHarness<BillingStore> harness,
         DateTimeOffset cutoff
     )
     {

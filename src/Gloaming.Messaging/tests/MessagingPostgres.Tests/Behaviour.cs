@@ -119,13 +119,6 @@ public sealed class NpgsqlContributionTests(PostgreSqlFixture postgres)
         await PostgresScheduling.CreateAsync<BillingStore>(postgres);
 }
 
-public sealed class NpgsqlSchedulingCompetitionTests(PostgreSqlFixture postgres)
-    : ServerSchedulingCompetitionBehaviour<BillingStore>
-{
-    protected override async Task<ServerSchedulingHarness<BillingStore>> ServerHarnessAsync() =>
-        await PostgresScheduling.CreateAsync<BillingStore>(postgres);
-}
-
 // The recurrence behaviour suite on PostgreSQL through plain Npgsql, as a consumer without EF calls
 // it.
 public sealed class NpgsqlRecurrenceTests(PostgreSqlFixture postgres)
