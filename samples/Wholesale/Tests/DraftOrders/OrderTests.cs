@@ -173,18 +173,21 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
         Assert.Equal(3, await owner.DraftOrderLines.CountAsync(Token));
     }
 
+    // Each case lacks one of the two, so only the check of that one can refuse.
     [Theory]
     [InlineData("transaction")]
-    [InlineData("actor")]
-    public async Task DraftStaging_OutsideATransaction_IsRejectedWithoutTracking(string missing)
+    [InlineData("human actor")]
+    public async Task DraftCreation_WithoutATransactionOrAHumanActor_IsRejectedWithoutTracking(
+        string missing
+    )
     {
         var logins = await SetupAsync();
         await using var provider = SalesComposition.CreateProvider(logins);
         await using var scope =
-            missing == "actor"
+            missing == "human actor"
                 ? provider.CreateAsyncScope()
                 : SalesComposition.CreateScope(provider);
-        if (missing == "actor")
+        if (missing == "human actor")
         {
             scope
                 .ServiceProvider.GetRequiredService<Gloaming.Tenancy.ITenantContextInitializer>()
@@ -198,10 +201,11 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
                 .Initialize(new(Gloaming.ActorIdentity.Actor.System(new("system"))));
         }
 
+        var database = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
+        await using var transaction =
+            missing == "transaction" ? null : await database.Database.BeginTransactionAsync(Token);
         await Assert.ThrowsAsync<InvalidOperationException>(() => CreateNewAsync(scope));
-        Assert.Empty(
-            scope.ServiceProvider.GetRequiredService<SalesDbContext>().ChangeTracker.Entries()
-        );
+        Assert.Empty(database.ChangeTracker.Entries());
     }
 
     private static CreateDraftOrder Request(Guid? id = null) =>
