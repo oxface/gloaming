@@ -1,10 +1,13 @@
-# Inbox dead letters and operator redrive
+# Inbox recovery
 
-Inbox processing records confirmed failures durably, supports consumer-selected dead-letter
-state, and provides separately registered redrive of the unchanged retained delivery. This extends
-[ordinary inbox processing](inbox.md) on every storage package. The comparable
-[outbox recovery](outbox-recovery.md) keeps its separate lease-fenced publication protocol.
-A dead letter is the original retained row in a stopped state, not a second physical queue.
+This guide is for whoever decides what happens to a delivery whose handler fails. It covers the failure
+policy, what is stored after a failure, exceptions that leave it unrecorded, inspecting and redriving dead
+letters, and the database grants. [Processing](inbox.md#separate-local-processing) describes a step.
+
+- A failed delivery is **retried** after a delay, without an end, unless a policy dead-letters it.
+- A **dead letter** stays in the inbox table and is never selected again until an operator redrives it.
+  Intake still recognizes a repeat of it.
+- A stored row that no longer forms an envelope is dead-lettered at once.
 
 ## Consumer classification and stop policy
 
@@ -14,122 +17,93 @@ services.AddPostgresInboxProcessor<RenderDbContext>(
 services.AddInboxFailurePolicy<RenderDbContext, RenderInboxFailurePolicy>();
 ```
 
-Implement `IInboxFailurePolicy<TStore>.Decide(InboxFailure)`. Return either
-`new FailureDecision.RetryAfter(nonnegativeDelay, safeCode)` or
-`new FailureDecision.DeadLetter(safeCode)`. A zero delay makes the delivery eligible again at
-once; under the optional worker it then runs without pause
-([zero retry delay](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract)).
-The [rendering policy](../samples/Delivery/Rendering/RenderInboxFailurePolicy.cs)
-classifies PostgreSQL serialization/deadlock failures and command conflicts. Its three-failure
-budget, delay and codes are consumer choices, not library defaults.
+Without a policy, a failed delivery is retried after `retryDelay`, with the code `processing-failed`, as
+often as it fails. A failed save of an `EfInboxHandler` counts like a failure of the handler.
 
-The policy is scoped, and a store has one for all its subscriptions: a store with several
-subscriptions branches on `InboxFailure.SubscriptionKey`. It receives the original exception,
-subscription, retained envelope and proposed counts including this failure. Decide synchronously
-without I/O or business mutation, and return codes that follow the
-[failure-code rules](../Gloaming.Messaging/README.md#failure-codes). Invalid/null decisions and
-policy exceptions abort accounting, preserving both errors in `InboxFailureAccountingException`.
-These are trusted application-code obligations, not a sandbox against context misuse.
+A store has one policy for all its subscriptions; `InboxFailure.SubscriptionKey` tells them apart.
+`Decide(InboxFailure)` gets the message, the exception and the failure counts, this failure included. It
+returns `FailureDecision.RetryAfter(delay, code)` or `FailureDecision.DeadLetter(code)`. The [policy of the
+Delivery sample](../samples/Delivery/Rendering/RenderInboxFailurePolicy.cs) retries serialization failures
+and deadlocks, and dead-letters at the third failure since the last redrive; the number, the delay and the
+codes are the sample's own.
 
-Without a policy, handler and completion failures retry indefinitely after the processor's
-nonnegative `retryDelay`, with technical code `processing-failed`
-(`MessagingFailureCodes.ProcessingFailed`). A failed save in an `EfInboxHandler` is a handler
-failure.
-
-A provider read error is not evidence of a bad envelope and does not enter failure accounting.
-If the retained values were read but cannot be materialized as an IncomingMessage, the processor
-dead-letters the row with `materialization-failed` (`MessagingFailureCodes.MaterializationFailed`)
-under the original delivery lock, without a savepoint, handler or policy: the same retained values
-would fail again on every selection. It logs the message ID only, because validation messages can
-describe retained values, and returns `FailureRecorded`, which the caller's commit makes durable.
-Later deliveries remain eligible. Repair the row, then use operator redrive; a redrive without
-repair repeats the same materialization and accounting.
+- Decide without I/O and without changing business state.
+- Return a [valid code](../Gloaming.Messaging/README.md#failure-codes) and a delay that isn't negative. A
+  policy that throws, or returns null or an invalid decision, makes the step throw
+  `InboxFailureAccountingException`, and the failure isn't recorded.
+- A delay of zero makes the delivery eligible again at once, and under a hosted worker it then [runs without
+  pause](../Gloaming.Messaging.Hosting/README.md#a-zero-retry-delay-runs-without-pause).
 
 ## What commits after a failure
 
-The processor acquires its delivery lock **before** establishing a native savepoint.
-Handler/completion failure rolls local work back to that savepoint, including earlier
-executed saves and outgoing SQL. The original delivery lock remains held. Parameterized native
-SQL records only the failure decision/metadata in the surviving transaction, which the caller
-then commits. Failed tracked proposals are never saved again; dispose the entire scope.
+The step locks the delivery before it sets the savepoint. When the handler or the completion fails, it rolls
+back to the savepoint, which removes every write of the handler, saved or sent as SQL, new outbox messages
+included. The lock stays. In the same transaction it then records the failure, and returns
+`FailureRecorded`. Your commit stores it.
 
-FailureCount is committed failure observations within the retained receipt generation.
-FailuresSinceRedrive counts them since the latest applied redrive. Both increment once with
-Revision, LastFailedAt and LastFailureCode. A delayed retry sets AvailableAt; dead-letter state sets
-DeadLetteredAt and excludes selection. Success retains failure/redrive evidence and increments
-revision with completion. Recorded times come from the database clock (on SQLite, the host
-clock).
+| Column | What it counts |
+| --- | --- |
+| `failure_count` | Failures that were recorded for this receipt |
+| `failures_since_redrive` | Failures that were recorded since the last redrive |
+| `redrive_count` | Redrives that were applied |
+| `revision` | The completion, and every recorded failure and redrive |
 
-A recorded failure is an outcome: the processor returns `FailureRecorded` and logs it once with
-the original handler or completion exception. Dead-letter state is not Processed. An exception
-from `ProcessNextAsync` means no outcome is known; the caller rolls back.
+A recorded failure raises both failure counts, stores the code and the time, and sets either the time of the
+next attempt or the time of the dead letter. A later success keeps them. Dispose the scope after a failure:
+its context still tracks the changes that were rolled back.
 
-Rollback, policy or metadata SQL failure throws `InboxFailureAccountingException`. Its
-SubscriptionKey/ProducerKey/MessageId identify the retained delivery; ProcessingFailure, also the
-InnerException, and AccountingFailure preserve the original errors, and `ToString` describes both;
-[inbox handler obligations](inbox.md#separate-local-processing) cover a handler that ends the step's
-transaction. The failure was not recorded: accounting runs in the
-caller's uncommitted transaction, so roll it back, as disposal does. A failure of the caller's
-commit is an ordinary exception, not this one: a lost commit response may still leave the outcome
-committed. No later transaction writes retry metadata after releasing the lock, so an obsolete
-attempt cannot overwrite a successor. On PostgreSQL and SQL Server other processors skip the
-locked delivery and process unrelated work, including while rollback/accounting is in progress;
-on SQLite every step waits for the database write lock
-([SQLite limits](../Gloaming.Messaging.Sqlite/README.md#limits)).
+**A limit on failures is not a limit on executions.** What becomes of a step:
 
-Cancellation of the handler or its save, connection loss and process death do not guarantee a
-recorded failure. A driver can report a cancelled statement as a failure, as SqlClient does. So once
-the caller has cancelled, a handler's exception with a `DbException` in its chain is a cancellation:
-the step throws `OperationCanceledException` with it as the inner exception and records nothing.
-This has two limits. A real database error that the handler throws after the cancellation is not
-counted either. SqlClient can also, rarely, report a cancelled command as an
-`InvalidOperationException`, also inside EF's `DbUpdateException`; that is still recorded as a
-failure. Any other exception stays a failure, also after the cancellation. An EF store of Gloaming
-that the handler calls reports its own cancelled call as a cancellation. Once the handler has
-returned or thrown, savepoint rollback, accounting and completion run with `CancellationToken.None`;
-requested cancellation waits for these bounded writes instead of turning a known outcome into an
-uncertain one. A transaction that cannot recover its savepoint is disposed without another
-accounting write. Counts describe committed observations, not all handler entries/crashes. A cap
-limits recorded failures across replicas/restarts, not every execution. Noncooperative handlers can
-still hold locks/delay shutdown. Once a commit is attempted, a missing response is ambiguous. Never
-infer rollback or issue a compensating failure write; fresh storage determines
-completion/dead-letter state/eligibility.
+| A step | Recorded | Then |
+| --- | --- | --- |
+| The handler or the completion fails | A failure, as the policy decides | A retry after the delay, or a dead letter |
+| The stored row doesn't form an envelope | A dead letter with the code `materialization-failed`; neither handler nor policy is called | A redrive fails the same way until someone repairs the row |
+| You cancel, and the handler throws because of it | Nothing; the step throws `OperationCanceledException` | Roll back; the delivery is eligible again |
+| The handler returns although you cancelled | The completion; the result is `Processed` | Commit |
+| The process dies or the connection is lost before your commit | Nothing | The database rolls back; the delivery is eligible again |
+| Recording the failure fails | Nothing; the step throws `InboxFailureAccountingException` | [Below](#supervision-when-accounting-is-unconfirmed) |
 
-A handler that returns normally has an outcome even when its token was cancelled: the step
-completes the delivery with the handler's writes and returns `Processed`, on every database.
-The rollback guard belongs to the EF base alone: `EfInboxHandler<TContext>` throws instead of
-saving when the token is already cancelled as its derived `HandleAsync` returns, so its step
-records nothing and the caller's rollback leaves the delivery claimable. A plain
-`IInboxHandler<TStore>` that should not commit after cancellation throws itself.
+A selection that fails on the database is not a failure of the delivery and isn't counted. SQLite stores the
+message ID and the receipt ID as text: one that can't be read makes every step that selects the row throw
+`InvalidDataException`, until someone repairs it. Only other SQL can leave one, and the table's own checks
+refuse nearly every such write.
+
+**After you have cancelled**, an exception of the handler that is, or contains, a `DbException` also counts
+as the cancellation, because a driver can report a cancelled statement as a failure ([the
+rule](../../Gloaming.EntityFrameworkCore/README.md#the-callers-cancellation-for-capability-authors)). So a
+real database error of the handler isn't recorded then. Any other exception is recorded as a failure, also
+the `InvalidOperationException` that SqlClient can, rarely, throw for a cancelled command. Once the handler
+has returned or thrown, your token no longer applies: the rollback to the savepoint, the completion and the
+recording of a failure run to their end, each statement within its command timeout.
+
+A plain handler that returns after a cancellation is completed. One that must not be throws itself, as
+`EfInboxHandler<TContext>` does: it doesn't save when the token is cancelled as its `HandleAsync` returns.
 
 ## Supervision when accounting is unconfirmed
 
-The optional inbox worker logs `InboxFailureAccountingException` as critical, rolls back its
-transaction, waits its failure delay and polls again in a fresh scope; the
-[worker contract](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract) states
-the exact conditions. The rollback leaves the delivery uncharged and unlocked, so the next
-attempt can select it and run its handler again. A lost connection heals this way: the server
-rolls back the broken transaction, and the retry runs on a new connection. A persistently
-broken accounting path does not: each attempt selects the delivery again, runs its handler
-(unless its envelope is unreadable), fails to record the failure and logs once more, without
-consuming the delivery's failure budget, until the dependency is repaired. Deliveries queued
-behind it for the same subscription wait for that worker meanwhile; other workers in the host
-keep running. Direct processor callers own equivalent
-supervision. Alerting on the critical entry, readiness, deployment restart policy and process
-exit status remain consumer responsibilities.
+`InboxFailureAccountingException` says that a failure happened and could not be recorded: the rollback to
+the savepoint failed, or the policy, or the write. It carries the subscription, producer and message ID,
+`ProcessingFailure` (also the inner exception) and `AccountingFailure`. Roll the transaction back, as
+disposal does. Nothing is counted, and the handler can run again.
 
-Repair the accounting dependency and inspect fresh storage; the worker resumes on its own. An
-unrecorded failure leaves the last committed row state; a missing commit response can instead
-leave committed retry/dead-letter state. Operator redrive applies only to an actually
-dead-lettered row at its observed ReceiptId and revision. Supervision adds no lease, durable
-started-at marker, consecutive-fault limit or global execution budget.
+A handler that ended the step's transaction causes it too. `ProcessingFailure` is then the driver's error
+about the savepoint `gloaming_inbox_work`, or an `InvalidOperationException`.
+
+The [hosted worker](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract) rolls back, logs
+it as critical, waits and tries again. A loop of your own does the same. After a lost connection the next
+attempt simply works. While the cause lasts, each attempt can select the same delivery, run its handler and
+fail again; no failure count grows, so no policy stops it, and that worker doesn't reach the deliveries
+behind it. Alert on the critical log entry.
+
+A failed commit of yours is another exception. Its outcome is open: read the row again. Don't write these
+columns yourself.
 
 ## Authorized redrive of retained work
 
 ```csharp
 services.AddPostgresInboxDeadLetters<RenderDbContext>(RenderDbContext.Inbox);
 
-// Authenticate/authorize first; select permitted subscription/producer in consumer code.
+// Authorize the operator, and choose the subscription and producer they may see, first.
 await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
 var page = await deadLetters.ListAsync(transaction.GetDbTransaction(),
     "rendering.jobs", "exports", new(PageSize: 25), cancellationToken);
@@ -141,8 +115,12 @@ if (item is not null)
 await transaction.CommitAsync(cancellationToken);
 ```
 
-An HTTP operator endpoint is consumer code. Here the authorization policy runs before the
-endpoint resolves the store, and the request names the receipt and revision it observed:
+`IInboxDeadLetters<TStore>` needs no handler or worker. Each operation runs on your transaction, which you
+commit. **It checks no authority:** authorize every call, and set up the login or row-security context that
+limits what it reaches. EF query filters don't apply to it.
+
+An operator endpoint is your code. Here the authorization policy runs first, and the request names the
+receipt and the revision that the operator saw:
 
 ```csharp
 app.MapPost("/operations/inbox/{messageId:guid}/redrive", async (Guid messageId,
@@ -157,85 +135,45 @@ app.MapPost("/operations/inbox/{messageId:guid}/redrive", async (Guid messageId,
 }).RequireAuthorization("inbox-operator");
 ```
 
-IInboxDeadLetters runs each operation as SQL on the caller's open transaction, and the caller
-commits. Any transaction on the inbox's database works: a Dapper caller passes its own, and an
-EF caller passes the one it began through its context, so the consumer's EF interceptor still
-sets up transaction-start row security. The registered store is scoped and needs no handler,
-worker or publisher. Resolving it grants no authority; consumer authorization, database grants
-and row security, where the database has them, govern the row. EF query filters don't apply.
-SELECT authority suffices for inspection; a redrive needs UPDATE grants. Authorize every invocation
-and establish admitted tenant context/appropriate credentials before use.
+`ListAsync` and `GetAsync` return the dead letters of one exact subscription and producer, without the
+payload, tenant, correlation, trace context or exception text. `GetAsync` returns null for a delivery that
+is missing, hidden from the login, or not a dead letter. Paging follows the [rules of the outbox's
+queries](outbox-recovery.md#dead-letter-queries). Neither locks the row, so a revision can be out of date at
+once.
 
-ListAsync returns a detached `DeadLetterPage<InboxDeadLetter>` for one exact subscription/producer
-lane, with an optional exact FailureCode. Page size, cursors, ordering and live-state paging follow
-the [dead-letter query contract](outbox-recovery.md#dead-letter-queries); an inbox lane is one
-subscription and producer. After a processed receipt
-expires, a later dead letter under the same delivery key belongs to a new ReceiptId; consumers
-distinguish that observed generation rather than treating MessageId as permanent receipt
-evidence.
+`RedriveAsync` applies only to a dead letter that still has the receipt ID and the revision you pass. The
+receipt ID keeps an old request from reaching a new receipt of the same message, stored after
+[retention](inbox-retention.md) deleted the first. It makes the delivery eligible at once, sets
+`failures_since_redrive` to zero, and raises `revision` and `redrive_count`. The message, the receipt ID,
+`failure_count` and the last failure stay as they are. The next step runs the same handler and policy, so a
+delivery whose cause isn't repaired fails again.
 
-GetAsync returns metadata for a currently dead-lettered, unprocessed row, or null for missing,
-invisible, pending, redriven or completed work. Results include identity, wire alias/version,
-ReceiptId, revision, safe failure code, counts and lifecycle times. They exclude payload, tenant,
-correlation/causation, tracing and exception text. Inspection takes no processing claim or
-row lock; its observed revision can become stale immediately.
+`Redriven` means that the change is written in your transaction, and takes effect when you commit.
+`NotApplied` means that nothing changed: the delivery is missing, hidden, waiting, processed, or was changed
+since you read it. Of two redrives with the same receipt ID and revision, one applies. When the response to
+your commit is lost, repeat the redrive with the same two values: if the first one had committed, the repeat
+doesn't apply.
 
-RedriveAsync requires both the observed ReceiptId and revision, so an old request cannot target a
-later receipt generation even when revision values match. Redriven means a dead-lettered,
-unprocessed row at that ReceiptId and revision became eligible at database now. It clears
-dead-letter state, resets only the cycle count, increments revision/redrive count and records
-last-redrive time. Receipt-generation failure history and last-failure diagnostics remain.
-NotApplied means missing/invisible, not dead-lettered, completed or stale state. Empty message or
-receipt IDs throw `ArgumentOutOfRangeException`; SQL faults and cancellation throw. The complete
-envelope, delivery identity, schema, receipt and diagnostic fields remain unchanged.
-
-The conditional UPDATE uses ordinary row locking. A qualifying locked row waits and rechecks
-after the competing transaction. Requests for the same receipt generation/revision apply at most
-once. Active work outside the dead-letter state is inapplicable and may return NotApplied
-immediately; a redrive does not interrupt a processor. Stale requests cannot reopen a later
-dead-letter state, including a new receipt under the same key after expiry. After response loss,
-reuse the original ReceiptId/revision pair; obtaining new tokens requires a new consumer
-operator-policy decision.
-
-A later processor repeats current admission/decoding/business rules. Permanent conflicts can
-be dead-lettered again. Equivalent intake still deduplicates dead-lettered, redriven and completed
-rows; incompatible envelope reuse conflicts while the evidence remains. Separately authorized
-[processed-receipt cleanup](inbox-retention.md) ends duplicate/content evidence and permits
-new intake/execution. Operator identity, approval/audit records, logs and presentation remain
-consumer policy. The store provides bounded metadata reads and one conditional redrive; it
-provides no payload editor, discard or mark-processed operation.
+There is no operation that edits a payload, discards a delivery or marks it as processed. Recording who
+redrove what is yours.
 
 ## Schema and grants
 
-The storage package's inbox DDL
-([PostgreSQL](../Gloaming.Messaging.Postgres/README.md#tables),
-[SQL Server](../Gloaming.Messaging.SqlServer/README.md#tables),
-[SQLite](../Gloaming.Messaging.Sqlite/README.md#tables)) creates zero-default nonnegative
-`revision`, `failure_count`, `failures_since_redrive` and `redrive_count` counts; nullable
-`last_failed_at`, `dead_lettered_at` and `last_redriven_at` times; and a nullable
-`last_failure_code` of at most 128 characters. Constraints enforce counts and consistent
-metadata. The candidate index excludes dead letters, and a partial lookup index on
-`(subscription_key, producer_key, dead_lettered_at, message_id)` covers unprocessed dead letters.
-The nonnull, nonempty `receipt_id` is generated at intake. The Rendering, Inventory and Sales
-migrations create this shape from the DDL. Native/bulk writes remain privileged.
+The storage package's README has the table for
+[PostgreSQL](../Gloaming.Messaging.Postgres/README.md#tables), [SQL
+Server](../Gloaming.Messaging.SqlServer/README.md#tables) and
+[SQLite](../Gloaming.Messaging.Sqlite/README.md#tables). Apply the migration and the grants before you
+deploy; no worker creates or changes a table. Run every processor, operator and retention job of one inbox
+on the same Gloaming release.
 
-Apply consumer-owned migrations before deploying the binary that uses them. Every processor,
-operator and cleaner of one inbox runs the same Gloaming release; mixed releases and rollback
-across a schema change are unsupported. Before 1.0, a release need not read rows that an earlier
-release stored ([pre-1.0 versions](../../../docs/compatibility.md#pre-10-versions)).
+On PostgreSQL, besides `USAGE` on the schema, a login needs on the inbox table:
 
-On PostgreSQL, where the proofs establish these grants, restricted processors need SELECT plus
-UPDATE of `processed_at`, `available_at`, `revision`, `failure_count`, `failures_since_redrive`,
-`last_failed_at`, `last_failure_code`, `dead_lettered_at`. A redrive also needs UPDATE of
-`redrive_count` and `last_redriven_at`. Column-restricted inspection/redrive roles also need
-`receipt_id` SELECT; full inbox SELECT covers it, and it implies no INSERT, UPDATE or DELETE
-authority. Intake needs INSERT, and SELECT on the table or on the thirteen columns it reads:
-`subscription_key`, `producer_key`, `message_id`, `message_name`, `schema_version`, `payload`,
-`tenant_key`, `correlation_id`, `causation_id`, `trace_parent`, `trace_state`, `failure_count` and
-`failures_since_redrive`. It needs no sequence privilege: the column defaults generate identifiers
-without one. Column grants cannot distinguish trusted processor SQL
-from arbitrary SQL issued by the credential holder. Review application authority and row security
-explicitly. Restricted roles need explicit grants; finite provisioning is not a role reconciler
-and startup performs no DDL. The
-[row security tests](../tests/MessagingInboxPostgres.Tests/RowSecurityTests.cs) run a
-processor and an operator with these grants under a tenant policy.
+| Login | Grants |
+| --- | --- |
+| Intake | `INSERT`, and `SELECT` on `subscription_key`, `producer_key`, `message_id`, `message_name`, `schema_version`, `payload`, `tenant_key`, `correlation_id`, `causation_id`, `trace_parent`, `trace_state`, `failure_count` and `failures_since_redrive` |
+| A processor | `SELECT`, and `UPDATE` on `processed_at`, `available_at`, `revision`, `failure_count`, `failures_since_redrive`, `last_failed_at`, `last_failure_code` and `dead_lettered_at` |
+| An operator who inspects | `SELECT` on the columns that a query returns or tests, `receipt_id` included, without `payload` |
+| An operator who redrives | The same, and `UPDATE` on `dead_lettered_at`, `available_at`, `failures_since_redrive`, `revision`, `redrive_count` and `last_redriven_at` |
+
+Column grants don't enforce the protocol: a login that may update these columns can do so with SQL of its
+own. The library checks no grants.
