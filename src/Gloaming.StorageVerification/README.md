@@ -1,7 +1,7 @@
 # Gloaming.StorageVerification
 
-One call that compares the live tables of Gloaming's Messaging and CommandReceipts stores, and tenant row
-security on PostgreSQL, with what this version of Gloaming needs.
+One call that compares the live tables of the Messaging and CommandReceipts stores that you register, and
+tenant row security on PostgreSQL, with what this version of Gloaming needs.
 
 ## When to use it
 

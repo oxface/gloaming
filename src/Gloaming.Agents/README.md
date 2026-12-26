@@ -6,7 +6,7 @@ choose no model vendor.
 
 | Package | Use it for |
 | --- | --- |
-| [Gloaming.Agents.EntityFrameworkCore](Gloaming.Agents.EntityFrameworkCore/README.md) | The chat history of an agent, one immutable snapshot for each run. It references no workflow package. |
+| [Gloaming.Agents.EntityFrameworkCore](Gloaming.Agents.EntityFrameworkCore/README.md) | The chat history of an agent, one immutable snapshot for each successful run. It references no workflow package. |
 | [Gloaming.Agents.Workflows](Gloaming.Agents.Workflows/README.md) | Starting and resuming a workflow in process, one turn at a time, with one failure rule. It references no EF Core. |
 | [Gloaming.Agents.Workflows.EntityFrameworkCore](Gloaming.Agents.Workflows.EntityFrameworkCore/README.md) | The checkpoints of a workflow. |
 
