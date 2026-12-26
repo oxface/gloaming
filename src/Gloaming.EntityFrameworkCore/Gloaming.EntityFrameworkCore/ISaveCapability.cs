@@ -3,8 +3,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Gloaming.EntityFrameworkCore;
 
 /// <summary>
-/// One save capability of a context type: the preparation or validation the save coordinator runs
-/// when the context's model declares <see cref="Key"/>.
+/// One save capability of a context type: the preparation or validation that the save coordinator
+/// runs when the context's model declares <see cref="Key"/>.
 /// </summary>
 /// <typeparam name="TContext">The saving context type.</typeparam>
 /// <remarks>
@@ -19,10 +19,12 @@ public interface ISaveCapability<in TContext>
     where TContext : DbContext
 {
     /// <summary>
-    /// The key the model declares with
+    /// The key that the model declares with
     /// <see cref="SaveCapabilityModelBuilderExtensions.HasSaveCapability(ModelBuilder, string, string)"/>.
-    /// Keys are ordinal; one context type has at most one capability per key.
     /// </summary>
+    /// <remarks>Keys are ordinal. A save of a model that declares a capability fails when a
+    /// registered capability of the context has a blank key or an undefined <see cref="Phase"/>, or
+    /// when two have the same key.</remarks>
     string Key { get; }
 
     /// <summary>When the capability runs in a save.</summary>

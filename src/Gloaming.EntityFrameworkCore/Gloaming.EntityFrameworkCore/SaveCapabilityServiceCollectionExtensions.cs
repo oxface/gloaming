@@ -22,6 +22,8 @@ public static class SaveCapabilityServiceCollectionExtensions
     /// scoped services.
     /// </param>
     /// <returns><paramref name="services"/>.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="lifetime"/> is not a defined
+    /// value.</exception>
     /// <exception cref="InvalidOperationException"><typeparamref name="TCapability"/> is already
     /// registered for <typeparamref name="TContext"/> with another lifetime.</exception>
     /// <remarks>

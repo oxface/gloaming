@@ -8,11 +8,12 @@ namespace Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 /// <remarks>
 /// Agent history, agent checkpoints and conversation transcripts share these rules: their records
 /// are never edited or deleted through the change tracker, and a context inserts records only into
-/// the partition it admitted. A mapping of an <see cref="IPartitionedRecord"/> calls
-/// <see cref="RequireSaveGuard"/>, and the consumer registers
-/// <see cref="PartitionedRecordsServiceCollectionExtensions.AddPartitionedRecordsSaveGuard"/> once per
-/// context, whose save guard rejects a tracked record that is modified or deleted, and an inserted
-/// one whose partition isn't the admitted one.
+/// the partition that its registered selector returns. A mapping of an
+/// <see cref="IPartitionedRecord"/> calls <see cref="RequireSaveGuard"/>, and the consumer
+/// registers
+/// <see cref="PartitionedRecordsServiceCollectionExtensions.AddPartitionedRecordsSaveGuard"/> once
+/// per context, whose save guard rejects a tracked record that is modified or deleted, and an
+/// inserted one of another partition.
 /// </remarks>
 public static class PartitionedRecords
 {
@@ -24,8 +25,8 @@ public static class PartitionedRecords
     /// <summary>
     /// Declares that the model's saves require
     /// <see cref="PartitionedRecordsServiceCollectionExtensions.AddPartitionedRecordsSaveGuard"/>.
-    /// Repeated calls declare it once.
     /// </summary>
+    /// <remarks>Repeated calls declare it once.</remarks>
     /// <param name="model">The model that maps a partitioned record.</param>
     public static void RequireSaveGuard(ModelBuilder model) =>
         model.HasSaveCapability(
@@ -33,7 +34,8 @@ public static class PartitionedRecords
             nameof(PartitionedRecordsServiceCollectionExtensions.AddPartitionedRecordsSaveGuard)
         );
 
-    /// <summary>Requires a nonblank storage key of at most <see cref="MaxKeyLength"/> characters.</summary>
+    /// <summary>Requires a nonblank storage key of at most <see cref="MaxKeyLength"/> UTF-16 code
+    /// units.</summary>
     /// <param name="value">The storage key.</param>
     /// <param name="paramName">The caller's parameter name for the failure.</param>
     /// <exception cref="ArgumentException">The key is null, blank or too long.</exception>
@@ -45,8 +47,8 @@ public static class PartitionedRecords
             throw new ArgumentException("Storage keys must not exceed 200 characters.", paramName);
     }
 
-    // The registered save guard. The admitted partition is resolved once, and only when the save
-    // inserts a record.
+    // The registered save guard. The partition is resolved once, and only when the save inserts a
+    // record.
     internal static void ValidateTracked(DbContext database, Func<string> partitionKey)
     {
         string? partition = null;
