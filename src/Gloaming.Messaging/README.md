@@ -94,7 +94,9 @@ behaviour suite](tests/Behaviour/Storage) states the outbox and inbox behaviours
 once. The PostgreSQL and SQL Server suites run all of it through the plain driver (Npgsql or
 SqlClient); the SQLite suite, through Microsoft.Data.Sqlite, runs all of it except the cases that need
 two open writers or a chosen isolation level. Each runs its [cases about what the caller
-brings](tests/Behaviour/Storage/CallerBehaviour.cs) again through an EF context. Beside them
+brings](tests/Behaviour/Storage/CallerBehaviour.cs) again through an EF context, and the PostgreSQL
+and SQL Server suites their [competing outbox
+cases](tests/Behaviour/Storage/OutboxCompetitionBehaviour.cs) too. Beside them
 are the cases for [due intents](tests/Behaviour/Storage/DueIntentBehaviour.cs), [contribution
 sets](tests/Behaviour/Storage/ContributionBehaviour.cs) and
 [recurrence](tests/Behaviour/Storage/RecurrenceBehaviour.cs), which run on plain Npgsql and plain

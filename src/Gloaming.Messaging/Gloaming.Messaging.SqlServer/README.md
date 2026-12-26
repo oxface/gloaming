@@ -355,7 +355,10 @@ Begin the transaction through the context so EF's transaction interceptors run, 
 `GetDbTransaction()`; open the dispatch connection with `OpenDispatchConnectionAsync`.
 [`EfContextStorageTests`](../tests/MessagingSqlServer.IntegrationTests/Behaviour.cs)
 runs the suite's [cases about what the caller brings](../tests/Behaviour/Storage/CallerBehaviour.cs)
-through a SQL Server context, and the
+through a SQL Server context.
+[`EfContextOutboxCompetitionTests`](../tests/MessagingSqlServer.IntegrationTests/Behaviour.cs)
+runs its [competing outbox cases](../tests/Behaviour/Storage/OutboxCompetitionBehaviour.cs) through
+contexts too: competing dispatchers, and an open transaction beside a dispatch. The
 [EF adapter tests](../tests/MessagingSqlServer.IntegrationTests/EfAdapterTests.cs) save an
 `EfInboxHandler`'s tracked changes in a step begun by `EfInboxTransactionSource<TContext>`. The
 [EF adapter](../Gloaming.Messaging.EntityFrameworkCore/README.md) describes the EF path.
