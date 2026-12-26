@@ -8,8 +8,9 @@ identity mapping, admission and permissions.
 ## 1. Select packages and matching examples
 
 Follow the [package and version instructions](gloaming.md#package-integration) and pin the selected
-roots to one published version. Current packages target .NET 11.
-Select a compatible native PostgreSQL EF provider and pin its version in the application.
+roots to one published version. Select the application's
+[.NET version](libraries.md#net-11-or-10) and a compatible native PostgreSQL EF provider, and pin
+the provider's version in the application.
 
 | Application responsibility | Selected packages |
 | --- | --- |

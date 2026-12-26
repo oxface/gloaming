@@ -11,17 +11,13 @@ Keep dependency locks and check the selected package's target framework, native 
 and public contract. Keep application project references inside the application; consume
 technical libraries as packages.
 
-For changes to Gloaming itself, use native SDK candidate packing and the
-[package smoke consumer](https://github.com/oxface/gloaming/blob/main/tests/PackageSmoke/README.md).
-Use an actually published version in an application.
-
 ### Distribution boundary
 
 [Release operations](https://github.com/oxface/gloaming/blob/main/docs/releases.md) describes
 hosted NuGet delivery. Applications own their package pins, locks, migrations and upgrade
-acceptance. A temporary candidate folder is useful for testing unpublished changes; it is not
-required application infrastructure. Rebuilding source need not reproduce an existing archive's
-bytes. Never replace an already published version with changed source.
+acceptance. Use a published version in an application. A folder of candidate packages is only for
+testing unpublished changes to Gloaming itself, for example with the
+[package smoke consumer](https://github.com/oxface/gloaming/blob/main/tests/PackageSmoke/README.md).
 
 ### Read contracts for the adopted version
 
@@ -32,25 +28,27 @@ tag at which to read the source these patterns link to.
 For one protected EF/PostgreSQL operation, the [first-module walkthrough](first-module.md)
 identifies the selected packages and executable examples.
 
-| Requirement | Contract and selection |
-| --- | --- |
-| Actor/initiator attribution | [ActorIdentity](https://github.com/oxface/gloaming/blob/main/src/Gloaming.ActorIdentity/README.md), with optional native HTTP establishment |
-| Selected tenant/tenantless context | [Tenancy](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Tenancy/README.md), independent of actor identity |
-| Ownership/protected saves and optional RLS | [Tenancy](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Tenancy/README.md) |
-| Save coordinator: ordered native save preparation/validation | [EntityFrameworkCore](https://github.com/oxface/gloaming/blob/main/src/Gloaming.EntityFrameworkCore/README.md) |
-| Event-sourced aggregate writes/replay | [EventSourcing](https://github.com/oxface/gloaming/blob/main/src/Gloaming.EventSourcing/README.md) |
-| Stable JSON event names/upcasting/history | [Events](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Events/README.md) |
-| Bounded JSON for JSONB storage | [Json](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Json/README.md), which Messaging, event storage and auditing apply to their payloads; applications can apply it to their own writers |
-| Local fact capture/reactions | [EventReactions](https://github.com/oxface/gloaming/blob/main/src/Gloaming.EventReactions/README.md) |
-| Explicit accepted-change audit | [Auditing](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Auditing/README.md) |
-| Logical action/result retention | [CommandReceipts](https://github.com/oxface/gloaming/blob/main/src/Gloaming.CommandReceipts/README.md) |
-| Durable inbox/outbox and selected workflows | [Messaging](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/README.md) |
-| Typed evaluation of code, agents and workflows | [Evaluations](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Evaluations/README.md), without MAF or EF |
-| Native MAF chat history and workflow checkpoints | [Agents](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Agents/README.md), persisted in the module's own EF context |
-| Ordered visible conversation entries | [Conversations](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Conversations/README.md), independent of Agents and MAF |
+Choose by requirement; each family's README lists its packages. The
+[root README](https://github.com/oxface/gloaming/blob/main/README.md) describes every family.
 
-These three AI families change no module structure, and the other families gain no AI
-dependency.
+| Requirement | Family |
+| --- | --- |
+| Who acts, and on whose behalf | [ActorIdentity](https://github.com/oxface/gloaming/blob/main/src/Gloaming.ActorIdentity/README.md) |
+| The selected tenant; tenant ownership and protected saves; optional row security | [Tenancy](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Tenancy/README.md) |
+| The save coordinator, which registering a save capability installs: tenant ownership, row security, audit, event reactions, or agent and conversation records | [EntityFrameworkCore](https://github.com/oxface/gloaming/blob/main/src/Gloaming.EntityFrameworkCore/README.md) |
+| Event-sourced aggregates | [EventSourcing](https://github.com/oxface/gloaming/blob/main/src/Gloaming.EventSourcing/README.md) |
+| Stable JSON event names, upcasting and history | [Events](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Events/README.md) |
+| Bounded JSON in your own durable columns | [Json](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Json/README.md) |
+| Reactions to a fact inside the same save | [EventReactions](https://github.com/oxface/gloaming/blob/main/src/Gloaming.EventReactions/README.md) |
+| An audit entry for an accepted change | [Auditing](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Auditing/README.md) |
+| The original result of an action after a lost response | [CommandReceipts](https://github.com/oxface/gloaming/blob/main/src/Gloaming.CommandReceipts/README.md) |
+| Durable messages, scheduled work and workflows | [Messaging](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/README.md) |
+| A check that a deployed database matches the running version | [StorageVerification](https://github.com/oxface/gloaming/blob/main/src/Gloaming.StorageVerification/README.md) |
+| Typed evaluation of code, agents and workflows | [Evaluations](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Evaluations/README.md) |
+| Stored chat history and checkpoints of Microsoft Agent Framework agents | [Agents](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Agents/README.md) |
+| Ordered visible conversation entries | [Conversations](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Conversations/README.md) |
+
+Evaluations, Agents and Conversations do not change the module structure.
 
 ## Integration obligations
 
