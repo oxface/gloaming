@@ -38,6 +38,6 @@ public sealed class FaultyLedgerHistoryReader(
             };
         if (fault == "null")
             events[0] = events[0] with { Event = null! };
-        return events;
+        return fault == "null-list" ? null! : events;
     }
 }

@@ -19,7 +19,8 @@ internal sealed class InlineStateWriter<TStreamRecord, TInlineStateRecord>(
         DateTimeOffset recordedAt
     )
     {
-        ArgumentNullException.ThrowIfNull(candidate);
+        if (candidate is null)
+            throw new InvalidOperationException("AggregateStateMapping.ToRow returned null.");
         if (
             ReferenceEquals(observedRow, candidate)
             || database.Entry(candidate).State != EntityState.Detached

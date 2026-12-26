@@ -52,7 +52,8 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
     /// <exception cref="InvalidOperationException">An ambient transaction is current, the scope's
     /// context is not fresh (it tracks an entity, has a transaction, or its connection is not
     /// closed), no rebuilder is registered, or the rebuild refused.</exception>
-    /// <exception cref="InvalidDataException">The stored stream or state is not valid.</exception>
+    /// <exception cref="InvalidDataException">The stored stream or state is not valid, or the
+    /// rebuild refused what its history reader or <c>Rehydrate</c> returned.</exception>
     /// <exception cref="Gloaming.Events.History.EventHistoryException">The stream's events have a
     /// gap, a missing or extra version, or recorded times that go back.</exception>
     /// <exception cref="DbUpdateException">The rebuild's save failed for another reason than a lost

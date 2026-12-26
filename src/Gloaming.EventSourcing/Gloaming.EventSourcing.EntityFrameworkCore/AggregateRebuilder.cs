@@ -81,11 +81,12 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
     /// exist.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The ID is empty.</exception>
     /// <exception cref="InvalidOperationException">The context has no open transaction or tracks
-    /// entities, in which case nothing is read; or the state mapping returned a row that is already
-    /// tracked.</exception>
+    /// entities, in which case nothing is read; or the state mapping returned null or a row that is
+    /// already tracked.</exception>
     /// <exception cref="InvalidDataException">The stream header is not valid, the state row is
-    /// ahead of it, the event times disagree with it, or <see cref="Rehydrate"/> returned an
-    /// aggregate that does not match it.</exception>
+    /// ahead of it, the event times disagree with it, the history reader returned null or a null
+    /// event, or <see cref="Rehydrate"/> returned an aggregate that does not match it or whose
+    /// pending events are null or not empty.</exception>
     /// <exception cref="EventHistoryException">The stream's events have a gap, a missing or extra
     /// version, or recorded times that go back.</exception>
     /// <exception cref="DbUpdateException">The save failed, as when another writer changed the
@@ -123,14 +124,13 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
             throw new InvalidDataException("Rebuild state cannot be ahead of its captured stream.");
 
         var prefix = CapturedPrefix.Capture(observedStream, observedStream.Version);
-        var replayedEvents = (
-            await _historyReader.ReadAsync(observedStream, cancellationToken: cancellationToken)
-        ).ToArray();
-        foreach (var replayedEvent in replayedEvents)
-        {
-            ArgumentNullException.ThrowIfNull(replayedEvent);
-            ArgumentNullException.ThrowIfNull(replayedEvent.Event);
-        }
+        var history = await _historyReader.ReadAsync(
+            observedStream,
+            cancellationToken: cancellationToken
+        ) ?? throw new InvalidDataException("IEventHistoryReader.ReadAsync returned null.");
+        var replayedEvents = history.ToArray();
+        if (replayedEvents.Any(replayedEvent => replayedEvent?.Event is null))
+            throw new InvalidDataException("IEventHistoryReader.ReadAsync returned a null event.");
 
         // Checked again here, because a consumer's own history reader may not have checked.
         prefix.Validate(
@@ -150,7 +150,7 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
             || rebuiltAggregate.Id != id
             || rebuiltAggregate.ExpectedVersion != observedStream.Version
             || rebuiltAggregate.Version != observedStream.Version
-            || rebuiltAggregate.PendingEvents.Count != 0
+            || rebuiltAggregate.PendingEvents is not { Count: 0 }
         )
             throw new InvalidDataException(
                 "Rebuilt aggregate must represent exactly the captured head without pending facts."

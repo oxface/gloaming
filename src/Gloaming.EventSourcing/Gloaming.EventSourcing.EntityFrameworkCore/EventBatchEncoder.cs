@@ -20,21 +20,32 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
 
     internal EventBatchEncoder(
         DbContext database,
-        EventRecordMapping<TEvent, TStreamRecord, TStoredEventRecord> mapping,
-        TimeProvider clock
+        EventRecordMapping<TEvent, TStreamRecord, TStoredEventRecord> records,
+        TimeProvider timeProvider
     )
     {
+        // The parameters have the store constructor's names, which a refusal reports.
         ArgumentNullException.ThrowIfNull(database);
-        ArgumentNullException.ThrowIfNull(mapping);
-        ArgumentNullException.ThrowIfNull(clock);
-        ArgumentException.ThrowIfNullOrWhiteSpace(mapping.StreamType);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(
-            mapping.StreamType.Length,
-            EventSourcingStorageModelBuilderExtensions.MaxStreamTypeLength
-        );
+        ArgumentNullException.ThrowIfNull(records);
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        string streamType = records.StreamType;
+        if (streamType is null)
+            throw new ArgumentNullException(
+                nameof(records),
+                "EventRecordMapping.StreamType is null."
+            );
+        if (string.IsNullOrWhiteSpace(streamType))
+            throw new ArgumentException("EventRecordMapping.StreamType is blank.", nameof(records));
+        if (streamType.Length > EventSourcingStorageModelBuilderExtensions.MaxStreamTypeLength)
+            throw new ArgumentOutOfRangeException(
+                nameof(records),
+                streamType.Length,
+                "EventRecordMapping.StreamType is longer than "
+                    + $"{EventSourcingStorageModelBuilderExtensions.MaxStreamTypeLength} characters."
+            );
         _database = database;
-        _mapping = mapping;
-        _clock = clock;
+        _mapping = records;
+        _clock = timeProvider;
         _streamForeignKey = StreamModel.StreamForeignKey(
             database.Model,
             typeof(TStreamRecord),
@@ -49,7 +60,7 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
             || !IsVersioningToken(stream, nameof(IEventStreamRecord.ConcurrencyStamp))
         )
             throw new InvalidOperationException(
-                "Map the native stream version and concurrency stamp tokens."
+                "Map the stream's Version and ConcurrencyStamp as EF concurrency tokens."
             );
     }
 
@@ -73,13 +84,20 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
         // recorded times never decrease within a stream however the writers' clocks differ.
         if (streamRecord.Version > 0 && recordedAt < streamRecord.UpdatedAt)
             recordedAt = streamRecord.UpdatedAt;
+        if (recordedAt < DateTimeOffset.UnixEpoch)
+            throw new InvalidOperationException(
+                "The store's TimeProvider returned a time before 1970-01-01 UTC, which a version 7 "
+                    + "event id can't carry."
+            );
 
         var streamKey = _streamForeignKey.PrincipalKey;
         object?[] keyValues = streamKey
             .Properties.Select(property => property.PropertyInfo!.GetValue(streamRecord))
             .ToArray();
         if (keyValues.Any(value => value is null))
-            throw new ArgumentException("Supply the complete stream primary key.");
+            throw new InvalidOperationException(
+                "CreateStream returned a header without its complete primary key."
+            );
         if (
             _database
                 .ChangeTracker.Entries<TStreamRecord>()
@@ -92,8 +110,7 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
         // Version 7 ids carry the recorded millisecond, which every event of one append shares.
         // EF orders a save's inserts into one table by key, so the ids are sorted before they are
         // assigned in version order: a capture trigger then sees a stream's rows in version order,
-        // which the SQLite committed feed requires. A recorded time before the Unix epoch throws
-        // here, before anything is tracked.
+        // which the SQLite committed feed requires.
         Guid[] ids = new Guid[events.Length];
         for (int index = 0; index < ids.Length; index++)
             ids[index] = Guid.CreateVersion7(recordedAt);
@@ -107,21 +124,25 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
             token.ThrowIfCancellationRequested();
             ArgumentNullException.ThrowIfNull(events[index]);
 
-            var row = _mapping.ToRow(events[index], streamRecord);
-            ArgumentNullException.ThrowIfNull(row);
+            var row = _mapping.ToRow(events[index], streamRecord)
+                ?? throw new InvalidOperationException("EventRecordMapping.ToRow returned null.");
             if (!uniqueRows.Add(row) || _database.Entry(row).State != EntityState.Detached)
                 throw new InvalidOperationException(
                     "Event mapping must return a fresh detached row for each fact."
                 );
 
-            ArgumentException.ThrowIfNullOrWhiteSpace(row.EventName);
-            ArgumentOutOfRangeException.ThrowIfGreaterThan(
-                row.EventName.Length,
-                EventSourcingStorageModelBuilderExtensions.MaxEventNameLength
-            );
-            ArgumentOutOfRangeException.ThrowIfLessThan(row.SchemaVersion, 1);
+            if (string.IsNullOrWhiteSpace(row.EventName))
+                throw RefusedRow("a blank EventName");
+            if (
+                row.EventName.Length > EventSourcingStorageModelBuilderExtensions.MaxEventNameLength
+            )
+                throw RefusedRow(
+                    $"an EventName longer than {EventSourcingStorageModelBuilderExtensions.MaxEventNameLength} characters"
+                );
+            if (row.SchemaVersion < 1)
+                throw RefusedRow("a SchemaVersion below 1");
             if (row.Payload.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
-                throw new ArgumentException("Supply a nonnull JSON event payload.");
+                throw RefusedRow("no JSON payload");
 
             row.EventId = ids[index];
             row.StreamId = streamRecord.Id;
@@ -139,13 +160,16 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
                     )
                 )
             )
-                throw new ArgumentException("The envelope must match the complete stream key.");
+                throw RefusedRow("a stream key that differs from the header's");
 
             rows.Add(row);
         }
 
         return new(rows.ToArray(), nextVersion, recordedAt);
     }
+
+    private static InvalidOperationException RefusedRow(string fault) =>
+        new($"EventRecordMapping.ToRow returned a row with {fault}.");
 
     private static bool IsVersioningToken(IEntityType stream, string property) =>
         stream.FindProperty(property)
