@@ -2,12 +2,13 @@ using System.Text.Json;
 
 namespace Gloaming.EventSourcing;
 
-/// <summary>Retained v1 ordering position in one committed feed. A cursor conveys progress, never
-/// authority.</summary>
+/// <summary>A position in one committed feed, up to which events have been delivered.</summary>
 /// <remarks>
-/// A consumer persists <see cref="Value"/> and restores it with <see cref="Parse"/>. The other
-/// properties describe the position for the database package that binds it; delivery order is the
-/// feed's, so don't compare positions or subtract them to infer lag.
+/// <para>A cursor records progress and grants no authority. It follows either a delivered event or
+/// a fence: a head position through which no event is left.</para>
+/// <para>A consumer persists <see cref="Value"/> and restores it with <see cref="Parse"/>. The
+/// other properties describe the position for the database package that reads from it; delivery
+/// order is the feed's, so don't compare positions or subtract them to infer lag.</para>
 /// </remarks>
 public sealed class FeedCursor : IEquatable<FeedCursor>
 {
@@ -24,7 +25,8 @@ public sealed class FeedCursor : IEquatable<FeedCursor>
         _retained = retained;
     }
 
-    /// <summary>Opaque versioned retained progress value.</summary>
+    /// <summary>The cursor as an opaque, versioned string to store and to pass to
+    /// <see cref="Parse"/>.</summary>
     public string Value =>
         _retained ?? Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(_data));
 
@@ -49,8 +51,10 @@ public sealed class FeedCursor : IEquatable<FeedCursor>
     /// for a fence.</summary>
     public string? EventKey => _data.Event;
 
-    /// <summary>Begins before the selected feed's synthetic baseline.</summary>
+    /// <summary>Returns the cursor before every event of a feed, those copied at installation
+    /// included.</summary>
     /// <param name="feedId">The installed feed's identity.</param>
+    /// <returns>The starting cursor.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The identity is empty.</exception>
     public static FeedCursor Start(Guid feedId)
     {
@@ -59,11 +63,13 @@ public sealed class FeedCursor : IEquatable<FeedCursor>
         return Fence(feedId, 0);
     }
 
-    /// <summary>Restores a previously returned cursor; accepting caller-chosen progress can skip
-    /// facts.</summary>
-    /// <param name="value">A <see cref="Value"/> the feed returned.</param>
+    /// <summary>Restores a cursor from its <see cref="Value"/>.</summary>
+    /// <remarks>Pass only a value that a feed returned: a caller-chosen position can skip
+    /// events.</remarks>
+    /// <param name="value">A <see cref="Value"/> that a feed returned.</param>
+    /// <returns>The cursor.</returns>
     /// <exception cref="ArgumentException">The value is null, empty or blank.</exception>
-    /// <exception cref="FormatException">The value is not a v1 feed cursor.</exception>
+    /// <exception cref="FormatException">The value is not a version 1 feed cursor.</exception>
     public static FeedCursor Parse(string value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value);

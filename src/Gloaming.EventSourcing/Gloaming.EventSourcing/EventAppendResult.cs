@@ -1,6 +1,11 @@
 namespace Gloaming.EventSourcing;
 
-/// <summary>Version and recorded time of a batch added to the caller's unit of work. Commit remains caller-owned.</summary>
-/// <param name="Version">The proposed stream version, which is the position of the batch's last event.</param>
-/// <param name="RecordedAt">UTC application append time stamped on every event in the batch, distinct from commit time.</param>
+/// <summary>The stream version and recorded time of a batch that an append added to the caller's
+/// unit of work.</summary>
+/// <remarks>Nothing is saved yet: the caller saves and commits.</remarks>
+/// <param name="Version">The stream version after the batch, which is the position of its last
+/// event.</param>
+/// <param name="RecordedAt">The UTC time stamped on every event of the batch: the store clock's
+/// time, or the stream's previous append time when the clock is behind it, and in either case not
+/// the commit time.</param>
 public sealed record EventAppendResult(long Version, DateTimeOffset RecordedAt);
