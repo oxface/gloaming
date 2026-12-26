@@ -1,219 +1,114 @@
-# Durable message observability
+# Observability
 
-Messaging retains optional W3C diagnostic context and instruments the dispatch and processing
-attempts of the PostgreSQL, SQL Server and SQLite storage packages using native .NET APIs. It
-requires no OTel SDK/exporter, Aspire host, broker, tenancy or actor library. Collection is host
-configuration.
+This guide is for a host that traces, measures and logs how messages are dispatched and processed. Every
+storage package emits the same signals, with .NET's own `ActivitySource`, `Meter` and `ILogger`. The
+packages depend on no OpenTelemetry SDK or exporter: the host subscribes and exports.
 
-## Capture and schema
+## Subscribe
 
-`OutgoingMessage.FromPayload` takes the trace context of `Activity.Current`, so a message links to
-the activity that created it:
-
-```csharp
-await outbox.EnqueueAsync(transaction.GetDbTransaction(), OutgoingMessage.FromPayload(
-    messageId, routeKey, messageName, schemaVersion, payload, serializerOptions,
-    correlationId: conversationId, causationId: incomingMessageId), cancellationToken);
-```
-
-Pass `traceParent` and `traceState` to select another activity; a `traceState` without a
-`traceParent` is ignored. The envelopes' constructors read no activity, so construct an
-`OutgoingMessage` directly for a message that must carry no trace context. An incoming
-adapter supplies the received `traceParent`/`traceState`; these identify its received
-upstream context, which can differ from the producer's original context after transport
-publication. MessageId remains delivery identity; correlation and causation remain business
-metadata. None of these diagnostic fields establishes tenant/producer/actor admission.
-
-Both provided tables retain nullable `trace_parent` and `trace_state` text columns; rows
-without captured context remain executable. Library registration does not create tables or
-perform migrations. The inserted row carries the captured context exactly as the envelope holds
-it.
-
-[Inbox deduplication](inbox.md#intake-before-acceptance) compares delivery identity and business
-content, **excluding diagnostic context**. Publication retries can carry different send spans.
-The first committed intake retains its context; equivalent redelivery does not overwrite it.
-
-Envelopes retain only diagnostic context that native diagnostics can use and the database can
-store, without rejecting otherwise valid work. A trace parent is retained only in the
-55-character W3C `version-trace-id-span-id-flags` form in lowercase hex, with a version other
-than `ff` and nonzero trace and span IDs; any other value, including a future-version or
-malformed header, is omitted. Trace state is retained only with a retained parent, when it is
-at most 512 characters (the length W3C requires vendors to propagate) of printable ASCII or
-tab; otherwise it is omitted. Retained trace state stays opaque. Native
-`ActivityContext.TryParse` creates links only for a valid parent; missing parents produce no
-link. The adapter should still ignore wrong diagnostic header types and bound raw header
-sizes. Business metadata stays strictly [admitted](../Gloaming.Messaging/README.md#payload-admission),
-so the correlation and causation IDs that activities copy are bounded. There is no baggage or
-automatic identity propagation. See [ADR 0034](../../../docs/adr/0034-durable-json-admission.md).
-
-## Activities and logs
-
-`TraceParent` is the W3C `version-trace-id-span-id-flags` string. A trace ID alone can
-group/search records, but cannot identify the particular producer span or carry its sampling
-flags. Retaining the full context lets a later worker link to that span after the producer
-process has exited. This is a diagnostic relationship, independent of business correlation.
-
-`TraceState` is optional, opaque vendor-specific tracing metadata, such as information used
-by a vendor's sampler, retained with its parent context. A link retains that upstream state;
-a fresh worker root does not automatically inherit it as its own state. Neither field is
-needed for successful delivery. See the [W3C definition](https://www.w3.org/TR/trace-context/).
-
-Subscribe to `ActivitySource` **`Gloaming.Messaging`**:
-
-| Activity | Kind | Boundary |
-| --- | --- | --- |
-| `gloaming.messaging.outbox.dispatch` | Internal | After a committed claim: publication through observed fenced completion, or failure/cancellation. |
-| `gloaming.messaging.inbox.process` | Consumer | After locked selection: handler and completion written in the caller's transaction; failure includes failure accounting/dead-letter state, after savepoint rollback when the handler ran. The caller's commit follows the activity. |
-
-A link to retained context is supplied at activity creation, so samplers can inspect it.
-Outbox publisher-exception accounting and consumer dead-letter decisions remain failed attempts;
-they never report Published. The three unconfirmed-outcome exceptions each emit a distinct
-critical worker diagnostic
-([fault contract](outbox-recovery.md#accounting-and-completion-faults-supervision)).
-These faults add no telemetry instrument or sensitive payload attribute.
-Each retry receives its own activity; an existing local ambient parent is preserved.
-NoWork polls and database faults before an envelope is read do not create a message activity.
-Native DB instrumentation can independently cover the selection and read. A retained envelope
-that was read but cannot be decoded or validated emits a failed attempt with the retained
-message ID only, without a retained trace link, correlation/causation tags or exception details
-in the callable log.
-
-Attributes are `messaging.operation.name` (`dispatch`, `process`), `messaging.message.id`,
-`gloaming.messaging.result`, `error.type` on failure, and, when the envelope has them, the
-correlation ID as `messaging.message.conversation_id` and the causation ID as
-`gloaming.messaging.causation_id`. The `messaging.*` and `error.type` keys are those of the
-[OpenTelemetry semantic conventions](https://opentelemetry.io/docs/specs/semconv/messaging/).
-No payload or credentials are added as attributes. Published is reported only after observed
-completion commit, and Processed after completion is written in the caller's transaction, which
-the caller then commits. ClaimLost reports ambiguous recorded acceptance, and
-requested cancellation is distinct from failure. Uncertain external or commit outcomes
-keep the storage protocol's guarantees; a span does not resolve uncertainty.
-
-Callable failure logging uses optional native ILogger dependencies while the attempt
-activity remains current. A registered dispatcher or processor resolves `ILogger<T>` of its own
-type, such as `ILogger<PostgresOutboxDispatcher<TStore>>` or
-`ILogger<SqliteInboxProcessor<TStore>>`, when one is registered; a directly constructed one
-takes an optional logger argument. Each logs the failures it returns as results. A
-[thrown failure](../Gloaming.Messaging/README.md#logging-a-thrown-failure) is logged by its
-caller; hosted workers log it outside the callable activity. Consumer exceptions may contain
-sensitive detail: host log filtering/retention remain consumer policy. No logging services become mandatory.
-
-The dispatch and processing bases in the messaging core,
-[`OutboxDispatcher<TStore>` and `InboxProcessor<TStore>`](../Gloaming.Messaging/README.md#shared-sequences),
-emit every storage package's attempts and failure logs, so each database emits the same
-signals; the attempt API is internal to the core. The bases determine the attempt boundaries and
-log the failures they return before the attempt ends.
-These are operation failure logs (including publisher or handler exceptions), not database
-engine diagnostics; database tracing/logging comes separately from native driver/EF
-instrumentation.
-
-## Metrics
-
-Subscribe to native meter **`Gloaming.Messaging`**:
-
-| Instrument | Type/unit | Meaning |
-| --- | --- | --- |
-| `gloaming.messaging.attempts` | Counter / `{attempt}` | One measurement per completed selected attempt, including errors/cancellation. |
-| `gloaming.messaging.attempt.duration` | Histogram / `s` | Time from selected-attempt instrumentation to disposal, including failure handling. |
-
-The histogram advises the bucket boundaries that the OpenTelemetry conventions give for messaging
-durations, from 5 milliseconds through 10 seconds; a longer attempt counts above the last one. A
-view in the host replaces them.
-
-The only dimensions are `messaging.operation.name` (`dispatch`, `process`) and
-`gloaming.messaging.result` (`published`, `claim_lost`, `processed`, `failed`, `cancelled`).
-NoWork polls are excluded. Attempt metrics do not depend on trace sampling; process termination
-before disposal cannot emit a finished attempt. They do not count every committed lease, broker
-delivery or business effect.
-No per-message/tenant/route labels, backlog gauges or alert policy are supplied by this meter.
-The [outbox backlog snapshot](outbox-observability.md) is a separate callable read; a host
-that wants backlog gauges or readiness builds them on it with its own meter.
-
-## Native host and transport wiring
-
-Subscribe in the host using the native OpenTelemetry builders. The activity source and meter
-are both named `Gloaming.Messaging`, available as `MessagingInstrumentation.ActivitySourceName`
-and `MessagingInstrumentation.MeterName`; no Gloaming subscription package is needed:
+The activity source and the meter are both named `Gloaming.Messaging`, and carry the package version:
 
 ```csharp
 using Gloaming.Messaging;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 
-// The host's editable Aspire-style ServiceDefaults configures native logs,
-// HTTP/runtime/database instrumentation and configured OTLP export.
-builder.AddServiceDefaults();
 builder.Services.AddOpenTelemetry()
-    .WithTracing(tracing => tracing.AddSource(MessagingInstrumentation.ActivitySourceName)
+    .WithTracing(tracing => tracing
+        .AddSource(MessagingInstrumentation.ActivitySourceName)
         .AddSource("RabbitMQ.Client.Publisher", "RabbitMQ.Client.Subscriber"))
     .WithMetrics(metrics => metrics.AddMeter(MessagingInstrumentation.MeterName));
 ```
 
-Trace and metric collection can be selected independently. The technical packages emit
-native .NET diagnostics and have no OpenTelemetry dependency. Hosts own the SDK and
-subscription configuration; the documented source and meter names are supported contracts. The
-source and the meter carry the package version, such as `0.4.0`.
+Traces and metrics are independent of each other. Exporters, sampling, and the instrumentation of the broker
+client, the database driver and ASP.NET Core are the host's choice. The [Delivery
+sample](../samples/Delivery/README.md) sets all of it up, without an AppHost. Without a listener no span is
+created, and messages are handled just the same.
 
-Select SDK/exporter packages, resources, sampling and OTLP export in the host. A producer
-can add ASP.NET Core instrumentation; DB instrumentation stays independently selectable.
-Use distinct service names/instances for API and worker roles. Without an interested activity
-listener, no attempt activity may be allocated; messages still execute. Unsampled upstream
-context can still be linked. Gloaming does not require a recorded flag or successful export.
-ServiceDefaults is editable host source, not a Gloaming requirement or a mandatory Aspire
-AppHost. Other hosts can subscribe with their own native OTel setup. The sample executables
-reuse the sample ServiceDefaults project and add role resources and messaging source/meter
-subscriptions in their Program files; the producer, the only web host, also adds ASP.NET Core
-instrumentation there.
+## Capture and schema
 
-The sample RabbitMQ adapters choose the active local publication context as one coherent
-parent/state pair, falling back to retained context when no activity exists. The pinned client's
-native instrumentation can replace the parent with its child send context. The send span is a child of
-dispatch; incoming retention therefore points to that send span. The original envelope remains unchanged. This is why duplicate
-business delivery must tolerate changing tracing. No process-global propagator override is
-needed. Other transports are consumer-owned adapters, not guarantees of this capability.
+An envelope carries the W3C trace context of the activity that created it, so an attempt that runs later, in
+another process, can link to it. The context is diagnostic only: it identifies no tenant, producer or
+person.
 
-## Using an OpenTelemetry sink
+- `OutgoingMessage.FromPayload` takes the context of `Activity.Current`. Pass `traceParent` and `traceState`
+  for another activity; a `traceState` without a `traceParent` is ignored.
+- The envelopes' constructors read no activity. Construct an `OutgoingMessage` directly for a message
+  without trace context. A receiving adapter passes what the transport delivered, which can be the send span
+  and not the producer's.
+- **An invalid context is dropped, and the message is accepted.** A trace parent is kept only in the
+  55-character form `version-traceid-spanid-flags` in lowercase hex, with a version other than `ff` and IDs
+  that aren't zero. A trace state is kept only beside a kept parent, up to 512 characters of printable ASCII
+  and tab.
 
-In an [Aspire dashboard](https://aspire.dev/dashboard/overview/), or another OTLP sink:
+The outbox and inbox tables store both in the nullable columns `trace_parent` and `trace_state`. The
+[comparison of a repeated delivery](inbox.md#intake-before-acceptance) leaves them out: the first intake's
+context stays, and a repeat doesn't replace it. [ADR 0034](../../../docs/adr/0034-durable-json-admission.md)
+has the reasons.
 
-- **Traces:** look for `gloaming.messaging.outbox.dispatch` and `gloaming.messaging.inbox.process`
-  under the corresponding worker service. Inspect message/correlation/cause attributes, result,
-  error status and duration. A dispatch includes native RabbitMQ send and database child spans
-  when those sources are enabled. Follow span links to the originating producer/send span. Delayed
-  attempts can be separate traces, rather than one long HTTP request waterfall; each retry has a
-  distinct span. The upstream trace must also have been collected and retained to inspect its
-  details.
-- **Structured logs:** a recorded attempt failure includes MessageId/Operation and the
-  current trace/span identifiers. Open its associated trace to see which operation failed.
-  Worker supervision logs outside an attempt need not have that context.
-- **Metrics:** select `Gloaming.Messaging` and the attempt counter/duration histogram, split by
-  `messaging.operation.name` and `gloaming.messaging.result`. These reveal attempt volume,
-  failures and time spent dispatching/processing. They do not reveal queue backlog or end-to-end
-  delivery latency.
+## Spans
 
-These are ordinary native .NET signals. The instrumentation is a core trace/metric mechanism
-covering callable dispatch and processing, not a sink, worker, SDK or logging facade.
-It does not create a separate inbox intake span; the sample enables native transport and
-database instrumentation around that lane. Dashboard navigation is documented behavior, not
-tested.
+| Activity | Kind | What it covers |
+| --- | --- | --- |
+| `gloaming.messaging.outbox.dispatch` | Internal | From the committed claim to the recorded outcome: the publication, and the completion or the failure |
+| `gloaming.messaging.inbox.process` | Consumer | From the selected delivery to the completion or the recorded failure. Your commit comes after it |
 
-The [host example](../samples/Delivery/README.md) supplies native OTLP configuration; no test
-exports through it. In-process listeners prove the signals Gloaming emits: the
-[instrumentation tests](../tests/Messaging.Tests/InstrumentationTests.cs) cover the shipped
-source and meter names, attempt identity, links, result status and metrics; the
-[outbox](../tests/MessagingOutboxPostgres.Tests/TelemetryTests.cs) and
-[inbox](../tests/MessagingInboxPostgres.Tests/TelemetryTests.cs) telemetry tests cover
-links from fresh attempts to retained context, failure logs inside the attempt, ambiguous
-acceptance, rollback and unreadable envelopes. The
-[broker tests](../tests/MessagingDelivery.IntegrationTests/Rendering/BrokerTests.cs) cover the
-sample adapter's native send context.
+Every attempt has its own span, under the current activity if there is one, with a link to the message's
+trace context. A sampler sees the link, and an upstream span that wasn't sampled is linked too. A call that
+finds no work, or whose database fails before a message is read, has no span. Intake has none either; look
+at the driver's and the transport's own spans.
 
-The [recovery contract](worker-recovery.md) describes publication-start diagnostics and
-native RabbitMQ blocked/unblocked/terminal-session events. They do not establish transport
-rejection or durable disconnect accounting. Host stop and exporter timeouts do not promise
-flushing or deadlines for arbitrary consumer code.
+| Attribute | Value |
+| --- | --- |
+| `messaging.operation.name` | `dispatch` or `process` |
+| `messaging.message.id` | The message ID |
+| `messaging.message.conversation_id` | The correlation ID, if there is one |
+| `gloaming.messaging.causation_id` | The causation ID, if there is one |
+| `gloaming.messaging.result` | The result, below |
+| `error.type` | The exception's type, for a failure |
 
-Inbox backlog, automatic alerts, dashboard inspection, durable telemetry, automatic
-tenant/actor propagation and deployment supervision/scaling are not supplied; outbox backlog
-gauges and health checks are consumer wiring over the [backlog read](outbox-observability.md).
-No test covers OTLP export or the dashboard.
+| Result | Meaning | Span status |
+| --- | --- | --- |
+| `published` | The transport accepted the message, and the completion is committed | Ok |
+| `processed` | The completion is written in your transaction, **which may still fail to commit** | Ok |
+| `failed` | The attempt failed, whether or not that could be recorded; also when the transport accepted the message and recording the completion failed | Error |
+| `claim_lost` | The transport accepted the message, but another dispatcher had claimed it | Error |
+| `cancelled` | You cancelled | Unset |
+
+A failed publication counts as `failed` also when its claim was lost. No payload or credential becomes an
+attribute. A stored row that no longer forms an envelope gives a failed attempt with only the message ID: no
+link, correlation or causation.
+
+## Logs
+
+A dispatcher or processor logs each failure that it returns as a result, as an error with the message ID and
+the operation, while the span is current. It takes an optional `ILogger`; a registered one resolves
+`ILogger<T>` of its own type, such as `ILogger<PostgresOutboxDispatcher<TStore>>`. For a row that no longer
+forms an envelope it logs no exception, because that could quote the stored value.
+
+It doesn't log what it throws. The [hosted workers](../Gloaming.Messaging.Hosting/README.md) do that,
+outside the span, and a loop of your own [must do it
+itself](../Gloaming.Messaging/README.md#logging-a-thrown-failure). A publisher's or handler's exception can
+hold sensitive text, so filter your logs accordingly.
+
+## Metrics
+
+| Instrument | Type and unit | What it measures |
+| --- | --- | --- |
+| `gloaming.messaging.attempts` | Counter, `{attempt}` | Finished attempts |
+| `gloaming.messaging.attempt.duration` | Histogram, `s` | The time of an attempt, the recording of its outcome included |
+
+Both have only the tags `messaging.operation.name` and `gloaming.messaging.result`. They don't depend on
+trace sampling. An attempt that a crash ended is not counted, nor is a call that found no work. The
+histogram suggests buckets from 5 milliseconds through 10 seconds; a view in the host replaces them.
+
+They show how much is attempted, what fails and how long it takes. They don't show the backlog or the time
+from producer to receiver. For a backlog gauge or a health check, call the [outbox backlog
+read](outbox-observability.md); the inbox has no such read.
+
+## Read a trace
+
+A dispatch span has the broker client's send span and the driver's spans as children, when the host
+subscribes to them. Its link leads to the producer's activity, and the link of a process span to whatever
+context the transport delivered: with RabbitMQ.Client's own tracing, the send span. A retry or a later
+attempt is usually a trace of its own, so follow the links instead of looking for one long trace.
