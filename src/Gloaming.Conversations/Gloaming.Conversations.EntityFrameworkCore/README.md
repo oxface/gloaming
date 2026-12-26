@@ -44,9 +44,10 @@ var transcript = new EfConversationTranscript<DocumentsDbContext>(
 ```
 
 `AppendAsync` refuses a larger payload with `JsonException`, from `JsonAdmission.AdmitSize`, before it
-queries or saves anything. The budget is the only `Gloaming.Json` rule it applies: other limits, such
-as nesting, are the consumer's to check with `JsonAdmission.Admit`. Reads don't measure, so lowering
-the budget leaves retained entries readable.
+queries or saves anything. The budget is the only `Gloaming.Json` check it calls. The store itself
+refuses invalid UTF-8, also with `JsonException`; other limits of the admission rule, such as nesting,
+are the consumer's to check with `JsonAdmission.Admit`. Reads don't measure, so lowering the budget
+leaves retained entries readable.
 
 The module owns disclosure, authorship, accepted-business audit selection, schema/migrations and
 SELECT/INSERT-only runtime grants.

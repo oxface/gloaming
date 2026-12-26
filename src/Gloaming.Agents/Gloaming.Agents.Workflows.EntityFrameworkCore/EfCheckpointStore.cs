@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.Unicode;
 using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Agents.AI.Workflows.Checkpointing;
@@ -147,8 +148,8 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
     /// <paramref name="sessionId"/> is null, blank or longer than 200 characters, or
     /// <paramref name="value"/> is undefined.
     /// </exception>
-    /// <exception cref="JsonException"><paramref name="value"/> nests more than 64 JSON
-    /// containers.</exception>
+    /// <exception cref="JsonException"><paramref name="value"/> contains invalid UTF-8 or nests
+    /// more than 64 JSON containers; nothing is saved.</exception>
     /// <exception cref="AgentCheckpointTooLargeException">The checkpoint's JSON text exceeds the
     /// store's budget; nothing is saved.</exception>
     /// <exception cref="KeyNotFoundException"><paramref name="parent"/> is not a checkpoint of this
@@ -176,12 +177,17 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
 
         RequireOpenTransactionOrNone("Checkpoint writes");
 
+        // The parser that produced the value does not validate UTF-8 inside strings or names. This
+        // check comes first, so invalid UTF-8 is refused as such whatever the payload's size.
+        if (!Utf8.IsValid(JsonMarshal.GetRawUtf8Value(value)))
+            throw new JsonException("The checkpoint payload contains invalid UTF-8.");
+
         // Measure the stored text before staging so a refusal leaves nothing tracked or saved.
-        // Read the text first: it refuses invalid UTF-8, whatever the payload's size.
-        string payload = value.GetRawText();
         var bytes = JsonMarshal.GetRawUtf8Value(value).Length;
         if (bytes > _maxCheckpointBytes)
             throw new AgentCheckpointTooLargeException(bytes, _maxCheckpointBytes);
+
+        string payload = value.GetRawText();
 
         // Store only what RetrieveCheckpointAsync's default depth can read back, also when MAF was
         // configured with a larger one. The original text and its property order are kept.

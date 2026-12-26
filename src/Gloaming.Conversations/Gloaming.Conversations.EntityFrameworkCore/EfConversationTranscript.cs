@@ -1,4 +1,6 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.Unicode;
 using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Gloaming.Json;
 using Microsoft.EntityFrameworkCore;
@@ -128,7 +130,10 @@ public sealed class EfConversationTranscript<TContext>
     /// </summary>
     /// <remarks>
     /// Saves only the entry: the caller's pending changes stay pending. The returned entry is not
-    /// tracked by the caller's context: attach it before relating an entity of your own to it.
+    /// tracked by the caller's context: attach it before relating an entity of your own to it. Of
+    /// the payload, only its size and its UTF-8 encoding are checked, and its text is stored as
+    /// given. A caller that needs the other limits of <see cref="JsonAdmission.Admit"/>, such as
+    /// depth, applies them first.
     /// </remarks>
     /// <param name="id">The entry's ID, unique within the conversation.</param>
     /// <param name="type">
@@ -150,8 +155,8 @@ public sealed class EfConversationTranscript<TContext>
     /// <exception cref="InvalidOperationException">The context has no open transaction, the store's
     /// context factory pools its contexts, or the save guard refused the record, as for another
     /// partition; nothing is saved.</exception>
-    /// <exception cref="JsonException">The payload's JSON text is longer than the store's budget;
-    /// refused before any query.</exception>
+    /// <exception cref="JsonException">The payload's JSON text is longer than the store's budget or
+    /// contains invalid UTF-8; refused before any query.</exception>
     /// <exception cref="DbUpdateException">The database refused the insert, for example because the
     /// ID is already used in the conversation or a concurrent append took the sequence.</exception>
     /// <exception cref="OperationCanceledException">
@@ -181,6 +186,9 @@ public sealed class EfConversationTranscript<TContext>
             throw new ArgumentException("A defined JSON payload is required.", nameof(payload));
 
         JsonAdmission.AdmitSize(payload, "transcript payload", _maxPayloadBytes);
+        // The parser that produced the value does not validate UTF-8 inside strings or names.
+        if (!Utf8.IsValid(JsonMarshal.GetRawUtf8Value(payload)))
+            throw new JsonException("The transcript payload contains invalid UTF-8.");
 
         var transaction = CallerTransaction.FindOpen(_database)
             ?? throw new InvalidOperationException(
