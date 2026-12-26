@@ -85,9 +85,10 @@ Mapping a user grants no permission.
 ## Your obligations
 
 - Validate the external identity, and decide what a user with several authenticated identities maps to.
-- **Don't modify the principal in place** and don't authenticate again after the actor is set. The check
-  compares the object by reference, and only when the policy evaluator or the middleware runs again. It sees a
-  principal that was replaced by another object, and no changed claims.
+- **Don't modify the principal in place** and don't authenticate again after the actor is set. The check right
+  after your resolver is over by then. The next one comes only when the policy evaluator or the middleware runs
+  again in the same scope. Both compare the object by reference, so they find another object and no changed
+  claims.
 - Don't initialize the scope's actor elsewhere in the request. The package's own initialization then
   throws `InvalidOperationException`.
 - Finish anything that authenticates before you read the actor.
@@ -128,10 +129,11 @@ the pipeline a second time for the same request.
 
 **When the first pass set an actor, the request keeps it,** and the resolver is not called again:
 
-- **In the same scope** the principal must still be the object that the first pass saw. A policy whose
-  schemes replaced `HttpContext.User` in the first pass breaks that: the second `UseAuthentication()`
-  restores the principal of the default scheme, and the second pass fails with
-  `InvalidOperationException`.
+- **In the same scope** the principal must still be the object that the first pass saw. When another object
+  reaches the policy evaluator or the middleware, the second pass fails with `InvalidOperationException`. That
+  can happen after a policy whose schemes replaced `HttpContext.User` in the first pass, when the second
+  `UseAuthentication()` sets the principal of the default scheme. When the default scheme authenticates nobody
+  and nothing else replaces the principal, it stays, and the pass goes on.
 - **In a fresh scope,** with `CreateScopeForErrors` or `createScopeForStatusCodePages`, the scope's holder
   receives the first actor, whoever the user is there. If the endpoint's policy authenticated nobody and
   the error page authenticates the default scheme, the page sees an authenticated `HttpContext.User`
