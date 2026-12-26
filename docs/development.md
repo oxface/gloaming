@@ -23,9 +23,9 @@ tests/<Suite>/                   suites that cross families, and the package smo
 tests/Support/<Name>/            database, broker and process support for every suite
 ~~~
 
-A new package README has the ID as its title; most of the existing ones have a descriptive title. A
-package without a README of its own is packed with its family's. The Agents suites also hold the
-tests of Conversations.
+Package READMEs have [one shape](conventions/repository.md#package-readmes). A package without a
+README of its own is packed with its family's. The Agents suites also hold the tests of
+Conversations.
 
 The [test strategy](../tests/STRATEGY.md#one-suite-per-package-and-database) says how suites are
 named, and the [test guide](../tests/README.md#test-rules) what their helpers and fixtures hold.
