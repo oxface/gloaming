@@ -3,9 +3,9 @@ using System.Data.Common;
 
 namespace Gloaming.Messaging.StorageBehaviour;
 
-// The storage behaviours plus the isolation level a server database's caller can choose. SQLite has
-// no such level to require, so its suites derive StorageBehaviour.
-public abstract class ServerStorageBehaviour<TStore> : StorageBehaviour<TStore>
+// TransactionBehaviour plus the isolation level a server database's caller can choose. SQLite has no
+// such level to require, so its suite derives TransactionBehaviour.
+public abstract class ServerTransactionBehaviour<TStore> : TransactionBehaviour<TStore>
 {
     // Operations that wait for or skip another writer's rows depend on ReadCommitted, and a backlog
     // read on its one-statement snapshot.

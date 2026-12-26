@@ -2,8 +2,11 @@ namespace Gloaming.Messaging.StorageBehaviour;
 
 // Retention deletes finished work of one lane completed strictly before a cutoff, and keeps every
 // other row.
-public abstract partial class StorageBehaviour<TStore>
+public abstract class RetentionBehaviour<TStore> : StorageSuite<TStore>
 {
+    // A fresh database with the outbox, inbox and invoices tables.
+    protected abstract Task<StorageHarness<TStore>> HarnessAsync();
+
     private const string DeadLettered =
         "failure_count = 1, failures_since_redrive = 1, last_failed_at = @at, last_failure_code = 'review', dead_lettered_at = @at";
 

@@ -10,22 +10,65 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Messaging.Sqlite.Tests;
 
-// The suite of SqliteStorageTests with the driver's default BeginTransaction, which is IMMEDIATE:
-// the caller holds the write lock from BEGIN, as an EF caller does.
-public sealed class SqliteImmediateStorageTests
-    : StorageBehaviour<SqliteImmediateStorageTests.Billing>
+// The storage behaviour on SQLite in full, through plain Microsoft.Data.Sqlite, as a consumer without
+// EF (or with Dapper, which adds only extension methods on the same connection) calls it: the caller
+// opens each connection, begins and ends each transaction and creates the tables from the package's
+// DDL. Nothing is registered and no DbContext exists. Caller transactions begin deferred, the hardest
+// case: each operation must take the write lock itself. SqliteOutboxClaimTests and
+// SqliteTransactionTests have cases of their own and are in their own files.
+public sealed class SqliteCallerTests : CallerBehaviour<BillingStore>
 {
-    public sealed class Billing;
-
-    protected override async Task<StorageHarness<Billing>> HarnessAsync() =>
-        await SqliteCaller.CreateAsync<Billing>(deferred: false);
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqliteCaller.CreateAsync<BillingStore>();
 }
 
-// The storage behaviour suite on SQLite through an EF context: each transaction is begun and ended
-// through EF, which begins IMMEDIATE, and the storage writes on its native transaction; dispatch
-// opens the context's closed connection through the EF adapter. The plain-driver path runs the
-// same suite in SqliteStorageTests.
-public sealed class EfContextStorageTests : StorageBehaviour<EfContextStorageTests.BillingContext>
+public sealed class SqliteOutboxFailureTests : OutboxFailureBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqliteCaller.CreateAsync<BillingStore>();
+}
+
+public sealed class SqliteInboxFailureTests : InboxFailureBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqliteCaller.CreateAsync<BillingStore>();
+}
+
+public sealed class SqliteUnreadableRowTests : UnreadableRowBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqliteCaller.CreateAsync<BillingStore>();
+}
+
+public sealed class SqliteDeadLetterTests : DeadLetterBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqliteCaller.CreateAsync<BillingStore>();
+}
+
+public sealed class SqliteRetentionTests : RetentionBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqliteCaller.CreateAsync<BillingStore>();
+}
+
+public sealed class SqlitePayloadTests : PayloadBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqliteCaller.CreateAsync<BillingStore>();
+}
+
+public sealed class SqliteIdentityTests : IdentityBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqliteCaller.CreateAsync<BillingStore>();
+}
+
+// The second run through an EF context. What it is there for: EF begins, commits and rolls back each
+// transaction, and the adapter's OpenDispatchConnectionAsync opens each dispatch connection. EF begins
+// IMMEDIATE, as the driver's BeginTransaction() does, so here the caller holds the write lock before
+// the stores run. Only the cases about what the caller brings run again.
+public sealed class EfContextStorageTests : CallerBehaviour<EfContextStorageTests.BillingContext>
 {
     // The store key and the caller's data access; it maps no Messaging table.
     public sealed class BillingContext(DbContextOptions<BillingContext> options)

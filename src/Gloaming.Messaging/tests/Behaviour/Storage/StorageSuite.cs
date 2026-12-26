@@ -1,9 +1,10 @@
+using System.Data.Common;
 using System.Text.Json;
 
 namespace Gloaming.Messaging.StorageBehaviour;
 
-// What the shared storage classes have in common: the lanes and envelopes their proofs use, and
-// single operations in transactions of their own.
+// What the shared storage classes have in common: the lanes and envelopes their proofs use, single
+// operations in transactions of their own, and reads of the stored rows.
 public abstract class StorageSuite<TStore>
 {
     protected const string Route = "billing.invoiced";
@@ -54,7 +55,7 @@ public abstract class StorageSuite<TStore>
     // One operation in its own committed transaction.
     protected static async Task<T> ReadAsync<T>(
         StorageHarness<TStore> harness,
-        Func<System.Data.Common.DbTransaction, Task<T>> operation
+        Func<DbTransaction, Task<T>> operation
     )
     {
         await using var transaction = await harness.BeginAsync();
@@ -127,7 +128,7 @@ public abstract class StorageSuite<TStore>
             publisher,
             options: new() { LeaseDuration = TimeSpan.FromHours(1), RetryDelay = TimeSpan.Zero }
         );
-        var connections = new System.Data.Common.DbConnection[workers];
+        var connections = new DbConnection[workers];
         for (int worker = 0; worker < workers; worker++)
             connections[worker] = await harness.DispatchConnectionAsync();
 
@@ -180,5 +181,66 @@ public abstract class StorageSuite<TStore>
             await command.ExecuteScalarAsync(Token),
             System.Globalization.CultureInfo.InvariantCulture
         );
+    }
+
+    // The one retained delivery is as intake left it.
+    protected static async Task AssertPendingAndUnchargedAsync(StorageHarness<TStore> harness) =>
+        Assert.Equal(
+            1L,
+            await CountAsync(
+                harness,
+                harness.InboxTable,
+                "processed_at IS NULL AND dead_lettered_at IS NULL AND failure_count = 0 AND revision = 0"
+            )
+        );
+
+    // The refusal RefuseWritesUnlessAsync installed.
+    protected static void AssertRefusedWrite(StorageHarness<TStore> harness, Exception? failure) =>
+        Assert.True(harness.IsRefusedWrite(Assert.IsAssignableFrom<DbException>(failure)));
+
+    protected static async Task<object[]> ReadOutboxStateAsync(StorageHarness<TStore> harness)
+    {
+        await using var command = harness.Reads.CreateCommand();
+        command.CommandText = $"""
+            SELECT lease_token, lease_until, attempts, revision, available_at, dispatched_at,
+                dead_lettered_at, failure_count, failures_since_redrive, last_failed_at, last_failure_code
+            FROM {harness.OutboxTable}
+            """;
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        Assert.True(await reader.ReadAsync(Token));
+        var values = new object[reader.FieldCount];
+        reader.GetValues(values);
+        Assert.False(await reader.ReadAsync(Token));
+        return values;
+    }
+
+    // The given columns of one row, as the driver reads them. Only the suite's fixed names are
+    // concatenated.
+    protected static async Task<object[]> RowAsync(
+        StorageHarness<TStore> harness,
+        string table,
+        Guid messageId,
+        string columns
+    )
+    {
+        await using var command = harness.Reads.CreateCommand();
+        command.CommandText = $"SELECT message_id, {columns} FROM {table}";
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        while (await reader.ReadAsync(Token))
+        {
+            if (reader.GetGuid(0) != messageId)
+                continue;
+            var values = new object[reader.FieldCount];
+            reader.GetValues(values);
+            return values[1..];
+        }
+
+        throw new InvalidOperationException($"No row of {table} has the message ID {messageId}.");
+    }
+
+    protected static JsonElement Json(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.Clone();
     }
 }

@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The storage behaviour suite that each storage path derives once. It references no EF package
-       and no database's storage or driver; each database's suite adds its part of the harness. -->
+  <!-- The storage behaviour suite. Each database's suite derives its classes for the plain driver; a
+       second run, through an EF context or the Dapper sample, derives only CallerBehaviour. It
+       references no EF package and no database's storage or driver; each database's suite adds its
+       part of the harness. -->
   <ItemGroup>
     <ProjectReference Include="../../../Gloaming.Messaging/Gloaming.Messaging.csproj" />
     <ProjectReference Include="../../../../Gloaming.StorageVerification/Gloaming.StorageVerification/Gloaming.StorageVerification.csproj" />

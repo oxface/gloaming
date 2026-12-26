@@ -8,7 +8,7 @@ internal static class SqliteCaller
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    internal static async Task<StorageHarness<TStore>> CreateAsync<TStore>(bool deferred)
+    internal static async Task<StorageHarness<TStore>> CreateAsync<TStore>()
     {
         string connection = SqliteBilling.NewDatabase();
         var reads = new SqliteConnection(connection);
@@ -19,14 +19,14 @@ internal static class SqliteCaller
             await command.ExecuteNonQueryAsync(Token);
         }
 
-        return new Harness<TStore>(connection, reads, deferred);
+        return new Harness<TStore>(connection, reads);
     }
 
     // For the calls that must be refused before they reach a database: no file is created.
     internal static StorageHarness<TStore> Unopened<TStore>() =>
-        new Harness<TStore>(SqliteBilling.NewDatabase(), new SqliteConnection(), deferred: true);
+        new Harness<TStore>(SqliteBilling.NewDatabase(), new SqliteConnection());
 
-    private sealed class Harness<TStore>(string connection, SqliteConnection reads, bool deferred)
+    private sealed class Harness<TStore>(string connection, SqliteConnection reads)
         : SqliteBilling.Harness<TStore>(connection, reads)
     {
         private readonly List<SqliteConnection> _opened = [reads];
@@ -34,7 +34,7 @@ internal static class SqliteCaller
         public override async Task<StorageTransaction> BeginAsync()
         {
             var session = await OpenAsync();
-            return new CallerTransaction(session.BeginTransaction(deferred));
+            return new CallerTransaction(session.BeginTransaction(deferred: true));
         }
 
         public override async Task<DbConnection> DispatchConnectionAsync() => await OpenAsync();

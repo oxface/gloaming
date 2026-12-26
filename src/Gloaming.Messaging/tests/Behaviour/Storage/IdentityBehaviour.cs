@@ -5,8 +5,11 @@ namespace Gloaming.Messaging.StorageBehaviour;
 
 // One identity rule on every database: a key means the same lane wherever it is stored, and a
 // redelivery is compared as the same JSON value wherever it is retained.
-public abstract partial class StorageBehaviour<TStore>
+public abstract class IdentityBehaviour<TStore> : StorageSuite<TStore>
 {
+    // A fresh database with the outbox, inbox and invoices tables.
+    protected abstract Task<StorageHarness<TStore>> HarnessAsync();
+
     // Keys of the full 256 code units the rule admits work in every statement of every store.
     [Fact]
     public async Task Key_AtTheLengthLimit_IsAcceptedFromEnqueueAndIntakeThroughRetention()
@@ -103,6 +106,65 @@ public abstract partial class StorageBehaviour<TStore>
                 )
             );
             await transaction.CommitAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Redelivery_WithAChangedPayload_ConflictsAndLeavesTheOriginalPending()
+    {
+        await using var harness = await HarnessAsync();
+        var original = Incoming();
+        var changed = new IncomingMessage(
+            original.MessageId,
+            original.ProducerKey,
+            original.MessageName,
+            original.SchemaVersion,
+            JsonSerializer.SerializeToElement(new { amount = 99 }),
+            original.TenantKey
+        );
+        Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(original));
+
+        // Deliberately finish this caller-owned transaction. Rolling it back could mask an
+        // incorrect overwrite or second insert made before the conflict was reported.
+        await using (var transaction = await harness.BeginAsync())
+        {
+            var conflict = await Assert.ThrowsAsync<InboxMessageConflictException>(() =>
+                harness.Inbox.ReceiveAsync(transaction.Transaction, Subscription, changed, Token)
+            );
+            Assert.Equal(Subscription, conflict.SubscriptionKey);
+            Assert.Equal(original.MessageId, conflict.MessageId);
+            await transaction.CommitAsync();
+        }
+
+        Assert.Equal(InboxReceiveResult.AlreadyReceived, await ReceiveAsync(original));
+        Assert.Equal(1L, await CountAsync(harness, harness.InboxTable));
+        var handler = new InvoiceHandler<TStore>(harness);
+        await using (var transaction = await harness.BeginAsync())
+        {
+            Assert.Equal(
+                InboxProcessingResult.Processed,
+                await harness
+                    .Processor()
+                    .ProcessNextAsync(transaction.Transaction, Subscription, handler, Token)
+            );
+            await transaction.CommitAsync();
+        }
+
+        var retained = Assert.Single(handler.Handled);
+        Assert.Equal(original.MessageId, retained.MessageId);
+        Assert.Equal(7, retained.Payload.GetProperty("amount").GetInt32());
+
+        async Task<InboxReceiveResult> ReceiveAsync(IncomingMessage message)
+        {
+            await using var transaction = await harness.BeginAsync();
+            var result = await harness.Inbox.ReceiveAsync(
+                transaction.Transaction,
+                Subscription,
+                message,
+                Token
+            );
+            await transaction.CommitAsync();
+            return result;
         }
     }
 
@@ -343,128 +405,5 @@ public abstract partial class StorageBehaviour<TStore>
                 deadLettered ? "dead_lettered_at IS NOT NULL" : "processed_at IS NOT NULL"
             )
         );
-    }
-
-    // The caller's transaction is explicit: beside an ambient one, no operation runs.
-    [Fact]
-    public async Task StorageOperations_BesideAnAmbientTransaction_AreRejected()
-    {
-        await using var harness = await HarnessAsync();
-        var connection = await harness.DispatchConnectionAsync();
-        var cutoff = (await harness.DatabaseNowAsync()).AddMinutes(-1);
-        await using var owned = await harness.BeginAsync();
-        var tx = owned.Transaction;
-        var id = Guid.NewGuid();
-        var outbox = harness.OutboxDeadLetters;
-        var inbox = harness.InboxDeadLetters;
-        var handler = new RecordingHandler<TStore>();
-        using (
-            var ambient = new System.Transactions.TransactionScope(
-                System.Transactions.TransactionScopeAsyncFlowOption.Enabled
-            )
-        )
-            foreach (
-                var operation in new Func<Task>[]
-                {
-                    () => harness.Outbox.EnqueueAsync(tx, Message(), Token),
-                    () =>
-                        harness
-                            .Dispatcher(new RecordingPublisher())
-                            .DispatchNextAsync(connection, Token),
-                    () => harness.BacklogAsync(tx, Route),
-                    () => harness.DeleteCompletedAsync(tx, Route, cutoff),
-                    () => outbox.ListAsync(tx, Route, new(), Token),
-                    () => outbox.GetAsync(tx, Route, id, Token),
-                    () => outbox.RedriveAsync(tx, Route, id, 1, Token),
-                    () => harness.Inbox.ReceiveAsync(tx, Subscription, Incoming(), Token),
-                    () => harness.Processor().ProcessNextAsync(tx, Subscription, handler, Token),
-                    () => harness.DeleteProcessedAsync(tx, Subscription, Producer, cutoff),
-                    () => inbox.ListAsync(tx, Subscription, Producer, new(), Token),
-                    () => inbox.GetAsync(tx, Subscription, Producer, id, Token),
-                    () => inbox.RedriveAsync(tx, Subscription, Producer, id, id, 1, Token),
-                }
-            )
-                await Assert.ThrowsAsync<InvalidOperationException>(operation);
-
-        await owned.CommitAsync();
-        Assert.Equal(0L, await CountAsync(harness, harness.OutboxTable));
-        Assert.Equal(0L, await CountAsync(harness, harness.InboxTable));
-    }
-
-    // Every store keeps the payload's value, not its insignificant whitespace, and never a longer
-    // spelling of its strings than the text it measured: a padded payload is retained in a few
-    // bytes, and characters such as emoji and CJK text are kept as written, not escaped.
-    [Fact]
-    public async Task StoredPayload_WithPaddingAndNonAsciiText_DropsThePaddingAndKeepsTheTextUnescaped()
-    {
-        await using var harness = await HarnessAsync();
-        string padding = new(' ', 100_000);
-        JsonElement padded = Json(
-            "{" + padding + "\"amount\"" + padding + ":" + padding + "7" + padding + "}"
-        );
-        string text = string.Concat(Enumerable.Repeat("請求書😀<&'>", 1_000));
-        JsonElement unescaped = Json("{\"text\":\"" + text + "\"}");
-        Assert.Equal(text.Length + 11, unescaped.GetRawText().Length);
-
-        var paddedIn = new IncomingMessage(Guid.NewGuid(), Producer, "orders.placed", 1, padded);
-        await using (var transaction = await harness.BeginAsync())
-        {
-            await harness.Outbox.EnqueueAsync(
-                transaction.Transaction,
-                new OutgoingMessage(Guid.NewGuid(), Route, Route, 1, padded),
-                Token
-            );
-            await harness.Outbox.EnqueueAsync(
-                transaction.Transaction,
-                new OutgoingMessage(Guid.NewGuid(), "billing.text", Route, 1, unescaped),
-                Token
-            );
-            await harness.Inbox.ReceiveAsync(
-                transaction.Transaction,
-                Subscription,
-                paddedIn,
-                Token
-            );
-            await harness.Inbox.ReceiveAsync(
-                transaction.Transaction,
-                Subscription,
-                new IncomingMessage(Guid.NewGuid(), Producer, "orders.placed", 1, unescaped),
-                Token
-            );
-            await transaction.CommitAsync();
-        }
-
-        foreach (string table in new[] { harness.OutboxTable, harness.InboxTable })
-        {
-            string[] stored = await StoredPayloadsAsync(harness, table);
-            Assert.Equal(2, stored.Length);
-            // PostgreSQL renders a space after each ':' and ','; nothing else is kept.
-            string small = Assert.Single(stored, payload => payload.Length < 64);
-            Assert.True(JsonElement.DeepEquals(padded, Json(small)), small);
-            string large = Assert.Single(stored, payload => payload.Length >= 64);
-            Assert.Equal(unescaped.GetRawText(), JsonText.Compact(large));
-        }
-
-        // The retained value still identifies the padded redelivery as the same delivery.
-        Assert.Equal(
-            InboxReceiveResult.AlreadyReceived,
-            await ReceiveCommittedAsync(harness, paddedIn)
-        );
-    }
-
-    // Only the harness's quoted table name is concatenated.
-    private static async Task<string[]> StoredPayloadsAsync(
-        StorageHarness<TStore> harness,
-        string table
-    )
-    {
-        await using var command = harness.Reads.CreateCommand();
-        command.CommandText = "SELECT payload FROM " + table;
-        await using var reader = await command.ExecuteReaderAsync(Token);
-        var payloads = new List<string>();
-        while (await reader.ReadAsync(Token))
-            payloads.Add(reader.GetString(0));
-
-        return [.. payloads];
     }
 }

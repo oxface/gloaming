@@ -9,36 +9,108 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 
-// The storage behaviour suite on SQL Server through plain SqlClient, as a consumer without EF (or
-// with Dapper, which adds only extension methods on the same connection) calls it: the caller
-// opens each connection, begins and ends each transaction and creates the tables from the
-// package's DDL. Nothing is registered and no DbContext exists. SqlClientCompetingWriterTests runs
-// the rest of the suite this way.
+// The storage behaviour on SQL Server in full, through plain SqlClient, as a consumer without EF (or
+// with Dapper, which adds only extension methods on the same connection) calls it: the caller opens
+// each connection, begins and ends each transaction and creates the tables from the package's DDL.
+// Nothing is registered and no DbContext exists. SqlClientTransactionTests has a case of its own and
+// is in its own file.
 //
 // READ_COMMITTED_SNAPSHOT is on. With it off a plain read waits for another transaction's
 // uncommitted write. No proof here meets one, so these do not run again in that mode; the
 // competing-writer proofs do (SqlClientLockingReadTests). The cost: a plain read added later to a
 // path that only these proofs cover is not tried with the snapshot off.
-public sealed class SqlClientStorageTests(SqlServerFixture sqlServer)
-    : ServerStorageBehaviour<SqlClientStorageTests.Billing>
+public sealed class SqlClientCallerTests(SqlServerFixture sqlServer) : CallerBehaviour<BillingStore>
 {
-    // The store key: a plain type, since no context exists.
-    public sealed class Billing;
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
+            sqlServer,
+            readCommittedSnapshot: true,
+            Token
+        );
+}
 
-    // The driver clears the connection of a committed transaction, so the operation refuses it by
-    // name. Npgsql keeps that connection and refuses the transaction itself.
-    [Fact]
-    public async Task StorageOperations_AfterTheirTransactionEnded_AreRefusedByName()
-    {
-        await using var harness = await HarnessAsync();
-        await using var ended = await harness.BeginAsync();
-        await ended.CommitAsync();
+public sealed class SqlClientOutboxClaimTests(SqlServerFixture sqlServer)
+    : OutboxClaimBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
+            sqlServer,
+            readCommittedSnapshot: true,
+            Token
+        );
+}
 
-        await AssertRefusedByNameAsync(harness, ended.Transaction);
-    }
+public sealed class SqlClientOutboxFailureTests(SqlServerFixture sqlServer)
+    : OutboxFailureBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
+            sqlServer,
+            readCommittedSnapshot: true,
+            Token
+        );
+}
 
-    protected override async Task<StorageHarness<Billing>> HarnessAsync() =>
-        await SqlServerBilling.SqlClientAsync<Billing>(
+public sealed class SqlClientInboxFailureTests(SqlServerFixture sqlServer)
+    : InboxFailureBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
+            sqlServer,
+            readCommittedSnapshot: true,
+            Token
+        );
+}
+
+public sealed class SqlClientUnreadableRowTests(SqlServerFixture sqlServer)
+    : UnreadableRowBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
+            sqlServer,
+            readCommittedSnapshot: true,
+            Token
+        );
+}
+
+public sealed class SqlClientDeadLetterTests(SqlServerFixture sqlServer)
+    : DeadLetterBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
+            sqlServer,
+            readCommittedSnapshot: true,
+            Token
+        );
+}
+
+public sealed class SqlClientRetentionTests(SqlServerFixture sqlServer)
+    : RetentionBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
+            sqlServer,
+            readCommittedSnapshot: true,
+            Token
+        );
+}
+
+public sealed class SqlClientPayloadTests(SqlServerFixture sqlServer)
+    : PayloadBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
+            sqlServer,
+            readCommittedSnapshot: true,
+            Token
+        );
+}
+
+public sealed class SqlClientIdentityTests(SqlServerFixture sqlServer)
+    : IdentityBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
             sqlServer,
             readCommittedSnapshot: true,
             Token
@@ -48,12 +120,10 @@ public sealed class SqlClientStorageTests(SqlServerFixture sqlServer)
 // Competing writers through plain SqlClient with READ_COMMITTED_SNAPSHOT on: a plain read beside an
 // open write returns the last committed row.
 public sealed class SqlClientCompetingWriterTests(SqlServerFixture sqlServer)
-    : CompetingWriterBehaviour<SqlClientStorageTests.Billing>
+    : CompetingWriterBehaviour<BillingStore>
 {
-    protected override async Task<
-        ServerStorageHarness<SqlClientStorageTests.Billing>
-    > HarnessAsync() =>
-        await SqlServerBilling.SqlClientAsync<SqlClientStorageTests.Billing>(
+    protected override async Task<ServerStorageHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
             sqlServer,
             readCommittedSnapshot: true,
             Token
@@ -67,25 +137,24 @@ public sealed class SqlClientCompetingWriterTests(SqlServerFixture sqlServer)
 // another transaction's uncommitted write. The cost: a plain read added later to a path that only
 // one-session proofs cover is not tried with the snapshot off. EF is not run in this mode either.
 // A context opens the connection and begins and ends the transaction, and the same stores send the
-// same statements on it; EfContextCompetingWriterTests proves that path with the snapshot on.
+// same statements on it.
 public sealed class SqlClientLockingReadTests(SqlServerFixture sqlServer)
-    : CompetingWriterBehaviour<SqlClientStorageTests.Billing>
+    : CompetingWriterBehaviour<BillingStore>
 {
-    protected override async Task<
-        ServerStorageHarness<SqlClientStorageTests.Billing>
-    > HarnessAsync() =>
-        await SqlServerBilling.SqlClientAsync<SqlClientStorageTests.Billing>(
+    protected override async Task<ServerStorageHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
             sqlServer,
             readCommittedSnapshot: false,
             Token
         );
 }
 
-// The storage behaviour suite on SQL Server through an EF context (EfContextHarness).
-// EfContextCompetingWriterTests runs the rest of the suite this way. READ_COMMITTED_SNAPSHOT is on;
-// SqlClientLockingReadTests says what runs with it off.
+// The second run through an EF context (EfContextHarness). What it is there for: EF begins, commits and
+// rolls back each transaction, and the adapter's OpenDispatchConnectionAsync opens each dispatch
+// connection. The stores get the same SqlClient objects as in the plain run, so only the cases about
+// what the caller brings run again.
 public sealed class EfContextStorageTests(SqlServerFixture sqlServer)
-    : ServerStorageBehaviour<EfContextStorageTests.BillingContext>
+    : CallerBehaviour<EfContextStorageTests.BillingContext>
 {
     // The store key and the caller's data access; it maps no Messaging table.
     public sealed class BillingContext(DbContextOptions<BillingContext> options)
@@ -93,15 +162,6 @@ public sealed class EfContextStorageTests(SqlServerFixture sqlServer)
 
     protected override async Task<StorageHarness<BillingContext>> HarnessAsync() =>
         await EfContextHarness.CreateAsync(sqlServer);
-}
-
-// Competing writers through an EF context, the way EfContextStorageTests runs one session at a time.
-public sealed class EfContextCompetingWriterTests(SqlServerFixture sqlServer)
-    : CompetingWriterBehaviour<EfContextStorageTests.BillingContext>
-{
-    protected override async Task<
-        ServerStorageHarness<EfContextStorageTests.BillingContext>
-    > HarnessAsync() => await EfContextHarness.CreateAsync(sqlServer);
 }
 
 public sealed class ArgumentTests()
