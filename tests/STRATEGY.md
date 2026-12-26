@@ -85,10 +85,12 @@ on PostgreSQL or SQLite belongs in a `.Tests` suite.
 | `.IntegrationTests` | Library | SQL Server, a broker or a child process. | `npm run test:integration` |
 | `.SystemTests` | Wholesale system | The AppHost, with real OIDC and Chromium end to end. | `npm run test:app` |
 
-**Check:** the [suite tests](../eng/repository/test-suites.test.ts) reject a test project that is
-not in exactly one suite, and a Fast suite that declares a fixture type more than once: xUnit
-creates one instance per assembly, class or collection fixture declaration, so a class fixture of
-the assembly fixture's type starts a second container. Review checks what a suite starts.
+**Check:** [`ProjectNameTests`](Architecture.Tests/ProjectNameTests.cs) rejects a project that takes
+the test runner without a suite's name and a test project that is not in the solution. The
+[suite tests](../eng/repository/test-suites.test.ts) reject a Fast suite that declares a fixture
+type more than once: xUnit creates one instance per assembly, class or collection fixture
+declaration, so a class fixture of the assembly fixture's type starts a second container. Review
+checks what a suite starts.
 
 ### One suite per package and database
 
@@ -144,24 +146,26 @@ guarantee goes with it.
 ## When they run
 
 [CI](../docs/development.md#ci) validates every ready pull request and every push to `main`; a
-draft runs nothing. On an ordinary pull request, each test stage runs the projects of its suite
-that the change affects.
+draft runs nothing. Each of these runs has every stage, and each test stage runs every project of
+its suite.
 
-| Stage | Ready pull request | `main` and the release pull request | Budget |
-| --- | --- | --- | ---: |
-| `checks` | always | always | – |
-| `build` | always | always | – |
-| `package` | always | always | – |
-| `test` (Fast) | affected projects | all | – |
-| `integration` (Library) | affected projects | all | 7:30 |
-| `app` (Wholesale system) | affected projects | all | – |
-| Whole run | | | 11:00 |
+| Stage | Budget |
+| --- | ---: |
+| `checks` | – |
+| `build` | – |
+| `package` | – |
+| `test` (Fast) | – |
+| `integration` (Library) | 7:30 |
+| `app` (Wholesale system) | – |
+| Whole run | 11:00 |
 
 A pull request that takes a stage or the whole run over its budget, or adds time to one that is
 already over it, says what it will cut.
 
-SQL Server suites are Library suites, so a pull request that affects one runs it.
+A stage runs three suites at a time and starts them in the order in which the platform's file search
+returns them. The platform has no option for another order, so the longest suite may start last.
 
-There is no nightly run, because `main` runs everything on every push. Add one only for a check that
-is too slow for `main` and that somebody reads. CI does not retry a failed test. When a test fails
-at random, rerun the failed jobs and report the test; afterwards it is repaired or removed.
+There is no nightly run, because every pull request and every push to `main` runs everything. Add
+one only for a check that is too slow for that and that somebody reads. CI does not retry a failed
+test. When a test fails at random, rerun the failed jobs and report the test; afterwards it is
+repaired or removed.

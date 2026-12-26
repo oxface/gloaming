@@ -51,7 +51,6 @@ Restore the pinned tools and dependencies:
 
 ~~~bash
 dotnet tool restore
-npm ci --ignore-scripts
 npm ci --prefix eng/repository --ignore-scripts
 dotnet restore Gloaming.slnx
 npm exec --offline --prefix eng/repository -- lefthook install
@@ -70,15 +69,14 @@ Run the day-to-day commands from the repository root. Test projects belong to a 
 | Run the Fast suite (`*.Tests`) | `npm test` |
 | Run the Library suite (`*.IntegrationTests`) | `npm run test:integration` |
 | Run the Wholesale system and browser suite | `npm run test:app` |
-| Run selected test projects | `npm run nx -- run-many -t test -p MessagingInboxPostgres.Tests` |
+| Run one test project | `dotnet test --project src/Gloaming.Json/tests/Json.Tests/Json.Tests.csproj` |
 | Pack the libraries and run the package smoke | `npm run package` |
 | Run the formatting and tooling checks | `npm run verify` |
 | Start Wholesale with the configured AppHost | `DOTNET_ENVIRONMENT=Development aspire start` |
 
-`npm run nx -- show projects -t test` lists the selectable projects. Outside CI, Nx builds a
-selected project's dependencies before its tests. Set `NX_BASE` to a commit, for example
-`NX_BASE=origin/main npm test`, to run only the projects that Nx finds affected by the commits
-since it, as CI does on a pull request.
+The three suite commands build the solution first, except in CI (`CI` set), where the `build` job
+built it. They then run every built test assembly whose name has the suite's suffix, so the output
+of a test project that was renamed or removed still runs until its old folder is deleted.
 
 PostgreSQL-backed Fast projects and the Library suite need Docker Engine; Wholesale
 also needs the browser prerequisites below. The link check runs its container on Docker too.
@@ -111,16 +109,10 @@ commits, which is the only check of a subject edited in the merge dialog.
 | `package` | `npm run package` | Packs every library and builds the [PackageSmoke consumer](../tests/PackageSmoke/README.md) from those archives |
 | `required` | | Passes only when every other job passed. The `main` ruleset requires this check, reported as `ci / required` |
 
-On an ordinary pull request, each test command runs the projects of its suite that Nx finds
-affected between the pull request's base and the commit under test. Nx counts
-`Directory.Build.props`, `Directory.Packages.props` and `global.json` as inputs of every
-project, and [Architecture.Tests](../tests/Architecture.Tests/project.json) depends on every
-project because it reads their project files. A test that reads another project's files without
-referencing that project is not selected by a change to them.
-
-The test strategy says [which runs test every project](../tests/STRATEGY.md#when-they-run) and why
-there is no nightly run. A Release Please pull request is one from a `release-please--` branch, and
-its run is the release validation ([release operations](releases.md)). Test reports and Wholesale
+Each test command runs every project of its suite with `dotnet test --test-modules`, three at a
+time. The test strategy says [when the stages run](../tests/STRATEGY.md#when-they-run) and why there
+is no nightly run. A Release Please pull request is one from a `release-please--` branch, and its
+run is the release validation ([release operations](releases.md)). Test reports and Wholesale
 diagnostics are kept as run artifacts for 7 days ([test reports](../tests/README.md#reports)).
 
 Actions are pinned to a full commit SHA; the repository's Actions settings require it.
@@ -221,7 +213,3 @@ style, analyzers and a [missing project or import](../eng/repository/README.md#l
 
 CSharpier checks all C# from the root, including the PackageSmoke consumer. Its version is
 [raised by hand](../eng/repository/README.md#dependency-updates).
-
-Inspect Nx's MSBuild graph with `npm run graph`. See the
-[Nx task graph](../eng/repository/README.md#nx-task-graph-and-test-selection) for how Nx runs
-the suites.

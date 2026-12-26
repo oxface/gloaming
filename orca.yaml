@@ -4,7 +4,6 @@ setupAgentStartupPolicy: wait-for-setup
 scripts:
   setup: |
     dotnet tool restore
-    npm ci --ignore-scripts
     npm ci --prefix eng/repository --ignore-scripts
     dotnet restore Gloaming.slnx
     npm exec --offline --prefix eng/repository -- lefthook install

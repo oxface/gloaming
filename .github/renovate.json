@@ -27,9 +27,8 @@
       "enabled": false
     },
     {
-      "description": "Minor and patch updates of every npm manifest arrive in one PR; Nx keeps its own.",
+      "description": "Minor and patch updates of every npm manifest arrive in one PR.",
       "matchManagers": ["npm"],
-      "matchPackageNames": ["!nx", "!@nx/*"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "npm tools"
     }

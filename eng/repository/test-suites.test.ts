@@ -5,14 +5,6 @@ import { basename, dirname, resolve } from "node:path";
 import test from "node:test";
 
 const root = resolve(import.meta.dirname, "../..");
-const nx = resolve(root, "node_modules/.bin/nx");
-
-// The suite projects that the root test commands select (eng/repository/test-suite.ts).
-const suites = {
-  Fast: "*.Tests",
-  Library: "*.IntegrationTests",
-  System: "*.SystemTests",
-};
 
 const solutionProjectPaths = () =>
   [
@@ -34,34 +26,6 @@ const sourceFiles = (projectPath: string) => {
       readFileSync(resolve(root, directory, file), "utf8"),
     ]);
 };
-
-const projects = (...args: string[]) =>
-  (
-    JSON.parse(
-      execFileSync(nx, ["show", "projects", "--json", ...args], {
-        cwd: root,
-        encoding: "utf8",
-        env: { ...process.env, NX_DAEMON: "false" },
-        timeout: 300_000,
-        maxBuffer: 16 * 1024 * 1024,
-      }),
-    ) as string[]
-  ).sort();
-
-// Directory.Build.props makes a project with a suite suffix a test project. It can't stop a project
-// under another name from becoming an Nx test project, such as by referencing xUnit itself, and no
-// suite would run that one.
-// Needs the root Nx install (`npm ci --ignore-scripts`), which CI's checks job has.
-test("every Nx test project is in exactly one suite", () => {
-  const expected = projects("--with-target=test");
-  assert(expected.length > 0);
-  const selected = Object.entries(suites).flatMap(([suite, pattern]) => {
-    const names = projects("--with-target=test", `--projects=${pattern}`);
-    assert(names.length > 0, `${suite} selects no projects`);
-    return names;
-  });
-  assert.deepEqual(selected.sort(), expected);
-});
 
 // tests/STRATEGY.md#suite-suffixes: a Fast suite shares at most one PostgreSQL container. xUnit
 // creates a fixture once per declaration: once per assembly, class or collection definition. Even

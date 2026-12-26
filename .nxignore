@@ -1,2 +1,0 @@
-# Package-only consumer: it restores packed archives, so it runs explicitly, not as an Nx project.
-tests/PackageSmoke/

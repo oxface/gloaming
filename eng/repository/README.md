@@ -2,19 +2,18 @@
 
 This directory holds the commands that CI and the Git hooks call and the checks of the repository
 itself. It requires Node.js 24.21 or newer within the 24.x line; CI uses the exact version in
-[`.node-version`](../../.node-version). Install the committed lockfiles with `npm ci`.
-Install the locked tools, the root Nx install that the suite test needs, and run the
-lightweight integrity checks from any checkout with Docker running:
+[`.node-version`](../../.node-version). Install the committed lockfiles with `npm ci`. The root
+manifest has no dependency; its lockfile is there for the `npm ci` of the shared CI workflow.
+Install the locked tools and run the lightweight integrity checks from any checkout with Docker
+running:
 
 ```sh
-npm ci --ignore-scripts
 npm ci --prefix eng/repository --ignore-scripts
 npm --prefix eng/repository run check
 ```
 
 `check` verifies TypeScript types and tooling formatting, runs the tests in this directory and
-checks the [local Markdown links](#local-links). The tests check that every Nx project with a
-`test` target matches exactly one suite name pattern, that every xUnit test method is
+checks the [local Markdown links](#local-links). The tests check that every xUnit test method is
 [named by the rule](../../tests/README.md#test-method-names), that a Fast suite declares each xUnit
 fixture type once, that Release Please's
 [changelog exclusions](../../docs/releases.md#changelog-selection) list every family directory
@@ -24,13 +23,10 @@ the C# formatting check, and [CI](../../docs/development.md#ci) runs it in the `
 
 Commands with a script in this directory:
 
-- [`test-suite.ts`](test-suite.ts) (`npm test`, `npm run test:integration`, `npm run test:app`)
-  runs one suite with Nx: the suite's projects that Nx finds affected between `NX_BASE` and
-  `NX_HEAD` (default `HEAD`) when `NX_BASE` is set, otherwise all of them. With `CI` set it runs
-  the existing build (`--excludeTaskDependencies`), three test tasks at a time, and for the
-  Wholesale suite first installs the Aspire CLI and extracts its bundle to `~/.aspire`, where the
-  `build` job's AppHost build recorded it, trusts the development certificate and installs
-  Chromium. With `CI_REPORTS_DIR` set it writes test reports and Wholesale diagnostics there.
+- [`test-suite.ts`](test-suite.ts) (`npm run test:app`) runs the Wholesale system suite. With `CI`
+  set it first installs the Aspire CLI and extracts its bundle to `~/.aspire`, where the `build`
+  job's AppHost build recorded it, trusts the development certificate and installs Chromium. With
+  `CI_REPORTS_DIR` set it writes test reports and Wholesale diagnostics there.
 - [`links.ts`](links.ts) (`npm --prefix eng/repository run links`) is the
   [local link check](#local-links).
 
@@ -81,7 +77,8 @@ so minor and patch updates never wait for them; `agent-framework` is the excepti
 major arrives in the `dotnet` major pull request with the SDK major in `global.json`, because the
 net11.0 tests run on the runtime the SDK installs. Renovate changes no target framework or code, so
 that pull request is where the manual retarget is added: `TargetFramework` in
-`Directory.Build.props` and `tests/PackageSmoke/PackageSmoke.csproj`, references that the new
+`Directory.Build.props` and `tests/PackageSmoke/PackageSmoke.csproj`, the `net11.0` folder in the
+suite commands (`package.json` and `test-suite.ts`), references that the new
 shared framework contains, and the code changes the new majors need. SDK feature-band and patch
 updates arrive in their own pull request; Aspire, OpenTelemetry and Testcontainers have their own
 groups.
@@ -90,8 +87,7 @@ The `xunit.v3.*` packages update together, majors included. `xunit.v3.mtp-v2` de
 versions of `xunit.v3.assert` and `xunit.v3.extensibility.core`, and the shared test support
 libraries reference those two directly, so all three central pins must move as one.
 
-Nx packages update together. Minor and patch updates of the other npm packages, in the root
-manifest and the repository tool package, share one `npm tools` pull request; majors arrive
+Minor and patch updates of the npm packages share one `npm tools` pull request; majors arrive
 individually. Renovate also proposes the Node.js version in `.node-version` and the `engines`
 ranges, while `@types/node` majors are not proposed: they move with a deliberate Node.js runtime
 upgrade. Actions move in one `github-actions` pull request for minor, patch and digest updates,
@@ -172,38 +168,3 @@ Which type to use and what a breaking entry says are review rules in the
 The CI `checks` job lints a pull request's commits and its title, which becomes the subject on
 `main` when a multi-commit PR is squash-merged; [CI](../../docs/development.md#ci) says when to rerun
 it.
-
-## Nx task graph and test selection
-
-The root [Nx configuration](../../nx.json) pins the first-party `@nx/dotnet` plugin
-through the root [manifest](../../package.json) and lockfile. MSBuild infers project
-references, build dependencies and each test project's `test` target. The
-[repository tooling](project.json) exposes only its `check` script to Nx, so no npm `test`
-script joins the .NET suites.
-
-Install and restore before using the inferred graph:
-
-```bash
-npm ci --ignore-scripts
-dotnet restore Gloaming.slnx
-npm run nx -- show projects -t test
-npm run graph
-npm run nx -- run repository-tools:check
-```
-
-Suites are selected by project name ([suite suffixes](../../tests/STRATEGY.md#suite-suffixes)), and
-on an ordinary pull request CI runs only the projects that Nx finds affected
-([CI](../../docs/development.md#ci)). Nx builds a test
-project and the projects it references before running it, except in CI, where the `build` job built
-everything once. Architecture.Tests
-references every shipping package and reads every project file in place from the checkout, so
-its [project configuration](../../tests/Architecture.Tests/project.json) makes it depend on every
-project. Projects do not link files from other projects; a data fixture belongs to one project
-and reaches its consumers as that project's copied content.
-
-Tests always execute freshly (`cache: false`); inferred build outputs may be reused from
-the local `.nx` cache. Nx runs up to two tasks concurrently by default; CI runs three test
-tasks at a time.
-Nx Cloud connections are disabled and no remote cache or distributed execution is configured.
-See the [development guide](../../docs/development.md#build) for the commands and the
-[test guide](../../tests/README.md#reports) for report locations.
