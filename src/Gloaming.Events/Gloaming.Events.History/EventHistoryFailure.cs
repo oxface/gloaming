@@ -1,14 +1,14 @@
 namespace Gloaming.Events.History;
 
-/// <summary>Identifies a version, range or recorded-time violation in materialized history.</summary>
+/// <summary>The integrity rule that a history broke.</summary>
 public enum EventHistoryFailure
 {
-    /// <summary>An entry does not occupy the next contiguous expected stream position.</summary>
+    /// <summary>A position does not have the version that follows the previous one.</summary>
     UnexpectedVersion = 1,
 
-    /// <summary>The materialized history does not cover the requested version bounds.</summary>
+    /// <summary>The history has fewer or more versions than the requested range.</summary>
     RangeMismatch = 2,
 
-    /// <summary>Recorded times move backward in the supplied version order.</summary>
+    /// <summary>A recorded time is before the previous version's.</summary>
     RecordedTimeRegression = 3,
 }

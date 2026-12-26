@@ -2,7 +2,9 @@ using System.Text.Json;
 
 namespace Gloaming.Events.Serialization;
 
-/// <summary>Dispatches explicit durable event identities through consumer-configured native JSON.</summary>
+/// <summary>Converts registered event types to and from JSON by their stored name and schema
+/// version.</summary>
+/// <typeparam name="TEvent">The type that the events share.</typeparam>
 public sealed class JsonEventCodec<TEvent>
     where TEvent : class
 {
@@ -11,7 +13,17 @@ public sealed class JsonEventCodec<TEvent>
     private readonly Dictionary<(string Name, int Version), DecodePath> _upcastPaths = [];
     private readonly JsonSerializerOptions _options;
 
-    /// <summary>Copies serializer options and validates concrete registrations and unambiguous complete forward upgrade paths.</summary>
+    /// <summary>Builds a codec from serializer options, event registrations and
+    /// upcasters.</summary>
+    /// <remarks>The options are copied and the copy is made read-only. Each upcaster's source
+    /// version must lead through later versions to a registration.</remarks>
+    /// <param name="options">The serializer options for every payload.</param>
+    /// <param name="registrations">One registration for each event type that the codec
+    /// writes.</param>
+    /// <param name="upcasters">The upcasters for older schema versions, or null for none.</param>
+    /// <exception cref="ArgumentException">An event type or a name and version is registered twice,
+    /// two upcasters or an upcaster and a registration have the same source, or an upcaster's path
+    /// ends at no registration.</exception>
     public JsonEventCodec(
         JsonSerializerOptions options,
         IEnumerable<EventRegistration<TEvent>> registrations,
@@ -44,7 +56,16 @@ public sealed class JsonEventCodec<TEvent>
         _options.MakeReadOnly(populateMissingResolver: true);
     }
 
-    /// <summary>Encodes the exact registered runtime event type with its explicit durable alias/version; unknown types are rejected.</summary>
+    /// <summary>Encodes an event under the name and schema version registered for its exact runtime
+    /// type.</summary>
+    /// <param name="event">The event.</param>
+    /// <returns>The stored name, schema version and payload.</returns>
+    /// <exception cref="InvalidOperationException">The event's runtime type is not
+    /// registered.</exception>
+    /// <exception cref="JsonException"><c>System.Text.Json</c> cannot write the event, as when its
+    /// object graph has a cycle.</exception>
+    /// <exception cref="NotSupportedException"><c>System.Text.Json</c> does not support a type that
+    /// the event holds.</exception>
     public SerializedEvent Serialize(TEvent @event)
     {
         ArgumentNullException.ThrowIfNull(@event);
@@ -58,7 +79,18 @@ public sealed class JsonEventCodec<TEvent>
         );
     }
 
-    /// <summary>Decodes an exact durable alias/version through its selected forward path; retained JSON and stored event rows are not rewritten.</summary>
+    /// <summary>Decodes a stored payload, upcasting it first when its schema version has an
+    /// upcaster.</summary>
+    /// <remarks>The stored payload is not rewritten.</remarks>
+    /// <param name="eventName">The stored event name.</param>
+    /// <param name="schemaVersion">The stored schema version.</param>
+    /// <param name="payload">The stored payload.</param>
+    /// <returns>The event, of the registered type.</returns>
+    /// <exception cref="EventDecodingException">No registration or upcaster has the name and
+    /// version (<see cref="EventDecodingFailure.UnknownEvent"/>), or the payload cannot be upcast
+    /// or deserialized (<see cref="EventDecodingFailure.InvalidPayload"/>).</exception>
+    /// <exception cref="NotSupportedException"><c>System.Text.Json</c> cannot construct the
+    /// registered type.</exception>
     public TEvent Deserialize(string eventName, int schemaVersion, JsonElement payload)
     {
         ArgumentNullException.ThrowIfNull(eventName);
@@ -80,7 +112,8 @@ public sealed class JsonEventCodec<TEvent>
         {
             if (path is not null)
             {
-                // Own every intermediate document lifetime without changing the caller's element.
+                // Clone, so that no step's document has to stay alive and the caller's element
+                // stays untouched.
                 ValidateUpcastPayload(payload, eventName, schemaVersion);
                 payload = payload.Clone();
                 foreach (JsonEventUpcaster step in path.Steps)
