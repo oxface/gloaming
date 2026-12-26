@@ -146,7 +146,7 @@ runs:
 
 **Nothing reports a middleware that you left out,** or a branch of the pipeline without it. An endpoint there that
 reads the tenant fails, but one that reads none runs without admission. An endpoint that you select without routing,
-by `SetEndpoint()`, skips the two checks above. Selected before the middleware, it still gets its tenant there;
+by `SetEndpoint()`, skips the two checks above. Selected before the middleware, it is handled there like any other;
 selected after it, it runs without admission.
 
 ### Error pages that run the pipeline again

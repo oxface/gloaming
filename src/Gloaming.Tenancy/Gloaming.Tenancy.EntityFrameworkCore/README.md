@@ -1,7 +1,7 @@
 # Gloaming.Tenancy.EntityFrameworkCore
 
 Keeps the rows of tenants apart in EF Core, for the entities that you declare: one declaration adds a query
-filter on the owner, and a save guard refuses a write that belongs to another tenant.
+filter on the owner, and a save guard refuses a write whose owner, as the context tracks it, is another tenant.
 
 ## When to use it
 

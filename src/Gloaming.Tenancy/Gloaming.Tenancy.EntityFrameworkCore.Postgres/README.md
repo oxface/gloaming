@@ -136,8 +136,9 @@ opts in to [connection scope](#opt-in-connection-scope).
 - **A text column must hold exactly the text of the setting**, which is the current `TenantId.Value`. Rows
   with any other text are hidden. Gloaming doesn't check the `PartitionKey` that you give to agent and
   conversation stores, so write the tenant's exact text in every context that uses the setting, for example
-  `tenantGuid.ToString("D")` where tenant IDs are created so. A `uuid` column compares the value, so every
-  spelling of the `Guid` matches.
+  `tenantGuid.ToString("D")` where tenant IDs are created so. A `uuid` column compares the value, so any
+  spelling matches that PostgreSQL reads as the same `uuid`. It doesn't read every .NET format:
+  `ToString("P")`, with parentheses, fails. Use one spelling here too.
 
 ## Registration
 
@@ -166,9 +167,9 @@ that tenant. You make no call for it and begin and end the transaction as usual.
 cancelled, the new transaction is rolled back and disposed. After that, a failure in your own work is yours to
 roll back.
 
-**Every EF command of the context then needs that transaction:** reads, bulk and raw SQL, saves, and queries
-of its global tables. Without one the command fails with `InvalidOperationException` before it reaches the
-database, instead of returning no rows. A command on another connection, or with another transaction than the
+**Unless the context opts in to [connection scope](#opt-in-connection-scope), every EF command of it needs that
+transaction:** reads, bulk and raw SQL, saves, and queries of its global tables. Without one the command fails
+with `InvalidOperationException` before it reaches the database, instead of returning no rows. A command on another connection, or with another transaction than the
 context's current one, is refused too. A context that selects no table needs neither a tenant nor a transaction.
 
 - **The value ends with the transaction,** by commit or rollback, also when the connection stays open. The
@@ -208,8 +209,8 @@ connection if that fails or is cancelled. Reads, bulk statements and raw SQL the
 transaction, under the same policies.
 
 - **Saves still need a transaction.** One begun on such a connection sets the tenant for itself as usual, and
-  its end leaves the session's value in place. That value is the only one that a transaction accepts in the
-  setting beforehand, and only while it is the same tenant's.
+  its end leaves the session's value in place. A transaction begins with the setting missing or empty, or with
+  the value that the interceptor set on this connection for the same tenant. Any other value is refused.
 - **It costs one round trip for each connection that EF opens.** Without a transaction EF opens one for each
   query. Open the connection once with `OpenConnection` to pay once.
 - **Only connections that EF opens qualify.** On a connection that you opened, commands still need a
@@ -221,7 +222,7 @@ transaction, under the same policies.
 - **`No Reset On Close=true` is refused** when EF opens the connection. A connection that you opened accepts it,
   for a transaction only.
 - **Ambient transactions are refused:** one that is current makes the open fail, and once you enlist one with
-  `Database.EnlistTransaction`, the commands on the connection are refused.
+  `Database.EnlistTransaction`, the context's EF commands are refused.
 - **Don't use a transaction or statement pooler,** such as PgBouncer in those modes. It would carry the
   setting to other clients, and Gloaming can't detect it.
 
@@ -284,11 +285,13 @@ CREATE POLICY gloaming_tenant ON "workspace"."notes" FOR ALL TO PUBLIC
 another tenant and to move a row to one. For a `uuid` column both clauses are
 `"tenant_id" = NULLIF(current_setting('consumer.tenant_id', true), '')::uuid`.
 
-- **A missing or empty setting hides every row and refuses every write.** On a `uuid` column, a tenant that is
-  not a `Guid` fails the first statement, which aborts the transaction.
+- **Under this policy, a missing or empty setting hides every row and refuses every write.** On a `uuid` column,
+  a tenant whose text PostgreSQL can't read as a `uuid` fails the statement that checks it, which aborts the
+  transaction.
 - **Text compares exactly,** also on a column with a case-insensitive collation. One setting can serve `uuid`
-  and text columns, but the text policy matches one spelling of a `Guid` and the `uuid` policy all of them.
-  Rows under another spelling are hidden, not exposed. Admit one spelling for each tenant.
+  and text columns, but the text policy matches one spelling of a `Guid`, and the `uuid` policy every one that
+  PostgreSQL reads as the same value. Text rows under another spelling are hidden, not exposed. Admit one
+  spelling for each tenant.
 - **On a text column the policy can use only an index with the `C` collation.** An index with another
   collation, also the database's default, serves the EF filter and not the policy. Queries without that
   filter, such as those of policy-only tables and raw SQL, then read every tenant's rows to find their own,
@@ -345,8 +348,9 @@ psql --single-transaction --set ON_ERROR_STOP=1 --file policies.sql "$MIGRATION_
 
 - **Run it in one transaction.** It contains no `BEGIN` or `COMMIT`. Run statement by statement, a table has no
   `gloaming_tenant` policy between `DROP POLICY` and `CREATE POLICY`, and stays so if a statement in between
-  fails. Its rows are then exposed if row security was off, or if another permissive policy admits them, because
-  the script leaves other policies alone. Otherwise they are hidden from everyone under row security.
+  fails. Its rows can be exposed for as long as row security is off, and after that where the policies that
+  remain together allow access, because the script leaves other policies alone. With row security on and no such
+  policies, they are hidden from everyone under row security.
 - **Run it as the owner of the tables;** PostgreSQL refuses it for a login that isn't. Don't make the runtime
   login an owner for that: an owner can remove the policies, and the verification refuses it.
 - **Don't call `GenerateApplyScript` inside a migration.** It renders the model of the code that runs it, so on

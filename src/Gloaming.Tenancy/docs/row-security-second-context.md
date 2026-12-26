@@ -123,13 +123,13 @@ CREATE POLICY gloaming_tenant_exempt ON "workspace"."accounts" FOR ALL TO "accou
 ```
 
 PostgreSQL combines the two with OR. **A session with the privileges of the exempt role reads and writes every
-row,** as far as its grants and any restrictive policies allow, and every other session gets only what
-`gloaming_tenant` admits. When you remove a table's last exempt role from the model, the next `ApplyAsync` drops the
-policy.
+row,** as far as its grants and any restrictive policies allow. Another session under row security gets no more
+than `gloaming_tenant` admits, as long as the table has no other permissive policy. When you remove a table's last
+exempt role from the model, the next `ApplyAsync` drops the policy.
 
-**A restrictive policy of your own limits the lane too,** because PostgreSQL combines it with these by AND. The
-lane then misses rows, and both verifications still pass. Review `TenantRlsTable.RestrictivePolicies`, which
-`VerifyAsync` returns, before you rely on a lane.
+**A restrictive policy of your own can limit the lane too.** Where it applies to the lane's role and command,
+PostgreSQL combines it with these by AND, so it can hide rows from the lane, and neither verification fails for it.
+Review `TenantRlsTable.RestrictivePolicies`, which `VerifyAsync` returns, before you rely on a lane.
 
 ### Map the lane
 
@@ -137,7 +137,7 @@ Map a separate context type to the same tables, without ownership and without ro
 from its migrations. It is an ordinary context on the lane's connection string. Gloaming installs nothing on it, and
 it sets no tenant.
 
-A lane reads every tenant's rows, so let its constructor refuse an operation that has a tenant. It runs when the
+A lane can read every tenant's rows, so let its constructor refuse an operation that has a tenant. It runs when the
 container builds the context, so initialize the tenant context first:
 
 ```csharp
@@ -163,7 +163,7 @@ services.AddDbContext<AccountsLane>(options => options.UseNpgsql(laneConnection)
 ```csharp
 tenancy.Initialize(TenantContext.Tenantless());
 var lane = provider.GetRequiredService<AccountsLane>(); // Its constructor checks the context.
-var all = await lane.Accounts.ToListAsync(cancellationToken); // Every tenant's rows.
+var all = await lane.Accounts.ToListAsync(cancellationToken); // Every tenant's rows, unless a restrictive policy hides some.
 ```
 
 Keep `HasTenantOwnership`, `HasRls` and `HasRlsPolicy` out of the lane's model, and don't call
