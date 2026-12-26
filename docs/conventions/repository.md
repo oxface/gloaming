@@ -86,6 +86,15 @@ exception that stays is named beside its rule; other code that breaks a rule is 
 still to do is an issue, not a sentence about a later release. What a running system can meet, such as
 a row that an earlier version stored, is current behavior and stays.
 
+### Package READMEs
+
+nuget.org shows a package's README alone, so every packed README has the same shape and a reader
+finds the same thing in the same place in every package. Its title is the package ID, or
+`Gloaming.<Family>` where the README is the family's, and a sentence under it says what the package
+is. The headings `When to use it`, `Install`, `Example` and `Guides` follow in that order, and the
+contract of the package comes after them under headings of its own. **Check:**
+[`PackageReadmeTests`](../../tests/Architecture.Tests/PackageReadmeTests.cs).
+
 ## Pull request handoff
 
 Report the outcome, relevant verification, review-worthy files, limitations and remaining gaps.
