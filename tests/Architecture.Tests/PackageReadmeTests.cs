@@ -38,7 +38,7 @@ public sealed partial class PackageReadmeTests
             problems.Add($"the first line is not \"{title}\"");
 
         if (lines.Length < 2 || !SentenceStart().IsMatch(lines[1]))
-            problems.Add("no sentence follows the title");
+            problems.Add("the title is not followed by plain text");
 
         string[] missing = Sections.Except(headings).ToArray();
         problems.AddRange(missing.Select(section => $"the heading \"## {section}\" is missing"));

@@ -20,9 +20,9 @@ about suites and CI.
 
 ## Where a new test goes
 
-A rule about project references or the public surface goes to `Architecture.Tests`, one about the
-packed archives to the package smoke and one about repository files to `eng/repository`. For any
-other test, take the first answer that fits.
+A rule about project references, the public surface or the package READMEs goes to
+`Architecture.Tests`, one about the packed archives to the package smoke and one about other
+repository files to `eng/repository`. For any other test, take the first answer that fits.
 
 1. Does it need the AppHost or a browser? Write a system test. Add one only for a failure that
    nothing below can show.
