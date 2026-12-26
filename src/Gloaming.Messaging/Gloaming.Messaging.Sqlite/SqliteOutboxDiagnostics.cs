@@ -2,8 +2,8 @@ using System.Data.Common;
 
 namespace Gloaming.Messaging.Sqlite;
 
-/// <summary>Callable, read-only SQLite observations of one outbox table, independent of dispatch and
-/// recovery registration.</summary>
+/// <summary>Reads the backlog of a SQLite outbox table, without any dispatch or dead-letter
+/// registration.</summary>
 public static class SqliteOutboxDiagnostics
 {
     /// <summary>Reads one exact route's counts and oldest eligible age at a single database time, on the
@@ -19,7 +19,11 @@ public static class SqliteOutboxDiagnostics
     /// <returns>The route's backlog at the statement's database time.</returns>
     /// <exception cref="ArgumentException">A key is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
-    /// <exception cref="InvalidOperationException">An ambient transaction exists.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the operation
+    /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
+    /// exception instead.</exception>
+    /// <exception cref="InvalidOperationException">The transaction has ended, or an ambient
+    /// transaction is current.</exception>
     public static async Task<OutboxBacklogSnapshot> ReadBacklogAsync(
         DbTransaction transaction,
         StorageTable table,

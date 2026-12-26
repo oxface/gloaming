@@ -6,11 +6,11 @@ namespace Gloaming.Messaging.Sqlite;
 /// <summary>SQLite due intents in one table, released into one outbox table, on the caller's
 /// transaction.</summary>
 /// <remarks>
-/// <see cref="DueIntents{TStore}"/> holds the admission and decisions; this class issues the SQLite
-/// statements. Every operation takes the database write lock with its first statement, so a competing
-/// call waits up to the connection's default timeout and then fails with SQLITE_BUSY; a release
-/// skips nothing. The object holds only the table identities and opens no connection, so it can be
-/// constructed directly or registered with
+/// <see cref="DueIntents{TStore}"/> holds the checks and decisions; this class issues the SQLite
+/// statements. Every operation takes the database write lock with its first statement, so a
+/// competing call waits up to the connection's default timeout and then fails with SQLITE_BUSY; a
+/// release skips nothing. The object holds only the table identities and opens no connection, so it
+/// can be constructed directly or registered with
 /// <see cref="SqliteDueIntentServiceCollectionExtensions.AddSqliteDueIntents{TStore}"/>.
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's registration.</typeparam>

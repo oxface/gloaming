@@ -5,8 +5,8 @@ using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.Sqlite;
 
-/// <summary>One-message SQLite dispatch from one outbox table. No transaction is held across
-/// transport publication.</summary>
+/// <summary>Dispatches one message at a time from a SQLite outbox table, holding no transaction
+/// while it publishes.</summary>
 /// <remarks>
 /// <see cref="OutboxDispatcher{TStore}"/> holds the dispatch sequence; this class issues its
 /// SQLite statements and claims one message with one <c>UPDATE … RETURNING</c>. Every step is a

@@ -5,10 +5,10 @@ namespace Gloaming.Messaging.Sqlite;
 
 /// <summary>SQLite contribution sets in one pair of tables, on the caller's transaction.</summary>
 /// <remarks>
-/// <see cref="ContributionSets{TStore}"/> holds the admission and decisions; this class issues the
+/// <see cref="ContributionSets{TStore}"/> holds the checks and decisions; this class issues the
 /// SQLite statements. Every operation takes the database write lock before it reads, so a competing
-/// call waits up to the connection's default timeout and then fails with SQLITE_BUSY. The object opens
-/// no connection, so it can be constructed directly or registered with
+/// call waits up to the connection's default timeout and then fails with SQLITE_BUSY. The object
+/// opens no connection, so it can be constructed directly or registered with
 /// <see cref="SqliteDueIntentServiceCollectionExtensions.AddSqliteContributionSets{TStore}"/>.
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's registration.</typeparam>
@@ -29,7 +29,7 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
     /// <param name="dueIntents">The module's due intents in the same database, for the timeout
     /// signal.</param>
     /// <param name="maxPayloadBytes">The most UTF-8 bytes of JSON text a contribution or a
-    /// retained notice can have.</param>
+    /// stored notice can have.</param>
     /// <param name="maxExpected">The most contributors a registered set can expect.</param>
     /// <exception cref="ArgumentException">Both tables are the same, or their schemas
     /// differ.</exception>
