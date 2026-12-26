@@ -1,16 +1,16 @@
 namespace Gloaming.Events.Serialization;
 
-/// <summary>A codec failure; the consumer attaches stream context and chooses failure policy.</summary>
+/// <summary>A stored event could not be decoded.</summary>
+/// <remarks>It names no stream and holds no payload. The inner exception, where there is one, can
+/// quote a fragment of the payload.</remarks>
 public sealed class EventDecodingException : Exception
 {
     /// <summary>Reports an event that could not be decoded, without its payload.</summary>
-    /// <param name="eventName">The durable event alias supplied for decoding.</param>
-    /// <param name="schemaVersion">The durable schema version supplied for decoding.</param>
+    /// <param name="eventName">The stored event name that was decoded.</param>
+    /// <param name="schemaVersion">The stored schema version that was decoded.</param>
     /// <param name="reason">Why decoding failed.</param>
-    /// <param name="innerException">
-    /// The native decoding or upcasting error, which can quote a fragment of the payload, or null
-    /// when there was none.
-    /// </param>
+    /// <param name="innerException">The error from <c>System.Text.Json</c> or from the upcaster,
+    /// which can quote a fragment of the payload, or null when there was none.</param>
     public EventDecodingException(
         string eventName,
         int schemaVersion,
@@ -24,12 +24,12 @@ public sealed class EventDecodingException : Exception
         Reason = reason;
     }
 
-    /// <summary>The durable event alias supplied for decoding.</summary>
+    /// <summary>The stored event name that was decoded.</summary>
     public string EventName { get; }
 
-    /// <summary>The durable schema version supplied for decoding.</summary>
+    /// <summary>The stored schema version that was decoded.</summary>
     public int SchemaVersion { get; }
 
-    /// <summary>Whether no supported identity/path exists or the payload cannot be decoded.</summary>
+    /// <summary>Why decoding failed.</summary>
     public EventDecodingFailure Reason { get; }
 }

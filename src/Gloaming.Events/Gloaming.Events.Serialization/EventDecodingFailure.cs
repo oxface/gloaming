@@ -1,11 +1,12 @@
 namespace Gloaming.Events.Serialization;
 
-/// <summary>Distinguishes unsupported event identity from an invalid supported payload.</summary>
+/// <summary>Why an event could not be decoded.</summary>
 public enum EventDecodingFailure
 {
-    /// <summary>The durable alias/version has no supported registration or upgrade path.</summary>
+    /// <summary>No registration or upcaster has the event name and schema version.</summary>
     UnknownEvent = 1,
 
-    /// <summary>The selected registration or upgrade cannot produce a valid event from the payload.</summary>
+    /// <summary>The payload cannot be upcast or deserialized into the registered event
+    /// type.</summary>
     InvalidPayload = 2,
 }

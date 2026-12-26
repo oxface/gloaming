@@ -1,9 +1,20 @@
 namespace Gloaming.Events.History;
 
-/// <summary>Explicit integrity checks for a consumer-selected ordered history range.</summary>
+/// <summary>Checks that a range of one stream's history is complete and in order.</summary>
 public static class EventHistory
 {
-    /// <summary>Validates the already ordered exclusive/inclusive version range and nondecreasing recorded instants; it does not require zero offsets, load or sort rows.</summary>
+    /// <summary>Checks that the positions are the versions after one version through another, in
+    /// order, with recorded times that never go back.</summary>
+    /// <remarks>It loads and sorts nothing: pass the positions in version order. Recorded times are
+    /// compared as instants, so their offsets need not be zero.</remarks>
+    /// <param name="positions">The positions of the range, in version order.</param>
+    /// <param name="afterVersion">The version before the first position of the range.</param>
+    /// <param name="throughVersion">The version of the last position of the range.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="afterVersion"/> is negative,
+    /// or <paramref name="throughVersion"/> is before it.</exception>
+    /// <exception cref="EventHistoryException">The positions have a gap, a repeat or a version out
+    /// of order, hold fewer or more versions than the range, or have a recorded time before the
+    /// previous one.</exception>
     public static void ValidateRange(
         IEnumerable<HistoryPosition> positions,
         long afterVersion,

@@ -1,12 +1,14 @@
 namespace Gloaming.Events.History;
 
-/// <summary>A history integrity failure; the consumer attaches its stream identity.</summary>
+/// <summary>A stream's history failed an integrity check.</summary>
+/// <remarks>It names no stream; the caller knows which history it passed.</remarks>
 public sealed class EventHistoryException : Exception
 {
-    /// <summary>Reports a history range that violates an integrity rule.</summary>
-    /// <param name="reason">The integrity rule that failed.</param>
-    /// <param name="expectedVersion">The expected stream position, or null when none applies.</param>
-    /// <param name="observedVersion">The supplied stream position, or null when none applies.</param>
+    /// <summary>Reports a history that breaks an integrity rule.</summary>
+    /// <param name="reason">The rule that failed.</param>
+    /// <param name="expectedVersion">The version that was expected, or null when none
+    /// applies.</param>
+    /// <param name="observedVersion">The version that was found, or null when none applies.</param>
     public EventHistoryException(
         EventHistoryFailure reason,
         long? expectedVersion,
@@ -19,12 +21,13 @@ public sealed class EventHistoryException : Exception
         ObservedVersion = observedVersion;
     }
 
-    /// <summary>The integrity rule that the supplied history violated.</summary>
+    /// <summary>The rule that the history broke.</summary>
     public EventHistoryFailure Reason { get; }
 
-    /// <summary>The expected stream position when the failure concerns a version boundary.</summary>
+    /// <summary>The version that was expected, or null when the failure concerns no particular
+    /// version.</summary>
     public long? ExpectedVersion { get; }
 
-    /// <summary>The supplied stream position associated with the integrity failure.</summary>
+    /// <summary>The version that was found where the history failed.</summary>
     public long? ObservedVersion { get; }
 }

@@ -2,7 +2,9 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace Gloaming.Events.Serialization;
 
-/// <summary>Explicitly associates one concrete event type with its durable write identity.</summary>
+/// <summary>Binds one concrete event type to the name and schema version that it is stored
+/// under.</summary>
+/// <typeparam name="TEvent">The type that the codec's events share.</typeparam>
 public sealed class EventRegistration<TEvent>
     where TEvent : class
 {
@@ -15,13 +17,21 @@ public sealed class EventRegistration<TEvent>
 
     internal Type EventType { get; }
 
-    /// <summary>Stable consumer-selected durable alias, independent of the CLR type name.</summary>
+    /// <summary>The name that the event is stored under, independent of the CLR type
+    /// name.</summary>
     public string EventName { get; }
 
-    /// <summary>Positive schema version written by this concrete event registration.</summary>
+    /// <summary>The schema version that the event is written with, at least 1.</summary>
     public int SchemaVersion { get; }
 
-    /// <summary>Registers the exact concrete CLR event type with an explicit durable alias and positive schema version.</summary>
+    /// <summary>Creates a registration of one concrete event type.</summary>
+    /// <typeparam name="TConcrete">The exact runtime type of the events.</typeparam>
+    /// <param name="eventName">The name to store the events under.</param>
+    /// <param name="schemaVersion">The schema version to write, at least 1.</param>
+    /// <returns>The registration.</returns>
+    /// <exception cref="ArgumentException">The name is blank, or <typeparamref name="TConcrete"/>
+    /// is abstract or an interface.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The schema version is less than 1.</exception>
     [SuppressMessage(
         "Design",
         "CA1000:Do not declare static members on generic types",
