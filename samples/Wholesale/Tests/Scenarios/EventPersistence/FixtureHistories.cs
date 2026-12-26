@@ -4,7 +4,10 @@ using Gloaming.Events.Serialization;
 
 namespace Gloaming.Samples.Wholesale.Tests.Scenarios.EventPersistence;
 
-// The Inventory fixtures supply the envelopes; this scenario supplies the stream metadata.
+// The files in Fixtures/Inventory supply the envelopes; this scenario supplies the stream metadata.
+// The history opens a stock position, then receives 10.125 and, with a delivery reference, 2.875.
+// The upcasting tests read received.v2.json, the first receipt with receivedQuantity for quantity.
+// The payloads belong to Wholesale Inventory, not to the reusable codec.
 public static class FixtureHistories
 {
     public static readonly Guid StreamId = Guid.Parse("e5060000-0000-0000-0000-000000000001");
