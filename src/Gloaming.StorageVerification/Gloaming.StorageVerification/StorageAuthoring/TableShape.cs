@@ -9,7 +9,7 @@ internal sealed class TableShape
     internal List<Part> Parts { get; } = [];
 
     // Looks from this shape, the expected one, to the live one. The consumer's additions are
-    // accepted, except a column that is NOT NULL without a default.
+    // accepted, except a column that is NOT NULL, has no default and is not filled by the database.
     internal IEnumerable<string> Differences(
         TableShape live,
         IReadOnlyList<string> tightenableColumns

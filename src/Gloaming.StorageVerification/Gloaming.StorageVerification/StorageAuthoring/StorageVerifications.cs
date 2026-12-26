@@ -2,7 +2,7 @@ using System.Data.Common;
 
 namespace Gloaming.StorageVerification.StorageAuthoring;
 
-/// <summary>Runs storage verifications and words their differences in one message.</summary>
+/// <summary>Runs storage verifications and reports their differences in one message.</summary>
 public static class StorageVerifications
 {
     /// <summary>Runs every verification in turn on one connection and throws when any finds a
@@ -17,9 +17,9 @@ public static class StorageVerifications
     /// <returns>The name of each verification, in the given order; an equal name once.</returns>
     /// <exception cref="InvalidOperationException">Something differs, and the message lists every
     /// difference of every verification, one per line; or a verification can't run, because the
-    /// connection has a transaction, an ambient transaction is current, the connection is not open,
-    /// or it lacks a right. That ends the call at once with that verification's own
-    /// message.</exception>
+    /// connection has a transaction, an ambient transaction is current, the connection is not open
+    /// or is of a driver that the verification can't use, or it lacks a right. That ends the call
+    /// at once with that verification's own message.</exception>
     /// <exception cref="DbException">The database refused a statement.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
     /// completed.</exception>
