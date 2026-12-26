@@ -3,16 +3,44 @@ using Microsoft.Extensions.AI.Evaluation;
 
 namespace Gloaming.Evaluations;
 
-/// <summary>Runs explicit typed matrices with native metrics, cooperative lifecycle and a shared physical-call cap.</summary>
+/// <summary>
+/// Runs a suite's cases against targets and scores each attempt with the suite's checks.
+/// </summary>
+/// <remarks>The wrapped chat clients of all attempts share one budget of calls.</remarks>
 public static class EvaluationRunner
 {
-    /// <summary>Returns the complete selected ledger, including cancellations. Callback cleanup is always awaited.</summary>
+    /// <summary>Runs every planned attempt and returns the report of all of them.</summary>
+    /// <remarks>
+    /// The run is validated before any input, target or check runs. The target and checks are
+    /// always awaited, including their cleanup. An exception from them or from the input factory is
+    /// recorded in the report, not thrown. Caller cancellation is recorded too: the report still
+    /// lists every planned attempt.
+    /// </remarks>
+    /// <typeparam name="TInput">The input the targets receive.</typeparam>
+    /// <typeparam name="TOutput">The targets' typed output.</typeparam>
     /// <param name="suite">The cases and checks to run.</param>
-    /// <param name="targets">The implementations to run each selected case against.</param>
-    /// <param name="options">The selected matrix and its bounds; the defaults when null.</param>
-    /// <param name="failureObserver">Optionally receives the exception that stopped each attempt, which the report records only by type.</param>
-    /// <param name="timeProvider">Supplies the report's timestamps and each attempt's deadline; the system provider when null.</param>
-    /// <param name="cancellationToken">Cancels the run; the report still lists every planned attempt.</param>
+    /// <param name="targets">The implementations to run each case against.</param>
+    /// <param name="options">What to run and its bounds; the defaults when null.</param>
+    /// <param name="failureObserver">
+    /// Optionally receives the exception that stopped each attempt, which the report records only
+    /// by type. Its own exceptions fail the run.
+    /// </param>
+    /// <param name="timeProvider">
+    /// Supplies the report's timestamps and each attempt's deadline; the system provider when null.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the run.</param>
+    /// <returns>The report.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="suite"/> or <paramref name="targets"/> is null, or a required part of the
+    /// suite, a target or the options is null.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">A number or the timeout of
+    /// <paramref name="options"/> is out of its range.</exception>
+    /// <exception cref="ArgumentException">
+    /// An ID, version or name is blank or repeated, a target's kind is undefined, a check declares
+    /// no metric, the options name an unknown case or target, nothing is left to run, the baseline
+    /// does not run, or the matrix exceeds <see cref="EvaluationRunOptions.MaxOperations"/>.
+    /// </exception>
     public static async Task<EvaluationReport<TOutput>> RunAsync<TInput, TOutput>(
         EvaluationSuite<TInput, TOutput> suite,
         IReadOnlyList<IEvaluationTarget<TInput, TOutput>> targets,

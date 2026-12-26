@@ -1,6 +1,7 @@
 namespace Gloaming.Evaluations;
 
-/// <summary>The provenance of execution evidence, independent of whether its implementation uses agents.</summary>
+/// <summary>Where a target's output comes from.</summary>
+/// <remarks>It says nothing about whether the target uses agents.</remarks>
 public enum EvaluationExecutionKind
 {
     /// <summary>Ordinary deterministic execution.</summary>

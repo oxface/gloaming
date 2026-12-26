@@ -1,9 +1,10 @@
 namespace Gloaming.Evaluations;
 
-/// <summary>The runner rejected a wrapped physical call before invoking its transport.</summary>
+/// <summary>A wrapped chat client refused a call because the run's call budget is spent.</summary>
+/// <remarks>The call did not reach the wrapped client.</remarks>
 public sealed class EvaluationCallLimitException : InvalidOperationException
 {
-    /// <summary>Reports that the case's model-call budget is spent.</summary>
+    /// <summary>Creates the refusal of a call over the budget.</summary>
     public EvaluationCallLimitException()
         : base("The evaluation model-call budget is exhausted.") { }
 }
