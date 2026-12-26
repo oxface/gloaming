@@ -30,11 +30,10 @@ dotnet run --project samples/Wholesale/Worker -- \
 ```
 
 Reuse an operation ID only to retry the same action; a new operator decision needs a new ID. A
-reused ID with different input fails with `CommandReceiptConflictException`. Results are stored
-as format 1 JSON of the Contract result type; any other format fails without repeating business
-work. Sales keeps receipts for the module's lifetime. Operator retries also work where the HTTP
-policies protect `sales.command_receipts`, because the operator roles carry the Organization in
-`app.tenant_key` (`AddSalesOperatorDatabase`).
+reused ID with different input changes nothing: the draft commands return `Conflict`, which the API
+answers with 409, and `RetryCompensationAsync` throws `CommandReceiptConflictException`. Results are
+stored as format 1 JSON of the Contract result type; any other format fails without repeating
+business work. Sales keeps receipts for the module's lifetime.
 
 ## Composition and authorization
 
