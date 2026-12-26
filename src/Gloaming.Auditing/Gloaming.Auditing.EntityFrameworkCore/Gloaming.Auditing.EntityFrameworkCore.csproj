@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Stages explicitly selected audit entries in the same EF Core context and transaction as the business change.</Description>
+    <Description>Stages an audit entry in your EF Core context, so that it is saved and committed together with the change that it describes, or not at all.</Description>
     <PackageTags>auditing;audit-log;efcore</PackageTags>
   </PropertyGroup>
   <ItemGroup>

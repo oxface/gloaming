@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Platform-only local event buffers, typed reactions, a registry and ordered dispatch, with no EF, messaging or DI dependency.</Description>
+    <Description>Collects the events that your objects raise and passes each one to its reactions, in order, before you save and commit.</Description>
     <PackageTags>events;domain-events;event-reactions</PackageTags>
   </PropertyGroup>
 </Project>

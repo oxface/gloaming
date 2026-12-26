@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Typed start and resume helpers and JSON checkpoint-manager construction for Microsoft Agent Framework workflows, without EF Core.</Description>
+    <Description>Starts or resumes a Microsoft Agent Framework (MAF) workflow in process, runs one turn of it, and returns the turn's events.</Description>
     <PackageTags>agents;agent-framework;workflows;checkpoints</PackageTags>
   </PropertyGroup>
   <ItemGroup>

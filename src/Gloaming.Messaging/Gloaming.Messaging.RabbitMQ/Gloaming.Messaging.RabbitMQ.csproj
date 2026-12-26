@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Native RabbitMQ connection and channel ownership with phase timeouts, terminal shutdown observation and safe cleanup, and the mapping between Gloaming.Messaging envelopes and AMQP properties.</Description>
+    <Description>Two helpers for RabbitMQ.Client, usable apart: one maps Gloaming.Messaging messages to and from AMQP, and one owns a connection and its channels and closes them safely.</Description>
     <PackageTags>messaging;message-envelopes;rabbitmq;amqp</PackageTags>
   </PropertyGroup>
   <ItemGroup>

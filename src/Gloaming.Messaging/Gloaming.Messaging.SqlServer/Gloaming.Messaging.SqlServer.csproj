@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>SQL Server outbox, inbox and workflow storage over the caller's ADO.NET connection and transaction, without EF: leased dispatch, deduplicated intake, locked processing steps, dead letters, retention, backlog diagnostics and table DDL.</Description>
+    <Description>The SQL Server stores for Gloaming.Messaging, on the caller's Microsoft.Data.SqlClient connection and transaction: outbox, inbox and workflows.</Description>
     <PackageTags>messaging;outbox;inbox;workflows;sqlserver;ado.net</PackageTags>
   </PropertyGroup>
   <!-- Base ADO.NET types only: the caller's SqlClient connection supplies the driver. -->

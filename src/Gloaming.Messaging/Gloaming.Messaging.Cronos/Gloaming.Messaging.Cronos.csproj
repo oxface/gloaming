@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Cron calendars for recurring Gloaming.Messaging intents, evaluated by Cronos in an explicit time zone whose rules, with the Cronos version, are part of the retained definition.</Description>
+    <Description>A cron calendar for the recurring intents of Gloaming.Messaging: CronRecurrenceCalendar evaluates an expression in one time zone with Cronos.</Description>
     <PackageTags>messaging;recurrence;scheduling;cron</PackageTags>
   </PropertyGroup>
   <ItemGroup>

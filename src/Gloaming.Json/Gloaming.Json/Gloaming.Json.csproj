@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>One fixed rule for JSON values and for identity text that every supported database can store and read back, and a UTF-8 size budget that each store sets.</Description>
+    <Description>Admission of JSON values, and of identity and label text, before they are stored: one fixed rule, so that an accepted value can be stored and read back on every database Gloaming supports.</Description>
     <PackageTags>json;validation;storage</PackageTags>
   </PropertyGroup>
 </Project>

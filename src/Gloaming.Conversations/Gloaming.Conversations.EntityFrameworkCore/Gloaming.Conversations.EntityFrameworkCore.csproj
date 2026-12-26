@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Ordered, append-only visible conversation envelopes with explicit consumer payload types and versions, stored through EF Core Relational without an agent framework.</Description>
+    <Description>Stores the visible entries of a conversation in order, through your EF Core context; entries are added and read, never changed.</Description>
     <PackageTags>conversations;transcript;efcore</PackageTags>
   </PropertyGroup>
   <ItemGroup>

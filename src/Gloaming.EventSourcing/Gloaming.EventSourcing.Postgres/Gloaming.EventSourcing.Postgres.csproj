@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>PostgreSQL committed event feed over the caller's ADO.NET connection and transaction: trigger capture grouped by source transaction, bounded multi-stream reads, transactional projection turns and conditional generation cutover.</Description>
+    <Description>The committed event feed of Gloaming.EventSourcing on PostgreSQL 18, on the caller's Npgsql connection and transaction.</Description>
     <PackageTags>event-sourcing;projections;postgresql;ado.net</PackageTags>
   </PropertyGroup>
   <ItemGroup>
