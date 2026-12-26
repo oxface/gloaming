@@ -62,7 +62,8 @@ internal sealed class TenantRlsVerification<TContext>(IServiceScopeFactory scope
         }
         catch (ArgumentException failure)
         {
-            // VerifyAsync takes the context as its argument. The one call has none to refuse.
+            // VerifyAsync refuses its context argument with ArgumentException; the application
+            // passed none to this call.
             throw new InvalidOperationException(
                 $"The verification of tenant row security can't use the model of {typeof(TContext)}.",
                 failure

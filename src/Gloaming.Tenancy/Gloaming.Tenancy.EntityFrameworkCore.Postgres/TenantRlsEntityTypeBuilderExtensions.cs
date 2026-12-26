@@ -4,20 +4,34 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Gloaming.Tenancy.EntityFrameworkCore.Postgres;
 
-/// <summary>Selects consumer-owned tables for optional tenant row security.
-/// <see cref="TenantRls"/> deploys and verifies the declared policies.</summary>
+/// <summary>Selects the tables that PostgreSQL tenant row security protects.</summary>
+/// <remarks><see cref="TenantRls"/> deploys and verifies the policies.</remarks>
 public static class TenantRlsEntityTypeBuilderExtensions
 {
-    /// <summary>Selects automatic transaction-local context for an explicitly tenant-owned table:
-    /// a <c>string</c> on <c>text</c>/<c>varchar</c> or a <c>Guid</c> on <c>uuid</c>, under the
-    /// setting that <see cref="TenantRlsModelBuilderExtensions.HasRlsSetting"/> declares. Deploy its
-    /// policy with <see cref="TenantRls.ApplyAsync"/>.</summary>
+    /// <summary>Selects the table of a tenant-owned entity for row security.</summary>
+    /// <remarks>
+    /// <para>The ownership property must be a <c>string</c> on <c>text</c>/<c>varchar</c> or a
+    /// <c>Guid</c> on <c>uuid</c>. The policy reads the setting that
+    /// <see cref="TenantRlsModelBuilderExtensions.HasRlsSetting"/> declares, and
+    /// <see cref="TenantRls.ApplyAsync"/> deploys it.</para>
+    /// <para>Call it after <c>HasTenantOwnership</c>. The setting and the column type are not
+    /// checked while the model is built but at its first use: for example by the first transaction
+    /// that EF begins or adopts, by the first connection that EF opens with
+    /// <see cref="RlsScope.TransactionOrConnection"/>, or by
+    /// <see cref="TenantRls.GenerateApplyScript"/>.</para>
+    /// </remarks>
+    /// <typeparam name="TEntity">The tenant-owned entity type.</typeparam>
     /// <param name="entity">The tenant-owned entity.</param>
-    /// <param name="exemptRoles">Optional roles whose separate <c>gloaming_tenant_exempt</c>
-    /// policy lets a tenantless lane read and write every row: unquoted lowercase PostgreSQL role
-    /// names, each listed once. <c>public</c>, <c>none</c> and <c>pg_</c> roles are refused. The
+    /// <param name="exemptRoles">Optional roles whose separate <c>gloaming_tenant_exempt</c> policy
+    /// lets a tenantless lane read and write every row: unquoted lowercase PostgreSQL role names,
+    /// each listed once. <c>public</c>, <c>none</c> and <c>pg_</c> roles are refused. The
     /// deployed-policy verifier then expects that policy and fails when the runtime login is a
     /// member of any of these roles. Null or empty declares no exempt policy.</param>
+    /// <returns><paramref name="entity"/>.</returns>
+    /// <exception cref="ArgumentException">An exempt role is not such a name or is listed
+    /// twice.</exception>
+    /// <exception cref="InvalidOperationException">The entity declares no supported tenant
+    /// ownership, or row security is already declared for it.</exception>
     public static EntityTypeBuilder<TEntity> HasRls<TEntity>(
         this EntityTypeBuilder<TEntity> entity,
         IReadOnlyCollection<string>? exemptRoles = null
@@ -34,17 +48,28 @@ public static class TenantRlsEntityTypeBuilderExtensions
         return entity;
     }
 
-    /// <summary>Selects a table that only its deployed policy scopes, by a <c>string</c> property on
-    /// <c>text</c>/<c>varchar</c> or a <c>Guid</c> property on <c>uuid</c>; either may be nullable,
-    /// and NULL rows are invisible. Use it on entities another package configures, such as audit
-    /// history, without <c>HasTenantOwnership</c>. Like
+    /// <summary>Selects a table that only its deployed policy scopes to the tenant, by a named
+    /// property.</summary>
+    /// <remarks>
+    /// <para>Use it on entities that another package configures, such as audit history, without
+    /// <c>HasTenantOwnership</c>. The property must be a <c>string</c> on
+    /// <c>text</c>/<c>varchar</c> or a <c>Guid</c> on <c>uuid</c>; either may be nullable, and a
+    /// row with NULL matches no tenant.</para>
+    /// <para>Like
     /// <see cref="HasRls{TEntity}(EntityTypeBuilder{TEntity}, IReadOnlyCollection{string})"/>, it
-    /// uses the setting that <see cref="TenantRlsModelBuilderExtensions.HasRlsSetting"/> declares and
-    /// selects runtime setup. Deploy its policy with <see cref="TenantRls.ApplyAsync"/>.</summary>
+    /// uses the setting that <see cref="TenantRlsModelBuilderExtensions.HasRlsSetting"/> declares
+    /// and the context's tenant setup, and <see cref="TenantRls.ApplyAsync"/> deploys the
+    /// policy.</para>
+    /// </remarks>
     /// <param name="entity">The entity whose table the policy scopes.</param>
     /// <param name="propertyName">The mapped policy property.</param>
     /// <param name="exemptRoles">Optional roles of a tenantless lane, as for
     /// <see cref="HasRls{TEntity}(EntityTypeBuilder{TEntity}, IReadOnlyCollection{string})"/>.</param>
+    /// <returns><paramref name="entity"/>.</returns>
+    /// <exception cref="ArgumentException"><paramref name="propertyName"/> is blank, or an exempt
+    /// role is not a valid name or is listed twice.</exception>
+    /// <exception cref="InvalidOperationException">The property or the entity's mapping is not
+    /// supported, or row security is already declared for the entity.</exception>
     public static EntityTypeBuilder HasRlsPolicy(
         this EntityTypeBuilder entity,
         string propertyName,
