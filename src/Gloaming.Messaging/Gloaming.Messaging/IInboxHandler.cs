@@ -1,8 +1,9 @@
 namespace Gloaming.Messaging;
 
-/// <summary>Consumer-owned decoding, admission and bounded local effects inside one processing step.</summary>
-/// <remarks>Write only on the delivery's transaction; do not commit, roll back or replace it, and perform no
-/// external effects. Enqueue outgoing work instead.</remarks>
+/// <summary>Handles one delivery inside its processing step.</summary>
+/// <remarks>Decoding, checks and the bounded local effects are the consumer's. Write only on the
+/// delivery's transaction; do not commit, roll back or replace it, and perform no external effects.
+/// Enqueue outgoing work instead.</remarks>
 /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
 public interface IInboxHandler<TStore>
 {

@@ -1,6 +1,6 @@
 namespace Gloaming.Messaging;
 
-// The numbers are part of the retained definition.
+// The numbers are part of the stored definition.
 internal enum MissedOccurrencePolicy
 {
     Skip = 1,

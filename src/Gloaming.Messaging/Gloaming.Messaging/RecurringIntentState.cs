@@ -1,14 +1,17 @@
 namespace Gloaming.Messaging;
 
-/// <summary>Persisted lifecycle values. Released finite deliveries remain receiver-owned after stopping.</summary>
+/// <summary>The stored state of a recurring generation.</summary>
+/// <remarks>The numbers are the stored values. Stopping does not recall an occurrence that was
+/// already released.</remarks>
 public enum RecurringIntentState
 {
     /// <summary>Planning is permitted.</summary>
     Active = 1,
 
-    /// <summary>Planning is disabled; bounded cancellation may remain.</summary>
+    /// <summary>Planning is disabled; a later stopping call still has occurrences to
+    /// suppress.</summary>
     Stopping = 2,
 
-    /// <summary>No pending finite occurrences remained at the final locked cancellation observation.</summary>
+    /// <summary>A stopping call left no pending occurrence.</summary>
     Stopped = 3,
 }

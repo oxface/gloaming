@@ -4,10 +4,8 @@ namespace Gloaming.Messaging;
 /// <remarks>The transport packages' mappings throw it, so a receiver handles every broker alike.</remarks>
 public sealed class MessageEnvelopeException : Exception
 {
-    /// <summary>
-    /// Reports a delivery that could not be read. <see cref="Exception.Message"/> carries no value
-    /// of the delivery.
-    /// </summary>
+    /// <summary>Reports a delivery that could not be read.</summary>
+    /// <remarks><see cref="Exception.Message"/> carries no value of the delivery.</remarks>
     /// <param name="reason">Which part of the envelope is invalid.</param>
     /// <param name="innerException">
     /// The error of the refused value, which can quote a fragment of it, or null when there was none.

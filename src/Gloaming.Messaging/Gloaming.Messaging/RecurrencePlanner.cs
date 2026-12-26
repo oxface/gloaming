@@ -1,6 +1,6 @@
 namespace Gloaming.Messaging;
 
-// Decides one planning call from the retained progress alone: no clock, database or identity.
+// Decides one planning call from the stored progress alone: no clock, database or identity.
 internal static class RecurrencePlanner
 {
     // The calendar holds its own anchor, so its first occurrence follows any earlier instant.
@@ -17,7 +17,7 @@ internal static class RecurrencePlanner
     )
     {
         // Decisions depend only on the highest observation, so a trailing clock plans at the
-        // retained one and never moves it back.
+        // stored one and never moves it back.
         if (cursor.Observed is { } previous && previous > observedAt)
             observedAt = previous;
 

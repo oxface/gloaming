@@ -7,9 +7,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Gloaming.Messaging;
 
-/// <summary>One-message dispatch from one outbox table, with no transaction held across transport
-/// publication. The dispatch sequence is the same on every database and lives here; each database
-/// package derives a sealed dispatcher whose protected steps issue that database's statements.</summary>
+/// <summary>Dispatches one message at a time from one outbox table, holding no transaction while it
+/// publishes.</summary>
 /// <remarks>
 /// <para>
 /// Each call claims one message in a short transaction it begins with ADO.NET on the caller's open
@@ -19,8 +18,9 @@ namespace Gloaming.Messaging;
 /// them, even on a connection an EF context opened.
 /// </para>
 /// <para>
-/// Gloaming's database packages derive this class; it is not a supported extension point, and its
-/// protected steps may change in any release together with those packages.
+/// The dispatch sequence is the same on every database and lives here. Gloaming's database packages
+/// derive this class with the statements of their database; it is not a supported extension point,
+/// and its protected steps may change in any release together with those packages.
 /// </para>
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
@@ -44,8 +44,8 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
     /// <param name="logger">Records each failure returned as a result, while its activity is
     /// current, or null. A thrown failure is left to the caller to log.</param>
     /// <param name="timeProvider">Times the publication deadline; the system provider when null.</param>
-    /// <exception cref="ArgumentException">The route selection is empty or holds a blank
-    /// key.</exception>
+    /// <exception cref="ArgumentException">The route selection is empty or holds a key that
+    /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or the retry delay is
     /// negative.</exception>
     protected OutboxDispatcher(
@@ -118,7 +118,7 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                // Acceptance can be ambiguous. Retain the claim for expiry rather than rewriting it.
+                // Acceptance can be ambiguous. Leave the claim to expire rather than rewriting it.
                 throw;
             }
             catch (OperationCanceledException timeout) when (deadline.IsCancellationRequested)
@@ -208,12 +208,14 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
     );
 
     /// <summary>Claims the first eligible message in queue order on
-    /// <paramref name="transaction"/>: one that is neither dispatched nor dead-lettered, is
-    /// available, carries no live lease and matches <see cref="Options"/>' route selection, without
-    /// waiting for a row another claim holds. The claim writes <paramref name="leaseToken"/>, a
-    /// lease until the database clock plus <see cref="OutboxDispatchOptions.LeaseDuration"/>, and
-    /// adds one to the attempts and the revision. The dispatcher commits the claim before it
-    /// rebuilds the envelope.</summary>
+    /// <paramref name="transaction"/>, without waiting for a row another claim holds.</summary>
+    /// <remarks>
+    /// A message is eligible when it is neither dispatched nor dead-lettered, is available, carries
+    /// no live lease and matches <see cref="Options"/>' route selection. The claim writes
+    /// <paramref name="leaseToken"/>, a lease until the database clock plus
+    /// <see cref="OutboxDispatchOptions.LeaseDuration"/>, and adds one to the attempts and the
+    /// revision. The dispatcher commits the claim before it rebuilds the envelope.
+    /// </remarks>
     /// <param name="transaction">The claim's transaction from
     /// <see cref="BeginTransactionAsync"/>.</param>
     /// <param name="leaseToken">The claim's fresh lease token, the fence for its outcome.</param>
@@ -226,8 +228,8 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
     );
 
     /// <summary>Marks the message dispatched on <paramref name="transaction"/> and clears its
-    /// lease, if the row still carries <paramref name="leaseToken"/>, waiting for a successor's
-    /// uncommitted claim. The dispatcher commits.</summary>
+    /// lease, if the row still carries <paramref name="leaseToken"/>.</summary>
+    /// <remarks>Waits for a successor's uncommitted claim. The dispatcher commits.</remarks>
     /// <param name="transaction">The completion's transaction from
     /// <see cref="BeginTransactionAsync"/>.</param>
     /// <param name="messageId">The claimed message.</param>
@@ -240,11 +242,13 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
         Guid leaseToken
     );
 
-    /// <summary>Records <paramref name="failure"/> on <paramref name="transaction"/>, if the
-    /// row still carries <paramref name="leaseToken"/>, waiting for a successor's uncommitted
-    /// claim: adds one to both failure counts and the revision, retains the code and failure time, then
-    /// dead-letters the row when the failure has no retry delay or makes it available after the
-    /// delay, and clears the lease. The dispatcher commits.</summary>
+    /// <summary>Records <paramref name="failure"/> on <paramref name="transaction"/>, if the row
+    /// still carries <paramref name="leaseToken"/>.</summary>
+    /// <remarks>
+    /// Waits for a successor's uncommitted claim. Adds one to both failure counts and the revision,
+    /// stores the code and failure time, then dead-letters the row when the failure has no retry
+    /// delay or makes it available after the delay, and clears the lease. The dispatcher commits.
+    /// </remarks>
     /// <param name="transaction">The accounting transaction from
     /// <see cref="BeginTransactionAsync"/>.</param>
     /// <param name="messageId">The claimed message.</param>
@@ -297,7 +301,7 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
             token => ClaimAsync(transaction, leaseToken, token),
             cancellationToken
         );
-        // Commit the lease before rebuilding the envelope. A retained row that current admission
+        // Commit the lease before rebuilding the envelope. A stored row that current admission
         // rejects is then charged under its fence instead of rolling back at the queue head.
         await transaction.CommitAsync(cancellationToken);
         return retained;
@@ -335,7 +339,7 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
         }
 
         attempt.Fail(rebuildFailure);
-        // Validation messages can describe retained values; log the identity only.
+        // Validation messages can describe stored values; log the identity only.
         AttemptFailed(_logger, "dispatch", retained.MessageId, null);
 
         return recorded;
@@ -359,7 +363,7 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
 
     // Takes the decision on the counts the claim returned, then writes it in one fenced
     // transaction. While the row carries the token nothing else changes them; once it doesn't, the
-    // write changes no row and the decision is dropped. A null message is a retained row that no
+    // write changes no row and the decision is dropped. A null message is a stored row that no
     // longer forms an envelope.
     private async Task<bool> AccountAsync(
         DbConnection connection,
@@ -391,7 +395,7 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
         Exception failure
     )
     {
-        // No envelope exists for the consumer policy to classify, and the same retained values
+        // No envelope exists for the consumer policy to classify, and the same stored values
         // fail again on every claim. Stop the row with a fixed technical code.
         if (message is null)
             return new FailureDecision.DeadLetter(MessagingFailureCodes.MaterializationFailed);

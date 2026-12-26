@@ -3,9 +3,7 @@ using Gloaming.Json;
 
 namespace Gloaming.Messaging;
 
-/// <summary>Contribution sets in one pair of tables, on the caller's transaction. The admission and
-/// decisions are the same on every database and live here; each database package derives a sealed
-/// store whose protected steps issue that database's statements.</summary>
+/// <summary>Keeps contribution sets in one pair of tables, on the caller's transaction.</summary>
 /// <remarks>
 /// <para>
 /// Notices go through the module's <see cref="IOutbox{TStore}"/> and the timeout signal through its
@@ -13,8 +11,9 @@ namespace Gloaming.Messaging;
 /// holds no transaction.
 /// </para>
 /// <para>
-/// Gloaming's database packages derive this class; it is not a supported extension point, and its
-/// protected steps may change in any release together with those packages.
+/// The checks and decisions are the same on every database and live here. Gloaming's database
+/// packages derive this class with the statements of their database; it is not a supported
+/// extension point, and its protected steps may change in any release together with those packages.
 /// </para>
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's registration.</typeparam>
@@ -30,7 +29,7 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
     /// <param name="dueIntents">The module's due intents in the same database, for the timeout
     /// signal.</param>
     /// <param name="maxPayloadBytes">The most UTF-8 bytes of JSON text a contribution or a
-    /// retained notice can have.</param>
+    /// stored notice can have.</param>
     /// <param name="maxExpected">The most contributors a registered set can expect.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPayloadBytes"/> or
     /// <paramref name="maxExpected"/> is not positive.</exception>
@@ -187,15 +186,17 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
         return ContributionTimeoutResult.TimedOut;
     }
 
-    /// <summary>Refuses, before any statement, a transaction this database cannot lock a set with:
-    /// an ambient <c>System.Transactions</c> transaction beside it, or an isolation the locking
-    /// depends on.</summary>
+    /// <summary>Refuses, before any statement, a transaction this database cannot lock a set
+    /// with.</summary>
+    /// <remarks>Refused are an ambient <c>System.Transactions</c> transaction beside it and an
+    /// isolation the locking depends on.</remarks>
     /// <param name="transaction">The caller's transaction.</param>
     /// <exception cref="InvalidOperationException">The transaction is refused.</exception>
     protected abstract void RequireLocking(DbTransaction transaction);
 
-    /// <summary>Inserts one set, with a plain insert whose unique violation propagates. Refuses an
-    /// ambient <c>System.Transactions</c> transaction first; any isolation is accepted.</summary>
+    /// <summary>Inserts one set, with a plain insert whose unique violation propagates.</summary>
+    /// <remarks>Refuses an ambient <c>System.Transactions</c> transaction first; any isolation is
+    /// accepted.</remarks>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="key">The set's identity.</param>
     /// <param name="retained">The values to store.</param>

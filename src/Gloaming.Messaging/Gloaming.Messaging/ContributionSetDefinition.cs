@@ -1,7 +1,8 @@
 namespace Gloaming.Messaging;
 
 /// <summary>Who may contribute to a set, how many contributions complete it, and the notices to
-/// enqueue. Stored when the set is registered and never changed.</summary>
+/// enqueue.</summary>
+/// <remarks>Stored when the set is registered and never changed.</remarks>
 public sealed class ContributionSetDefinition
 {
     /// <summary>Checks the definition and copies the contributors in ordinal order.</summary>

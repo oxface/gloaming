@@ -3,11 +3,11 @@ namespace Gloaming.Messaging;
 /// <summary>Operator redrive outcome of one dead letter in the caller's transaction.</summary>
 public enum DeadLetterRedriveResult
 {
-    /// <summary>Dead-letter state cleared and eligibility written for the unchanged retained
+    /// <summary>Dead-letter state cleared and eligibility written for the unchanged stored
     /// message.</summary>
     Redriven = 1,
 
-    /// <summary>Missing/invisible, wrong lane, completed, not dead-lettered or stale state; no
-    /// transition applied.</summary>
+    /// <summary>Nothing changed, because the row is missing or invisible, belongs to another
+    /// subscription, is completed or not dead-lettered, or has changed since it was read.</summary>
     NotApplied = 2,
 }

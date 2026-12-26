@@ -1,7 +1,8 @@
 namespace Gloaming.Messaging;
 
-/// <summary>The complete identity of one due intent: the consumer's scope, schedule and occurrence.
-/// None of them grants authority.</summary>
+/// <summary>The complete identity of one due intent: the consumer's scope, schedule and
+/// occurrence.</summary>
+/// <remarks>None of them grants authority.</remarks>
 public sealed record DueIntentKey
 {
     /// <summary>Checks the identity without contacting a database.</summary>

@@ -1,6 +1,7 @@
 namespace Gloaming.Messaging;
 
-/// <summary>The stored state of a contribution set. The numbers are the stored values.</summary>
+/// <summary>The stored state of a contribution set.</summary>
+/// <remarks>The numbers are the stored values.</remarks>
 public enum ContributionSetState
 {
     /// <summary>Accepting contributions.</summary>

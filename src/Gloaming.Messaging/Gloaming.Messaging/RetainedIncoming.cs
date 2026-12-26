@@ -3,22 +3,23 @@ using System.Text.Json;
 namespace Gloaming.Messaging;
 
 /// <summary>The stored values of one inbox delivery, as intake compares them with a redelivery and
-/// an <see cref="InboxProcessor{TStore}"/> step reads them. The envelope columns are text, so a
-/// retained row that current envelope admission rejects is still locked and can be dead-lettered
-/// under that lock instead of being selected first again after every rollback.</summary>
-/// <param name="ProducerKey">The retained producer namespace.</param>
-/// <param name="MessageId">The retained delivery identity.</param>
+/// an <see cref="InboxProcessor{TStore}"/> step reads them.</summary>
+/// <remarks>The envelope columns are text, so a stored row that current envelope admission rejects
+/// is still locked and can be dead-lettered under that lock, instead of being selected first again
+/// after every rollback.</remarks>
+/// <param name="ProducerKey">The stored producer namespace.</param>
+/// <param name="MessageId">The stored message identity.</param>
 /// <param name="FailureCount">The stored failure count before this attempt.</param>
 /// <param name="FailuresSinceRedrive">The stored failures since the latest operator redrive, before
 /// this attempt.</param>
-/// <param name="MessageName">The retained wire-contract alias.</param>
-/// <param name="SchemaVersion">The retained wire-contract version.</param>
-/// <param name="Payload">The retained JSON payload as text, as the handler should receive it.</param>
-/// <param name="TenantKey">The retained tenant metadata, if any.</param>
-/// <param name="CorrelationId">The retained correlation identity, if any.</param>
-/// <param name="CausationId">The retained causation identity, if any.</param>
-/// <param name="TraceParent">The retained W3C trace parent, if any.</param>
-/// <param name="TraceState">The retained W3C trace state, if any.</param>
+/// <param name="MessageName">The stored wire-contract alias.</param>
+/// <param name="SchemaVersion">The stored wire-contract version.</param>
+/// <param name="Payload">The stored JSON payload as text, as the handler should receive it.</param>
+/// <param name="TenantKey">The stored tenant metadata, if any.</param>
+/// <param name="CorrelationId">The stored correlation identity, if any.</param>
+/// <param name="CausationId">The stored causation identity, if any.</param>
+/// <param name="TraceParent">The stored W3C trace parent, if any.</param>
+/// <param name="TraceState">The stored W3C trace state, if any.</param>
 public sealed record RetainedIncoming(
     string ProducerKey,
     Guid MessageId,
@@ -61,7 +62,7 @@ public sealed record RetainedIncoming(
     /// JSON values compare with <see cref="JsonElement.DeepEquals"/>: property order, insignificant
     /// whitespace, string escapes and number spelling (<c>1.0</c> and <c>1</c>) don't make a
     /// different payload; array order does. A retry may carry a different transport span, so trace
-    /// context is not compared. A retained payload that no longer parses differs.
+    /// context is not compared. A stored payload that no longer parses differs.
     /// </remarks>
     public bool HasSameContent(IncomingMessage message)
     {
@@ -89,7 +90,7 @@ public sealed record RetainedIncoming(
     }
 
     // Parses the stored JSON text and runs the envelope's constructor. A JsonException or
-    // ArgumentException means current admission rejects the retained values; both repeat on every
+    // ArgumentException means current admission rejects the stored values; both repeat on every
     // attempt.
     internal IncomingMessage Rebuild()
     {

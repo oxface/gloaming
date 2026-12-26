@@ -12,6 +12,7 @@ internal enum MessagingCompletion
     /// </summary>
     ClaimLost = 2,
 
-    /// <summary>Processing handled the message and committed its completion. Result <c>processed</c>.</summary>
+    /// <summary>Processing handled the message and wrote its completion in the caller's
+    /// transaction. Result <c>processed</c>.</summary>
     Processed = 3,
 }

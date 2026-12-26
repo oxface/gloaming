@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace Gloaming.Messaging;
 
-/// <summary>An admitted dead-letter page query: the page size, the optional failure-code filter and
+/// <summary>A checked dead-letter page query: the page size, the optional failure-code filter and
 /// the keyset position a storage package reads after.</summary>
 /// <remarks>
 /// Storage packages call <see cref="Admit"/> before any database work, read the lane's dead letters
@@ -48,8 +48,8 @@ public sealed class DeadLetterPageRequest
     /// <summary>The exact failure code to filter on, or null for every code.</summary>
     public string? FailureCode { get; }
 
-    /// <summary>The position of the previous page's last item, which this page starts strictly after,
-    /// or null for the first page. Its time is in UTC.</summary>
+    /// <summary>The position of the previous page's last item, which this page starts strictly
+    /// after, with its time in UTC, or null for the first page.</summary>
     public DeadLetterPosition? After { get; }
 
     /// <summary>Validates one dead-letter query and decodes its continuation, without database
@@ -58,7 +58,7 @@ public sealed class DeadLetterPageRequest
     /// <param name="table">The dead letters' table.</param>
     /// <param name="lane">The exact lane keys, such as the route, or the subscription and producer.</param>
     /// <param name="query">Page size, code filter and continuation.</param>
-    /// <returns>The admitted request.</returns>
+    /// <returns>The checked request.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The page size is out of range.</exception>
     /// <exception cref="ArgumentException">The failure code is one that
     /// <see cref="MessagingFailureRules.AdmitCode"/> refuses, or the continuation is malformed or

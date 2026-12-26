@@ -2,7 +2,12 @@ using System.Text.Json;
 
 namespace Gloaming.Messaging;
 
-/// <summary>Explicit method and wire-contract bindings. Construction copies serializer options; Build freezes bindings.</summary>
+/// <summary>Builds a <see cref="WorkflowDefinition{TStart, TState}"/> from explicitly bound methods
+/// and message contracts.</summary>
+/// <remarks>The constructor copies the serializer options and <see cref="Build"/> copies the
+/// bindings.</remarks>
+/// <typeparam name="TStart">The input that starts a workflow.</typeparam>
+/// <typeparam name="TState">The consumer's state.</typeparam>
 public sealed class WorkflowBuilder<TStart, TState>
     where TStart : class
     where TState : class
@@ -18,11 +23,16 @@ public sealed class WorkflowBuilder<TStart, TState>
         StringComparer.Ordinal
     );
 
-    /// <summary>Declare a stable persisted type/version and explicit consumer serializer options.</summary>
+    /// <summary>Sets the stored workflow type, the definition version and the serializer
+    /// options.</summary>
     /// <param name="workflowType">The stored workflow type: at most 256 UTF-16 code units, without a
     /// trailing space.</param>
     /// <param name="definitionVersion">The stored definition version, greater than zero.</param>
     /// <param name="serializerOptions">The options for input, state and payloads.</param>
+    /// <exception cref="ArgumentException"><paramref name="workflowType"/> is one that
+    /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="definitionVersion"/> is not
+    /// positive.</exception>
     public WorkflowBuilder(
         string workflowType,
         int definitionVersion,
@@ -39,7 +49,11 @@ public sealed class WorkflowBuilder<TStart, TState>
         _json.MakeReadOnly(populateMissingResolver: true);
     }
 
-    /// <summary>Bind initial business state creation; repeated equal starts do not invoke this method.</summary>
+    /// <summary>Binds the method that creates the first turn from the start input.</summary>
+    /// <remarks>A repeated start with equal input does not call it.</remarks>
+    /// <param name="start">The method that creates the first turn.</param>
+    /// <returns>This builder, for chaining.</returns>
+    /// <exception cref="InvalidOperationException">A start method is already bound.</exception>
     public WorkflowBuilder<TStart, TState> StartWith(
         Func<WorkflowContext, TStart, WorkflowTurn<TState>> start
     )
@@ -52,7 +66,18 @@ public sealed class WorkflowBuilder<TStart, TState>
         return this;
     }
 
-    /// <summary>Bind a named continuation to one wire alias/schema and exact typed reply.</summary>
+    /// <summary>Binds a continuation to one message name, schema version and reply type.</summary>
+    /// <typeparam name="TReply">The type a reply's payload is read as.</typeparam>
+    /// <param name="continuationName">The stored name that a waiting turn gives.</param>
+    /// <param name="messageName">The message name a reply must have.</param>
+    /// <param name="schemaVersion">The schema version a reply must have, greater than zero.</param>
+    /// <param name="handler">The method that runs for the reply.</param>
+    /// <returns>This builder, for chaining.</returns>
+    /// <exception cref="ArgumentException">A name is blank.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="schemaVersion"/> is not
+    /// positive.</exception>
+    /// <exception cref="InvalidOperationException">A reply or signal is already bound under
+    /// <paramref name="continuationName"/>.</exception>
     public WorkflowBuilder<TStart, TState> OnReply<TReply>(
         string continuationName,
         string messageName,
@@ -91,7 +116,15 @@ public sealed class WorkflowBuilder<TStart, TState>
         throw new InvalidDataException("Reply must not be null.");
     }
 
-    /// <summary>Bind typed external input. The stored continuation selects this method.</summary>
+    /// <summary>Binds a continuation that a signal of one type runs.</summary>
+    /// <typeparam name="TSignal">The signal type.</typeparam>
+    /// <param name="continuationName">The stored name that a paused turn gives.</param>
+    /// <param name="handler">The method that runs for the signal.</param>
+    /// <returns>This builder, for chaining.</returns>
+    /// <exception cref="ArgumentException"><paramref name="continuationName"/> is
+    /// blank.</exception>
+    /// <exception cref="InvalidOperationException">A reply or signal is already bound under
+    /// <paramref name="continuationName"/>.</exception>
     public WorkflowBuilder<TStart, TState> OnSignal<TSignal>(
         string continuationName,
         Func<WorkflowContext, TState, TSignal, WorkflowTurn<TState>> handler
@@ -110,7 +143,9 @@ public sealed class WorkflowBuilder<TStart, TState>
         return this;
     }
 
-    /// <summary>Freeze bindings; no graph traversal, method discovery or runtime code generation is performed.</summary>
+    /// <summary>Creates the definition from the bindings so far.</summary>
+    /// <returns>A definition that later calls on this builder do not change.</returns>
+    /// <exception cref="InvalidOperationException">No start method is bound.</exception>
     public WorkflowDefinition<TStart, TState> Build()
     {
         if (_start is null)

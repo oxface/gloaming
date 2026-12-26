@@ -12,7 +12,7 @@ internal static class EnvelopeText
     private static readonly SearchValues<char> LowerHex = SearchValues.Create("0123456789abcdef");
 
     // Diagnostic context never rejects business work. A parent is kept only in the 55-character
-    // W3C form that native ActivityContext parsing accepts, and its state only alongside it.
+    // W3C form that .NET's ActivityContext parsing accepts, and its state only alongside it.
     internal static (string? Parent, string? State) TraceContext(string? parent, string? state)
     {
         if (!IsTraceParent(parent))

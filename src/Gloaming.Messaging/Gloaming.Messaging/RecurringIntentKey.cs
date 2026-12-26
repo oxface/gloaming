@@ -4,7 +4,8 @@ using System.Text;
 namespace Gloaming.Messaging;
 
 /// <summary>The complete identity of one recurring generation: the consumer's scope, schedule and
-/// generation. None of them grants authority.</summary>
+/// generation.</summary>
+/// <remarks>None of them grants authority.</remarks>
 public sealed record RecurringIntentKey
 {
     /// <summary>Checks the identity without contacting a database.</summary>
@@ -44,7 +45,7 @@ public sealed record RecurringIntentKey
     private Guid Identity(string purpose, DateTimeOffset? nominal = null)
     {
         // Length framing avoids scope/delimiter ambiguity. Hex GUIDs and invariant ticks
-        // are retained protocol v1; never replace this with a process hash or random ID.
+        // are stored protocol v1; never replace this with a process hash or random ID.
         string text = FormattableString.Invariant(
             $"gloaming.recurrence.v1|{Encoding.UTF8.GetByteCount(ScopeKey)}:{ScopeKey}|{ScheduleId:N}|{GenerationId:N}|{purpose}|{nominal?.Ticks}"
         );
