@@ -1,4 +1,4 @@
-# 0023: Explicit logical command receipts on the caller's transaction
+# 0023: Logical command receipts on the caller's transaction
 
 Date: 2026-10-23. Status: Implemented.
 
