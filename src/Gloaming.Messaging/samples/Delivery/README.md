@@ -1,27 +1,27 @@
-# Durable delivery example
+# Durable delivery sample
 
-One Exports producer API and one worker executable with separately selected dispatch,
-receive and process roles. Exports and Rendering own separate DbContexts, schemas and
-migration histories. They show the two ways to create a Messaging table: Exports maps its outbox
-with the [EF mapping](../../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md), so EF writes the
-migration, and Rendering's migration holds the
-[storage package's DDL](../../Gloaming.Messaging.Postgres/README.md#tables) for its inbox. Neither
-module references the other, a host, a broker client or worker hosting. The producer's dependency
-graph also excludes the optional Gloaming worker package.
+An HTTP producer that submits an export, and a worker that renders it, over PostgreSQL and RabbitMQ. The
+worker is one executable with a role for each step: dispatch, receive or process.
 
-| Code | Consumer responsibility |
+| Code | What it shows |
 | --- | --- |
-| [Exports](Exports/ExportRequestCommands.cs) | Decide submission from tracked state; enqueue a directed command in the caller's transaction. Ordinary JSON, no event codec. |
-| [Rendering](Rendering/RenderExportHandler.cs) | Validate the incoming command and apply local idempotent business effects. Opt into the Events.Serialization codec for v1 → v2 decoding. |
-| [Producer](Producer/Program.cs) | HTTP validation, native transaction/save/commit, and response mapping. |
-| [Worker](Worker/Program.cs) | Explicit setup or one runtime role, polling, scopes and native StopHost supervision. |
-| [Transport](Worker/Transport) | Consumer routing, metadata validation, publisher confirmation and acknowledgement after durable intake, for RabbitMQ and for Kafka. |
-| [ServiceDefaults](ServiceDefaults/Extensions.cs) | Editable native telemetry wiring; no AppHost or Gloaming runtime is required. |
+| [Exports](Exports/ExportRequestCommands.cs) | A module that decides on a submission and enqueues its message in the caller's transaction |
+| [Rendering](Rendering/RenderExportHandler.cs) | An inbox handler that validates the message, reads its versions 1 and 2, and creates one job per export |
+| [Producer](Producer/Program.cs) | The HTTP host, which begins and commits the transaction |
+| [Worker](Worker/Program.cs) | The registrations of each role, and the exit code of a failed worker |
+| [Transport](Worker/Transport) | Publishers and receivers for RabbitMQ and Kafka |
+| [ServiceDefaults](ServiceDefaults/Extensions.cs) | OpenTelemetry in the host, without an AppHost |
+
+The modules own separate contexts, schemas and migration histories, and neither references the other, a host
+or a broker client. They show the two ways to create a Messaging table: Exports maps its outbox with the [EF
+mapping](../../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md), so EF writes the migration, and
+Rendering's migration holds the [storage package's DDL](../../Gloaming.Messaging.Postgres/README.md#tables)
+of its inbox.
 
 ## Run
 
-Supply disposable PostgreSQL databases and a RabbitMQ broker; this example does not
-provision services or authenticate HTTP callers. From the repository root:
+You need two PostgreSQL databases and a RabbitMQ broker that you can throw away. The sample creates neither,
+and doesn't authenticate HTTP callers. From the repository root:
 
 ```bash
 export ConnectionStrings__Exports='Host=localhost;Database=exports_demo;Username=demo;Password=demo'
@@ -32,9 +32,8 @@ export RabbitMQ__Queue='exports.render'
 dotnet run --project src/Gloaming.Messaging/samples/Delivery/Worker/Messaging.Worker.csproj -- --role setup
 ```
 
-Setup is a finite operation: apply module migrations and declare the durable queue. It
-seeds no business work. Run the producer and each worker role in separate terminals with
-the settings above:
+Setup applies the migrations of both modules, declares the durable queue and ends. Run the producer and each
+role in a terminal of its own, with the settings above:
 
 ```bash
 export ASPNETCORE_URLS='http://127.0.0.1:5080'
@@ -51,88 +50,58 @@ curl -i http://127.0.0.1:5080/exports/c2f79e58-17d2-4b8c-aa1a-e9d6da90cbee/submi
   -H 'Content-Type: application/json' -d '{"expectedVersion":1}'
 ```
 
-Submission commits the business change and outgoing envelope together. The API can then stop;
-dispatch publishes, receive commits the inbox before acknowledgement, and process commits a
-RenderJob with completion of the retained delivery. Runtime roles require existing tables/queue and
-do not run migrations. Each role also verifies its Messaging table at startup and stops when the
-table [differs](../../Gloaming.Messaging.Postgres/README.md#verifying-the-tables) from this
-version's DDL text, so its login needs the `TEMPORARY` privilege on the database. Deploy each role
-with only its required connection strings and queue authority.
+The submission commits the business change and the message together, so the producer can stop then. Dispatch
+publishes the message, receive commits it to Rendering's inbox before it acknowledges, and process creates
+the job and completes the delivery in one transaction.
+
+The three roles run no migration and need the tables and the queue. Each checks its Messaging table at
+startup and stops when the table [differs](../../Gloaming.Messaging.Postgres/README.md#verifying-the-tables)
+from what this version needs, so its login needs the `TEMPORARY` privilege on the database.
 
 ## Guarantees and limits
 
-The worker host selects native StopHost supervision and one operation at a time per role.
-StopHost rethrows a hosted worker's fault from `RunAsync`; the worker catches it and exits with 1.
-Dispatch leases default to 30 seconds (`Worker__LeaseSeconds`); native publication has a
-five-second deadline. Idle polling is 100 ms, ordinary failure delay one second. Rendering
-owns its failure budget and classification; dispatch keeps indefinite publisher retries.
-Broker sessions disable automatic recovery and stop their host after terminal failure.
-The deployment owns restart/backoff, credentials/TLS, admission and shutdown deadlines.
+- **Repeats.** A crash after publication can deliver a message twice. The inbox drops the repeat by its
+  message ID, and Rendering's own key keeps the same export from getting a second job under another ID. An
+  effect outside the database could still happen twice.
+- **Versions.** The producer writes version 1 and the reader accepts 1 and 2, so every reader can be
+  upgraded before a producer writes 2 ([schema compatibility](../../docs/schema-compatibility.md)). Nothing
+  rewrites a stored payload.
+- **Failures.** Dispatch retries a failed publication without an end, one second later each time. Rendering
+  has [a policy](Rendering/RenderInboxFailurePolicy.cs) that retries a serialization failure or a deadlock,
+  dead-letters the delivery at the third one, and dead-letters any other failure at once.
+- **Refused deliveries.** Receive rejects, without requeue, what can never be accepted: an invalid envelope,
+  another producer, an unsupported version, an invalid command or a payload over the inbox's budget. It logs
+  the message ID and goes on. RabbitMQ discards a rejected delivery unless the queue has a dead-letter
+  exchange, so configure one to keep it.
+- **Stopping.** A storage or broker failure in receive, and the loss of the broker in dispatch or receive,
+  stops the process with exit code 1; the unacknowledged delivery becomes available again. Restarting it is
+  your supervisor's work ([process recovery](../../docs/worker-recovery.md)).
+- **Times.** A dispatch lease is 30 seconds (`Worker__LeaseSeconds`), a publication has five seconds, and
+  the workers wait 100 milliseconds when idle and one second after a failed attempt.
+- **Polling the queue.** Receive uses `BasicGet`, which is simple. RabbitMQ [recommends a long-lived
+  consumer](https://www.rabbitmq.com/docs/consumers); with a prefetch of 1 it keeps the same order of commit
+  and acknowledgement.
 
-The receive role polls the queue with `BasicGet` as a deliberate simplification. A production
-consumer would normally subscribe with a long-lived `BasicConsume` consumer, which
-[RabbitMQ recommends](https://www.rabbitmq.com/docs/consumers) over polling. With a prefetch
-of 1, the sample's choice for sequential processing, a consumer keeps the same
-commit-before-acknowledgement order without idle polling.
-
-The receive role rejects a permanently inadmissible delivery without requeue: invalid
-transport metadata, a foreign producer, an unsupported schema, a malformed body or a render
-command that fails validation. It logs only the parsed message ID and continues with later
-work. Configure a dead-letter exchange for the queue, for example with a RabbitMQ policy, to
-retain rejected deliveries for inspection; without one, RabbitMQ discards them. Storage and
-broker failures remain recoverable: the role stops without acknowledgement, and channel
-closure makes the delivery available again after restart.
-
-A crash after publication can repeat a delivery. Retained inbox identity suppresses repeated
-local handling; Rendering's business key independently prevents duplicate jobs. There is no
-external exactly-once guarantee. The producer writes schema v1, and the readers accept v1 and
-v2: upgrade every reader before a producer writes v2. The library never rewrites retained
-payloads.
-
-Set `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_SERVICE_NAME` to select native OTLP export.
-The hosts subscribe directly to `Gloaming.Messaging` sources/meters and native RabbitMQ/Npgsql
-instrumentation. See [observability](../../docs/observability.md),
-[worker recovery](../../docs/worker-recovery.md), [schema compatibility](../../docs/schema-compatibility.md)
-and what the family [does not support](../../README.md#not-supported).
+Set `OTEL_EXPORTER_OTLP_ENDPOINT` to export traces, metrics and logs, and `OTEL_SERVICE_NAME` to name the
+process ([observability](../../docs/observability.md)). The family README lists what Messaging [doesn't
+support](../../README.md#not-supported).
 
 ## Kafka adapters
 
 [`KafkaExportPublisher`](Worker/Transport/KafkaExportPublisher.cs) and
-[`KafkaRenderReceiver`](Worker/Transport/KafkaRenderReceiver.cs) carry the same command over
-Kafka. The publisher's producer requests acknowledgement from every in-sync replica
-(`Acks.All`) and is idempotent; the publisher returns only when the broker reports the record
-persisted. The receiver commits a record's inbox intake and then its position, one record at a
-time. At a failure, including an inadmissible record, that consumer attempt stops without
-processing later records. [`KafkaIntakeWorker`](Worker/KafkaIntakeWorker.cs) hosts the loop on
-a thread of its own, closes the consumer when it ends and fails stop: a failed record faults
-the worker and stops the host. A failure
-before `Commit(record)` leaves the position where it was; an exception from that call leaves
-its outcome uncertain, which is safe because the intake has already committed. Across a
-restart, a failed record is received again only if the group has a usable committed position
-or the host's reset policy replays retained records, so `CreateConsumer` requires the host to
-choose `AutoOffsetReset`. The proofs use `Earliest`; under `Latest`, Confluent's default, a
-group with no position or one out of range starts after the record, so an unaccepted record is
-skipped. The worker roles above still run RabbitMQ; the Kafka worker runs in the
-[Kafka proofs](../../tests/MessagingDelivery.IntegrationTests/Rendering/KafkaTests.cs). The
-[Kafka recipe](../../../../modular-monolith-patterns/references/kafka.md) describes the composition, its
-policies and limits.
+[`KafkaRenderReceiver`](Worker/Transport/KafkaRenderReceiver.cs) carry the same message over Kafka. The
+worker roles above don't use them: they run RabbitMQ.
 
-## Proof ownership
+- The publisher returns only when the broker reports the record as persisted, and its `CreateProducer` asks
+  for the acknowledgement of every in-sync replica.
+- The receiver takes one record at a time and commits its inbox intake, then its position. A record that
+  fails, also one that can never be accepted, stops the loop before any later record.
+- [`KafkaIntakeWorker`](Worker/KafkaIntakeWorker.cs) runs the loop on a thread of its own. A failed record
+  faults the worker, which stops the host.
+- `CreateConsumer` throws `ArgumentException` unless you choose `AutoOffsetReset`. A failed record is
+  received again after a restart only when the group has a committed position, or the reset policy goes back
+  to it. With `Latest`, Confluent's default, a group without a position starts after the record and skips
+  it.
 
-```bash
-dotnet test --project src/Gloaming.Messaging/tests/MessagingDelivery.IntegrationTests/MessagingDelivery.IntegrationTests.csproj
-dotnet test --project src/Gloaming.Messaging/tests/MessagingWorkflowDeployment.IntegrationTests/MessagingWorkflowDeployment.IntegrationTests.csproj
-```
-
-The delivery suite retains transaction/adoption, migration, schema, broker, operational and
-process proofs. Linux child processes run against real PostgreSQL/RabbitMQ containers: a
-processor killed inside its transaction and its replacement, a confirmed publisher killed before
-completion with lease expiry and deduplicated redelivery, live broker loss followed by fresh
-roles, and an accounting fault that the running worker retries until repair. They exercise this
-composition, not external exactly-once effects, throughput or an external deployment
-supervisor. The Kafka proofs run in process against PostgreSQL and an `apache/kafka` container.
-They need Docker Engine. Tests use private databases, queues
-and topics and terminate only their own processes.
-
-The [workflow deployment fixture](../../tests/Fixtures/WorkflowDeployment/README.md)
-supplies literal input and reply JSON. Its test hooks are consumer proof code.
+The [Kafka recipe](../../../../modular-monolith-patterns/references/kafka.md) describes the composition and
+what an application decides.

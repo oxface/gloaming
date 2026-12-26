@@ -1,11 +1,17 @@
-# Workflow deployment continuity
+# Workflow deployment fixture
 
-A standalone consumer that runs every command as one finite operation with a fresh provider over
-the same stored workflow rows. The checked-in [fixtures](fixtures) hold literal v1 input and reply
-JSON. Nothing upgrades stored JSON or definition versions.
+A small consumer that continues one stored workflow from separate commands, as separate deployments of an
+application would. Each command is one finite operation with a fresh service provider. The [deployment
+tests](../../MessagingWorkflowDeployment.IntegrationTests/DeploymentTests.cs) run the commands in their own
+process and start one as a child process to kill it. [Workflow
+deployments](../../../docs/workflow-deployments.md) says what an application must keep for its own.
 
-From the repository root, with the SDK selected by [global.json](../../../../../global.json) and a
-disposable PostgreSQL database:
+The [fixtures](fixtures) hold the literal input and reply JSON of version 1.
+
+## Run it by hand
+
+You need the SDK of [global.json](../../../../../global.json) and a PostgreSQL database that you can throw
+away. From the repository root:
 
 ```bash
 export WORKFLOW_DEPLOYMENT_CONNECTION='<disposable PostgreSQL connection string>'
@@ -19,17 +25,14 @@ dotnet $host read 84179010-ce2a-4085-87f5-806c71b14a65
 dotnet $host signal 84179010-ce2a-4085-87f5-806c71b14a65
 ```
 
-`setup` creates the disposable schema; no other command provisions storage.
-`WORKFLOW_DEPLOYMENT_MODE=incompatible`, `missing-binding` or `wire-break` selects a deliberately
-bad release: `process` exits 10 and records one inbox failure without changing the stored
-workflow, outbox or envelope (only `incompatible` also fails `read`). Unset it and rerun `process`
-to recover a valid retained reply after its inbox retry delay.
-The [deployment tests](../../MessagingWorkflowDeployment.IntegrationTests/DeploymentTests.cs) call
-the same commands in-process. One launches `process` as a separate process and kills it after its
-database save, using the test-only pause `WORKFLOW_DEPLOYMENT_PAUSE_AFTER_SAVE=true`. Only the
-executable's entry point reads the mode and pause variables, so in-process commands ignore them.
-Container setup for the tests is in
-[development](../../../../../docs/development.md#native-provider-and-process-tests).
+`setup` creates the `exports` schema and its tables; no other command does.
 
-The [deployment guidance](../../../docs/workflow-deployments.md) covers compatible readers,
-draining and migration obligations.
+## Run a bad release
+
+Set `WORKFLOW_DEPLOYMENT_MODE` to `incompatible`, `missing-binding` or `wire-break`. `process` then exits
+with 10 and records one inbox failure, and the stored workflow, outbox and envelope stay as they were. With
+`incompatible`, `read` fails as well. Unset the variable and run `process` again after the inbox's retry
+delay: the reply is processed.
+
+`WORKFLOW_DEPLOYMENT_PAUSE_AFTER_SAVE=true` holds `process` after its database save and before the commit,
+so that a test can kill it there. Only the executable reads the two variables.
