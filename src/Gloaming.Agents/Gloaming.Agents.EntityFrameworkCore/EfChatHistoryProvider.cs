@@ -8,7 +8,15 @@ using Microsoft.Extensions.AI;
 
 namespace Gloaming.Agents.EntityFrameworkCore;
 
-/// <summary>Native MAF history backed by immutable, checkpoint-referenced context snapshots.</summary>
+/// <summary>
+/// A Microsoft Agent Framework chat history provider that stores each new history as an immutable
+/// snapshot through EF Core.
+/// </summary>
+/// <remarks>
+/// The session state refers to one snapshot, so a session restored from an earlier serialized
+/// state reads the history it had then.
+/// </remarks>
+/// <typeparam name="TContext">The context whose model maps the history snapshots.</typeparam>
 public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     where TContext : DbContext
 {
@@ -24,23 +32,47 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     private readonly JsonSerializerOptions _json;
     private readonly ProviderSessionState<HistoryState> _state;
 
-    /// <summary>Creates a scoped provider. Consumer keys grant no authority; writers must serialize conversation turns.</summary>
-    /// <param name="database">The caller-owned context the store reads through; a write uses its connection and current transaction.</param>
+    /// <summary>Creates a provider for one agent in one conversation.</summary>
+    /// <remarks>
+    /// The keys grant no authority. The caller serializes the turns of one conversation.
+    /// </remarks>
+    /// <param name="database">The caller-owned context the store reads through; a write uses its
+    /// connection and current transaction.</param>
     /// <param name="contexts">
-    /// Creates the context each write saves its one row in, so the caller's own pending changes stay
-    /// pending. Its contexts must admit the same partition as <paramref name="database"/>. A pooled
-    /// factory is refused.
+    /// Creates the context each write saves its one row in, so the caller's own pending changes
+    /// stay pending. Its contexts must be set to the same partition as <paramref name="database"/>.
+    /// A pooled factory is refused.
     /// </param>
-    /// <param name="partitionKey">The trusted opaque partition key.</param>
-    /// <param name="conversationKey">The trusted opaque conversation key.</param>
-    /// <param name="agentKey">The agent key, which also names the native session state.</param>
-    /// <param name="reducer">An optional native reducer applied to each new snapshot before it is measured.</param>
-    /// <param name="serializerOptions">Optional message serializer options, copied and frozen; defaults to native MAF options.</param>
+    /// <param name="partitionKey">
+    /// The partition's key, which the caller has checked the request may use.
+    /// </param>
+    /// <param name="conversationKey">
+    /// The conversation's key, which the caller has checked the request may use.
+    /// </param>
+    /// <param name="agentKey">
+    /// The agent's key, which also names its state in the agent session.
+    /// </param>
+    /// <param name="reducer">
+    /// An optional <see cref="IChatReducer"/> applied to each new snapshot before it is measured.
+    /// </param>
+    /// <param name="serializerOptions">
+    /// Optional serializer options for the messages, copied and frozen; the Microsoft Agent
+    /// Framework's defaults when null.
+    /// </param>
     /// <param name="maxSnapshotBytes">
     /// The largest UTF-8 byte length of one snapshot's serialized messages, measured after
-    /// reduction. A larger snapshot is refused with <see cref="AgentHistorySnapshotTooLargeException"/>
-    /// before it is staged. Defaults to 8 MiB.
+    /// reduction. A larger snapshot is refused with
+    /// <see cref="AgentHistorySnapshotTooLargeException"/> before it is staged. Defaults to 8 MiB.
     /// </param>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="database"/> or <paramref name="contexts"/> is null.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// A key is null, blank or longer than 200 characters.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="maxSnapshotBytes"/> is not positive.
+    /// </exception>
     public EfChatHistoryProvider(
         TContext database,
         IDbContextFactory<TContext> contexts,
@@ -77,12 +109,17 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The context's transaction was ended underneath
     /// EF, or the snapshot that the session references does not exist in this scope.</exception>
-    /// <exception cref="InvalidDataException">The stored snapshot can no longer be read as messages;
-    /// the inner exception can quote a fragment of it.</exception>
-    /// <exception cref="OperationCanceledException">The token was cancelled before the read completed.
-    /// The exception of EF or the driver, if there was one, is the inner exception. SQLite doesn't
-    /// interrupt a wait for a lock: there the call ends only when the lock is released or the command
-    /// timeout passes.</exception>
+    /// <exception cref="ArgumentException">The session's restored state holds no valid session
+    /// key.</exception>
+    /// <exception cref="InvalidDataException">
+    /// The stored snapshot can no longer be read as messages; the inner exception can quote a
+    /// fragment of it.
+    /// </exception>
+    /// <exception cref="OperationCanceledException">
+    /// The token was cancelled before the read completed. The exception of EF or the driver, if
+    /// there was one, is the inner exception. SQLite doesn't interrupt a wait for a lock: there the
+    /// call ends only when the lock is released or the command timeout passes.
+    /// </exception>
     protected override async ValueTask<IEnumerable<ChatMessage>> ProvideChatHistoryAsync(
         InvokingContext context,
         CancellationToken cancellationToken = default
@@ -97,12 +134,21 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     /// EF, the snapshot that the session references does not exist in this scope, the store's
     /// context factory pools its contexts, or the save guard refused the record, as for another
     /// partition; nothing is saved.</exception>
-    /// <exception cref="InvalidDataException">The stored snapshot can no longer be read as messages;
-    /// the inner exception can quote a fragment of it. Nothing is saved.</exception>
-    /// <exception cref="OperationCanceledException">The token was cancelled before the store call completed.
-    /// The exception of EF or the driver, if there was one, is the inner exception, and so is a refusal
-    /// of the save guard after the cancellation. SQLite doesn't interrupt a wait for a lock: there the
-    /// call ends only when the lock is released or the command timeout passes.</exception>
+    /// <exception cref="ArgumentException">The session's restored state holds no valid session
+    /// key.</exception>
+    /// <exception cref="InvalidDataException">
+    /// The stored snapshot can no longer be read as messages; the inner exception can quote a
+    /// fragment of it. Nothing is saved.
+    /// </exception>
+    /// <exception cref="AgentHistorySnapshotTooLargeException">The new snapshot's serialized
+    /// messages exceed the provider's budget; nothing is saved.</exception>
+    /// <exception cref="DbUpdateException">The database refused the insert.</exception>
+    /// <exception cref="OperationCanceledException">
+    /// The token was cancelled before the store call completed. The exception of EF or the driver,
+    /// if there was one, is the inner exception, and so is a refusal of the save guard after the
+    /// cancellation. SQLite doesn't interrupt a wait for a lock: there the call ends only when the
+    /// lock is released or the command timeout passes.
+    /// </exception>
     protected override async ValueTask StoreChatHistoryAsync(
         InvokedContext context,
         CancellationToken cancellationToken = default
@@ -173,7 +219,7 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
             );
     }
 
-    // Native session state is restored from caller-supplied serialized sessions.
+    // The session's state is restored from serialized sessions that the caller supplies.
     private HistoryState Restore(AgentSession? session)
     {
         var current = _state.GetOrInitializeState(session);
@@ -240,13 +286,19 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     private static InvalidDataException Unreadable(HistoryState current, Exception? error) =>
         new($"The stored history snapshot {current.Head} cannot be read.", error);
 
-    /// <summary>Native session state stores an immutable snapshot reference, not a mutable latest-history query.</summary>
+    /// <summary>
+    /// What the provider keeps in an agent session: which snapshot holds the session's history.
+    /// </summary>
     public sealed class HistoryState
     {
-        /// <summary>Identifies one native agent-session history lifetime.</summary>
+        /// <summary>
+        /// The key of this session's history, generated when the state is created.
+        /// </summary>
         public string SessionKey { get; set; } = Guid.NewGuid().ToString("N");
 
-        /// <summary>The exact selected snapshot, or null before the first successful invocation.</summary>
+        /// <summary>
+        /// The ID of the snapshot that holds the session's history, or null before one is saved.
+        /// </summary>
         public string? Head { get; set; }
     }
 }

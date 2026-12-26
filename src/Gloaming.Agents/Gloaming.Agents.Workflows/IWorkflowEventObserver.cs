@@ -2,14 +2,18 @@ using Microsoft.Agents.AI.Workflows;
 
 namespace Gloaming.Agents.Workflows;
 
-/// <summary>Receives every native event a turn drains, in order, before the turn acts on it.</summary>
+/// <summary>
+/// Receives each Microsoft Agent Framework workflow event of a turn, in order, before the turn
+/// acts on it.
+/// </summary>
 public interface IWorkflowEventObserver
 {
-    /// <summary>
-    /// Called synchronously on the draining thread, including for restoration events and for the
-    /// failure event that ends a failed turn. It must not block indefinitely; an exception from it
-    /// aborts the turn and propagates unchanged.
-    /// </summary>
-    /// <param name="workflowEvent">The drained native event.</param>
+    /// <summary>Handles one workflow event.</summary>
+    /// <remarks>
+    /// Called synchronously on the thread that reads the events, including for the events of
+    /// restoring a checkpoint and for the failure event that ends a failed turn. It must not block
+    /// indefinitely; an exception from it aborts the turn and propagates unchanged.
+    /// </remarks>
+    /// <param name="workflowEvent">The workflow's event.</param>
     void OnEvent(WorkflowEvent workflowEvent);
 }

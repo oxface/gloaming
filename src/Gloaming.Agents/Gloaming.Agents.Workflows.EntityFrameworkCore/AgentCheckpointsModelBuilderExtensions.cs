@@ -4,11 +4,30 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Gloaming.Agents.Workflows.EntityFrameworkCore;
 
-/// <summary>Explicit module-owned mapping, which requires the save guard for partitioned records.</summary>
+/// <summary>Adds the workflow checkpoints to a consumer's EF model.</summary>
+/// <remarks>
+/// The mapping declares that the model's saves require the save guard for partitioned records,
+/// which <c>AddPartitionedRecordsSaveGuard</c> of <c>Gloaming.EntityFrameworkCore</c>
+/// registers.
+/// </remarks>
 public static class AgentCheckpointsModelBuilderExtensions
 {
-    /// <summary>Maps this capability independently into the consumer's schema and requires its save guard.</summary>
-    /// <remarks>Names every column in <c>snake_case</c>, the partition column <c>partition_key</c>. Maps key, session and parent-reference columns with a maximum length of 200 characters; EF's SQLite provider declares no length.</remarks>
+    /// <summary>Maps the checkpoints to one table of the consumer's schema.</summary>
+    /// <remarks>
+    /// Names every column in <c>snake_case</c>, the partition column <c>partition_key</c>. Maps
+    /// key, session and parent-reference columns with a maximum length of 200 characters; EF's
+    /// SQLite provider declares no length.
+    /// </remarks>
+    /// <param name="model">The model of the context that stores the checkpoints.</param>
+    /// <param name="schema">The table's schema.</param>
+    /// <param name="table">The table's name.</param>
+    /// <returns>The checkpoint's entity builder, for further mapping.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="model"/>, <paramref name="schema"/> or <paramref name="table"/> is null.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="schema"/> or <paramref name="table"/> is blank.
+    /// </exception>
     public static EntityTypeBuilder<AgentCheckpoint> ConfigureAgentCheckpoints(
         this ModelBuilder model,
         string schema,

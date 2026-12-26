@@ -8,7 +8,15 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Agents.Workflows.EntityFrameworkCore;
 
-/// <summary>Native immutable JSON checkpoints saved on the caller's connection, in its current transaction when it has one, for serialized conversation writes.</summary>
+/// <summary>
+/// Stores the Microsoft Agent Framework workflow checkpoints of one conversation as immutable
+/// JSON rows through EF Core.
+/// </summary>
+/// <remarks>
+/// A write is saved on the caller's connection, in its current transaction when it has one. The
+/// caller serializes the writes to one conversation.
+/// </remarks>
+/// <typeparam name="TContext">The context whose model maps the checkpoints.</typeparam>
 public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
     where TContext : DbContext
 {
@@ -19,21 +27,38 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
     private readonly CancellationToken _cancellationToken;
     private readonly int _maxCheckpointBytes;
 
-    /// <summary>Binds one operation's context, trusted scope and cancellation to MAF's tokenless store interface.</summary>
-    /// <param name="database">The caller-owned context the store reads through; a write uses its connection and current transaction.</param>
+    /// <summary>Creates the checkpoint store of one conversation for one operation.</summary>
+    /// <remarks>
+    /// MAF's store interface takes no cancellation token, so the store holds the operation's.
+    /// </remarks>
+    /// <param name="database">The caller-owned context the store reads through; a write uses its
+    /// connection and current transaction.</param>
     /// <param name="contexts">
-    /// Creates the context each write saves its one row in, so the caller's own pending changes stay
-    /// pending. Its contexts must admit the same partition as <paramref name="database"/>. A pooled
-    /// factory is refused.
+    /// Creates the context each write saves its one row in, so the caller's own pending changes
+    /// stay pending. Its contexts must be set to the same partition as <paramref name="database"/>.
+    /// A pooled factory is refused.
     /// </param>
-    /// <param name="partitionKey">The trusted opaque partition key.</param>
-    /// <param name="conversationKey">The trusted opaque conversation key.</param>
+    /// <param name="partitionKey">
+    /// The partition's key, which the caller has checked the request may use.
+    /// </param>
+    /// <param name="conversationKey">
+    /// The conversation's key, which the caller has checked the request may use.
+    /// </param>
     /// <param name="maxCheckpointBytes">
     /// The largest UTF-8 byte length of one checkpoint's JSON text. A larger checkpoint is
     /// refused with <see cref="AgentCheckpointTooLargeException"/> before it is staged.
     /// Defaults to 8 MiB.
     /// </param>
     /// <param name="cancellationToken">Cancels this operation's store calls.</param>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="database"/> or <paramref name="contexts"/> is null.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// A key is null, blank or longer than 200 characters.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="maxCheckpointBytes"/> is not positive.
+    /// </exception>
     public EfCheckpointStore(
         TContext database,
         IDbContextFactory<TContext> contexts,
@@ -81,12 +106,17 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
     }
 
     /// <inheritdoc />
+    /// <exception cref="ArgumentException">
+    /// <paramref name="sessionId"/> is null, blank or longer than 200 characters, or
+    /// <paramref name="withParent"/> belongs to another session.
+    /// </exception>
     /// <exception cref="InvalidOperationException">The context's transaction was ended underneath
     /// EF.</exception>
-    /// <exception cref="OperationCanceledException">The store's token was cancelled before the read
-    /// completed. The exception of EF or the driver, if there was one, is the inner exception. SQLite
-    /// doesn't interrupt a wait for a lock: there the call ends only when the lock is released or the
-    /// command timeout passes.</exception>
+    /// <exception cref="OperationCanceledException">
+    /// The store's token was cancelled before the read completed. The exception of EF or the
+    /// driver, if there was one, is the inner exception. SQLite doesn't interrupt a wait for a
+    /// lock: there the call ends only when the lock is released or the command timeout passes.
+    /// </exception>
     public async ValueTask<IEnumerable<CheckpointInfo>> RetrieveIndexAsync(
         string sessionId,
         CheckpointInfo? withParent = null
@@ -113,13 +143,27 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
     }
 
     /// <inheritdoc />
+    /// <exception cref="ArgumentException">
+    /// <paramref name="sessionId"/> is null, blank or longer than 200 characters, or
+    /// <paramref name="value"/> is undefined.
+    /// </exception>
+    /// <exception cref="JsonException"><paramref name="value"/> nests more than 64 JSON
+    /// containers.</exception>
+    /// <exception cref="AgentCheckpointTooLargeException">The checkpoint's JSON text exceeds the
+    /// store's budget; nothing is saved.</exception>
+    /// <exception cref="KeyNotFoundException"><paramref name="parent"/> is not a checkpoint of this
+    /// session and conversation; nothing is saved.</exception>
     /// <exception cref="InvalidOperationException">The context's transaction was ended underneath
     /// EF, the store's context factory pools its contexts, or the save guard refused the record, as
     /// for another partition; nothing is saved.</exception>
-    /// <exception cref="OperationCanceledException">The store's token was cancelled before the write
-    /// completed. The exception of EF or the driver, if there was one, is the inner exception, and so is
-    /// a refusal of the save guard after the cancellation. SQLite doesn't interrupt a wait for a lock:
-    /// there the call ends only when the lock is released or the command timeout passes.</exception>
+    /// <exception cref="DbUpdateException">The database refused the insert, for example because a
+    /// concurrent write took the sequence.</exception>
+    /// <exception cref="OperationCanceledException">
+    /// The store's token was cancelled before the write completed. The exception of EF or the
+    /// driver, if there was one, is the inner exception, and so is a refusal of the save guard
+    /// after the cancellation. SQLite doesn't interrupt a wait for a lock: there the call ends only
+    /// when the lock is released or the command timeout passes.
+    /// </exception>
     public async ValueTask<CheckpointInfo> CreateCheckpointAsync(
         string sessionId,
         JsonElement value,
@@ -139,8 +183,8 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         if (bytes > _maxCheckpointBytes)
             throw new AgentCheckpointTooLargeException(bytes, _maxCheckpointBytes);
 
-        // Admit only documents the retained reader can restore, including when MAF was
-        // configured with a larger serializer depth. Preserve the original text and ordering.
+        // Store only what RetrieveCheckpointAsync's default depth can read back, also when MAF was
+        // configured with a larger one. The original text and its property order are kept.
         using var validated = JsonDocument.Parse(payload);
 
         if (
@@ -197,14 +241,21 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
     }
 
     /// <inheritdoc />
+    /// <exception cref="ArgumentException">
+    /// <paramref name="sessionId"/> is null, blank or longer than 200 characters.
+    /// </exception>
+    /// <exception cref="ArgumentNullException"><paramref name="key"/> is null.</exception>
+    /// <exception cref="KeyNotFoundException">The checkpoint is not one of this session and
+    /// conversation.</exception>
     /// <exception cref="InvalidOperationException">The context's transaction was ended underneath
     /// EF.</exception>
     /// <exception cref="InvalidDataException">The stored checkpoint can no longer be read as JSON;
     /// the inner exception can quote a fragment of it.</exception>
-    /// <exception cref="OperationCanceledException">The store's token was cancelled before the read
-    /// completed. The exception of EF or the driver, if there was one, is the inner exception. SQLite
-    /// doesn't interrupt a wait for a lock: there the call ends only when the lock is released or the
-    /// command timeout passes.</exception>
+    /// <exception cref="OperationCanceledException">
+    /// The store's token was cancelled before the read completed. The exception of EF or the
+    /// driver, if there was one, is the inner exception. SQLite doesn't interrupt a wait for a
+    /// lock: there the call ends only when the lock is released or the command timeout passes.
+    /// </exception>
     public async ValueTask<JsonElement> RetrieveCheckpointAsync(
         string sessionId,
         CheckpointInfo key
