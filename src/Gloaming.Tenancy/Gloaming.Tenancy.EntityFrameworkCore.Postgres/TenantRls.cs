@@ -53,6 +53,11 @@ public static class TenantRls
     /// began and was not acknowledged: the policies may or may not be deployed. Running it again is
     /// safe. The context's execution strategy doesn't repeat that commit, and the caller's
     /// cancellation no longer applies to it.</exception>
+    /// <exception cref="NpgsqlException">The server could not be reached, or the connection to it
+    /// failed. A retrying execution strategy reports it inside <c>RetryLimitExceededException</c>.
+    /// </exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled; a commit that has begun
+    /// is not cancelled.</exception>
     public static async Task ApplyAsync<TContext>(
         TContext context,
         CancellationToken cancellationToken = default
@@ -202,14 +207,17 @@ public static class TenantRls
     /// <param name="cancellationToken">Cancels the open and the checks.</param>
     /// <returns>The verified tables, with restrictive policies and exempt roles reported for
     /// review.</returns>
-    /// <exception cref="ArgumentException">The connection string is blank, or a selected table's
-    /// schema, name or policy column is longer than 63 UTF-8 bytes.</exception>
+    /// <exception cref="ArgumentException">The connection string is blank or malformed, or a
+    /// selected table's schema, name or policy column is longer than 63 UTF-8 bytes.</exception>
     /// <exception cref="InvalidOperationException">The context selects no tables or has a selection
     /// that <see cref="GenerateApplyScript"/> refuses, the login lacks <c>TEMPORARY</c>, or
     /// verification detects a deployment rule violation. Missing <c>TEMPORARY</c> names the
     /// database; each rule violation names the affected object and the rule.</exception>
     /// <exception cref="PostgresException">PostgreSQL refused an operation, such as resolving a
     /// custom collation in a schema on which the runtime login lacks <c>USAGE</c>.</exception>
+    /// <exception cref="NpgsqlException">The server could not be reached, or the connection to it
+    /// failed.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     public static async Task<IReadOnlyList<TenantRlsTable>> VerifyAsync(
         DbContext context,
         string runtimeConnection,
@@ -245,6 +253,9 @@ public static class TenantRls
     /// that <see cref="GenerateApplyScript"/> refuses, the login lacks <c>TEMPORARY</c>, or
     /// verification detects a deployment rule violation.</exception>
     /// <exception cref="PostgresException">PostgreSQL refused an operation.</exception>
+    /// <exception cref="NpgsqlException">The server could not be reached, or the connection to it
+    /// failed.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     public static async Task<IReadOnlyList<TenantRlsTable>> VerifyAsync(
         DbContext context,
         NpgsqlDataSource runtimeDataSource,
@@ -278,12 +289,15 @@ public static class TenantRls
     /// lowercase PostgreSQL role name.</param>
     /// <param name="cancellationToken">Cancels the open and the check.</param>
     /// <returns>A task that completes when the login has passed.</returns>
-    /// <exception cref="ArgumentException"><paramref name="laneConnection"/> is blank, or
-    /// <paramref name="exemptRole"/> is not an unquoted lowercase role name other than
-    /// <c>public</c>, <c>none</c> or a <c>pg_</c> role.</exception>
+    /// <exception cref="ArgumentException"><paramref name="laneConnection"/> is blank or
+    /// malformed, or <paramref name="exemptRole"/> is not an unquoted lowercase role name other
+    /// than <c>public</c>, <c>none</c> or a <c>pg_</c> role.</exception>
     /// <exception cref="InvalidOperationException">Verification detects a violation; each names
     /// the login or role and the rule.</exception>
     /// <exception cref="PostgresException">PostgreSQL refused an operation.</exception>
+    /// <exception cref="NpgsqlException">The server could not be reached, or the connection to it
+    /// failed.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     public static async Task VerifyLaneAsync(
         string laneConnection,
         string exemptRole,
@@ -315,6 +329,9 @@ public static class TenantRls
     /// <exception cref="InvalidOperationException">Verification detects a violation; each names
     /// the login or role and the rule.</exception>
     /// <exception cref="PostgresException">PostgreSQL refused an operation.</exception>
+    /// <exception cref="NpgsqlException">The server could not be reached, or the connection to it
+    /// failed.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     public static async Task VerifyLaneAsync(
         NpgsqlDataSource laneDataSource,
         string exemptRole,
