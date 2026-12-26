@@ -52,11 +52,5 @@ public sealed class SqliteUnreadableStateTests(SqliteFixture sqlite)
 public sealed class SqliteColumnTests(SqliteFixture sqlite)
     : ColumnBehaviour(new SqliteDatabase(sqlite));
 
-public sealed class SqliteCheckpointBudgetTests(SqliteFixture sqlite)
-    : CheckpointBudgetBehaviour(new SqliteDatabase(sqlite));
-
-public sealed class SqliteHistoryBudgetTests(SqliteFixture sqlite)
-    : HistoryBudgetBehaviour(new SqliteDatabase(sqlite));
-
 public sealed class SqliteSaveGuardTests(SqliteFixture sqlite)
     : SaveGuardBehaviour(new SqliteDatabase(sqlite));

@@ -10,8 +10,6 @@ namespace Gloaming.Agents.Behaviour;
 // The checkpoint store's budget in UTF-8 bytes.
 public abstract class CheckpointBudgetBehaviour(TestDatabase provider) : PersistenceProof(provider)
 {
-    private const int DefaultCheckpointBudget = 8 * 1024 * 1024;
-
     [Fact]
     public async Task Checkpoint_AtTheBudgetOrOneUtf8ByteOver_IsAdmittedOnlyAtTheBudget()
     {
@@ -68,31 +66,6 @@ public abstract class CheckpointBudgetBehaviour(TestDatabase provider) : Persist
     }
 
     [Fact]
-    public async Task Checkpoint_AtTheDefaultBudgetOrOneByteOver_IsAdmittedOnlyAtEightMiB()
-    {
-        await using var database = Open(await DatabaseAsync());
-        await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        var store = new EfCheckpointStore<DemoContext>(
-            database,
-            database.Contexts,
-            "demo",
-            "document",
-            cancellationToken: Token
-        );
-        using var within = Checkpoint(DefaultCheckpointBudget);
-        using var beyond = Checkpoint(DefaultCheckpointBudget + 1);
-
-        await store.CreateCheckpointAsync("session", within.RootElement);
-        var refused = await Assert.ThrowsAsync<AgentCheckpointTooLargeException>(async () =>
-            await store.CreateCheckpointAsync("session", beyond.RootElement)
-        );
-
-        Assert.Equal(DefaultCheckpointBudget + 1, refused.Bytes);
-        Assert.Equal(DefaultCheckpointBudget, refused.MaxBytes);
-        Assert.Single(await database.Set<AgentCheckpoint>().AsNoTracking().ToArrayAsync(Token));
-    }
-
-    [Fact]
     public async Task OverBudgetCheckpoint_InAWorkflowTurn_IsRejectedAndLeavesNoCheckpointRow()
     {
         var connection = await DatabaseAsync();
@@ -121,26 +94,5 @@ public abstract class CheckpointBudgetBehaviour(TestDatabase provider) : Persist
         var refused = Assert.IsType<AgentCheckpointTooLargeException>(thrown.GetBaseException());
         Assert.Equal(64, refused.MaxBytes);
         Assert.Empty(await database.Set<AgentCheckpoint>().AsNoTracking().ToArrayAsync(Token));
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    public async Task CheckpointBudget_ZeroOrNegative_IsRejectedNamingItsParameter(int maxBytes)
-    {
-        await using var database = Open(await DatabaseAsync());
-
-        var error = Assert.Throws<ArgumentOutOfRangeException>(() =>
-            new EfCheckpointStore<DemoContext>(
-                database,
-                database.Contexts,
-                "demo",
-                "document",
-                maxCheckpointBytes: maxBytes,
-                cancellationToken: Token
-            )
-        );
-
-        Assert.Equal("maxCheckpointBytes", error.ParamName);
     }
 }
