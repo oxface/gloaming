@@ -186,8 +186,11 @@ the checkpoint, and the runner commits both together. It commits only `Applied` 
   PostgreSQL feed [fails such a turn](../Gloaming.EventSourcing.Postgres/README.md#reads-and-turns) after the save,
   and the runner rolls both back. The check can also pass when the reducer disposed the transaction and closed the
   connection, and another connection then began one on the same pooled session; that turn fails in the save or in the
-  feed. On SQLite, a [`COMMIT` sent as SQL text](../Gloaming.EventSourcing.Sqlite/README.md#the-sqlite-contract) is
-  not noticed at all.
+  feed.
+- **A `COMMIT` sent as SQL text on SQLite.** Neither the check nor
+  [the feed](../Gloaming.EventSourcing.Sqlite/README.md#the-sqlite-contract) notices it. The runner's own commit then
+  throws `CommitNotConfirmedException`, with the inner `SqliteException` "cannot commit - no transaction is active".
+  The output and the checkpoint are stored by then, so the next turn goes on after them.
 
 ### How a turn ends
 

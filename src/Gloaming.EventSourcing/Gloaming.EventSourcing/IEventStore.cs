@@ -11,7 +11,7 @@ public interface IEventStore<TAggregate>
     /// transaction.</summary>
     /// <param name="id">The stream's ID.</param>
     /// <param name="expectedVersion">The version that the caller last saw, to refuse a stale
-    /// command; null to accept the current one.</param>
+    /// command; 0 to refuse a stream that already exists; null to accept the current one.</param>
     /// <param name="cancellationToken">Cancels the load.</param>
     /// <returns>The aggregate, or null when the stream does not exist.</returns>
     /// <exception cref="StreamVersionMismatchException">The stream exists at a version other than

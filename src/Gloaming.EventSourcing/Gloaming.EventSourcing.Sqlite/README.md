@@ -101,8 +101,10 @@ kept.
 - **A `COMMIT` sent as SQL text is not noticed.** When a reducer ends the transaction through Microsoft.Data.Sqlite,
   or with `ROLLBACK` as SQL text, the turn fails before the checkpoint advances. The driver
   [doesn't learn of a `COMMIT`](../../Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md#a-commit-sent-as-sql-text):
-  the turn returns `Applied`, and the checkpoint is stored apart from the output. The turn also doesn't notice a
-  rollback to a savepoint that you set before it: **the checkpoint can then advance without the reducer's output.**
+  the turn returns `Applied`, and the checkpoint is stored apart from the output. Both are stored, but your own commit
+  then fails with `SqliteException` ("cannot commit - no transaction is active"), and so does the disposal of the
+  transaction ("cannot rollback - …"). The turn also doesn't notice a rollback to a savepoint that you set before it:
+  **the checkpoint can then advance without the reducer's output.**
 - **Single node.** Use a local file, not a network file system, and processes on one host. There are no roles or
   grants: any connection that can write the file can change or drop the feed.
 - **UTF-8 only.** Microsoft.Data.Sqlite creates UTF-8 databases; a UTF-16 database is not supported.

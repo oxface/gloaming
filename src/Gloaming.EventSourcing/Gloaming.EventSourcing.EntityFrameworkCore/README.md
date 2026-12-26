@@ -45,12 +45,9 @@ await transaction.CommitAsync(cancellationToken);
 
 ## Guides
 
-- [Map the rows](#map-the-rows), [load, decide and append](#load-decide-and-append) and
-  [lost races](#classifying-a-lost-race).
-- [Reading current state](#reading-current-state), [history](#bounded-event-history) and
-  [changing the state](#changing-the-inline-state-or-evolve).
-- [Rebuild, regenerate and project](../docs/maintenance.md): repair a state row, and run a projection of the
-  [committed feed](../Gloaming.EventSourcing/README.md#committed-event-feed-contract).
+- [Load, decide and append](#load-decide-and-append), [lost races](#classifying-a-lost-race),
+  [history](#bounded-event-history) and [changing the state](#changing-the-inline-state-or-evolve).
+- [Repair a state row or run a projection](../docs/maintenance.md): `AggregateRegenerator`, `ProjectionRunner`.
 
 ## Map the rows
 
@@ -203,10 +200,12 @@ a header, an event or an inline state row. That covers a stale header, a lost ev
 With `EnableRetryOnFailure` on the context, EF refuses a query or save in a transaction that was not begun inside its
 execution strategy, so `GetForWritingAsync` throws `InvalidOperationException`. Begin, load, decide, append, save and
 commit inside `Database.CreateExecutionStrategy().ExecuteAsync(...)`, with a fresh context and aggregate for each
-repeat. A commit that took effect but was not acknowledged can be repeated too: pass `expectedVersion`, so that the
-repeat throws `StreamVersionMismatchException` instead of deciding again. On such a context a regeneration, and a
-projection turn that has events, always fail: see
+repeat. A regeneration, and a projection turn that has events, fail on such a context: see
 [what to do there](../docs/maintenance.md#retrying-execution-strategies).
+
+**The strategy can repeat a commit that took effect but was not acknowledged,** and so decide twice. To prevent that,
+pass `expectedVersion`, 0 for a stream that must not exist yet, from outside the delegate: one read inside is read
+again. The repeat then throws `StreamVersionMismatchException`, which can mean that your own first commit succeeded.
 
 ## Reading current state
 
@@ -277,6 +276,7 @@ registered. A second registration of the same role for one aggregate throws `Inv
 | --- | --- |
 | `InvalidOperationException` | The transaction is missing, ended or was replaced; the model isn't mapped as required, thrown by the store's constructor; an append is empty or repeated; `CreateStream` or a mapping returned something that the store refuses. |
 | `StreamVersionMismatchException` | The stream isn't at the version that you expect. `Actual` is null for a missing stream. It is not a `DbUpdateException`, so a retry on lost races doesn't repeat a stale command. |
+| `CommitNotConfirmedException` | `AggregateRegenerator` and `ProjectionRunner` commit their own transaction, and this commit was not acknowledged. **The write can be stored,** so read what is stored before you go on ([regeneration](../docs/maintenance.md#regenerate-one-stream), [projection](../docs/maintenance.md#how-a-turn-ends)). |
 | `InvalidDataException`, `EventHistoryException` | Stored rows are damaged or don't fit each other, or a load returned no aggregate or one at another version. |
 
 A refused payload throws [`JsonException`](#payload-admission). What your own `Evolve`, mappings and decoder throw
