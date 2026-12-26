@@ -19,15 +19,9 @@ that `Gloaming.Json` admitted, without EF.
 
 ## Run
 
-`npm run package` packs the libraries and then builds this project
-([package candidates and smoke](../../docs/development.md#package-candidates-and-smoke)). Against archives that are already packed:
-
-```sh
-dotnet build tests/PackageSmoke --no-incremental
-```
-
-`--no-incremental` makes it compile even when an earlier build looks up to date.
-
-Add `-p:GloamingPackageVersion=VERSION` to require another version, as the release run does with
-the version of its tag. A missing package fails the restore with `NU1101`, a version that was not
-packed with `NU1102`. The project is excluded from the Nx graph and the solution.
+`npm run package` packs the libraries and then builds this project.
+[Package candidates and smoke](../../docs/development.md#package-candidates-and-smoke) has its two
+commands; run the second alone against archives that are already packed, with
+`-p:GloamingPackageVersion=VERSION` to require another version. A missing package fails the restore
+with `NU1101`, a version that was not packed with `NU1102`. The project is excluded from the Nx
+graph and the solution.
