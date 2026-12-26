@@ -24,8 +24,9 @@ public static class PostgresOutboxRetention
     /// <param name="cancellationToken">Cancels the statements.</param>
     /// <returns>The number of rows deleted in the transaction.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The batch size is out of range.</exception>
-    /// <exception cref="ArgumentException">A key is one that
-    /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
+    /// <exception cref="ArgumentException">A name in <paramref name="table"/> is longer than 63
+    /// UTF-8 bytes, or a key is one that <see cref="MessagingStorageRules.AdmitKey"/>
+    /// refuses.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
     /// completed.</exception>
     /// <exception cref="InvalidOperationException">The transaction has ended or is not

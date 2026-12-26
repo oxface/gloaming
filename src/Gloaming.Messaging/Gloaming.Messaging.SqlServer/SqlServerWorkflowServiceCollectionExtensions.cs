@@ -21,6 +21,7 @@ public static class SqlServerWorkflowServiceCollectionExtensions
     /// <param name="table">The workflow table.</param>
     /// <param name="definition">The definition whose methods run.</param>
     /// <returns>The same service collection.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
     /// <exception cref="InvalidOperationException">A workflow is already registered for
     /// <typeparamref name="TStart"/> and <typeparamref name="TState"/>.</exception>
     public static IServiceCollection AddSqlServerWorkflow<TStore, TStart, TState>(
