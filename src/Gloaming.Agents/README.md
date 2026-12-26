@@ -46,7 +46,7 @@ The history provider and the checkpoint store follow the same rules. `db` is the
   [the caller's cancellation](../Gloaming.EntityFrameworkCore/README.md#the-callers-cancellation-for-capability-authors).
 - **A write is refused while an event is pending that its save can see.** This concerns a context that also uses
   `Gloaming.EventReactions`, which
-  [doesn't support context factories](../Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md#registration-and-sources).
+  [doesn't support context factories](../Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md#one-instance-of-the-context).
   The stores need one, so this is what happens and not a supported combination. With the scoped factory of the
   examples, the save of a write sees the events raised through the operation's `IEventSink`, and those in the buffers
   that it collects through `CollectSources`, such as the buffer of a scoped object that your code and the source share.

@@ -27,5 +27,5 @@ Those need separate consumer evidence. Durable saga state remains module-owned; 
 exercises retained intake and recovery across module commits.
 
 The caller retains transaction and native save ownership. Callback/bulk-write bypasses
-remain explicit limits. See the [execution contract](../../src/Gloaming.EventReactions/docs/local-dispatch.md)
-for ordering and save integration.
+remain explicit limits. See the [dispatch order](../../src/Gloaming.EventReactions/Gloaming.EventReactions/README.md#how-a-dispatch-runs)
+and [save integration](../../src/Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md#saving-and-recovery).
