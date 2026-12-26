@@ -15,11 +15,16 @@ public static class SqliteCommandReceiptsServiceCollectionExtensions
     /// scope shares one.</remarks>
     /// <typeparam name="TStore">The key naming the module's receipt registration.</typeparam>
     /// <param name="services">The service collection.</param>
-    /// <param name="schema">The name of the table's database, <c>main</c> or an attached one.</param>
+    /// <param name="schema">
+    /// The name of the table's database, <c>main</c> or an attached one.
+    /// </param>
     /// <param name="table">The table's name.</param>
     /// <param name="maxTextBytes">The most UTF-8 bytes the store accepts of the comparison input
     /// and, separately, of the result payload.</param>
     /// <returns>The same service collection.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="services"/>, <paramref name="schema"/> or <paramref name="table"/> is null.
+    /// </exception>
     /// <exception cref="ArgumentException">A name is blank or contains NUL.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxTextBytes"/> is not
     /// positive.</exception>

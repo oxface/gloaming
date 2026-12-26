@@ -19,7 +19,8 @@ namespace Gloaming.CommandReceipts.EntityFrameworkCore.Sqlite;
 /// </para>
 /// <para>
 /// To add another setting to the table, take its entity from the model by name, as in
-/// <c>model.Entity("Gloaming.CommandReceipt:main.command_receipts")</c>. A property is named like its
+/// <c>model.Entity("Gloaming.CommandReceipt:main.command_receipts")</c>. A property is named like
+/// its
 /// column, in PascalCase, as in <c>ScopeKey</c> for <c>scope_key</c>, and keeps that name when a
 /// later version renames the column.
 /// </para>
@@ -40,6 +41,9 @@ public static class SqliteCommandReceiptsModelBuilderExtensions
     /// <c>main</c>.</param>
     /// <param name="table">The table's name, as passed to the store.</param>
     /// <returns>The same model builder.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="model"/>, <paramref name="schema"/> or <paramref name="table"/> is null.
+    /// </exception>
     /// <exception cref="ArgumentException">The schema is not <c>main</c>, or the table's name is
     /// blank, contains NUL or starts with <c>sqlite_</c>.</exception>
     /// <exception cref="InvalidOperationException">The options of the context do not have

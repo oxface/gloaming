@@ -20,6 +20,9 @@ public static class SqlServerCommandReceiptsServiceCollectionExtensions
     /// <param name="maxTextBytes">The most UTF-8 bytes the store accepts of the comparison input
     /// and, separately, of the result payload.</param>
     /// <returns>The same service collection.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="services"/>, <paramref name="schema"/> or <paramref name="table"/> is null.
+    /// </exception>
     /// <exception cref="ArgumentException">A name is blank, contains NUL or has more than 128
     /// characters.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxTextBytes"/> is not

@@ -7,7 +7,7 @@ namespace Gloaming.CommandReceipts;
 // exactly what it was given. PostgreSQL text can't hold NUL, Npgsql refuses an unpaired
 // surrogate, and SqlClient and Microsoft.Data.Sqlite replace it with U+FFFD. Comparison input
 // and result payloads also have the store's size budget: receipts are kept for the module's
-// lifetime, and every replay reads both back.
+// lifetime, and every later equal attempt reads both back.
 internal static class CommandReceiptRules
 {
     private const string TextRule = "Receipt text must be well-formed UTF-16 and contain no NUL.";

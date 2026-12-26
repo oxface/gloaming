@@ -1,9 +1,32 @@
 namespace Gloaming.CommandReceipts;
 
-/// <summary>A consumer-selected logical action, scoped independently of transport or entity identity.</summary>
+/// <summary>
+/// Names one logical action that the consumer chose, independently of any delivery or entity.
+/// </summary>
 public sealed record CommandReceiptKey
 {
-    /// <summary>Constructs an immutable key. Scope is attribution, not authentication or admission.</summary>
+    /// <summary>Creates an immutable key from a scope, a command kind and an action's ID.</summary>
+    /// <remarks>
+    /// The scope records whose action this is; the key neither authenticates the caller nor checks
+    /// that the caller may use the scope. Both texts must be well-formed UTF-16 with no NUL and no
+    /// trailing space.
+    /// </remarks>
+    /// <param name="scopeKey">
+    /// The namespace of the key, such as a tenant, of at most 256 UTF-16 code units.
+    /// </param>
+    /// <param name="operation">
+    /// The kind of command within that namespace, of at most 128 UTF-16 code units.
+    /// </param>
+    /// <param name="operationId">The identity of one action.</param>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="scopeKey"/> or <paramref name="operation"/> is null.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// A text is empty, too long, ends with a space, contains NUL or is not well-formed UTF-16.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="operationId"/> is empty.
+    /// </exception>
     public CommandReceiptKey(string scopeKey, string operation, Guid operationId)
     {
         ValidateText(scopeKey, 256, nameof(scopeKey));
@@ -15,13 +38,19 @@ public sealed record CommandReceiptKey
         OperationId = operationId;
     }
 
-    /// <summary>Consumer-selected tenant or other admitted namespace: at most 256 UTF-16 code units of well-formed text, with no NUL and no trailing space.</summary>
+    /// <summary>The namespace of the key, such as a tenant, as the consumer chose it.</summary>
+    /// <remarks>
+    /// At most 256 UTF-16 code units of well-formed text, with no NUL and no trailing space.
+    /// </remarks>
     public string ScopeKey { get; }
 
-    /// <summary>Stable command kind within that namespace: at most 128 UTF-16 code units of well-formed text, with no NUL and no trailing space.</summary>
+    /// <summary>The stable kind of command within that namespace.</summary>
+    /// <remarks>
+    /// At most 128 UTF-16 code units of well-formed text, with no NUL and no trailing space.
+    /// </remarks>
     public string Operation { get; }
 
-    /// <summary>Stable identity of one action; equal retries reuse it.</summary>
+    /// <summary>The stable identity of one action; a retry of the same action reuses it.</summary>
     public Guid OperationId { get; }
 
     // Every store must keep distinct keys distinct. SQL Server compares nvarchar ignoring

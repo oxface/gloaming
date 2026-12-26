@@ -36,6 +36,9 @@ public static class PostgresCommandReceiptsModelBuilderExtensions
     /// <param name="schema">The table's schema, as passed to the store.</param>
     /// <param name="table">The table's name, as passed to the store.</param>
     /// <returns>The same model builder.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="model"/>, <paramref name="schema"/> or <paramref name="table"/> is null.
+    /// </exception>
     /// <exception cref="ArgumentException">A name is blank, contains NUL or is longer than 63 UTF-8
     /// bytes.</exception>
     public static ModelBuilder ConfigurePostgresCommandReceiptTable(
