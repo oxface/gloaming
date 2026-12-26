@@ -3,539 +3,606 @@
 For applications that move to a newer Gloaming release. The steps apply to every upgrade; the
 sections after them say what to change from 0.3.0 to 0.4.0.
 
-Review the changelog's breaking changes for every version between the current and selected
-one. They describe each change but not always the consumer action; these steps catch what a
+## Steps for every upgrade
+
+Read the changelog's breaking changes for every version between your current one and the selected
+one. They describe each change but not always what you do about it; these steps catch what a
 reading can miss:
 
-1. If the selected release targets a newer .NET than the application, retarget first: the SDK
-   in `global.json` and every `TargetFramework`. Then move the release-train packages that the
-   selected Gloaming packages depend on ([requirements](compatibility.md)) to their
-   new major, together with the application's own Microsoft.Extensions, ASP.NET Core, EF Core,
-   Npgsql and `dotnet-ef` references. EF Core and ASP.NET Core packages restore only on their
-   own target framework or a newer one, so the retarget comes first. Remove the references
-   that restore flags with `NU1510`, because the newer shared framework contains them (on .NET
-   11, the `Microsoft.Extensions.*.Abstractions`, `Options` and `Primitives` packages).
-2. Move every Gloaming package to the selected version together and regenerate dependency
-   locks: every lock file after a retarget in step 1, not only those that list Gloaming. A
-   release can add a transitive Gloaming dependency, such as `Gloaming.Json`.
-3. Rebuild every project, tests included, against the new packages. Optional parameters added
-   to public methods change their compiled signatures, and a release can make a public type
-   internal; the changelog names it.
-4. Run `dotnet ef migrations has-pending-model-changes` for every context that maps a
-   Gloaming-provided table, then add and review the migrations. Column renames and length bounds
-   on provided tables reach consumers this way. Update raw SQL, grants and policies that name a
-   renamed column. Tables created from published DDL text and mapped by no model, such as the
-   Messaging outbox, inbox, due-intent, contribution, recurrence and workflow tables, don't reach
-   this check. Run the [storage verification](../src/Gloaming.StorageVerification/README.md) after your
-   migrations, also when your model maps the Messaging or command receipt tables: it lists what the
-   selected release needs and a live table lacks. It doesn't report a check or an index that is left
-   from an older definition, so drop what a changed one replaces. The committed feed has no
-   verification: compare the selected release's script with the one in your migration. On SQLite, EF
-   rebuilds a table for many changes, and what another process writes meanwhile can be lost: read
-   [when a migration rebuilds a table](../src/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.Sqlite/README.md#when-a-migration-rebuilds-a-table)
-   before you apply such a migration.
-5. Compare each context's capability registrations, runtime grants and transaction lifetimes
-   with the owning package README. Guards can start reading stored rows; the audit guard reads
-   none.
-6. Run the application's integration tests on the new version before deploying.
-7. Deploy every host of the application together, after the migrations. Gloaming's SQL names
-   the columns of the release it ships in, so a host on the new version fails before a renaming
-   migration is applied, and a host still on the previous version fails after it. Rolling back
-   across a renamed column needs a reverse migration you write.
+1. **Retarget first** if the selected release targets a newer .NET than the application: the SDK in
+   `global.json` and every `TargetFramework`. Then move the release-train packages that the selected
+   Gloaming packages depend on ([requirements](compatibility.md)) to their new major, together with
+   your own Microsoft.Extensions, ASP.NET Core, EF Core, Npgsql and `dotnet-ef` references. EF Core
+   and ASP.NET Core packages restore only on their own target framework or a newer one. Remove the
+   references that restore flags with `NU1510`: the newer shared framework contains them.
+2. **Move every Gloaming package to the selected version together,** and regenerate the lock files:
+   every one after a retarget, not only those that list Gloaming. An ID that the release no longer
+   has gets no new version, so a version update doesn't find it: look for each of your IDs in the
+   release's package table. An old ID left behind restores and builds beside the new packages and
+   then fails at run time, for example with `TypeLoadException` when it registers its services.
+3. **Rebuild every project,** tests included. An optional parameter added to a public method changes
+   its compiled signature, so an assembly built against the old version fails to find it.
+4. **Bring the database to the release's tables.** Run
+   `dotnet ef migrations has-pending-model-changes` for every context that maps a Gloaming table,
+   then add and review the migrations. A table that no model maps, created from published DDL text,
+   doesn't reach this check. Update raw SQL, grants and policies that name a renamed column.
+   - After your migrations, run the
+     [storage verification](../src/Gloaming.StorageVerification/README.md), also when your model maps
+     the tables. It lists what the release needs and a live table lacks. It doesn't report a check or
+     an index left from an older definition, so drop what a changed one replaces.
+   - The committed event feed has no verification: compare the release's script with the one in your
+     migration.
+   - On SQLite, EF rebuilds a table for many changes, and what another process writes meanwhile can
+     be lost: read [when a migration rebuilds a
+     table](../src/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.Sqlite/README.md#when-a-migration-rebuilds-a-table)
+     first.
+5. **Compare each context's registrations, runtime grants and transactions** with the README of the
+   package that they belong to. A release can need other rights, or another lifetime of the context.
+6. **Run the application's integration tests** on the new version before you deploy.
+7. **Deploy every host together, after the migrations.** Gloaming's SQL names the columns of the
+   release it ships in: a host on the new version fails before a renaming migration is applied, and
+   one on the previous version fails after it. Going back across such a migration needs a reverse
+   migration that you write.
 
-## Tenant ownership and row security packages have new names
+## From 0.3.0 to 0.4.0
 
-Since 0.4.0 two packages have the names of their family, and their namespaces follow. Replace the
-package references and the `using`s:
+0.4.0 needs .NET 11, EF Core 11 and Npgsql 11. Do the [packages](#packages) and [what reaches every
+family](#what-reaches-every-family) first, then the section of each family that you use.
 
-| Up to 0.3.0 | Since 0.4.0 |
+**This page doesn't carry over rows that 0.3.0 stored,** and Gloaming doesn't promise to read them
+([pre-1.0 versions](compatibility.md#pre-10-versions)). Several tables have other columns; the sections
+say which. Start with empty Gloaming tables, and finish pending messages, schedules and workflows on
+0.3.0 before you switch.
+
+In the tables below, a name with `…` stands for every name of that form. Where a table gives only a
+new name, the arguments are the same. A `transaction` argument is a `DbTransaction`; with EF, pass
+`database.Database.CurrentTransaction!.GetDbTransaction()`.
+
+### Packages
+
+Namespaces follow the package IDs. An ID that isn't listed here stays, with its version raised.
+
+| 0.3.0 | 0.4.0 |
 | --- | --- |
 | `Gloaming.Persistence.EntityFrameworkCore` | `Gloaming.Tenancy.EntityFrameworkCore` |
 | `Gloaming.Persistence.EntityFrameworkCore.Postgres` | `Gloaming.Tenancy.EntityFrameworkCore.Postgres` |
+| `Gloaming.Tenancy.EntityFrameworkCore.Postgres` | The same ID now holds row security. Its one method is removed ([row security](#tenant-ownership-and-row-security)) |
+| `Gloaming.CommandReceipts.EntityFrameworkCore.Postgres` | `Gloaming.CommandReceipts.Postgres`. The old ID stays as an optional [mapping of the table](#command-receipts) |
+| `Gloaming.EventSourcing.EntityFrameworkCore.Postgres` | `Gloaming.EventSourcing.Postgres`, and `Gloaming.EventSourcing.EntityFrameworkCore` for the projection runner |
+| `Gloaming.Messaging.EntityFrameworkCore` | `Gloaming.Messaging` for the contracts. The old ID stays, with only the EF inbox handler and the workers' EF sources |
+| `Gloaming.Messaging.EntityFrameworkCore.Postgres` | `Gloaming.Messaging.Postgres`. The old ID stays as an optional [mapping of the tables](#messaging-tables) |
+| `Gloaming.Messaging.EntityFrameworkCore.Hosting` | `Gloaming.Messaging.Hosting` |
+| `Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres` | `Gloaming.Messaging.Postgres`, and `Gloaming.Messaging.Cronos` for cron |
+| `Gloaming.Messaging.Workflows.EntityFrameworkCore` | `Gloaming.Messaging.Postgres`. The types are in the namespace `Gloaming.Messaging` |
+| npm `@oxface/modular-monolith-patterns` | Removed: [copy the patterns](#modular-monolith-patterns) |
 
-The old IDs get no 0.4.0, so a version update doesn't find the new ones. Left at 0.3.0 beside 0.4.0
-packages, they break the [one Gloaming version](compatibility.md#one-gloaming-version) rule:
-restore accepts them, and they fail at run time. The rename changes nothing stored: deployed
-policies and model annotations keep their names.
-`Gloaming.Tenancy.EntityFrameworkCore.Postgres` existed up to 0.3.0 with one method,
-`EstablishTenantDatabaseContextAsync`, and returns with the row security that replaced it
-([transaction setup](../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#the-transaction-carries-the-tenant)).
+- Raising only the version of an ID that has other content now is not enough: it restores, and the
+  0.3.0 calls don't compile.
+- A project that used `Npgsql.EntityFrameworkCore.PostgreSQL` or `Gloaming.EntityFrameworkCore` only
+  because another Gloaming package brought it may have to reference it directly now.
+- New in 0.4.0 and needed by no upgrade: the SQL Server and SQLite packages, `Gloaming.Messaging.Kafka`
+  and `Gloaming.StorageVerification`. `Gloaming.Json` comes with the packages that need it.
 
-## Command receipts move to ADO.NET stores
+### What reaches every family
 
-Since 0.4.0, the receipt store of `Gloaming.CommandReceipts.EntityFrameworkCore.Postgres` is gone;
-the [receipt stores](../src/Gloaming.CommandReceipts/README.md) run on the caller's transaction
-([0023](adr/0023-logical-command-receipts.md)). The package ID now holds an optional
-[mapping](../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md)
-of the PostgreSQL table for EF migrations. Raising only the version of the package is not enough: it
-restores, and the 0.3.0 calls don't compile. For each module that used it:
+**Classes of extension methods** are named for the type that they extend, for example
+`AgentHistoryModelExtensions` is now `AgentHistoryModelBuilderExtensions`. Only code that names the
+class, instead of calling the method on its first argument, has to change.
 
-1. Reference `Gloaming.CommandReceipts.Postgres` (or `.SqlServer` or `.Sqlite`), construct the
-   store with the table's schema and name, and pass the native transaction to `AcquireAsync`
-   and `RetainAsync`; an EF caller passes `Database.CurrentTransaction.GetDbTransaction()`.
-   Remove the old package's `AddPostgresCommandReceipts<TContext>()`, which registered the receipt
-   save capability, `ConfigureCommandReceipts` and any `ValidateCommandReceiptChanges` call. The new
-   package has another method of that name, `AddPostgresCommandReceipts<TStore>(schema, …)`. It is an
-   optional [registration](../src/Gloaming.CommandReceipts/README.md#registration) of the store. An old
-   call doesn't compile against it, because it passes no schema. `Retain` inserts at once, so commit
-   only when every write in the transaction succeeded.
-2. Keep the table in a migration you own. `ConfigureCommandReceipts` mapped it in the context's
-   model; remove that mapping and the next `migrations add` drops the table. Keep it in the model
-   with the mapping package: reference it and call
-   `ConfigurePostgresCommandReceiptTable(schema, table)` with the names that the old call used. Or
-   map the same six columns yourself, as Sales does, or exclude the table from the model and keep it
-   through SQL migrations. A new table comes from the mapping or from `CreateTableSql()`. A
-   row-security policy for a mapped table goes on the mapped entity
-   ([row security](../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md#row-security)).
-3. The column names are fixed. The old mapping let a context rename the scope column, and Sales
-   had renamed it to `organization_key`; the stores' SQL names `scope_key`. Rename such a column
-   back in a migration, which the migration of the mapping call does, and update raw SQL, grants
-   and row-security policies that name it. With the mapping call, the migration also drops the
-   primary key and the check and adds them under new names, and keeps the rows. Without it, a table
-   with the default names and types needs no change; its constraint names differ from
-   `CreateTableSql()`'s, which the stores don't read. The store's `VerifyTableAsync` compares the
-   table with that text and accepts other constraint names.
-4. The stores' SQL applies no EF query filter: database permissions and row security apply.
-   Commands use the connection string's command timeout, not the EF context's, except on SQLite,
-   where EF's `CommandTimeout` option replaces it on a connection that EF creates or that you
-   pass to `UseSqlite`, not on one set with `SetDbConnection`.
-5. Text admission changed. Comparison input and result payloads must be well-formed UTF-16 with
-   no NUL on every database, and each at most the store's budget in UTF-8, the `maxTextBytes`
-   constructor argument, 1 MiB (1,048,576 bytes) unless set. `AcquireAsync` and `RetainAsync`
-   reject other input and larger results, and the `CommandReceiptContent` constructor rejects
-   payloads that are not such text, as it already rejected NUL. Pass a digest of a larger
-   comparison input and a reference to a larger result.
-   Scope and operation text follow the same text rule and also may not end with a space. No
-   stored receipt is repaired or migrated.
+These compile as before and behave differently:
 
-Gloaming does not promise to read receipts that 0.3.0 stored
-([pre-1.0 versions](compatibility.md#pre-10-versions)), so try the migration on a copy of your data.
+- **A second registration throws.** Registering the same Messaging role, workflow, event store,
+  rebuilder, HTTP tenant or actor resolver, or row security twice throws `InvalidOperationException`.
+  0.3.0 ignored or replaced one of the two.
+- **A cancelled call throws `OperationCanceledException`.** The store operations of agents,
+  conversations and event sourcing report your cancellation with your token. 0.3.0 let the exception
+  of EF or the driver through, such as `DbUpdateException` or `SqlException`. When another failure
+  arrives after you cancelled, it is the inner exception, so a `catch` for it no longer matches. Your
+  own `SaveChangesAsync` still reports as EF does.
+- **A transaction that ended underneath EF is refused,** also by reads. When it was committed, rolled
+  back or disposed through ADO.NET, these throw `InvalidOperationException` before any command:
+  `EventHistoryReader.ReadAsync`, `InlineStateReader.ReadAsync`, and the reads of
+  `EfChatHistoryProvider`, `EfCheckpointStore` and `EfConversationTranscript`. End the transaction
+  through EF.
+- **Automatic change detection that you turned off stays off.** Neither a guard nor a staging
+  operation scans the tracker for you. Call `ChangeTracker.DetectChanges()` before your own checks
+  and before you save; an edit that nobody detected is neither checked nor saved.
+- **Stored JSON is admitted by one rule.** Message payloads, event payloads, audit details and
+  contribution values throw `JsonException` for more than 64 nested containers, a repeated property
+  name, a NUL or unpaired surrogate, invalid UTF-8, or a number that grows by more than 320 characters
+  without its exponent, such as `1e400`. A payload over the store's budget, 1 MiB of UTF-8 unless you
+  set it, throws `JsonException` too ([the rule](../src/Gloaming.Json/README.md#admission-rule)).
+- **A `TimeProvider` in the container now also times** the Messaging workers and their publications.
+  Register it as a singleton. With a test clock, a worker polls again only when the test advances it.
+- **Npgsql 11** reports a serialization failure (40001) or a deadlock (40P01) during `SaveChanges` as
+  `DbUpdateConcurrencyException`. A `catch` that takes this type for a lost race now gets them too. It
+  also throws `ArgumentException` for a connection string with the `Multiplexing` keyword.
 
-## Messaging outbox and inbox move to Gloaming.Messaging.Postgres
+### Exception types
 
-Since 0.4.0, PostgreSQL outbox and inbox storage is the EF-free
-[`Gloaming.Messaging.Postgres`](../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md)
-([0050](adr/0050-messaging-storage-seam.md)). `Gloaming.Messaging.EntityFrameworkCore` is the
-thin EF adapter. The storage left `Gloaming.Messaging.EntityFrameworkCore.Postgres`, which now holds
-an optional mapping of the tables for EF migrations; due intents and
-contribution sets have [their own steps](#due-intents-and-contribution-sets-move-to-gloamingmessagingpostgres).
-For each module that used the outbox or inbox:
-
-1. Reference `Gloaming.Messaging.Postgres` and import its namespace. Name each table with a
-   `StorageTable(schema, name)` and pass it to `AddPostgresOutbox`, `AddPostgresOutboxDeadLetters`,
-   `AddPostgresOutboxDispatcher`, `AddPostgresInbox`, `AddPostgresInboxDeadLetters` and
-   `AddPostgresInboxProcessor`, or to the stores' constructors. Optional DI registrations are scoped
-   and do not resolve a context.
-2. Remove `ConfigureOutbox`, `ConfigureInbox`, `ConfigurePostgresOutbox`, `ConfigurePostgresInbox`
-   and any tenant ownership or query filter declared on their records; `OutboxMessageRecord` and
-   `InboxMessageRecord` are gone. Review the generated migration: EF can scaffold drops for
-   tables removed from the model. If keeping the tables, remove those drops, and let
-   `PostgresMessagingSchema.VerifyOutboxTableAsync` and `VerifyInboxTableAsync` list the columns,
-   constraints and indexes of the new DDL that the deployed tables lack. A new table comes from
-   `PostgresMessagingSchema.CreateOutboxTableSql` or `CreateInboxTableSql`, copied into a
-   migration you own. To keep the tables in your model instead,
-   [map them again](#keep-the-messaging-tables-in-ef-migrations).
-3. Replace the context extensions with static calls on the caller's ReadCommitted transaction:
-   `ReadPostgresOutboxBacklogAsync` with `PostgresOutboxDiagnostics.ReadBacklogAsync`,
-   `DeleteCompletedPostgresOutboxBatchAsync` with
-   `PostgresOutboxRetention.DeleteCompletedBatchAsync` and
-   `DeleteProcessedPostgresInboxBatchAsync` with `PostgresInboxRetention.DeleteProcessedBatchAsync`.
-   Backlog now includes writes visible inside the caller's transaction. Use a separate
-   ReadCommitted transaction with no pending writes for committed-only monitoring. Retention
-   counts are provisional until the caller commits; rollback leaves the rows in place.
-4. Dead-letter reads are SQL on the caller's transaction: EF query filters no longer apply, and
-   PostgreSQL grants and row-level security still do. Restrict tenant rows with database
-   policies instead of EF ownership filters.
-5. Catch `System.Data.DBConcurrencyException` instead of EF's `DbUpdateConcurrencyException` for
-   the intake race that observes no retained receipt three times.
-6. Commands set no `CommandTimeout`: they take the connection string's `Command Timeout` instead
-   of the EF context's timeout. Table names longer than 63 UTF-8 bytes now fail at construction
-   or registration.
-7. The dispatcher begins its transactions with ADO.NET, so EF transaction interceptors no longer
-   run for them. Open its connection with `OpenDispatchConnectionAsync`, which runs
-   EF's connection interceptors.
-8. A retained row whose envelope can no longer be rebuilt, because its stored values fail JSON
-   decoding or the current `OutgoingMessage` or `IncomingMessage` rules, is dead-lettered with
-   `materialization-failed` instead of blocking the worker, and never reaches the publisher,
-   handler or failure policy
-   ([outbox recovery](../src/Gloaming.Messaging/docs/outbox-recovery.md),
-   [inbox recovery](../src/Gloaming.Messaging/docs/inbox-recovery.md)). Include that code in
-   dead-letter monitoring and in any rule that a message class is never dead-lettered.
-9. The workers move from `Gloaming.Messaging.EntityFrameworkCore.Hosting` to
-   [`Gloaming.Messaging.Hosting`](../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/README.md),
-   and their two options records become `WorkerPollingOptions` with the same delays. Their type
-   parameter is no longer constrained to a context: each worker resolves a connection or
-   transaction source for its store, so register the EF adapter's source for each context. The
-   failure-policy and handler registrations move from `Gloaming.Messaging.EntityFrameworkCore` to
-   `Gloaming.Messaging` (namespace `Gloaming.Messaging`), so a module that registers handlers or
-   policies needs no Hosting reference; only the host that runs a worker takes one.
-   `AddInboxFailurePolicy` takes no subscription key, because a store has one inbox policy that
-   switches on `InboxFailure.SubscriptionKey`:
-
-   ```csharp
-   services.AddScoped<IOutboxConnectionSource<OrdersDbContext>, EfOutboxConnectionSource<OrdersDbContext>>();
-   services.AddScoped<IInboxTransactionSource<OrdersDbContext>, EfInboxTransactionSource<OrdersDbContext>>();
-   services.AddInboxFailurePolicy<OrdersDbContext, OrdersInboxFailurePolicy>();
-   var polling = new WorkerPollingOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1));
-   services.AddOutboxWorker<OrdersDbContext>(polling);
-   services.AddInboxWorker<OrdersDbContext>("orders.replies", polling);
-   ```
-10. A worker no longer faults on unconfirmed failure accounting or completion
-    (`InboxFailureAccountingException`, `OutboxFailureAccountingException`,
-    `OutboxCompletionException`), nor on a failed inbox commit after a recorded failure. It logs
-    the exception, critical for the three, waits `FailureDelay` and polls again, so a lost
-    connection no longer stops the host. A failed inbox commit after a recorded failure is now an
-    error entry, no longer critical. Alert on the critical entries instead of on the host's
-    exit, and drop any restart step that only served to resume such a worker
-    ([worker contract](../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract)).
-
-## Due intents and contribution sets move to Gloaming.Messaging.Postgres
-
-Since 0.4.0 this storage is no longer in `Gloaming.Messaging.EntityFrameworkCore.Postgres`, which
-now holds an optional mapping of the tables for EF migrations. The contracts are
-`IDueIntents<TStore>` and `IContributionSets<TStore>` in `Gloaming.Messaging`, and the EF-free
-`Gloaming.Messaging.Postgres` implements them
-([0024](adr/0024-finite-due-intent-handoff.md), [0027](adr/0027-technical-contribution-completion.md)).
-With the steps below, rows stored by an earlier version are not carried over: a due intent still
-pending or a set still open at the upgrade is lost, so finish or re-create that work. To keep the
-tables in your model instead, [map them again](#keep-the-messaging-tables-in-ef-migrations). For each
-module that used them:
-
-1. Replace the package reference with `Gloaming.Messaging.Postgres`. The keys, definitions, values
-   and results are in the `Gloaming.Messaging` namespace. An EF project that got
-   `Npgsql.EntityFrameworkCore.PostgreSQL` through the old package references it directly.
-2. Remove `ConfigurePostgresDueIntents` and `ConfigurePostgresContributions` from the model, then
-   write a migration that drops the mapped tables and creates the new ones from
-   `PostgresMessagingSchema.CreateDueIntentTableSql` and `CreateContributionTablesSql`. The new
-   due-intent table also records when an occurrence was released or cancelled, in `closed_at`, which
-   the new [retention](../src/Gloaming.Messaging/docs/due-intents.md#retention) compares. The row
-   types `DueIntentRecord`, `ContributionSetRecord`, `ContributionRecord` and
-   `RecurringIntentRecord` are gone, so a LINQ query over them needs its own mapping or SQL.
-3. Replace the registrations. The due-intent registration names the outbox table, because release
-   writes to it directly:
-
-   ```csharp
-   services.AddPostgresOutbox<WorkDbContext>(outboxTable);
-   services.AddPostgresDueIntents<WorkDbContext>(dueIntentTable, outboxTable);
-   services.AddPostgresContributionSets<WorkDbContext>(setTable, contributionTable);
-   ```
-
-   A second registration for a store now throws. `AddPostgresContributionSets` and
-   `AddPostgresRecurrence` do not register due intents, so call `AddPostgresDueIntents` too.
-4. Pass the transaction to every call, and await staging and registration: `intents.Stage(…)`
-   becomes `await intents.StageAsync(transaction.GetDbTransaction(), …)`. Rows are written when the
-   call returns, not at `SaveChangesAsync`, so a transaction that commits without a save now keeps
-   them. When an operation throws, roll the transaction back. A reused key or message ID throws the
-   driver's exception from the call, not `DbUpdateException` from the save. Commands take the
-   connection string's `Command Timeout` instead of the EF context's timeout.
-5. `ReleaseAsync` returns the released message IDs. It no longer skips, logs or refuses an
-   unreadable or oversized occurrence: it copies the row, and the dispatcher dead-letters an
-   unreadable one as `materialization-failed`.
-6. Scope and contributor keys follow the Messaging
-   [key rule](../src/Gloaming.Messaging/Gloaming.Messaging/README.md#shared-storage-rules), and
-   instants must be whole microseconds. A `ContributionValue` name, which only had to be nonblank,
-   now has at most 256 UTF-16 code units, no NUL and no unpaired surrogate; its constructor throws
-   `ArgumentException` for any other.
-7. Recurrence writes on the caller's transaction too, and its stored generations are not carried
-   over. Replace the package `Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres` with
-   `Gloaming.Messaging.Postgres`, and add `Gloaming.Messaging.Cronos` for cron calendars. Remove
-   `ConfigurePostgresRecurrence` from the model and create the table from
-   `PostgresMessagingSchema.CreateRecurringIntentTableSql`. Register
-   `AddPostgresRecurrence<TStore>(table)` beside `AddPostgresDueIntents`, or construct
-   `new PostgresRecurringIntents<TStore>(table, dueIntents)`. Pass an `IntervalRecurrenceCalendar` or
-   a `CronRecurrenceCalendar` and the `MissedOccurrences` policy where a `RecurrenceDefinition` was
-   passed. Pass the transaction to every call and await registration: `Register(…)` becomes
-   `await RegisterAsync(transaction, …)`. No `SaveChangesAsync` is needed between the operation and
-   the commit.
-
-## Keep the Messaging tables in EF migrations
-
-Since 0.4.0, `Gloaming.Messaging.EntityFrameworkCore.Postgres` holds an optional
-[mapping](../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md) of the
-PostgreSQL tables for EF migrations. An application whose 0.3.0 model mapped them can keep them
-there: `dotnet ef migrations add` then alters them, without the drops and DDL text of the two
-sections above, whose other steps still apply. Raising only the version of the package is not enough:
-it restores, and the 0.3.0 calls don't compile. For each context:
-
-1. Reference the package beside `Gloaming.Messaging.Postgres`.
-2. Replace each mapping call. Pass the schema and table name that the old call used, also where it
-   used its default name, such as `due_intents`.
-
-   | 0.3.0 | 0.4.0, each table as a `StorageTable` |
-   | --- | --- |
-   | `ConfigurePostgresOutbox` | `ConfigurePostgresOutboxTable` |
-   | `ConfigurePostgresInbox` | `ConfigurePostgresInboxTable` |
-   | `ConfigurePostgresDueIntents` | `ConfigurePostgresDueIntentTable` |
-   | `ConfigurePostgresContributions` | `ConfigurePostgresContributionTables` |
-   | `ConfigurePostgresRecurrence` | `ConfigurePostgresRecurringIntentTable` |
-   | `ConfigureWorkflows` | `ConfigurePostgresWorkflowTable` |
-
-3. Run `dotnet ef migrations add` and read the migration. It renames the outbox's `owner_key` to
-   `tenant_key`, `destination` in the outbox and due-intent tables to `route_key`, the inbox's
-   `quarantined_at` to `dead_lettered_at` and every workflow column to `snake_case`, such as
-   `WorkflowType` to `workflow_type`. It also changes keys, indexes and checks, and drops the
-   `revision` column of the contribution-set and recurring-intent tables, so EF warns of a possible
-   loss of data. Update raw SQL, grants and policies that name a renamed column.
-4. If the due-intent table holds released or cancelled occurrences, give them a `closed_at`. Add this
-   line, with your table's name, to the migration's `Up`, after the operation that adds `closed_at`
-   and before the one that adds `ck_due_intent_closed`:
-
-   ```csharp
-   migrationBuilder.Sql("UPDATE app.due_intents SET closed_at = clock_timestamp() WHERE state <> 1;");
-   ```
-
-   Without it the migration fails on `ck_due_intent_closed` and changes nothing. Retention counts
-   these occurrences as closed at the time of the migration.
-5. Apply the migration and run the
-   [storage verification](../src/Gloaming.StorageVerification/README.md).
-
-Gloaming does not promise to read rows that 0.3.0 stored
-([pre-1.0 versions](compatibility.md#pre-10-versions)), so finish pending work before the upgrade,
-and try the migration on a copy of your data.
-
-## Registrations record storage for the one verification
-
-Since 0.4.0 the registration methods of the Messaging and command-receipt storage packages also record
-their tables, and `AddPostgresTenantRls<TContext>` the row security of its context.
-`VerifyGloamingStorageAsync` [compares everything
-recorded](../src/Gloaming.StorageVerification/README.md#verify-everything-that-is-registered) with the
-live database ([0052](adr/0052-storage-verification.md)). Nothing makes that call for you.
-
-- **The container.** The records are keyed services, and they are added whether or not you make the call.
-  A container that replaces the platform's must support keyed services. The form of the call without a
-  type argument also needs `GetKeyedServices` with `KeyedService.AnyKey`.
-- **The connection.** Pass one of the login that the module runs with, to the database that it uses. A
-  module that registers row security fails the call on the login of its migrations.
-- **The rights.** PostgreSQL needs `TEMPORARY` on the database, which every role has by default, and a
-  connection that can write. SQL Server needs `VIEW DEFINITION` on each table, which a restricted login
-  often lacks, and compatibility level 110 or higher. SQLite needs no right
-  ([details](../src/Gloaming.StorageVerification/README.md#what-it-needs)).
-- **Later upgrades.** A later version can record more or need more of a table, so an application that
-  passed can fail the call after an upgrade. Make the call in a test that runs your migrations, to see
-  it before you deploy.
-
-## Exception types for stored data and conflicts
-
-Since 0.4.0, stored data that can no longer be read is `InvalidDataException` in the cases below. A
-`catch` of the old type still compiles and no longer matches, so search for these:
+A `catch` of the old type still compiles and no longer matches, so search for these:
 
 | What failed | 0.3.0 | 0.4.0 |
 | --- | --- | --- |
-| A stored workflow state or ledger can't be read | `JsonException`; a `null` entry in the ledger could be a `NullReferenceException` on a reply, or pass unnoticed | `InvalidDataException` |
-| A workflow reply's payload doesn't fit its bound type, or is read as null | `JsonException` | `InvalidDataException` |
-| A stored agent checkpoint is not JSON | `JsonException`, or `ArgumentException` for half a surrogate pair, which SQL Server accepts | `InvalidDataException` |
-| A stored agent history is not a message list | `JsonException`, or `ArgumentException` for half a surrogate pair; a stored `null` or `null` message was not checked, and could fail later, such as with `NullReferenceException` | `InvalidDataException` |
+| A stored agent checkpoint, agent history or workflow row can't be read | `JsonException`, `ArgumentException` or `NullReferenceException` | `InvalidDataException` |
 | A retained event of the committed feed can't be parsed | `JsonException` | `InvalidDataException` |
-| A projection checkpoint's stored cursor is not a v1 cursor | `FormatException`, `JsonException` or `ArgumentException` | `InvalidDataException` |
-| The history snapshot that an agent session refers to is missing | `KeyNotFoundException` | `InvalidOperationException` |
+| A projection checkpoint's stored cursor is not a cursor | `FormatException`, `JsonException` or `ArgumentException` | `InvalidDataException` |
+| A workflow reply's payload doesn't fit its bound type | `JsonException` | `InvalidDataException` |
 | A reply or signal names a workflow that isn't stored | `InvalidDataException` | `InvalidOperationException` |
+| The snapshot that an agent session refers to is missing | `KeyNotFoundException` | `InvalidOperationException` |
+| A stream isn't at your `expectedVersion`, or `InlineStateReader` finds a state row ahead of the header | `DbUpdateConcurrencyException` | `StreamVersionMismatchException`, an `InvalidOperationException` |
+| An upcasting step of `JsonEventCodec` throws | The step's own exception | `EventDecodingException` with `InvalidPayload` |
+| A stored event row, header or time doesn't fit the others | `ArgumentException` in some cases | `InvalidDataException` or `EventHistoryException` |
+| An inbox intake finds no stored delivery three times | `DbUpdateConcurrencyException` | `System.Data.DBConcurrencyException` |
+| A due intent, contribution set or outgoing message reuses an ID | `DbUpdateException` from the save | The driver's exception from the call |
+| Resolving the tenant replaced the request's principal | `HttpTenantResolutionException` | `InvalidOperationException` |
+| An agent workflow or one of its executors fails | The original exception | `WorkflowTurnFailedException` with it as `InnerException` |
 
 A missing agent checkpoint is still `KeyNotFoundException`, and `FeedCursor.Parse` still throws
-`FormatException` for a value that you pass to it. A stored event body that can't be decoded is
-`EventDecodingException`, and an unreadable outbox or inbox row is dead-lettered.
+`FormatException` for text that you pass to it.
 
-`CommandReceiptConflictException` carries the receipt's `Key`, and `ContributionConflictException`
-the set's `Key` and the `ContributorId`. Code that constructs one, such as a test double, passes
-these to the constructor.
+### Save guards
 
-## Event stores with inline state have their own base class
+Package `Gloaming.EntityFrameworkCore`. The guards of a save no longer run from your `SaveChanges`
+override. They run in the [save coordinator](../src/Gloaming.EntityFrameworkCore/README.md), which each
+guard's registration installs on the context's options. For each context:
 
-Since 0.4.0 `ConfigureInlineState` is gone, and with it the check of each save that a store with inline
-state had to declare. For a store that called it:
+1. Remove the `Validate…Changes` calls and their `Async` forms from its `SaveChanges` overrides. They
+   are gone.
+2. Register the guard of each feature that its model declares, in every composition that registers
+   the context. The type argument is the context type itself.
 
-1. Derive from `InlineStateEventStore` instead of `EventStore`, with the state row type as the fifth
-   type argument.
-2. Pass the state mapping to the base constructor, between the event mapping and the `TimeProvider`,
-   and remove the call of `ConfigureInlineState`.
-3. Remove `ConfigureRequiredInlineState` from the model. The mapping of the state row stays: its key,
-   its foreign key to the header and the concurrency token.
-4. Remove `AddEventStreamValidation` from the registration, or `ValidateEventStreamChanges` from the
-   overrides of `SaveChanges`, whichever you used.
+| 0.3.0 | 0.4.0 |
+| --- | --- |
+| `ValidateTenantChanges`, `AddTenantOwnershipValidation<TContext, TKey>(selector)` | `AddTenantOwnershipSaveGuard<TContext>()`. It reads the tenant from the member that the ownership filter reads |
+| `ValidateAuditChanges`, `AddAuditValidation<TContext>()` | `AddAuditSaveGuard<TContext>()` |
+| `ValidateAgentHistoryChanges(partition)`, `ValidateAgentCheckpointsChanges(partition)`, `ValidateConversationTranscriptChanges(partition)` | One `AddPartitionedRecordsSaveGuard<TContext>(db => db.PartitionKey)` for all three |
+| `ValidateOutboxChanges`, `ValidateInboxChanges`, `ValidateDueIntentChanges`, `ValidateContributionChanges`, `ValidateRecurrenceChanges`, `ValidateWorkflowChanges`, `ValidateCommandReceiptChanges`, and `AddOutboxValidation`, `AddInboxValidation`, `AddWorkflowValidation` | Remove. These stores write on your transaction and take no part in a save |
+| `ValidateEventStreamChanges`, `AddEventStreamValidation` | Remove. No guard replaces them ([event sourcing](#event-sourcing)) |
+| `ConfigureGloamingCapabilities<TContext>(provider)` | Remove it from `AddDbContext`: a guard's registration does it. For options that you build by hand, `UseGloamingSaveCoordinator<TContext>(provider)` |
+| `RequireGloamingCapability(key)` | `HasSaveCapability(key, registration)`, with the name of your registration method for the error message |
+| `TryAddGloamingCapability<TContext>(key, phase, execute, executeAsync)` | `AddSaveCapability<TContext, TCapability>(lifetime)`, with a class that implements `ISaveCapability<TContext>` |
+| `CapabilityPhase` | `SaveCapabilityPhase` |
 
-Nothing replaces that check: Gloaming no longer refuses a save in which your own code changed a header,
-an event or a state row through EF.
+```csharp
+services.AddDbContext<OrdersDbContext>(options => options.UseNpgsql(connection));
+services.AddTenantOwnershipSaveGuard<OrdersDbContext>();
+services.AddAuditSaveGuard<OrdersDbContext>();
+services.AddPartitionedRecordsSaveGuard<OrdersDbContext>(db => db.RequiredOrganizationKey);
+```
 
-A raw store that overrides `LoadAggregateAsync` keeps its base class. One that doesn't must now
-implement it. No stored data changes. The
-[store's README](../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#load-decide-and-append)
-compares the two base classes.
+What the compiler doesn't tell you:
 
-**A stale `expectedVersion` has another exception type,** in both kinds of store:
-`DbUpdateConcurrencyException` in 0.3.0, `StreamVersionMismatchException` now. The same goes for
-`InlineStateReader` when the state row is ahead of the header that you read. The new type is not a
-`DbUpdateException`, so a `catch` of the old one still compiles and no longer matches. A race for a
-stream that is lost at the save is still a `DbUpdateException`.
+- **Your own checks in the override now run before the guards,** not between them.
+- **Register the guards after `AddDbContext`** if the context has interceptors that add or edit rows.
+  Otherwise such a row is saved unchecked.
+- **Once one guard is registered, a missing one fails the save** and the message names the
+  registration. **With none registered, nothing is checked and nothing tells you.** The same goes for
+  [options built by hand](../src/Gloaming.EntityFrameworkCore/README.md#options-that-you-build-yourself)
+  without `UseGloamingSaveCoordinator`, such as those of a test or of a context on another context's
+  connection. So check every context and every place that builds options.
+- **A save from inside a capability or a reaction handler fails,** on the context being saved, and so
+  does every later save of it. Continue with a fresh context. After any other failure of a guard the
+  same context can save again.
 
-## Operations that need a closed connection
+The database doesn't change. The next migration rewrites some `Gloaming:` annotations in the model
+snapshot, without an operation.
 
-Since 0.4.0, the operations below throw `InvalidOperationException` for a context whose connection
-is already open. The regenerator, inbox processor and outbox dispatcher of 0.3.0 accepted an open
-one. Don't open the context's connection in the scope that these get:
+### Tenant ownership and row security
 
-- `AggregateRegenerator<TAggregate,TContext>.RegenerateAsync`, and
-  `EfInboxTransactionSource<TContext>`, which begins the inbox's transaction once you register it
-  (step 9 of the [outbox and inbox steps](#messaging-outbox-and-inbox-move-to-gloamingmessagingpostgres)).
-  An open connection can hold a transaction begun as SQL text, which EF doesn't know of.
-- `OpenDispatchConnectionAsync`, which `EfOutboxConnectionSource<TContext>` calls for the
-  outbox worker. EF opens the connection, so that its connection interceptors, such as tenant setup,
-  run before the dispatcher uses it.
+| 0.3.0 | 0.4.0 |
+| --- | --- |
+| `HasTenantOwnership(owner, tenant, filterName)` | The same; `filterName` is optional |
+| `AddPostgresTenantRowSecurity<TContext>()` | `AddPostgresTenantRls<TContext>()` |
+| `UseRls<TContext>(provider)` in `AddDbContext` | Remove it: the registration does it. It stays for options that you build by hand |
+| `WithRls(settingName)` on each entity | `HasRls()` on each entity, and `modelBuilder.HasRlsSetting(settingName)` once |
+| `EnableTenantRowSecurity`, `DisableTenantRowSecurity` in a migration | Remove the calls, also from migrations that were applied; `TenantRls.ApplyAsync` deploys the policies |
+| `EstablishTenantDatabaseContextAsync` | Remove it where row security covers the context: beginning the transaction sets the tenant. Elsewhere run `SELECT pg_catalog.set_config(setting, tenant, true)` with parameters on your own transaction |
 
-## Reads on a transaction that ended underneath EF
+**Database.** Policies no longer come from migrations. After every migration, run these two calls on
+the login that owns the tables. Build the options by hand, without `UseRls`: a context from the
+container fails with `Tenant context has not been initialized.`
 
-Since 0.4.0, the reads below throw `InvalidOperationException` before any command for a context
-whose transaction ended underneath EF: committed, rolled back or disposed through ADO.NET, or its
-connection closed. The 0.3.0 readers made no such check. End the transaction through EF. A read on a
-context without a transaction works.
-[The check](../src/Gloaming.EntityFrameworkCore/README.md#the-callers-transaction-for-capability-authors)
-names the endings that it can't see.
+```csharp
+await migrations.Database.MigrateAsync(cancellationToken);
+await TenantRls.ApplyAsync(migrations, cancellationToken);
+await TenantRls.VerifyAsync(migrations, runtimeConnection, cancellationToken);
+```
 
-- `EventHistoryReader.ReadAsync` and `InlineStateReader.ReadAsync`.
-- `EfChatHistoryProvider` when it provides the history, also for a session without a snapshot.
-- `EfCheckpointStore.RetrieveIndexAsync` and `RetrieveCheckpointAsync`.
-- `EfConversationTranscript.ReadAsync`.
+- `ApplyAsync` replaces a policy named `gloaming_tenant`, the name that the 0.3.0 migrations gave it.
+- **Without `ApplyAsync` a new database has no policies, and only the verification notices.**
+- `VerifyAsync` is new. It refuses a runtime login that holds `TRUNCATE`, `REFERENCES` or `TRIGGER`, for
+  example through `GRANT ALL`, and tables that are partitioned or inherit
+  ([verify the deployment](../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)).
+- A schema, table or policy column whose name is longer than 63 bytes is refused.
 
-## Cancelled store calls throw OperationCanceledException
+### HTTP tenancy
 
-Since 0.4.0, the calls below report your cancellation as `OperationCanceledException` with your
-token. 0.3.0 let the exception of EF or of the driver through. Where you catch such an exception to
-notice your own cancellation, catch `OperationCanceledException` instead:
+| 0.3.0 | 0.4.0 |
+| --- | --- |
+| `UseTenantSubdomainHosts(baseDomain)` returned nothing | It returns the options |
+| `TenantContextMiddleware.InvokeAsync(context, resolver, initializer)` | `InvokeAsync(context)`. Use `UseHttpTenantContext()` instead of constructing the middleware |
+| The holder and the resolver registered by hand | `AddHttpTenantContext()`, `AddHttpTenantContext<TResolver>()` or one of the presets; without HTTP, `AddTenantContext()` |
 
-- `EfChatHistoryProvider` when it provides or stores the history.
-- `EfCheckpointStore.CreateCheckpointAsync`, `RetrieveIndexAsync` and `RetrieveCheckpointAsync`.
-- `EfConversationTranscript.AppendAsync` and `ReadAsync`.
-- `EventStore.GetForWritingAsync`, `EventHistoryReader.ReadAsync`, `InlineStateReader.ReadAsync`
-  and `AggregateRebuilder.RebuildAsync`.
+- **Pipeline order is checked.** `UseRouting()`, `UseExceptionHandler()` or
+  `UseStatusCodePagesWithReExecute()` after `UseHttpTenantContext()` fails the requests that it routes.
+- **An endpoint with `ShortCircuit()` or from `MapShortCircuit()` needs `AllowTenantless()`,** unless
+  your default requirement is `TenantlessAllowed`.
+- **An error page that runs the pipeline again keeps the first tenant,** and the resolver isn't called
+  again. An error endpoint that needs a tenant throws `TenantRequiredException` after a tenantless
+  first pass, so declare `AllowTenantless()` on it.
+- `UseHttpTenantContext()` fails when the pipeline is built if no registration was made.
 
-What you get differs from 0.3.0 in these cases:
+### Actor identity
 
-- **SQL Server,** when the statement was already with the server, such as one that waits on a lock:
-  0.3.0 threw `SqlException`, `DbUpdateException` or `InvalidOperationException`, depending on the
-  moment.
-- **SQLite,** when you cancel during a wait for a lock that then ends at the command timeout, because
-  SQLite doesn't interrupt the wait: 0.3.0 threw EF's or the driver's exception, such as
-  `DbUpdateException` for a write.
-- **Every database,** when another failure arrives after you cancelled, such as a unique violation,
-  or a guard or an interceptor that refuses a save with `InvalidOperationException`. That failure is
-  the inner exception of the cancellation, so a `catch` for it no longer matches. The cancellation
-  doesn't tell whether the save took effect.
+| 0.3.0 | 0.4.0 |
+| --- | --- |
+| `RequireIdentifiedActor()` returns `Actor` | It returns `IdentifiedActor`, whose `Id` is never null: drop the `!`. For an `Actor`, read `ActorContext.Actor` |
+| `AddHttpActorContext<TResolver>(innerEvaluatorFactory)` | `AddHttpActorContext<TResolver>()`, then register [your own evaluator](../src/Gloaming.ActorIdentity/Gloaming.ActorIdentity.AspNetCore/README.md#your-own-policy-evaluator) in an `ActorContextPolicyEvaluator` |
+| `ActorContextMiddleware.InvokeAsync(context, resolver, initializer)` | `InvokeAsync(context)` |
 
-`AggregateRebuilder.RebuildAsync` differs. In 0.3.0 it only read and staged its repair, and you
-saved it, so a cancelled call threw no `DbUpdateException` and no refusal of a save: those came from your
-own `SaveChangesAsync`. Since 0.4.0 the call saves the repair itself. Drop that save: a `catch` that
-noticed your own cancellation around it belongs around the call.
+A missing resolver now fails the first request that needs it, not every request.
 
-A refusal that a call makes before its first statement, such as for an ended transaction, can still
-be `InvalidOperationException`. What you run yourself reports as EF does: your own
-`SaveChangesAsync`, also the one after `EventStore.AppendAsync`, and the queries of your own
-`LoadAggregateAsync`.
+### Auditing
 
-Tests hold the new behaviour on SQL Server and PostgreSQL with statements that wait on a lock, on
-SQLite with a history store that waits for the write lock, on all three with a save that an
-interceptor refuses, and for each exception type with constructed exceptions.
+| 0.3.0 | 0.4.0 |
+| --- | --- |
+| `new AuditEntry(…, subjectKey, outcome, schemaVersion, details, reasonCode, tenantKey)` | `new AuditEntry(…, subjectKey, schemaVersion, details, outcome, reasonCode, tenantKey)`. `outcome` is optional, `"accepted"` unless you pass it |
 
-## Save capabilities run through the save coordinator
+- `source`, `action`, `subjectType`, `subjectKey`, `outcome`, `reasonCode` and `tenantKey` are at most
+  256 UTF-16 code units, without NUL or an unpaired surrogate. The constructor throws
+  `ArgumentException` for others.
+- Details over 1 MiB are refused when you stage the entry; `new EfAudit<TContext>(db, maxDetailsBytes)`
+  sets another budget.
 
-Since 0.4.0 the public `Validate…Changes` methods that a context's save overrides called are gone.
-Command receipts and the Messaging outbox, inbox, due intents, contribution sets and recurrence no
-longer take part in a save: their stores write on the caller's transaction
-([0023](adr/0023-logical-command-receipts.md), [0050](adr/0050-messaging-storage-seam.md)).
-Workflows no longer take part either: they write on the caller's transaction too
-([0014](adr/0014-bounded-durable-continuations.md)). Every other save capability's guard runs in the
-[save coordinator](../src/Gloaming.EntityFrameworkCore/README.md), which the capability's
-registration installs.
-For each context:
+### Agents and conversations
 
-1. Remove the `Validate…Changes` calls from its save overrides, including any outbox, inbox,
-   receipt or workflow call; the save coordinator runs the remaining guards once their capability is
-   registered. Keep the context's own checks: they now run before the Gloaming guards rather
-   than between them. With automatic detection off, Gloaming no longer detects your changes:
-   neither the save coordinator nor any Gloaming guard scans the tracker, and staging operations
-   detect only the rows they change. An undetected edit to an `Unchanged` entry is neither
-   validated nor saved. Call `ChangeTracker.DetectChanges()` before your own checks and before
-   saving, as native EF requires.
-2. Register every capability its model declares, in every composition that registers the
-   context. Each registration's type argument is its context.
-3. Register the capabilities after `AddDbContext` or `AddDbContextFactory` if the context has
-   interceptors that add or edit rows. Registered before, the guards run first, and a row that such
-   an interceptor adds or edits is saved unchecked. The registrations install the save coordinator
-   on the options the container builds:
+The three stores save their row on a context of their own, on your connection and in your
+transaction. So each takes a context factory. This call replaces `AddDbContext` and registers the
+context too; keep the factory scoped, and don't use a pooled one:
 
-   ```csharp
-   services.AddDbContext<OrdersDbContext>(options => options.UseNpgsql(connection));
-   services.AddTenantOwnershipSaveGuard<OrdersDbContext>();
-   services.AddAuditSaveGuard<OrdersDbContext>();
-   services.AddPartitionedRecordsSaveGuard<OrdersDbContext>(db => db.RequiredOrganizationKey);
-   ```
+```csharp
+services.AddDbContextFactory<DocumentsDbContext>(
+    options => options.UseNpgsql(connection), ServiceLifetime.Scoped);
+```
 
-   Options built outside the container need `UseGloamingSaveCoordinator`, with a provider that
-   holds the context's registrations: a writer that opens a context on its caller's connection, or a test
-   that constructs a context directly. The save coordinator never opens, commits or rolls back a
-   transaction, so the context keeps the caller's connection and transaction:
+| 0.3.0 | 0.4.0 |
+| --- | --- |
+| `new EfChatHistoryProvider<TContext>(db, partitionKey, …)` | `new EfChatHistoryProvider<TContext>(db, contexts, partitionKey, …)`, with `IDbContextFactory<TContext> contexts` |
+| `new EfCheckpointStore<TContext>(db, partitionKey, conversationKey, token)` | `new EfCheckpointStore<TContext>(db, contexts, partitionKey, conversationKey, cancellationToken: token)`. Name the token |
+| `new EfConversationTranscript<TContext>(db, partitionKey, conversationKey)` | `new EfConversationTranscript<TContext>(db, contexts, partitionKey, conversationKey)` |
+| `observe: workflowEvent => …` of `StartAsync` and `ResumeAsync` | `observer:`, an object that implements `IWorkflowEventObserver` |
 
-   ```csharp
-   // In OrderWriter.RecordAsync, using the injected operation provider:
-   var connection = transaction.Connection
-       ?? throw new InvalidOperationException("Recording an order requires an active transaction.");
-   var options = new DbContextOptionsBuilder<OrdersDbContext>()
-       .UseNpgsql(connection)
-       .UseGloamingSaveCoordinator<OrdersDbContext>(services)
-       .Options;
-   await using var db = new OrdersDbContext(options, tenants);
-   await db.Database.UseTransactionAsync(transaction, cancellationToken);
-   // … stage changes, then save; the caller commits.
-   await db.SaveChangesAsync(cancellationToken);
-   ```
+- **A write saves only its own row.** 0.3.0 saved everything that your context tracked. Call
+  `SaveChangesAsync` for your own changes.
+- **A history snapshot or a checkpoint written without a transaction is stored at once.** 0.3.0 threw,
+  and the transcript still does.
+- **A write throws while an event reaction of the operation is pending.** Save your context first.
+- **A turn's own exception wins** over one from cancelling or disposing the run.
+- **An input type that the workflow doesn't accept throws `ArgumentException`** before a handler runs.
+- **Sizes are bounded.** A history snapshot or a checkpoint over 8 MiB throws
+  `AgentHistorySnapshotTooLargeException` or `AgentCheckpointTooLargeException`, and a transcript entry
+  over 1 MiB is refused. Each constructor has a parameter for its limit.
+- **Partition, conversation, agent and session keys** have at most 200 characters.
 
-   Options used only to migrate, such as design-time factories and setup that calls
-   `MigrateAsync`, need no save coordinator. A context registered with
-   `AddPostgresTenantRls` must migrate with options built by hand: resolved from the
-   container it fails with `Tenant context has not been initialized.`
-   ([deployment](../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify)).
-   EF applies every `AddDbContext` and `ConfigureDbContext` configuration of a context in
-   registration order, so a later registration that only adds interceptors, as integration tests
-   often do, keeps the save coordinator that the module's registration installed. Those
-   interceptors run after its guards, so a row they add or edit is saved unchecked.
-4. Don't save the context being saved from inside a capability, for example from an event
-   reaction handler that injects it. That nested save fails with
-   `Nested saving during a capability is unsupported.`; the outer save then fails too, and every
-   later save in that context lease fails with the same message, even when the capability
-   swallowed the error, so continue with a fresh context. Any other failure in the save
-   coordinator no longer faults the context: after a guard's rejection or a cancellation, the
-   same context can save again once the cause is fixed, and a test can assert a second guard
-   failure on it. Event reactions keep state, so they still ask for a fresh scope after any error.
+**Database.** The three tables have column names in `snake_case`, and every ID and key that is text is
+bounded to 200 characters. Add a migration for each context that maps one, and update raw SQL, grants and
+policies that name a column.
 
-The installed save coordinator reads a context's declared capabilities from its current model:
-the `Gloaming:Requires:` annotations. The model snapshot shows them too, but it is only a clue,
-because it can lag the model. When a registration is missing, the save fails before any Gloaming
-capability runs with
-`Register the '<key>' capability for <context> with services.<registration>.` The context's own
-save override has already run by then. Options without the save coordinator get no coordinator
-validation: no registration check and no registered guard. That is so for options built by hand
-without the call and for a context with no capability registered, so check every place that builds
-options and every context.
+### Evaluations
 
-Preserve original fixtures and verify native readers and provider behavior after dependency
-updates, even when the Gloaming implementation is unchanged. Regenerate fixtures only for a
-separately reviewed application contract, never to conceal an incompatible reader.
+| 0.3.0 | 0.4.0 |
+| --- | --- |
+| `new EvaluationTarget<TInput, TOutput>(…, execute)` | A class that implements `IEvaluationTarget<TInput, TOutput>`. `Metadata` is not null |
+| `new EvaluationCheck<TInput, TOutput>(metricNames, evaluate, …)` | A class that implements `IEvaluationCheck<TInput, TOutput>`. `MetricNames` is `EvaluationMetricNames` |
+| `RunAsync(suite, targets, options, token)` | `RunAsync(suite, targets, options, cancellationToken: token)` |
 
-Messages and contribution values are limited to 64 JSON containers; no data rewrite is supplied.
-Each store that writes them also limits their JSON text to its budget, 1 MiB of UTF-8 unless the
-store sets another, counted as given. Event store appends apply the same depth and size limits to
-event payloads; audit entries apply the depth limit to their details, and audit staging the size
-limit. None of these values can repeat a property name within an object or contain a number whose
-positional form is more than 320 characters longer than written, such as `1e400`; every finite
-`double` is admitted as `System.Text.Json` writes it. A conversation transcript applies only the size
-limit: it refuses a payload over its budget, 1 MiB unless set, with `JsonException`. Readers of
-retained rows don't apply the size budget. `Gloaming.Messaging`,
-`Gloaming.EventSourcing.EntityFrameworkCore`, `Gloaming.Auditing.EntityFrameworkCore` and
-`Gloaming.Conversations.EntityFrameworkCore` restore [`Gloaming.Json`](../src/Gloaming.Json/README.md)
-as a dependency; it implements these limits and does not rewrite stored JSON
-([durable JSON admission](adr/0034-durable-json-admission.md)).
-No retained-data migration is supplied before
-1.0. Update exact package versions, feed configuration, locks, adoption metadata and
-documentation together.
+`EvaluationCase.Tags` is empty instead of null when you pass none.
 
-Library proofs cover their documented mechanisms. Final application acceptance includes the
-consumer's own model/migration comparison, restricted-role enforcement, payload readers,
-native recovery, audit/delivery/inference behavior and affected user journeys against the
-actual delivered hosted version. Local package evidence cannot certify a later hosted release.
+### Event reactions
+
+| 0.3.0 | 0.4.0 |
+| --- | --- |
+| `CollectSources((provider, db) => …)` | `CollectSources<TSource>()`, with a class that implements `IPendingEventSource` |
+| `AddReaction<TEvent, THandler>(factory)` | Register `THandler` in the container with your factory, and call `AddReaction<TEvent, THandler>()` |
+| `Dispatch(() => …)`, `DispatchAsync(() => …)` | The same methods with an `IPendingEventSource` |
+
+- **Save the context that the operation's scope provides,** registered with a scoped `AddDbContext`. A
+  save on a context from a pool or a singleton factory
+  [throws](../src/Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md#one-instance-of-the-context).
+- **`IEventSink.Raise` throws** when the model lacks `ConfigureEventReactions()`.
+- **The same event and handler added twice throws.**
+
+### Event sourcing
+
+| 0.3.0 | 0.4.0 |
+| --- | --- |
+| `IEventStore`, `IAggregateRebuilder`, `EventAppendResult`, `AggregateRebuildResult` in `Gloaming.EventSourcing.EntityFrameworkCore` | The namespace and package `Gloaming.EventSourcing` |
+| `AddEventStore<TAggregate, TStore, TRebuilder>()` | `AddEventStore<TAggregate, TStore>()` and `AddAggregateRebuilder<TAggregate, TRebuilder>()` |
+| `EventStore` with `ConfigureInlineState(mapping)` in the constructor | Derive from `InlineStateEventStore`, with the state row as fifth type argument, and pass the mapping to its constructor before the `TimeProvider` |
+| `EventStore` without inline state | The same class; implement `LoadAggregateAsync`, which is abstract now |
+| `ConfigureRequiredInlineState` | Remove. The mapping of the state row stays |
+| `IInlineStateRecord.StreamId` | Removed from the interface. Keep the property on your row as its key |
+| `RegenerateAsync(id, options, progress, token)` | `RegenerateAsync(id, options, token)`. `AggregateRegenerationProgress` and `AggregateRegenerationPhase` are removed |
+| `AggregateRegenerationStatus.Cancelled`, `.Failed`, `.Indeterminate` | Removed: catch `OperationCanceledException`, the failure itself, or `CommitNotConfirmedException` |
+| `AggregateRegenerationResult.Error` | `CleanupFailure`, a failure after the outcome was decided |
+| `EventHistoryException.Failure`, `EventDecodingException.Failure` | `Reason` |
+
+- **Nothing checks what your own code does to these rows.** Gloaming no longer refuses a save in which
+  you changed a header, an event or a state row through EF.
+- **`RebuildAsync` saves the repair itself.** Drop your `SaveChangesAsync`, call it in a transaction and
+  on a context that tracks nothing, and move a `catch` for the save around the call.
+- **`RegenerateAsync` needs a closed connection,** and throws `InvalidOperationException` when the
+  context that it gets from its scope has an open one.
+- **A clock behind the stream no longer throws.** The append records the header's `UpdatedAt`.
+- **Two different `ConfigureEventSourcingStorage` calls in one model throw.**
+
+**Database.** The check constraints have new names, `ck_<table>_version` on the streams table and
+`ck_<table>_stream_version` and `ck_<table>_schema_version` on the events table. Add a migration for
+each context that maps them.
+
+#### The committed event feed
+
+The feed types are in `Gloaming.EventSourcing`, `PostgresEventFeed` is in
+`Gloaming.EventSourcing.Postgres`, and the runner for EF is in
+`Gloaming.EventSourcing.EntityFrameworkCore`.
+
+| 0.3.0 | 0.4.0 |
+| --- | --- |
+| `EventFeedInstallation.Create(location, sources)` | `PostgresEventFeedSchema.Create(location, sources)` |
+| `new EventFeedSource(name, schema, table, streamKeyColumns, versionColumn, eventKeyColumns)` | `new EventFeedSource(name, schema, table, columns, streamKeyColumns, versionColumn, eventKeyColumns)`. `columns` lists every column to copy, as `EventFeedColumn(name, type)` |
+| `new PostgresEventFeed<TContext>(scopes, location)` | `new PostgresEventFeed(location)` |
+| `feed.ReadAsync(after, limits, token)` | `feed.ReadAsync(connection, transaction, after, limits, token)` on your open connection; `transaction` can be null |
+| `feed.ProjectNextAsync(generation, limits, token)` | `new ProjectionRunner<TContext>(scopes, feed).ProjectNextAsync(generation, projection, limits, token)` |
+| `feed.ActivateAsync(name, generation, expected, token)` | `ActivateAsync` of the runner, with the same arguments |
+| `new ProjectionGeneration<TContext>(name, generation, definitionId, apply)` | `new ProjectionGeneration(name, generation, definitionId)`, and a class that implements `IProjection<TContext>` in place of `apply` |
+| `ProjectionResult`, `ProjectionStatus` | `ProjectionTurnResult` with `ProjectionTurnStatus`, and `ActivationResult` with `ActivationStatus` |
+| `ProjectionStatus.Failed` with `Error` | The failure is thrown. `CleanupFailure` holds one that came after the outcome |
+
+- **An event holds only the columns that you declare,** in one form on every database. 0.3.0 copied the
+  whole row, so declare each column that a projection reads.
+- **A turn no longer checks the rows that it wrote.** Projection logins need no `SELECT` on them.
+- **The feed's own commands take the connection string's `Command Timeout`,** not EF's.
+
+**Database.** The feed's tables, functions and triggers are different, and nothing alters an installed
+feed. Where the feed has a schema of its own, `DROP SCHEMA … CASCADE` removes it with its triggers on
+your source tables. Create the schema again, run the new script in the same migration, and run your
+grants again. Every projection generation starts from the beginning.
+
+### Command receipts
+
+The store runs on your transaction and no longer needs EF. The key, content and conflict types are in
+the namespace `Gloaming.CommandReceipts`.
+
+| 0.3.0 | 0.4.0 |
+| --- | --- |
+| `new PostgresCommandReceipts<TContext>(db)` | `new PostgresCommandReceipts(schema, table)` |
+| `AddPostgresCommandReceipts<TContext>()` | `AddPostgresCommandReceipts<TContext>(schema, table)`, optional. It registers a `CommandReceiptStore` under the key `typeof(TContext)` |
+| `var attempt = await receipts.AcquireAsync(key, input, token)` | `var stored = await receipts.AcquireAsync(transaction, key, input, token)`. It returns the stored content, or null for a new command |
+| `CommandReceiptAttempt`: `attempt.Result`, `attempt.Retain(result)` | `stored`, and `await receipts.RetainAsync(transaction, key, input, result, token)` |
+| `ConfigureCommandReceipts(schema, table)` | `ConfigurePostgresCommandReceiptTable(schema, table)` from the mapping package, or your own SQL migration with the text of `CreateTableSql()` of the store |
+| `CommandReceiptRecord` | Removed. Read the table with SQL |
+| `new CommandReceiptConflictException()` | It takes the `CommandReceiptKey`, and has a `Key` |
+
+- **`RetainAsync` inserts at once,** not at the next save. Commit only when every write succeeded.
+- **No EF query filter applies.** Grants and row security do.
+- **Commands take the connection string's `Command Timeout`,** not the EF context's.
+- **Input and result** are well-formed text without NUL and at most 1 MiB of UTF-8, unless you set
+  `maxTextBytes`. Pass a digest of a larger input and a reference to a larger result. A scope or
+  operation can't end with a space.
+
+**Database.** If you remove `ConfigureCommandReceipts` and map nothing in its place, the next migration
+drops the table. With the new mapping, a migration renames the primary key and the check. The column
+names are fixed: the scope column is `scope_key`, also where your 0.3.0 mapping renamed it. Update raw
+SQL, grants and policies that name it.
+
+### Messaging: outbox and inbox
+
+The contracts are in `Gloaming.Messaging`, and `Gloaming.Messaging.Postgres` implements them with SQL on
+your transaction or connection. Name each table once:
+
+```csharp
+var outbox = new StorageTable("orders", "outbox_messages");
+var inbox = new StorageTable("orders", "inbox_messages");
+```
+
+| 0.3.0 | 0.4.0 |
+| --- | --- |
+| `AddPostgresOutbox<TContext>()`, `AddPostgresOutboxDeadLetters<TContext>()` | The same methods with `(outbox)` |
+| `AddPostgresInbox<TContext>()`, `AddPostgresInboxDeadLetters<TContext>()` | The same methods with `(inbox)` |
+| `AddPostgresOutboxDispatcher<TContext, TPublisher>(options)` | `AddPostgresOutboxDispatcher<TContext, TPublisher>(outbox, options)` |
+| `new OutboxDispatchOptions(lease, retryDelay)` | `new OutboxDispatchOptions { LeaseDuration = …, RetryDelay = … }` |
+| `AddPostgresInboxProcessor<TContext>(new InboxProcessingOptions(retryDelay))` | `AddPostgresInboxProcessor<TContext>(inbox, retryDelay)` |
+| `new PostgresOutboxDispatcher<TContext>(db, publisher, options, logger, failurePolicy)` | `new PostgresOutboxDispatcher<TContext>(outbox, publisher, options, failurePolicy, logger)` |
+| `new EfOutbox<TContext>(db)` | `new PostgresOutbox<TContext>(outbox)` |
+| `outbox.Enqueue(message)` | `await outbox.EnqueueAsync(transaction, message, token)` |
+| `inbox.ReceiveAsync(subscription, message, token)` | `inbox.ReceiveAsync(transaction, subscription, message, token)` |
+| `dispatcher.DispatchNextAsync(token)` | `dispatcher.DispatchNextAsync(connection, token)`, with `connection = await db.OpenDispatchConnectionAsync(token)` |
+| `processor.ProcessNextAsync(subscription, token)` | `processor.ProcessNextAsync(transaction, subscription, handler, token)`, which you commit |
+| `IInboxHandler<TContext>.HandleAsync(message, token)` that saved the context | Derive from `EfInboxHandler<TContext>` and override `HandleAsync(message, transaction, token)`. The base class saves |
+| `IInboxHandler<TContext>` without EF | `HandleAsync(delivery, token)`, with `delivery.Message` and `delivery.Transaction` |
+| `InboxFailureDecision`, `OutboxFailureDecision`, which `Decide` of a failure policy returns | `FailureDecision`, with the same `RetryAfter` and `DeadLetter` |
+| `AddInboxFailurePolicy<TContext, TPolicy>(subscription)` | `AddInboxFailurePolicy<TContext, TPolicy>()`: one policy for the store, which reads `InboxFailure.SubscriptionKey` |
+| `AddOutboxWorker<TContext>(new OutboxWorkerOptions(…))` | `AddEfOutboxConnectionSource<TContext>()` and `AddOutboxWorker<TContext>(new WorkerPollingOptions())` |
+| `AddInboxWorker<TContext>(subscription, new InboxWorkerOptions(…))` | `AddEfInboxTransactionSource<TContext>()` and `AddInboxWorker<TContext>(subscription, new WorkerPollingOptions())` |
+| `InboxDeadLetterQuery`, `OutboxDeadLetterQuery` | `DeadLetterQuery` |
+| `InboxDeadLetterPage`, `OutboxDeadLetterPage` | `DeadLetterPage<InboxDeadLetter>`, `DeadLetterPage<OutboxDeadLetter>` |
+| `ListAsync(…)`, `GetAsync(…)` of the dead letters | The same methods with the transaction first |
+| `RetryAsync(…)` of the dead letters | `RedriveAsync(transaction, …)` |
+| `InboxRetryResult`, `OutboxRetryResult` with `Retried` | `DeadLetterRedriveResult` with `Redriven` |
+| `db.ReadPostgresOutboxBacklogAsync(route)` | `PostgresOutboxDiagnostics.ReadBacklogAsync(transaction, outbox, route)` |
+| `db.DeleteCompletedPostgresOutboxBatchAsync(…)` | `PostgresOutboxRetention.DeleteCompletedBatchAsync(transaction, outbox, …)` |
+| `db.DeleteProcessedPostgresInboxBatchAsync(…)` | `PostgresInboxRetention.DeleteProcessedBatchAsync(transaction, inbox, …)` |
+| `OutboxMessageRecord`, `InboxMessageRecord` | Removed. Read the tables with SQL |
+
+`WorkerPollingOptions` has the members `IdleDelay` and `FailureDelay`, 100 milliseconds and one second
+unless you set them. `AddInboxHandler`, `AddInboxFailurePolicy` and `AddOutboxFailurePolicy` are in
+`Gloaming.Messaging`, so only the host that runs a worker references `Gloaming.Messaging.Hosting`.
+
+What the compiler doesn't tell you:
+
+- **A row is written when the call returns,** not at `SaveChangesAsync`. A transaction that you commit
+  without a save keeps it, and after a call that threw you roll back.
+- **No EF query filter, tenant ownership or EF command timeout applies.** Restrict rows with grants and
+  row security, and set `Command Timeout` in the connection string.
+- **EF transaction interceptors don't run for the dispatcher.** `OpenDispatchConnectionAsync` runs the
+  connection interceptors. It and the EF inbox source throw when the context's connection is already
+  open.
+- **A recorded failure is returned, not thrown,** as `FailureRecorded`. A loop of your own checks the
+  result, and logs what is still thrown. With a retry delay of zero the message is tried again at once.
+- **`ClaimLost` means that another dispatcher has claimed the message.** A publication that ends after
+  its lease, with no other claim, is `Published` or `FailureRecorded`.
+- **The publisher's token is cancelled after three quarters of the lease,** and that is recorded as a
+  failure with a `TimeoutException`. Give a slow transport a longer lease.
+- **Cancelling after the publisher or handler has returned no longer stops the recording** of the
+  outcome. A shutdown waits for it.
+- **A worker no longer stops the host** when it can't confirm an outcome or resolve its services. It
+  logs the failure, waits `FailureDelay` and goes on, so alert on its log entries
+  ([what each means](../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/README.md#a-failed-attempt-doesnt-stop-the-host)).
+  When a hosted service of your own stops the host, .NET 11 throws its fault from `RunAsync`.
+- **`OutgoingMessage.FromPayload` takes the trace context of the current activity** unless you pass one.
+  For a message without trace context, use the constructor.
+- **A stored row that can't be read is dead-lettered** with the code `materialization-failed`, without
+  asking your failure policy. Include that code in your monitoring.
+- **The accounting exceptions are no `AggregateException` any more.** Read `InnerException` and
+  `AccountingFailure`.
+- **Text is bounded.** Message names, tenant keys and correlation and causation IDs have at most 256
+  UTF-16 code units, route, producer, subscription and scope keys also no trailing space, and failure
+  codes at most 128 units ([key rule](../src/Gloaming.Messaging/Gloaming.Messaging/README.md#shared-storage-rules)).
+- **A backlog read sees the writes of its own transaction,** and a retention batch counts only once you
+  commit.
+- **A retention cutoff in the future is no longer refused,** so check the one that you compute.
+
+**Telemetry** has other names. Update dashboards, alerts and samplers
+([observability](../src/Gloaming.Messaging/docs/observability.md)):
+
+| 0.3.0 | 0.4.0 |
+| --- | --- |
+| Span `gloaming.outbox.dispatch` | `gloaming.messaging.outbox.dispatch` |
+| Span `gloaming.inbox.process` | `gloaming.messaging.inbox.process` |
+| Span attribute `gloaming.messaging.correlation_id` | `messaging.message.conversation_id` |
+| Metric tag `operation` | `messaging.operation.name` |
+| Metric tag `result` | `gloaming.messaging.result` |
+
+### Messaging: due intents, contribution sets and recurrence
+
+The contracts are in `Gloaming.Messaging`, the stores in `Gloaming.Messaging.Postgres`. Every operation
+takes the transaction first and writes at once, as for the [outbox](#messaging-outbox-and-inbox).
+
+| 0.3.0 | 0.4.0 |
+| --- | --- |
+| `new PostgresDueIntents<TContext>(db)`, `AddPostgresDueIntents<TContext>()` | `new PostgresDueIntents<TContext>(dueIntents, outbox)`, `AddPostgresDueIntents<TContext>(dueIntents, outbox)`. Release writes to the outbox table directly |
+| `intents.Stage(key, dueAt, message)` | `await intents.StageAsync(transaction, key, dueAt, message, token)` |
+| `ReleaseAsync(scope, cutoff, maximum: …)` | `ReleaseAsync(transaction, scope, cutoff, maxCount: …)` |
+| `SuppressAsync(…)`, and `AddAsync(…)`, `TimeoutAsync(…)` of the contribution sets | The same methods with the transaction first |
+| `new PostgresContributionSets<TContext>(db)` | `new PostgresContributionSets<TContext>(sets, contributions, outboxStore, dueIntentStore)` |
+| `AddPostgresContributions<TContext>()` | `AddPostgresContributionSets<TContext>(sets, contributions)` |
+| `sets.Register(key, definition)` | `await sets.RegisterAsync(transaction, key, definition, token)` |
+| `new PostgresRecurringIntents<TContext>(db)` | `new PostgresRecurringIntents<TContext>(recurring, dueIntentStore)` |
+| `AddPostgresRecurrence<TContext>()` | `AddPostgresRecurrence<TContext>(recurring)` |
+| `RecurrenceDefinition.Every(version, anchor, interval, missed)` | `new IntervalRecurrenceCalendar(version, anchor, interval)`, and `missed` as an argument of its own |
+| `RecurrenceDefinition.Cron(version, …, rulesVersion, missed)` | `new CronRecurrenceCalendar(version, …, rulesVersion)` in `Gloaming.Messaging.Cronos`, and `missed` as an argument of its own |
+| `recurring.Register(key, definition)` | `await recurring.RegisterAsync(transaction, key, calendar, missed, token)` |
+| `recurring.PlanAsync(key, definition, observedAt, maximumExamined: …, envelope)` | `recurring.PlanAsync(transaction, key, calendar, missed, observedAt, maxExamined: …, envelope)` |
+| `StopAsync(key, maximum: …)`, `CatchUp(maximum: …)` | `StopAsync(transaction, key, maxCount: …)`, `CatchUp(maxCount: …)` |
+| `new ContributionConflictException()` | It takes the key and the contributor ID, and has both as properties |
+| `DueIntentRecord`, `ContributionSetRecord`, `ContributionRecord`, `RecurringIntentRecord` | Removed. Read the tables with SQL |
+
+- **The registrations no longer bring each other.** Contribution sets need the outbox and due intents
+  registered, recurrence needs due intents.
+- **`ReleaseAsync` copies an unreadable or oversized occurrence** instead of skipping or refusing it. The
+  dispatcher dead-letters an unreadable one.
+- **A `ContributionValue` name** has at most 256 UTF-16 code units, without NUL or an unpaired
+  surrogate; its constructor throws `ArgumentException` for others.
+- **`PlanAsync` with an earlier `observedAt` than the last one no longer throws.** It plans at the last
+  one.
+
+### Messaging: workflows
+
+The types are in the namespace `Gloaming.Messaging`, and the store writes on your transaction. Finish or
+abandon every running workflow on 0.3.0 first.
+
+| 0.3.0 | 0.4.0 |
+| --- | --- |
+| `using Gloaming.Messaging.Workflows` and `….EntityFrameworkCore` | `using Gloaming.Messaging` and `Gloaming.Messaging.Postgres` |
+| `AddWorkflow<TContext, TStart, TState>(provider => definition)` | `AddPostgresWorkflow<TContext, TStart, TState>(table, definition)`, with the definition built once. It also needs `AddPostgresOutbox<TContext>(outbox)` |
+| `new EfWorkflow<TContext, TStart, TState>(…)` | `new PostgresWorkflow<TContext, TStart, TState>(table, outboxStore, definition)` |
+| `StartAsync(key, …)`, `HandleReplyAsync(key, …)`, `SignalAsync(key, …)`, `ReadAsync(key, …)` | The same methods with the transaction first |
+| `WorkflowTurn<TState>.Request(…)`, `.WaitForInput(…)`, `.Complete(…)` | `WorkflowTurn.Request(…)`, `.WaitForInput(…)`, `.Complete(…)`. The state's type is inferred, so write `new OrderState(…)` where you wrote `new(…)` |
+| `ConfigureWorkflows(schema, table, jsonType)` | [The mapping or the DDL](#messaging-tables) |
+| `WorkflowInstanceRecord` | Removed. Read the table with SQL |
+
+- **A turn writes at once and needs no `SaveChanges`.** Roll back after one that threw.
+- **The definition's methods run concurrently** on one instance, so they capture no scoped service.
+- **Competing operations on one workflow wait for each other.** 0.3.0 let the later one fail at its
+  save. A reply that arrives while the start is uncommitted waits too, and is refused when the start
+  rolls back.
+- **A turn needs a `ReadCommitted` transaction;** `ReadAsync` takes any.
+- **A failure of the database is the driver's exception,** not `DbUpdateException`.
+- **A method that returns null throws `InvalidOperationException`.** An inbox failure policy that
+  classifies by exception type sees this one and those of the [exception table](#exception-types).
+
+**Database.** The table has other column names ([both ways to change it](#messaging-tables)). On
+PostgreSQL a role that starts workflows needs `UPDATE` beside `SELECT` and `INSERT`.
+
+### Messaging: tables
+
+All six kinds of table have other columns, keys, checks or indexes than in 0.3.0. Choose one of two ways
+for each context:
+
+**Keep them in the EF model,** with the mapping package `Gloaming.Messaging.EntityFrameworkCore.Postgres`.
+Replace each call, with the schema and table name that the old one used or defaulted to, and add a
+migration.
+
+| 0.3.0 | 0.4.0, each table as a `StorageTable` |
+| --- | --- |
+| `ConfigurePostgresOutbox` | `ConfigurePostgresOutboxTable` |
+| `ConfigurePostgresInbox` | `ConfigurePostgresInboxTable` |
+| `ConfigurePostgresDueIntents` | `ConfigurePostgresDueIntentTable` |
+| `ConfigurePostgresContributions` | `ConfigurePostgresContributionTables` |
+| `ConfigurePostgresRecurrence` | `ConfigurePostgresRecurringIntentTable` |
+| `ConfigureWorkflows` | `ConfigurePostgresWorkflowTable` |
+
+**Or take them out of the model.** Remove the calls, and `ConfigureOutbox` and `ConfigureInbox`. EF then
+scaffolds a `DropTable` for each. Put the text of `PostgresMessagingSchema.Create…TableSql` after it.
+
+- **A table that is dropped and created has no grants, policies or row security.** Run yours again;
+  nothing reports that they are missing.
+- **With the mapping, the migration renames columns:** `owner_key` to `tenant_key` in the outbox,
+  `destination` to `route_key` in the outbox and the due intents, `quarantined_at` to `dead_lettered_at`
+  in the inbox, and every workflow column to `snake_case`. Update raw SQL, grants and policies that name
+  one.
+- **Tenant ownership or a query filter on these tables has no effect** on Gloaming's SQL. Use row
+  security.
+- **An inbox intake login with column grants needs more columns.** Without `SELECT` on `failure_count`,
+  `failures_since_redrive`, `trace_parent` and `trace_state`, the first repeated delivery fails with
+  42501 ([all grants](../src/Gloaming.Messaging/docs/inbox-recovery.md#schema-and-grants)).
+- A table name longer than 63 UTF-8 bytes is refused.
+
+### Messaging: RabbitMQ
+
+| 0.3.0 | 0.4.0 |
+| --- | --- |
+| `RabbitMqSession.OpenAsync(factory => …, new RabbitMqSessionOptions(protocolTimeout, closeTimeout), token)` | `RabbitMqSession.OpenAsync(connectionFactory, closeTimeout, logger, token)`, with a `ConnectionFactory` of your own. Set its `ContinuationTimeout` to the protocol timeout |
+| `session.ObserveTerminalShutdown(stop, onLost)` | `await session.WaitForTerminalShutdownAsync(stop)`, which returns when the session is lost. Do then what `onLost` did |
+
+`WaitForTerminalShutdownAsync` throws `InvalidOperationException` on a session with automatic recovery,
+which is the client's default. Set `AutomaticRecoveryEnabled = false` on the factory to be told of a
+loss.
+
+### Storage verification
+
+`VerifyGloamingStorageAsync` of `Gloaming.StorageVerification` is new. It compares every table that you
+registered with the live database, and nothing calls it for you.
+
+- **The container must support keyed services,** also when you never make the call. The registrations of
+  Messaging, command receipts and row security record their tables as keyed services.
+- **The call needs rights** on the database, on PostgreSQL `TEMPORARY`, which every role has unless you
+  revoked it ([what it needs](../src/Gloaming.StorageVerification/README.md#what-it-needs)).
+
+### Modular monolith patterns
+
+The npm package and its installer are gone. Delete the `modular-monolith-patterns` folder from your
+agent's skills folder, with its `.gloaming-skill.json`, and
+[copy the folder](../modular-monolith-patterns/README.md) from the tag `gloaming-v0.4.0`. Its documents
+are in `references/` now, so update links into them.
