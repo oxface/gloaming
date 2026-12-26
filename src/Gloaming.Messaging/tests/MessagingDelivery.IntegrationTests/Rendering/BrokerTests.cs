@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 using Gloaming.Json;
 using Gloaming.Messaging;
@@ -28,48 +29,20 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
 
     private const string Oversize = "oversize";
 
+    // One delivery for each place that refuses: the envelope, the sample's own admission and the inbox.
+    // What the envelope refuses is EnvelopeBehaviour's, and what the sample refuses is
+    // SchemaCompatibilityTests'.
     [Theory]
+    [InlineData(1, "{not json")]
     [InlineData(
-        "exports",
         3,
         "{\"ExportRequestId\":\"a1fbbfda-a359-4f29-9bc6-f8c9349f515c\",\"PageCount\":3}"
     )]
-    [InlineData("exports", 2, "{}")]
-    [InlineData("exports", 2, ValidV1)]
-    [InlineData("exports", 1, "{not json")]
-    [InlineData("billing", 1, ValidV1)]
-    [InlineData(
-        "exports",
-        1,
-        "{\"ExportRequestId\":\"a1fbbfda-a359-4f29-9bc6-f8c9349f515c\",\"Pages\":3,\"Note\":1e131072}"
-    )]
-    [InlineData(
-        "exports",
-        1,
-        "{\"ExportRequestId\":\"a1fbbfda-a359-4f29-9bc6-f8c9349f515c\",\"Pages\":3,\"Note\":0e1073741824}"
-    )]
-    [InlineData(
-        "exports",
-        1,
-        "{\"ExportRequestId\":\"a1fbbfda-a359-4f29-9bc6-f8c9349f515c\",\"Pages\":3,\"Note\":\"\\u0000\"}"
-    )]
-    [InlineData("exports", 1, ValidV1, "conver\0sation")]
-    // Latin-1 writes ÿ as the lone byte 0xFF, which is invalid UTF-8 inside a JSON string.
-    [InlineData(
-        "exports",
-        1,
-        "{\"ExportRequestId\":\"a1fbbfda-a359-4f29-9bc6-f8c9349f515c\",\"Pages\":3,\"Note\":\"\u00ff\"}",
-        null,
-        true
-    )]
     // A well-formed, admissible envelope one byte beyond the inbox's budget.
-    [InlineData("exports", 1, Oversize)]
+    [InlineData(1, Oversize)]
     public async Task InadmissibleDelivery_OnIntake_IsRejectedWithoutRequeueAndDoesNotBlockTheNext(
-        string producer,
         int schema,
-        string json,
-        string? correlation = null,
-        bool latin1Body = false
+        string json
     )
     {
         string receiver = await ReceiverAsync();
@@ -101,16 +74,13 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
             Persistent = true,
             MessageId = id,
             Type = "exports.render",
-            CorrelationId = correlation,
             Headers = new Dictionary<string, object?>
             {
-                ["producer-module"] = producer,
+                ["producer-module"] = "exports",
                 ["schema-version"] = schema,
             },
         };
-        byte[] body = latin1Body
-            ? System.Text.Encoding.Latin1.GetBytes(json)
-            : System.Text.Encoding.UTF8.GetBytes(json);
+        byte[] body = Encoding.UTF8.GetBytes(json);
         await channel.BasicPublishAsync("", queue, true, properties, body, Token);
         var valid = OutgoingMessage.FromPayload(
             Guid.NewGuid(),
@@ -200,74 +170,6 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
         Assert.Equal(outgoing.MessageId, parsed.MessageId);
     }
 
-    private const string NativeParent = "00-12345678901234567890123456789012-1234567890123456-01";
-
-    [Theory]
-    [InlineData("non-text")]
-    [InlineData("nul-in-parent")]
-    [InlineData("malformed-parent")]
-    [InlineData("nul-in-state")]
-    public async Task TraceHeader_MalformedOnARabbitMqDelivery_IsOmittedAndTheDeliveryIsProcessed(
-        string defect
-    )
-    {
-        (object Parent, object State, string? Retained) headers = defect switch
-        {
-            "non-text" => (42, false, null),
-            "nul-in-parent" => (NativeParent.Replace('-', '\0'), "proof=x", null),
-            "malformed-parent" => ("not-a-parent", "proof=x", null),
-            _ => (NativeParent, "proof=\0"u8.ToArray(), NativeParent),
-        };
-        string receiver = await ReceiverAsync();
-        await using var connection = await ConnectAsync();
-        await using var channel = await ChannelAsync(connection);
-        string queue = await QueueAsync(channel);
-        Guid export = Guid.NewGuid();
-        var properties = new BasicProperties
-        {
-            MessageId = Guid.NewGuid().ToString(),
-            Type = "exports.render",
-            Headers = new Dictionary<string, object?>
-            {
-                ["producer-module"] = "exports",
-                ["schema-version"] = 1,
-                ["traceparent"] = headers.Parent,
-                ["tracestate"] = headers.State,
-            },
-        };
-        await channel.BasicPublishAsync(
-            "",
-            queue,
-            true,
-            properties,
-            JsonSerializer.SerializeToUtf8Bytes(new RenderExportV1(export, 3)),
-            Token
-        );
-        var delivery = await DeliveryAsync(channel, queue);
-        var services = new ServiceCollection();
-        RenderServices.AddRendering(services, receiver);
-        await using var provider = services.BuildServiceProvider();
-        Assert.Equal(
-            InboxReceiveResult.Queued,
-            await new RabbitMqRenderReceiver(
-                channel,
-                provider.GetRequiredService<IServiceScopeFactory>()
-            ).ReceiveAsync(delivery, Token)
-        );
-        await using (var retained = DeliveryRows.Create(receiver))
-        {
-            var row = await retained.Set<InboxRow>().SingleAsync(Token);
-            Assert.Equal(headers.Retained, row.TraceParent);
-            Assert.Null(row.TraceState);
-        }
-        var parsed = RabbitMqRenderReceiver.Parse(delivery);
-        Assert.Equal(headers.Retained, parsed.TraceParent);
-        Assert.Null(parsed.TraceState);
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
-        await using var read = RenderDbContext.Create(receiver);
-        Assert.Equal(export, (await read.Set<RenderJob>().SingleAsync(Token)).ExportRequestId);
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -335,30 +237,23 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
         Assert.Equal("parent", row.CausationId);
     }
 
-    [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    public async Task Publication_WhoseCompletionTheDatabaseRefuses_IsRepeatedAndProcessedOnce(
-        int schema
-    )
+    [Fact]
+    public async Task Publication_WhoseCompletionTheDatabaseRefuses_IsRepeatedAndProcessedOnce()
     {
         string sender = await postgres.CreateDatabaseAsync(Token);
         string receiver = await ReceiverAsync();
         await using (var database = ExportDbContext.Create(sender))
         {
             await database.Database.MigrateAsync(Token);
-            Guid id = Guid.NewGuid();
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             await new PostgresOutbox<ExportDbContext>(ExportDbContext.Outbox).EnqueueAsync(
                 transaction.GetDbTransaction(),
-                OutgoingMessage.FromPayload<object>(
+                OutgoingMessage.FromPayload(
                     Guid.NewGuid(),
                     "exports.render",
                     "exports.render",
-                    schema,
-                    schema == 1
-                        ? new { ExportRequestId = id, Pages = 3 }
-                        : new { ExportRequestId = id, PageCount = 3 },
+                    1,
+                    new RenderExportV1(Guid.NewGuid(), 3),
                     new JsonSerializerOptions()
                 ),
                 Token
@@ -387,7 +282,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
         var first = await DeliveryAsync(channel, queue);
         Assert.Equal(failure.MessageId.ToString(), first.BasicProperties.MessageId);
         var firstEnvelope = RabbitMqRenderReceiver.Parse(first);
-        Assert.Equal(schema, firstEnvelope.SchemaVersion);
+        Assert.Equal(1, firstEnvelope.SchemaVersion);
         var intake = new RabbitMqRenderReceiver(
             channel,
             provider.GetRequiredService<IServiceScopeFactory>()
@@ -406,7 +301,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
         var second = await DeliveryAsync(channel, queue);
         Assert.Equal(first.BasicProperties.MessageId, second.BasicProperties.MessageId);
         var secondEnvelope = RabbitMqRenderReceiver.Parse(second);
-        Assert.Equal(schema, secondEnvelope.SchemaVersion);
+        Assert.Equal(1, secondEnvelope.SchemaVersion);
         Assert.True(JsonElement.DeepEquals(firstEnvelope.Payload, secondEnvelope.Payload));
         Assert.Equal(InboxReceiveResult.AlreadyReceived, await intake.ReceiveAsync(second, Token));
         Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(provider));
@@ -416,7 +311,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
         Assert.Single(await incoming.Set<InboxRow>().ToArrayAsync(Token));
         await using var senderRead = DeliveryRows.Create(sender);
         var retained = await senderRead.Set<OutboxRow>().SingleAsync(Token);
-        Assert.Equal(schema, retained.SchemaVersion);
+        Assert.Equal(1, retained.SchemaVersion);
         Assert.True(JsonElement.DeepEquals(firstEnvelope.Payload, retained.Payload));
     }
 

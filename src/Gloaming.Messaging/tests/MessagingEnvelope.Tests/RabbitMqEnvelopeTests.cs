@@ -97,4 +97,19 @@ public sealed class RabbitMqEnvelopeTests : EnvelopeBehaviour
 
         Assert.Equal(reason, failure.Reason);
     }
+
+    // Unlike a tenant key, trace context is diagnostic, so the delivery is still read.
+    [Fact]
+    public void TraceContext_NotText_IsDropped()
+    {
+        var properties = RabbitMqEnvelope.ToProperties(Complete(), "exports", activity: null);
+        properties.Headers!["traceparent"] = 42;
+        properties.Headers["tracestate"] = false;
+
+        var read = RabbitMqEnvelope.Read(properties, "{}"u8.ToArray(), "exports");
+
+        Assert.Equal(MessageId, read.MessageId);
+        Assert.Null(read.TraceParent);
+        Assert.Null(read.TraceState);
+    }
 }
