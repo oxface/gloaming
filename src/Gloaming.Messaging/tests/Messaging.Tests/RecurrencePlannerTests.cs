@@ -267,6 +267,22 @@ public sealed class RecurrencePlannerTests
         string progress
     ) => Assert.Throws<InvalidDataException>(() => RecurrenceCursor.Read(progress));
 
+    [Theory]
+    [InlineData("scheduleId")]
+    [InlineData("generationId")]
+    public void RecurringIntentKey_WithAnEmptyIdentity_IsRejectedNamingTheArgument(string empty)
+    {
+        var refusal = Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new RecurringIntentKey(
+                "maintenance",
+                empty == "scheduleId" ? Guid.Empty : Guid.NewGuid(),
+                empty == "generationId" ? Guid.Empty : Guid.NewGuid()
+            )
+        );
+
+        Assert.Equal(empty, refusal.ParamName);
+    }
+
     // Stored occurrences and progress refer to these, so a release must not change them.
     [Fact]
     public void Occurrence_OfOneGenerationAndDueInstant_KeepsItsDerivedIdentities()

@@ -47,6 +47,75 @@ public sealed class SqliteWorkflowDefinitionTests(SqliteFixture sqlite)
         Assert.Equal(0, await Outgoing(db));
     }
 
+    [Theory]
+    [InlineData("start")]
+    [InlineData("reply")]
+    [InlineData("signal")]
+    public async Task Turn_WhoseMethodReturnsNull_IsRejectedAndStoresNothing(string method)
+    {
+        var connection = await Database();
+        var state = new WorkspaceState(Guid.NewGuid(), true, "pending");
+        var runner = Runner(
+            new WorkflowBuilder<SetupWorkspace, WorkspaceState>(
+                "workspace",
+                1,
+                JsonSerializerOptions.Web
+            )
+                .StartWith(
+                    (context, input) =>
+                        method switch
+                        {
+                            "reply" => WorkflowTurn.Request(
+                                state,
+                                Command(context, input),
+                                "answered"
+                            ),
+                            "signal" => WorkflowTurn.WaitForInput(state, "resume"),
+                            _ => null!,
+                        }
+                )
+                .OnReply<ResourceReply>("answered", "resource.answered", 1, (_, _, _) => null!)
+                .OnSignal<RetryRelease>("resume", (_, _, _) => null!)
+                .Build()
+        );
+        var key = new WorkflowKey(Guid.NewGuid());
+        WorkflowSnapshot<WorkspaceState>? stored = null;
+        await using var db = Context(connection);
+        if (method != "start")
+        {
+            await using var start = await db.Database.BeginTransactionAsync(Token);
+            stored = await runner.StartAsync(
+                start.GetDbTransaction(),
+                key,
+                new("workspace"),
+                Token
+            );
+            await start.CommitAsync(Token);
+        }
+
+        await using (var tx = await db.Database.BeginTransactionAsync(Token))
+        {
+            var transaction = tx.GetDbTransaction();
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                method switch
+                {
+                    "reply" => runner.HandleReplyAsync(
+                        transaction,
+                        key,
+                        Reply(stored!, true),
+                        Token
+                    ),
+                    "signal" => runner.SignalAsync(transaction, key, new RetryRelease(), Token),
+                    _ => runner.StartAsync(transaction, key, new("workspace"), Token),
+                }
+            );
+            await tx.CommitAsync(Token);
+        }
+
+        Assert.Equal(stored, await Read(db, runner, key));
+        Assert.Equal(method == "reply" ? 1 : 0, await Outgoing(db));
+    }
+
     [Fact]
     public async Task DefinitionBindingsAndBuilderOptions_AfterTheirSourcesChange_KeepTheirOwnCopies()
     {

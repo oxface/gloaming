@@ -74,7 +74,8 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
                     Operations: string.Empty
                 ),
                 context,
-                _definition.Start(context, input),
+                _definition.Start(context, input)
+                    ?? throw new InvalidOperationException("The start method must return a turn."),
                 []
             );
             if (await TryInsertAsync(transaction, proposal.Row, cancellationToken))
@@ -147,7 +148,10 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
 
         var context = new WorkflowContext(key, Guid.NewGuid(), reply.MessageId);
         await GuardTransactionAsync(transaction, cancellationToken);
-        var turn = binding.Invoke(context, Restore(row), reply.Payload);
+        var turn = binding.Invoke(context, Restore(row), reply.Payload)
+            ?? throw new InvalidOperationException(
+                $"The reply method of continuation '{operation.ContinuationName}' must return a turn."
+            );
         operations[operationIndex] = operation with
         {
             Outcome = new(reply.ProducerKey, reply.MessageName, reply.SchemaVersion, reply.Payload),
@@ -184,7 +188,10 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
 
         var context = new WorkflowContext(key, Guid.NewGuid(), null);
         await GuardTransactionAsync(transaction, cancellationToken);
-        var turn = binding.Invoke(context, Restore(row), signal);
+        var turn = binding.Invoke(context, Restore(row), signal)
+            ?? throw new InvalidOperationException(
+                $"The signal method of continuation '{row.ContinuationName}' must return a turn."
+            );
         return await UpdateAsync(
             transaction,
             Propose(row, context, turn, WorkflowJson.ReadLedger(row)),
@@ -382,8 +389,6 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
         List<WorkflowOperation> operations
     )
     {
-        ArgumentNullException.ThrowIfNull(turn);
-
         if (turn.Status == WorkflowStatus.Waiting)
         {
             var command = turn.Command!;

@@ -62,9 +62,10 @@ public sealed class DefinitionTests
     [InlineData(" ")]
     public void ContinuationName_EmptyOrBlank_IsRejected(string name)
     {
-        Assert.Throws<ArgumentException>(() =>
+        var refusal = Assert.Throws<ArgumentException>(() =>
             Builder().OnSignal<Input>(name, (context, state, input) => WorkflowTurn.Complete(state))
         );
+        Assert.Equal("continuationName", refusal.ParamName);
         Assert.Throws<ArgumentException>(() => WorkflowTurn.WaitForInput(new State("value"), name));
     }
 

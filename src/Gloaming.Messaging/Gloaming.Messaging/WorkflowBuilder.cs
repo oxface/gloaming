@@ -161,10 +161,10 @@ public sealed class WorkflowBuilder<TStart, TState>
         );
     }
 
-    private void ValidateName(string name)
+    private void ValidateName(string continuationName)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        if (_replies.ContainsKey(name) || _signals.ContainsKey(name))
+        ArgumentException.ThrowIfNullOrWhiteSpace(continuationName);
+        if (_replies.ContainsKey(continuationName) || _signals.ContainsKey(continuationName))
             throw new InvalidOperationException("Continuation names must be unique.");
     }
 }
