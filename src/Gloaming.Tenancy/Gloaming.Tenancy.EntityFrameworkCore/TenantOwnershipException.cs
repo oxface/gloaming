@@ -1,9 +1,10 @@
 namespace Gloaming.Tenancy.EntityFrameworkCore;
 
-/// <summary>Ownership validation failed; it conveys no membership or permission verdict.</summary>
+/// <summary>A mapping or a write broke a rule of tenant ownership.</summary>
+/// <remarks>It says nothing about membership or permission.</remarks>
 public sealed class TenantOwnershipException : InvalidOperationException
 {
-    /// <summary>Reports a rejected mapping or write.</summary>
+    /// <summary>Creates the exception.</summary>
     /// <param name="reason">The ownership rule that failed.</param>
     /// <param name="entityTypeName">The mapped entity type's name.</param>
     /// <param name="propertyName">The mapped ownership property, or null when none applies.</param>
@@ -21,12 +22,12 @@ public sealed class TenantOwnershipException : InvalidOperationException
         PropertyName = propertyName;
     }
 
-    /// <summary>The ownership rule that rejected the native proposal.</summary>
+    /// <summary>The ownership rule that failed.</summary>
     public TenantOwnershipFailure Reason { get; }
 
-    /// <summary>The native mapped entity type associated with the rejected proposal.</summary>
+    /// <summary>The name of the entity type in the model.</summary>
     public string EntityTypeName { get; }
 
-    /// <summary>The mapped ownership property associated with the failure.</summary>
+    /// <summary>The ownership property, or null when none applies.</summary>
     public string? PropertyName { get; }
 }

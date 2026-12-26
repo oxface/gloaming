@@ -6,11 +6,12 @@ namespace Gloaming.Tenancy.EntityFrameworkCore;
 /// <summary>Reads an entity's tenant ownership and whether its mapping supports one.</summary>
 public static class TenantOwnershipEntityTypeExtensions
 {
-    /// <summary>
-    /// Reads the property that <see cref="TenantOwnershipEntityTypeBuilderExtensions.HasTenantOwnership{TEntity, TTenant}"/> declared as the
-    /// entity's tenant ownership, or <see langword="null"/> when the entity declares none. Its CLR
-    /// type is the ownership key type. Provider integrations use it to find the owner column.
-    /// </summary>
+    /// <summary>Returns the property that holds the entity's tenant, as declared with
+    /// <c>HasTenantOwnership</c>.</summary>
+    /// <remarks>Its CLR type is the type of the tenant key. PostgreSQL row security uses it to find
+    /// the owner column.</remarks>
+    /// <param name="entity">The entity type to read.</param>
+    /// <returns>The property, or null when the entity declares no ownership.</returns>
     public static IReadOnlyProperty? FindTenantOwnershipProperty(this IReadOnlyEntityType entity)
     {
         ArgumentNullException.ThrowIfNull(entity);
@@ -21,18 +22,22 @@ public static class TenantOwnershipEntityTypeExtensions
             : null;
     }
 
-    /// <summary>
-    /// Reports whether the entity's mapping has a shape that tenant ownership supports: an
-    /// ordinary, unshared single-table entity. It excludes view mappings, inheritance, owned
-    /// entities and their owners, entity splitting, other entity types on the same table, and
-    /// complex values that are neither mapped to JSON nor stored as columns of the entity's table.
-    /// </summary>
+    /// <summary>Reports whether the entity's mapping has a shape that tenant ownership
+    /// supports.</summary>
     /// <remarks>
-    /// <see cref="TenantOwnershipEntityTypeBuilderExtensions.HasTenantOwnership{TEntity, TTenant}"/> and the save guard apply this rule.
-    /// A row-level security provider applies it to every table it protects, with or without an
-    /// ownership declaration, so that the provider and the declaration accept the same tables.
-    /// The result describes the current mapping; call it again on the completed model.
+    /// <para>The shape is an ordinary, unshared single-table entity. It excludes view mappings,
+    /// inheritance, owned entities and their owners, entity splitting, other entity types on the
+    /// same table, and complex values that are neither mapped to JSON nor stored as columns of the
+    /// entity's table.</para>
+    /// <para>
+    /// <see cref="TenantOwnershipEntityTypeBuilderExtensions.HasTenantOwnership{TEntity, TTenant}"/>
+    /// and the save guard apply this rule. PostgreSQL row security applies it to every table it
+    /// protects, with or without an ownership declaration, so that both accept the same tables. The
+    /// result describes the current mapping; call it again on the completed model.
+    /// </para>
     /// </remarks>
+    /// <param name="entity">The entity type to read.</param>
+    /// <returns><see langword="true"/> when the mapping is supported.</returns>
     public static bool SupportsTenantOwnership(this IReadOnlyEntityType entity)
     {
         ArgumentNullException.ThrowIfNull(entity);

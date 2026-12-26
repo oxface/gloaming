@@ -9,7 +9,9 @@ using Microsoft.EntityFrameworkCore.Query;
 
 namespace Gloaming.Tenancy.EntityFrameworkCore;
 
-/// <summary>Declares tenant ownership with its native EF filter; consumers populate ownership and admit operations.</summary>
+/// <summary>Declares that an entity's rows belong to a tenant.</summary>
+/// <remarks>The declaration adds a query filter. The application sets the owner of new rows and
+/// decides who may work in the tenant.</remarks>
 public static class TenantOwnershipEntityTypeBuilderExtensions
 {
     /// <summary>
@@ -20,15 +22,30 @@ public static class TenantOwnershipEntityTypeBuilderExtensions
     /// </remarks>
     public const string DefaultFilterName = "TenantOwnership";
 
-    /// <summary>
-    /// Configures consumer-populated ownership, a named equality filter and an ownership
-    /// concurrency token. The key expression must read a member on the DbContext instance.
-    /// </summary>
+    /// <summary>Declares the property that holds the tenant of each row and adds a query filter on
+    /// it.</summary>
+    /// <remarks>
+    /// <para>The property becomes required, a concurrency token, never generated and saved as set;
+    /// nothing fills it. <paramref name="requiredTenant"/> must read a property or field of the
+    /// DbContext instance, such as <c>() =&gt; RequiredTenant</c>.</para>
+    /// <para>Register the guard with
+    /// <see cref="TenantOwnershipServiceCollectionExtensions.AddTenantOwnershipSaveGuard{TContext}"/>.
+    /// Without it, a save throws <see cref="InvalidOperationException"/> where another registration
+    /// installed the save coordinator, and is not checked where none did.</para>
+    /// </remarks>
+    /// <typeparam name="TEntity">The tenant-owned entity type.</typeparam>
+    /// <typeparam name="TTenant">The type of the tenant key.</typeparam>
     /// <param name="entity">The tenant-owned entity.</param>
     /// <param name="tenantProperty">Selects the directly mapped ownership property.</param>
     /// <param name="requiredTenant">Reads the required tenant from a member of the context.</param>
     /// <param name="filterName">The name of the ownership query filter, unique on the entity.</param>
     /// <returns><paramref name="entity"/>.</returns>
+    /// <exception cref="ArgumentException"><paramref name="filterName"/> is blank.</exception>
+    /// <exception cref="TenantOwnershipException">The property is not a directly mapped CLR
+    /// property, the entity's mapping is not one that
+    /// <see cref="TenantOwnershipEntityTypeExtensions.SupportsTenantOwnership"/> accepts, the key
+    /// expression reads no member of the context, the ownership or the filter name is already
+    /// declared, or the property has a value converter or a provider type.</exception>
     public static EntityTypeBuilder<TEntity> HasTenantOwnership<TEntity, TTenant>(
         this EntityTypeBuilder<TEntity> entity,
         Expression<Func<TEntity, TTenant>> tenantProperty,
@@ -101,26 +118,31 @@ public static class TenantOwnershipEntityTypeBuilderExtensions
         return entity;
     }
 
-    /// <summary>
-    /// Configures ownership like
-    /// <see cref="HasTenantOwnership{TEntity, TTenant}(EntityTypeBuilder{TEntity}, Expression{Func{TEntity, TTenant}}, Expression{Func{TTenant}}, string)"/>
-    /// where the model is built outside the context's own <c>OnModelCreating</c>, for example in
-    /// an <c>IModelCustomizer</c>. The key expression reads a property or field of its context
-    /// parameter, such as <c>context =&gt; context.RequiredTenant</c>.
-    /// </summary>
+    /// <summary>Declares tenant ownership where the model is built outside the context's own
+    /// <c>OnModelCreating</c>.</summary>
     /// <remarks>
-    /// The filter reads the member from the querying context, which must be a
-    /// <typeparamref name="TContext"/>, exactly as with a key expression in
-    /// <c>OnModelCreating</c>. It doesn't keep <paramref name="context"/>, the instance whose
-    /// model is being built, so a cached model never reads the first context's tenant.
-    /// Other key expressions, such as a captured value or a chained or computed member, are
-    /// rejected as for the other overload.
+    /// <para>Use it, for example, in an <c>IModelCustomizer</c>. The key expression reads a
+    /// property or field of its context parameter, such as <c>context =&gt;
+    /// context.RequiredTenant</c>. Everything else is as for
+    /// <see cref="HasTenantOwnership{TEntity, TTenant}(EntityTypeBuilder{TEntity}, Expression{Func{TEntity, TTenant}}, Expression{Func{TTenant}}, string)"/>.</para>
+    /// <para>The filter reads the member from the querying context, which must be a
+    /// <typeparamref name="TContext"/>, exactly as with a key expression in <c>OnModelCreating</c>.
+    /// It doesn't keep <paramref name="context"/>, the instance whose model is being built, so a
+    /// cached model never reads the first context's tenant. Other key expressions, such as a
+    /// captured value or a chained or computed member, are refused.</para>
     /// </remarks>
+    /// <typeparam name="TEntity">The tenant-owned entity type.</typeparam>
+    /// <typeparam name="TContext">The context type whose member the filter reads.</typeparam>
+    /// <typeparam name="TTenant">The type of the tenant key.</typeparam>
     /// <param name="entity">The tenant-owned entity.</param>
     /// <param name="tenantProperty">Selects the directly mapped ownership property.</param>
     /// <param name="context">The context instance the model is being built for.</param>
     /// <param name="requiredTenant">Reads the required tenant from a member of the context.</param>
     /// <param name="filterName">The name of the ownership query filter, unique on the entity.</param>
+    /// <returns><paramref name="entity"/>.</returns>
+    /// <exception cref="ArgumentException"><paramref name="filterName"/> is blank.</exception>
+    /// <exception cref="TenantOwnershipException">The declaration breaks a rule of the other
+    /// overload.</exception>
     public static EntityTypeBuilder<TEntity> HasTenantOwnership<TEntity, TContext, TTenant>(
         this EntityTypeBuilder<TEntity> entity,
         Expression<Func<TEntity, TTenant>> tenantProperty,
