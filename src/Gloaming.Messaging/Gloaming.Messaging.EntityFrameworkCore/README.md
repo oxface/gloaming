@@ -87,9 +87,9 @@ context, the two calls in the [example](#example) register them, scoped:
 
 - `EfOutboxConnectionSource<TContext>` opens the context's connection with `OpenDispatchConnectionAsync`.
 - `EfInboxTransactionSource<TContext>` begins a transaction through the context, so EF's transaction
-  interceptors see the begin and the commit. It is ReadCommitted on PostgreSQL and SQL Server. On SQLite it
-  is Serializable, as every transaction there, and holds the write lock from its begin, so no other writer
-  proceeds until it ends. The commit ignores cancellation, and disposal without a commit rolls back. The
+  interceptors see the begin and the commit. It is ReadCommitted on PostgreSQL and SQL Server. On SQLite this
+  source's transaction is Serializable and holds the write lock from its begin, so no other writer proceeds
+  until it ends. The commit ignores cancellation, and disposal without a commit rolls back. The
   source throws `InvalidOperationException` when the context's connection is not closed, because an open one
   can have a transaction begun as SQL text that EF doesn't know.
 
@@ -97,11 +97,14 @@ A source of your own, with or without EF, is registered with
 `AddScoped<IOutboxConnectionSource<TStore>, …>` or its inbox counterpart. When one is registered already,
 the calls above add nothing.
 
-When the caller has cancelled and the call fails, both sources throw `OperationCanceledException` with the
-caller's token, on every database, so a worker that is stopped there ends without logging an error. The
-exception of EF or the driver, if there was one, is the inner exception. **A call that completes returns its
-result even when the token is cancelled by then**, so dispose what you get
-([the rule](../../Gloaming.EntityFrameworkCore/README.md#the-callers-cancellation-for-capability-authors)).
+When the caller has cancelled and the call to EF fails, both sources translate the failures that
+[the rule for cancellations](../../Gloaming.EntityFrameworkCore/README.md#the-callers-cancellation-for-capability-authors)
+lists: they throw `OperationCanceledException` with the caller's token, and the original exception is the
+inner one. A worker that is stopped there ends without logging an error. The sources' own refusal is not
+translated: a connection that is not closed gives `InvalidOperationException`, also with a cancelled token.
+
+**A call that completes returns its result even when the token is cancelled by then.** Dispose a returned
+inbox transaction. Leave the outbox connection open: it belongs to the scoped context, which closes it.
 
 Two waits outlast the cancellation:
 
@@ -147,6 +150,7 @@ the same again, and then saves the context in that transaction. The commit stays
 With `EnableRetryOnFailure` on the context, EF refuses a query or save in a transaction that was not
 begun inside its execution strategy. The refusal is a handler failure like any other: under a
 worker every attempt fails, and each one counts against the delivery. For a worker, leave
-`EnableRetryOnFailure` off on the context whose transaction the processing step runs in. In your own loop you can instead begin the
-transaction, run the step and commit inside `Database.CreateExecutionStrategy().ExecuteAsync(...)`,
-which repeats all three; use a fresh context for each repeat. Dispatch works with either.
+`EnableRetryOnFailure` off on the context whose transaction the processing step runs in. In your own loop you
+can instead begin the transaction, run the step and commit inside
+`Database.CreateExecutionStrategy().ExecuteAsync(...)`, which repeats all three; use a fresh context for each
+repeat. Dispatch works with either.
