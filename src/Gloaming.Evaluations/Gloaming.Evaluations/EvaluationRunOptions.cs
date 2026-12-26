@@ -25,7 +25,8 @@ public sealed record EvaluationRunOptions
 
     /// <summary>The most attempts that run at the same time.</summary>
     /// <remarks>
-    /// From 1 to 64. Targets, checks and observers must be safe for the chosen number.
+    /// From 1 to 64. Input factories (<see cref="EvaluationCase{TInput, TOutput}.CreateInput"/>),
+    /// targets, checks and observers must be safe for the chosen number.
     /// </remarks>
     public int MaxConcurrency { get; init; } = 1;
 

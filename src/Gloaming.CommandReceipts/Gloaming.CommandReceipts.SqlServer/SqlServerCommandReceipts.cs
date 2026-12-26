@@ -142,9 +142,10 @@ public sealed class SqlServerCommandReceipts : CommandReceiptStore
         }
     }
 
-    // Protocol v1. A resource name is at most 255 characters, hence the hash. The table is left
-    // out: SQL Server resolves one table under several spellings (collation, trailing spaces),
-    // which would give it several locks, so a database's receipt tables share one lock space.
+    // Protocol v1. A resource name is at most 255 characters, hence the hash. Each hashed part ends
+    // with NUL, which none of them can contain, so the text names one key. The table is left out:
+    // SQL Server resolves one table under several spellings (collation, trailing spaces), which
+    // would give it several locks, so a database's receipt tables share one lock space.
     private static string Resource(CommandReceiptKey key) =>
         "Gloaming.CommandReceipts/v1/"
         + Convert.ToHexString(
