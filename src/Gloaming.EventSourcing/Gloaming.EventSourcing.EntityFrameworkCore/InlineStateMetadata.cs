@@ -34,7 +34,7 @@ internal static class InlineStateMetadata
                 != typeof(DateTimeOffset)
         )
             throw new InvalidOperationException(
-                "Map inline version as a native concurrency token and recorded time."
+                "Map inline version as an EF concurrency token and recorded time."
             );
 
         return streamForeignKey;

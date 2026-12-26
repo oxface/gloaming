@@ -111,11 +111,13 @@ public sealed class EventFeedSource
     /// database.</remarks>
     /// <param name="sources">One to <see cref="MaxSources"/> sources with distinct names and
     /// tables.</param>
-    /// <exception cref="ArgumentException">The selection is empty, too large or repeats a name or
-    /// table.</exception>
+    /// <exception cref="ArgumentException">The selection is empty, too large, holds a null source
+    /// or repeats a name or table.</exception>
     public static void ValidateSelection(IReadOnlyList<EventFeedSource> sources)
     {
         ArgumentNullException.ThrowIfNull(sources);
+        if (sources.Any(source => source is null))
+            throw new ArgumentException("A feed source is null.", nameof(sources));
 
         if (
             sources.Count is < 1 or > MaxSources

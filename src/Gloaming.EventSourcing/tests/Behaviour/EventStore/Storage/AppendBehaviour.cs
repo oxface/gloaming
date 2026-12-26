@@ -224,7 +224,7 @@ public abstract partial class AppendBehaviour(TestDatabase provider) : AppendPro
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var bad = new OwnedStore(database, "foreign");
             Assert.Null(await bad.GetForWritingAsync(id, cancellationToken: Token));
-            await Assert.ThrowsAsync<ArgumentException>(() =>
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 bad.AppendAsync(Proposal(id, 0, [1]), Token)
             );
             Assert.Empty(database.ChangeTracker.Entries());

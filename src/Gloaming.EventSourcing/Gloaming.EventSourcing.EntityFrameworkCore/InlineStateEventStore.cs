@@ -62,8 +62,9 @@ public abstract class InlineStateEventStore<
     /// <param name="stream">The untracked header of the stream to load.</param>
     /// <param name="cancellationToken">Not used: the row is already read.</param>
     /// <returns>The aggregate that the state mapping restores.</returns>
-    /// <exception cref="InvalidDataException">The state row is missing, or its version or recorded
-    /// time differs from the header's.</exception>
+    /// <exception cref="InvalidDataException">The state row is missing, its version or recorded
+    /// time differs from the header's, or the state mapping's <c>ToAggregate</c> returned
+    /// null.</exception>
     protected sealed override Task<TAggregate> LoadAggregateAsync(
         TStreamRecord stream,
         CancellationToken cancellationToken
@@ -73,7 +74,12 @@ public abstract class InlineStateEventStore<
 
         var state = _observedStates.GetValueOrDefault(stream.Id);
         _reader.ValidateSnapshot(stream, state);
-        return Task.FromResult(_mapping.ToAggregate(state!));
+        return Task.FromResult(
+            _mapping.ToAggregate(state!)
+                ?? throw new InvalidDataException(
+                    "AggregateStateMapping.ToAggregate returned null."
+                )
+        );
     }
 
     private protected sealed override async Task<TStreamRecord?> FindStreamAsync(

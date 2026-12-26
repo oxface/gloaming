@@ -31,14 +31,15 @@ public static class SqliteEventFeedSchema
     /// <param name="sources">One to 32 sources with distinct names and tables, all in the feed's
     /// database: a SQLite trigger can write only tables of its own database.</param>
     /// <returns>The installation script.</returns>
-    /// <exception cref="ArgumentException">The selection is empty, too large, repeats a name or
-    /// table, or names a source in another database.</exception>
+    /// <exception cref="ArgumentException">The selection is empty, too large, holds a null source,
+    /// repeats a name or table, or names a source in another database.</exception>
     public static string Create(EventFeedLocation location, IEnumerable<EventFeedSource> sources)
     {
         ArgumentNullException.ThrowIfNull(location);
         ArgumentNullException.ThrowIfNull(sources);
-        var selected = sources.OrderBy(x => x.Table, StringComparer.Ordinal).ToArray();
-        EventFeedSource.ValidateSelection(selected);
+        var given = sources.ToArray();
+        EventFeedSource.ValidateSelection(given);
+        var selected = given.OrderBy(x => x.Table, StringComparer.Ordinal).ToArray();
 
         if (selected.Any(source => source.Schema != location.Schema))
             throw new ArgumentException(

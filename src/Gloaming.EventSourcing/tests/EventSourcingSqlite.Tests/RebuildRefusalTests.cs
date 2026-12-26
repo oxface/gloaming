@@ -1,4 +1,5 @@
 using Gloaming.Events.History;
+using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.EventSourcing.EventStoreBehaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -41,6 +42,7 @@ public sealed class RebuildRefusalTests(SqliteFixture sqlite)
     [InlineData("identity")]
     [InlineData("version")]
     [InlineData("null")]
+    [InlineData("null-list")]
     [InlineData("pending")]
     public async Task InvalidReplay_FromAFaultyReaderOrRehydrate_IsRejectedWithoutTracking(
         string fault
@@ -50,8 +52,11 @@ public sealed class RebuildRefusalTests(SqliteFixture sqlite)
         await using var database = Open(_provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var action = () => new LedgerRebuilder(database, fault).RebuildAsync(id, Token);
-        if (fault == "null")
-            await Assert.ThrowsAsync<ArgumentNullException>(action);
+        if (fault is "null" or "null-list")
+            Assert.Contains(
+                "IEventHistoryReader",
+                (await Assert.ThrowsAsync<InvalidDataException>(action)).Message
+            );
         else if (fault is "gap" or "order" or "duplicate" or "regression" or "tail" or "extra")
         {
             var exception = await Assert.ThrowsAsync<EventHistoryException>(action);
@@ -70,5 +75,52 @@ public sealed class RebuildRefusalTests(SqliteFixture sqlite)
         Assert.Empty(database.ChangeTracker.Entries());
         await transaction.RollbackAsync(Token);
         await AssertCommittedAsync(_provider, connection, id);
+    }
+
+    [Fact]
+    public async Task Rebuild_OfAnAggregateWithoutAPendingList_IsRejectedWithoutTracking()
+    {
+        var (connection, id) = await SeedAsync(_provider);
+        await using var database = Open(_provider, connection);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            new NoListRebuilder(database).RebuildAsync(id, Token)
+        );
+
+        Assert.Empty(database.ChangeTracker.Entries());
+    }
+
+    // An aggregate of the consumer's own type can leave its pending list null.
+    private sealed class NoListAggregate(Guid id, long version) : IEventSourcedAggregate<Movement>
+    {
+        public Guid Id => id;
+        public long ExpectedVersion => version;
+        public long Version => version;
+        public IReadOnlyList<Movement> PendingEvents => null!;
+    }
+
+    // The rebuild is refused before it maps a state row.
+    private sealed class UnusedStateMapping : AggregateStateMapping<NoListAggregate, BalanceRow>
+    {
+        public override NoListAggregate ToAggregate(BalanceRow state) =>
+            throw new NotSupportedException();
+
+        public override BalanceRow ToRow(NoListAggregate aggregate) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class NoListRebuilder(LedgerDatabase database)
+        : AggregateRebuilder<NoListAggregate, Movement, LedgerStream, BalanceRow>(
+            database,
+            "ledger",
+            new UnusedStateMapping(),
+            new LedgerHistoryReader(database)
+        )
+    {
+        protected override NoListAggregate Rehydrate(
+            LedgerStream header,
+            IReadOnlyList<Movement> events
+        ) => new(header.Id, header.Version);
     }
 }

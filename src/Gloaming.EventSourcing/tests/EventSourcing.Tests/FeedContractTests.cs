@@ -173,6 +173,14 @@ public sealed class FeedContractTests
         );
 
     [Fact]
+    public void SourceSelection_WithANullSource_IsRefusedNamingSources()
+    {
+        Assert.Throws<ArgumentException>("sources", () =>
+            EventFeedSource.ValidateSelection([Source(), null!])
+        );
+    }
+
+    [Fact]
     public void SourceSelection_OfDistinctNamesAndTablesUpToMaxSources_IsAccepted()
     {
         EventFeedSource.ValidateSelection(Selection(1));

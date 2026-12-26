@@ -157,7 +157,7 @@ first, which are random in a version 7 id, so there they don't. They are not an 
 shares one millisecond and writers of different
 streams can have different clocks, so order a stream's events by StreamVersion. A version 7 id
 can't carry a time before 1970-01-01 UTC. Only the recorded time counts: creating a stream with
-a clock before the epoch throws ArgumentOutOfRangeException before anything is tracked, while an
+a clock before the epoch throws InvalidOperationException before anything is tracked, while an
 append to an existing stream records its later UpdatedAt and succeeds.
 
 ### Reading current state
@@ -522,11 +522,14 @@ The writing helper supplies TimeProvider.System if absent. Separate role constru
 explicit typed contexts, so a common scope never resolves an ambiguous bare DbContext. Writing
 requires no history registration; maintenance requires no writer registration.
 
-Malformed caller input and envelope metadata use native argument errors. Unsupported models,
-missing, ended or replaced transactions, invalid observations and empty or repeated append use
-InvalidOperationException; a store refuses an unsupported model when it is constructed. Invalid
-persisted state and history metadata use InvalidDataException, including inline state ahead of its header in a repeated observation of the
-store or rebuilder; history range gaps/order, missing or extra trailing positions and
+Malformed caller input uses native argument errors. Unsupported models, missing, ended or replaced
+transactions, invalid observations, empty or repeated append, a row from your event mapping that
+the store refuses, no header from `CreateStream` or one without its complete key, no row from your
+state mapping and a clock before 1970 use InvalidOperationException; a store refuses an unsupported
+model when it is constructed. A load that returns no aggregate and a history reader that returns
+no list or a null event use InvalidDataException. So do invalid persisted state and history
+metadata, including inline state ahead of its header in a repeated observation of the store or
+rebuilder. History range gaps/order, missing or extra trailing positions and
 time regression use EventHistoryException. A stream that is not at the caller's expected version
 uses `StreamVersionMismatchException` from `Gloaming.EventSourcing`, with `StreamId`, `Expected`
 and `Actual` (null for a missing stream): `GetForWritingAsync` with an `expectedVersion` the
@@ -644,8 +647,8 @@ sealed class BalancesProjection(BalanceDecoder decoder) : IProjection<ReportingD
 Every operation owns a fresh scope and context and begins a ReadCommitted transaction through it.
 Ambient transactions, already open connections and pretracked, enlisted or current-transaction
 contexts throw `InvalidOperationException`, with
-`Feed operations own native transactions; ambient transactions are unsupported.` or
-`Feed operations require a fresh native context.`; factories must return a
+`Feed operations own their database transactions; ambient transactions are unsupported.` or
+`Feed operations require a fresh context.`; factories must return a
 context whose connection is closed. The reducer writes
 generation-qualified output in the turn's transaction: it can stage EF changes, save them itself
 or run SQL on the context's connection. The runner then saves what is still staged, the feed

@@ -19,17 +19,18 @@ public static class PostgresEventFeedSchema
     /// <param name="location">The feed's schema, which the consumer created, and identity.</param>
     /// <param name="sources">One to 32 sources with distinct names and tables.</param>
     /// <returns>The installation script.</returns>
-    /// <exception cref="ArgumentException">The selection is empty, too large or repeats a name or
-    /// table.</exception>
+    /// <exception cref="ArgumentException">The selection is empty, too large, holds a null source
+    /// or repeats a name or table.</exception>
     public static string Create(EventFeedLocation location, IEnumerable<EventFeedSource> sources)
     {
         ArgumentNullException.ThrowIfNull(location);
         ArgumentNullException.ThrowIfNull(sources);
-        var selected = sources
+        var given = sources.ToArray();
+        EventFeedSource.ValidateSelection(given);
+        var selected = given
             .OrderBy(x => x.Schema, StringComparer.Ordinal)
             .ThenBy(x => x.Table, StringComparer.Ordinal)
             .ToArray();
-        EventFeedSource.ValidateSelection(selected);
 
         string head = Table(location, "feed_head");
         string entries = Table(location, "feed_entries");
@@ -107,13 +108,13 @@ public static class PostgresEventFeedSchema
                             WHEN 'uuid' THEN a.atttypid = 'uuid'::pg_catalog.regtype
                             WHEN 'timestamp' THEN a.atttypid = 'timestamptz'::pg_catalog.regtype
                             WHEN 'json' THEN a.atttypid IN ('json'::pg_catalog.regtype, 'jsonb'::pg_catalog.regtype) ELSE false END
-                    ) THEN RAISE EXCEPTION 'Feed source columns require their declared native types and nonnullable keys and version'; END IF;
+                    ) THEN RAISE EXCEPTION 'Feed source columns require their declared types and nonnullable keys and version'; END IF;
                     IF NOT EXISTS (
                         SELECT 1 FROM pg_catalog.pg_constraint p
                         WHERE p.conrelid = {tableLiteral}::pg_catalog.regclass AND p.contype = 'p'
                         AND (SELECT pg_catalog.array_agg(a.attname::text ORDER BY k.n) FROM pg_catalog.unnest(p.conkey) WITH ORDINALITY k(id,n)
                             JOIN pg_catalog.pg_attribute a ON a.attrelid = p.conrelid AND a.attnum = k.id) = ARRAY[{pk}]::text[]
-                    ) THEN RAISE EXCEPTION 'Feed event key must be the complete native primary key in declared order'; END IF;
+                    ) THEN RAISE EXCEPTION 'Feed event key must be the complete primary key in declared order'; END IF;
                     IF EXISTS (SELECT 1 FROM {table} r GROUP BY {stream}
                         HAVING min({version}) <> 1 OR max({version}) <> count(*) OR count(DISTINCT {version}) <> count(*))
                     THEN RAISE EXCEPTION 'Feed baseline requires contiguous positive per-stream history'; END IF;

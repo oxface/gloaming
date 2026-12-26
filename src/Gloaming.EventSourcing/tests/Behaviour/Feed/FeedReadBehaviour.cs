@@ -21,6 +21,10 @@ public abstract class FeedReadBehaviour(FeedHarness harness)
             selection => Assert.Throws<ArgumentException>(() => harness.InstallSql(selection))
         );
 
+    [Fact]
+    public void SourceSelection_WithANullSource_IsRejectedOnInstallation() =>
+        Assert.Throws<ArgumentException>("sources", () => harness.InstallSql([null!]));
+
     [Theory]
     [InlineData(63, true)]
     [InlineData(64, true)]

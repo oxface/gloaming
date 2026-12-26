@@ -163,8 +163,8 @@ public sealed class ProjectionRunner<TContext>
     ) =>
         OwnedTransaction.RunAsync<TContext, TResult>(
             _scopes,
-            "Feed operations own native transactions; ambient transactions are unsupported.",
-            "Feed operations require a fresh native context.",
+            "Feed operations own their database transactions; ambient transactions are unsupported.",
+            "Feed operations require a fresh context.",
             resolve: null,
             operation,
             notConfirmed,

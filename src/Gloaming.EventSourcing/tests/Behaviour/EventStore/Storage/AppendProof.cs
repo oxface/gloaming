@@ -60,13 +60,14 @@ public abstract class AppendProof(TestDatabase provider)
     protected sealed class TestRecordAdapter(
         string? fault = null,
         JsonElement? payload = null,
-        JsonElement? secondPayload = null
+        JsonElement? secondPayload = null,
+        string streamType = "proof.counter"
     ) : EventRecordMapping<AmountFact, EventStreamRecord, StoredEventRecord>
     {
         private StoredEventRecord? _reused;
         public InvalidDataException Failure { get; } =
             new("The consumer encoder rejected the later fact.");
-        public override string StreamType => "proof.counter";
+        public override string StreamType => streamType;
 
         public override StoredEventRecord ToRow(AmountFact fact, EventStreamRecord stream)
         {
@@ -83,6 +84,10 @@ public abstract class AppendProof(TestDatabase provider)
                 return _reused ??= row;
             if (fact.Amount == 2)
             {
+                if (fault == "null-row")
+                    return null!;
+                if (fault == "long-name")
+                    row.EventName = new string('n', 201);
                 if (secondPayload is { } second)
                     row.Payload = second;
                 if (fault == "schema")

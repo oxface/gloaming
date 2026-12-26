@@ -100,10 +100,10 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
     /// <paramref name="expectedVersion"/>.</exception>
     /// <exception cref="InvalidOperationException">The context has no open transaction, its
     /// transaction ended or was replaced during the load, it already tracks the stream, or
-    /// <see cref="CreateStream"/> returned a tracked or started header.</exception>
-    /// <exception cref="InvalidDataException">The stream header is not valid, or the loaded
-    /// aggregate does not match it, as when an inline state row is missing or differs from the
-    /// header.</exception>
+    /// <see cref="CreateStream"/> returned null or a tracked or started header.</exception>
+    /// <exception cref="InvalidDataException">The stream header is not valid, the load returned
+    /// null or an aggregate that does not match the header or whose pending events are null or not
+    /// empty, or an inline state row is missing or differs from the header.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled before the load
     /// completed. The exception of EF or the driver, if there was one, is the inner exception.
     /// SQLite doesn't interrupt a wait for a lock: there the call ends only when the lock is
@@ -128,15 +128,15 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
         var stream = await FindStreamAsync(id, cancellationToken);
         if (stream is null)
         {
-            stream = CreateStream(id);
-            ArgumentNullException.ThrowIfNull(stream);
+            stream = CreateStream(id)
+                ?? throw new InvalidOperationException("CreateStream returned null.");
             stream.Id = id;
             stream.StreamType = _streamType;
             if (stream.Version != 0 || _database.Entry(stream).State != EntityState.Detached)
                 throw new InvalidOperationException("Return a detached unstarted stream.");
             if (!ReferenceEquals(transaction, CallerTransaction.FindOpen(_database)))
                 throw new InvalidOperationException(
-                    "The native transaction changed during loading."
+                    "The context's transaction changed during loading."
                 );
             _loadedStreams[id] = new(stream, null, transaction, expectedVersion);
             return null;
@@ -144,18 +144,21 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
         EventStreamValidation.ValidateExistingStream(stream, _streamType);
         if (expectedVersion is { } expectation && expectation != stream.Version)
             throw new StreamVersionMismatchException(id, expectation, stream.Version);
-        var aggregate = await LoadAggregateAsync(stream, cancellationToken);
+        var aggregate = await LoadAggregateAsync(stream, cancellationToken)
+            ?? throw new InvalidDataException("LoadAggregateAsync returned null.");
         if (
             aggregate.Id != id
             || aggregate.ExpectedVersion != stream.Version
             || aggregate.Version != stream.Version
-            || aggregate.PendingEvents.Count != 0
+            || aggregate.PendingEvents is not { Count: 0 }
         )
             throw new InvalidDataException(
                 "Reconstituted aggregate does not represent the captured stream version."
             );
         if (!ReferenceEquals(transaction, CallerTransaction.FindOpen(_database)))
-            throw new InvalidOperationException("The native transaction changed during loading.");
+            throw new InvalidOperationException(
+                "The context's transaction changed during loading."
+            );
         _loadedStreams[id] = new(stream, aggregate, transaction, expectedVersion);
         return aggregate;
     }
@@ -169,6 +172,8 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
     /// found missing.</param>
     /// <param name="cancellationToken">Cancels the append.</param>
     /// <returns>The stream version and recorded time of the added events.</returns>
+    /// <exception cref="ArgumentException">The aggregate's pending events are null or hold a
+    /// null.</exception>
     /// <exception cref="StreamVersionMismatchException">The stream was loaded as missing but the
     /// aggregate or the load expected an existing version.</exception>
     /// <exception cref="System.Text.Json.JsonException">The JSON admission of <c>Gloaming.Json</c>
@@ -177,8 +182,13 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
     /// <exception cref="InvalidOperationException">This store didn't load the stream in the
     /// context's open transaction or already appended to it, the aggregate isn't the loaded one,
     /// changed its expected version, has no pending events or has a version that doesn't count
-    /// them, the event or state mapping returned a row that is already tracked, or the context
-    /// already tracks the header or the state row.</exception>
+    /// them, or the context already tracks the header or the state row. It is also thrown when
+    /// <see cref="CreateStream"/> returned a header without its complete primary key; when the
+    /// event mapping returned null, a row that is used twice or already tracked, or a row with a
+    /// blank or too long event name, a schema version below 1, no JSON payload or another stream
+    /// key; when the state mapping returned null or a row that is already tracked; and when the
+    /// recorded time, the later of the store's <see cref="TimeProvider"/> and the stream's last
+    /// append, is before 1970-01-01 UTC.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled before the events were
     /// added.</exception>
     public Task<EventAppendResult> AppendAsync(
@@ -212,6 +222,11 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
         )
             throw new InvalidOperationException(
                 "The aggregate must keep the expected version it was loaded with."
+            );
+        if (aggregate.PendingEvents is null)
+            throw new ArgumentException(
+                "The aggregate's PendingEvents is null.",
+                nameof(aggregate)
             );
         if (aggregate.PendingEvents.Count == 0)
             throw new InvalidOperationException(
