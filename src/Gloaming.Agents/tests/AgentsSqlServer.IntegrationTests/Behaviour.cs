@@ -48,9 +48,6 @@ public sealed class SqlServerHistoryTests(SqlServerFixture sqlServer)
 public sealed class SqlServerCheckpointTests(SqlServerFixture sqlServer)
     : CheckpointBehaviour(new SqlServerDatabase(sqlServer));
 
-public sealed class SqlServerTranscriptTests(SqlServerFixture sqlServer)
-    : TranscriptBehaviour(new SqlServerDatabase(sqlServer));
-
 public sealed class SqlServerStoreWriteTests(SqlServerFixture sqlServer)
     : StoreWriteBehaviour(new SqlServerDatabase(sqlServer));
 

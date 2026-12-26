@@ -230,16 +230,20 @@ public abstract class TranscriptBehaviour(TestDatabase provider) : PersistencePr
         Assert.Equal("maxPayloadBytes", error.ParamName);
     }
 
-    // The stores scope their reads with key comparisons the database evaluates, so the column
-    // collation decides what an opaque key matches. PostgreSQL and SQLite compare text exactly by
-    // default. SQL Server's default collation ignores case, and its = ignores trailing spaces
-    // under every collation, so there keys that differ only so read one scope.
-    [Theory]
-    [InlineData("demo", "DOCUMENT")]
-    [InlineData("DEMO", "document")]
-    [InlineData("demo", "document ")]
-    [InlineData("demo ", "document")]
-    public async Task TranscriptEntry_ReadByAKeyOfOtherCaseOrTrailingSpaces_IsFoundOnlyWhereTheDatabaseEquatesKeys(
+    // Keys that differ from demo and document only in case or trailing spaces.
+    public static TheoryData<string, string> OtherSpellings =>
+        new()
+        {
+            { "demo", "DOCUMENT" },
+            { "DEMO", "document" },
+            { "demo", "document " },
+            { "demo ", "document" },
+        };
+
+    // Reads the one entry of demo and document by other keys. The stores scope their reads with key
+    // comparisons that the database evaluates, so what an opaque key matches is a fact of each
+    // database, and its own suite states it.
+    protected async Task<IReadOnlyList<ConversationEntry>> EntryReadByAsync(
         string partition,
         string conversation
     )
@@ -265,13 +269,12 @@ public abstract class TranscriptBehaviour(TestDatabase provider) : PersistencePr
         }
 
         await using var read = Open(connection);
-        var entries = await new EfConversationTranscript<DemoContext>(
+        return await new EfConversationTranscript<DemoContext>(
             read,
             read.Contexts,
             partition,
             conversation
         ).ReadAsync(cancellationToken: Token);
-        Assert.Equal(Provider.DefaultCollationIgnoresCase ? 1 : 0, entries.Count);
     }
 
     private sealed class NoContexts : IDbContextFactory<DemoContext>

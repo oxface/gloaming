@@ -27,9 +27,6 @@ public sealed class PostgresHistoryTests(PostgreSqlFixture postgres)
 public sealed class PostgresCheckpointTests(PostgreSqlFixture postgres)
     : CheckpointBehaviour(new PostgreSqlDatabase(postgres));
 
-public sealed class PostgresTranscriptTests(PostgreSqlFixture postgres)
-    : TranscriptBehaviour(new PostgreSqlDatabase(postgres));
-
 public sealed class PostgresStoreWriteTests(PostgreSqlFixture postgres)
     : StoreWriteBehaviour(new PostgreSqlDatabase(postgres));
 
