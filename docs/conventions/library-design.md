@@ -152,7 +152,7 @@ a form, because that would make one depend on the other. **Check:** review.
 
 A package that issues its own SQL follows these rules, so that every database package behaves the
 same way under the caller's connection. [ADR 0050](../adr/0050-messaging-storage-seam.md#adonet-convention)
-gives the reasons and the details per database. **Check:** review.
+gives the reasons, and the README of each database package the details of its database. **Check:** review.
 
 - **Base types.** Commands come from `DbConnection.CreateCommand()` with `DbParameter`s. Name a
   driver type only for what the base types cannot express.
@@ -164,7 +164,8 @@ gives the reasons and the details per database. **Check:** review.
 - **No EF raw SQL.** Storage that also serves callers without EF does not use `ExecuteSql…`,
   `FromSql…` or `SqlQuery…`.
 - **Database time.** A statement that needs the current time takes it from the database, so that
-  every host using that database reads one clock. A time that the caller supplies, such as a
+  every host using that database reads one clock. On PostgreSQL that is `clock_timestamp()`, because
+  `now()` stays at the start of the caller's transaction. A time that the caller supplies, such as a
   retention cutoff, is used as given. On SQLite the database's clock is the
   host's clock, and the SQLite packages support a single host.
 - **Type mapping.** How a value is stored on one database is decided in that database's package.
