@@ -9,8 +9,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.EventReactions.Behaviour;
 
-// Native EF save integration. Wholesale adds the consumer composition with CommandReceipts and
-// Tenancy ownership validation.
+// Native EF save integration. The package runs no SQL, so one database is enough. Wholesale adds
+// the consumer composition with CommandReceipts and Tenancy ownership validation.
 public abstract class SaveBehaviour(TestDatabase provider) : SaveProof(provider)
 {
     [Theory]
@@ -41,6 +41,20 @@ public abstract class SaveBehaviour(TestDatabase provider) : SaveProof(provider)
         await using var observer = new Scenario(Provider, connection);
         Assert.Null(await observer.ReadAsync(First, Token));
         Assert.Equal(new AllowanceState(0, 3, 0, 0), await observer.StateAsync(Token));
+    }
+
+    [Fact]
+    public async Task CallerTransaction_AfterASaveWithReactions_IsNotCommitted()
+    {
+        string connection = await SetupAsync();
+        await using var operation = new Scenario(Provider, connection);
+        await using var transaction = await operation.Context.Database.BeginTransactionAsync(Token);
+        await operation.SubmitAsync(First, Token);
+        await operation.Context.SaveChangesAsync(Token);
+        Assert.Same(transaction, operation.Context.Database.CurrentTransaction);
+        await AssertStateAsync(connection, false, 0, 1, 0);
+        await transaction.RollbackAsync(CancellationToken.None);
+        await AssertStateAsync(connection, false, 0, 1, 0);
     }
 
     [Fact]

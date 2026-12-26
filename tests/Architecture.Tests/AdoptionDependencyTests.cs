@@ -121,7 +121,7 @@ public sealed class AdoptionDependencyTests
             packages: ["xunit.v3.mtp-v2"]
         );
 
-    // The reactions behaviour runs on SQLite and its transaction case on PostgreSQL.
+    // The reactions packages run no SQL, so their behaviour runs on SQLite alone.
     [Fact]
     public void ReactionSuites_InTheirProjectFiles_DeclareOnlyReactionsTheEventModelTestSupportAndXunit()
     {
@@ -139,11 +139,6 @@ public sealed class AdoptionDependencyTests
         Check(
             "src/Gloaming.EventReactions/tests/EventReactions.Tests/EventReactions.Tests.csproj",
             projects: ["Gloaming.EventReactions"],
-            packages: ["xunit.v3.mtp-v2"]
-        );
-        Check(
-            "src/Gloaming.EventReactions/tests/EventReactionsPostgres.Tests/EventReactionsPostgres.Tests.csproj",
-            projects: ["EventReactions.Behaviour"],
             packages: ["xunit.v3.mtp-v2"]
         );
         Check(
