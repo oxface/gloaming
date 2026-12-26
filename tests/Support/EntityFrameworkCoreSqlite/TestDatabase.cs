@@ -81,18 +81,8 @@ public abstract class TestDatabase
     public virtual string AllowInsertsSql(string schema, string table, string name) =>
         $"ALTER TABLE {Table(schema, table)} DROP CONSTRAINT {Quote(name)}";
 
-    // Whether a read waits for another transaction's uncommitted write to the rows it reads
-    // instead of reading their last committed version: SQL Server with READ_COMMITTED_SNAPSHOT
-    // off, its default for a new database.
-    public virtual bool ReadsWaitForWriters => false;
-
     // Whether a native exception reports a unique or primary-key violation.
     public abstract bool IsUniqueViolation(DbException exception);
-
-    // Whether keys that differ only in case or trailing spaces compare equal under the database's
-    // default collation, as on SQL Server (case-insensitive SQL_Latin1_General_CP1_CI_AS, and =
-    // pads trailing spaces under every collation); PostgreSQL and SQLite compare text exactly.
-    public virtual bool DefaultCollationIgnoresCase => false;
 
     public override string ToString() => Provider.ToString();
 

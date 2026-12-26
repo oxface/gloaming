@@ -53,10 +53,6 @@ public sealed class SqlServerDatabase : TestDatabase
     public override bool IsUniqueViolation(DbException exception) =>
         exception is SqlException { Number: 2627 or 2601 };
 
-    public override bool DefaultCollationIgnoresCase => true;
-
-    public override bool ReadsWaitForWriters => !_readCommittedSnapshot;
-
     public override IServiceCollection AddEntityFramework(IServiceCollection services) =>
         services.AddEntityFrameworkSqlServer();
 
