@@ -60,13 +60,14 @@ comes with your own migrations.
 - **In your open transaction on `db`, a snapshot commits or rolls back with it.** Without a transaction it commits at
   once, by itself.
 - **A pooled factory is refused:** the write throws `InvalidOperationException` and stores nothing.
-- **A cancelled call throws `OperationCanceledException` with your token.** Without a transaction, the snapshot can have
-  been stored all the same.
+- **A cancellation that stops a call throws `OperationCanceledException` with your token.** Without a
+  transaction, the snapshot can have been stored all the same.
 - **After a failure or a commit whose outcome you don't know,** throw away the session and the context, and rebuild them
   from what you committed last.
-- **While an event reaction is pending** in the operation's sink or in a `CollectSources` source, a write throws
-  `InvalidOperationException` and stores nothing
-  ([what to do](../README.md#what-both-stores-share)).
+- **While an event reaction is pending** in the operation's sink, or in a buffer that the save of the write collects,
+  such as a shared scoped one, a write throws `InvalidOperationException` and stores nothing
+  ([what to do](../README.md#what-both-stores-share)). If the token is cancelled by then, you get the cancellation
+  instead.
 - **The partition, conversation and agent keys** are not blank and have at most 200 characters. Another key throws an
   `ArgumentException`. They grant no access.
 
