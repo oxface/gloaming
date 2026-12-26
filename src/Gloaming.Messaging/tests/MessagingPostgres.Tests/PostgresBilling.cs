@@ -40,6 +40,9 @@ public static class PostgresBilling
                     ConstraintName: "refused_writes"
                 };
 
+        public override bool IsUniqueViolation(DbException failure) =>
+            failure is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
+
         public override string OutboxTable => "billing.outbox";
         public override string InboxTable => "billing.inbox";
         public override string InvoiceTable => "billing.invoices";

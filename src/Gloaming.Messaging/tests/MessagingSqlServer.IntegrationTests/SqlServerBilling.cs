@@ -84,6 +84,10 @@ public static class SqlServerBilling
         public override bool IsRefusedWrite(DbException failure) =>
             failure is SqlException { Number: 547 };
 
+        // 2627: PRIMARY KEY or UNIQUE constraint; 2601: unique index.
+        public override bool IsUniqueViolation(DbException failure) =>
+            failure is SqlException { Number: 2627 or 2601 };
+
         public override string OutboxTable => "billing.[outbox]]messages]";
         public override string InboxTable => "billing.inbox";
         public override string InvoiceTable => "billing.invoices";
