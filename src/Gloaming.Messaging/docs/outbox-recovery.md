@@ -74,7 +74,7 @@ What becomes of an attempt:
 
 | An attempt | Recorded | Then |
 | --- | --- | --- |
-| You haven't cancelled, and the publisher throws or runs out of [its time](outbox.md#the-time-a-publication-has) | A failure, as the policy decides | A retry after the delay, or a dead letter |
+| You haven't cancelled, and the publisher throws, also because [its time](outbox.md#the-time-a-publication-has) ran out | A failure, as the policy decides | A retry after the delay, or a dead letter |
 | The stored row doesn't form an envelope | A dead letter with the code `materialization-failed`; neither publisher nor policy is called | A redrive fails the same way until someone repairs the row |
 | Another dispatcher has claimed the message | Nothing (`ClaimLost`). After a failed publication the policy is asked, but its decision is dropped | The other claim decides |
 | You cancel, and the publisher throws an `OperationCanceledException`, or an exception that is or contains a `DbException` | Nothing; the call throws `OperationCanceledException` | The message is claimed again after the lease expires |
@@ -179,8 +179,10 @@ These rules hold for the outbox and the inbox:
   `ArgumentException` before it reads. The page size may change.
 - The order is the time of the dead letter, then the message ID in the database's own order.
 - A route, subscription or producer that isn't a [valid
-  key](../Gloaming.Messaging/README.md#shared-storage-rules) throws `ArgumentException`. So no query or
-  redrive reaches a stored row with such a key, which only other SQL can leave: repair the row with SQL.
+  key](../Gloaming.Messaging/README.md#shared-storage-rules) throws `ArgumentException`. A stored row can
+  have such a key only through other SQL, and then no query or redrive reaches it, except on SQL Server,
+  where a key without the trailing space finds one that has it. Repair the row with SQL: a row with such a
+  route or producer doesn't form an envelope, so a redrive alone only dead-letters it again.
 - Pages show the live state, without a total. A redriven message disappears; one that is dead-lettered again
   can appear a second time; a continuation can return an empty page.
 - A cursor is a position, not a permission. Authorize every page.
