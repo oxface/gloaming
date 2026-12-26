@@ -1,7 +1,7 @@
-# Completed-outbox retention
+# Outbox retention
 
-Delete one finite batch explicitly, independently of dispatch or dead-letter registration, on
-a transaction the caller begins and commits:
+This guide is for the job that deletes dispatched messages. Nothing deletes them by itself, and there is no
+default age. One call deletes one batch of one route, in a transaction that you begin and commit:
 
 ```csharp
 await using var connection = await maintenanceDataSource.OpenConnectionAsync(cancellationToken);
@@ -12,77 +12,47 @@ int deleted = await PostgresOutboxRetention.DeleteCompletedBatchAsync(
 await transaction.CommitAsync(cancellationToken);
 ```
 
-The example uses the [PostgreSQL storage package](../Gloaming.Messaging.Postgres/README.md);
-`SqlServerOutboxRetention` and `SqliteOutboxRetention` take the same arguments. Consumer code
-authorizes the exact nonblank route, maintenance credential and evidence window. BatchSize is
-admitted by [`MessagingStorageRules`](../Gloaming.Messaging/README.md#shared-storage-rules).
-CompletedBefore accepts a DateTimeOffset and normalizes it to UTC. A cutoff in the future is not
-refused: it deletes all the route's completed work, batch by batch. There is no default retention
-duration or automatic scheduler.
+`SqlServerOutboxRetention` and `SqliteOutboxRetention` take the same arguments. The call needs no
+registration, and an isolation level that [your storage
+package](../Gloaming.Messaging/README.md#role-contracts) accepts. Run it from a scheduled job of your own.
 
-## Selection and concurrent execution
+## What it deletes
 
-The operation runs in the caller's open transaction, at the isolation level its storage package's
-README requires, and rejects any other with `InvalidOperationException`. An EF caller can pass a
-transaction it began through a context. It deletes at most BatchSize rows in dispatched_at then
-message-ID order (each database's own UUID ordering). It deletes only rows with the exact route,
-dispatched_at strictly before the cutoff, no dead letter and no lease token/expiry. Pending,
-delayed, leased, dead-lettered, boundary-time and other-route work are preserved.
+- Messages of the exact route that were dispatched before the cutoff, the oldest first, at most `batchSize`
+  (1 through 1000).
+- **A cutoff in the future isn't refused.** It deletes every dispatched message of the route, batch by
+  batch.
+- Waiting, leased and dead-lettered messages stay, however old they are. So does one dispatched exactly at
+  the cutoff.
 
-DELETE acquires native locks, which the caller's transaction holds until it ends. This requires
-no UPDATE privilege. Zero does not prove exhaustion. On PostgreSQL a materialized candidate
-SELECT without row locks precedes a DELETE that rechecks the final predicates, so competing
-cleaners can select the same rows, wait, and delete fewer or zero after another commits, and a
-fixed candidate batch does not refill after concurrent changes. Each storage package states its
-own statement and locking. Database lock waits, deadlocks, SQL faults, cancellation and command
-timeouts retain native behavior; consumers configure deadlines and any whole-call retry. There
-is no SKIP LOCKED, fairness or latency guarantee.
+## Running it
 
-The returned count is the rows deleted in the caller's transaction; deletion takes effect when
-the caller commits. Errors propagate without compensation
-or hidden retries. A missing commit response can leave deletion committed. Repeating the same
-route/cutoff may delete another batch; it is not an idempotent batch identity or a durable total.
-Inspect fresh storage and decide repetition/reporting in consumer code. Cleanup never publishes
-or updates inbox data, claims, failure counts or retry eligibility.
+- The result is the number of deleted rows, which takes effect when you commit. Zero doesn't prove that
+  nothing is left: on PostgreSQL, a call that waited for another cleaner can delete fewer rows than it
+  chose, or none.
+- It can wait for locks of other transactions, and holds its own until your transaction ends. Keep the
+  transaction short and for this alone. How it locks is stated per database ([SQL
+  Server](../Gloaming.Messaging.SqlServer/README.md#intake-and-retention),
+  [SQLite](../Gloaming.Messaging.Sqlite/README.md#pauses-for-other-writers)).
+- An error or a cancellation throws, and nothing is retried. After a lost commit response, just run the job
+  again: it deletes what is left.
+- On PostgreSQL, deleted rows cost scan time until vacuum removes them.
 
-## Identity history and authority
+## What is lost with the row
 
-Deleting removes the sender's envelope, identity constraint and failure/redrive evidence for
-those rows. Keep message identities unique after cleanup; there is no permanent tombstone
-registry. A producer can insert a previously deleted MessageId again. Completed state also
-does not prove every obsolete publisher has stopped: a late publisher may still accept
-externally after deletion, although its old token cannot complete/account or recreate a row.
-Receiver deduplication and semantic idempotency remain necessary. Choose the evidence window
-and inbox deduplication lifetime independently; cleanup is not completed-message replay.
+- The message ID. A producer can then enqueue the same ID again, so never reuse one.
+- The attempts, failures and redrives of the message.
 
-Database grants and row security, where the database has them, govern visible/deletable rows;
-EF query filters are not applied. On PostgreSQL the minimum privileges are schema USAGE, table
-DELETE and SELECT on message_id, route_key, dispatched_at, dead_lettered_at, lease_token and
-lease_until; the proofs establish them only there. No payload SELECT, INSERT or UPDATE is
-required. Dispatch credentials need no DELETE and cannot delete. Use separately admitted
-maintenance authority instead of expanding dispatcher or HTTP operator permissions.
+Deletion doesn't stop a slow publisher that is still running. It can still deliver the message, but can't
+change or recreate the row. So a receiver needs its [own protection against repeats](inbox-retention.md),
+with an age that you choose apart from this one.
 
-A DELETE grant is table-wide and cannot itself enforce the legal lifecycle predicate against
-arbitrary SQL. Trusted application admission and any native row-security restriction remain
-consumer obligations. RLS can restrict SELECT/DELETE to an admitted tenant and completed state;
-owners must review effects on every producer/dispatcher role when enabling it. The library does
-not install roles, change policies, bypass RLS or reconcile grants.
+## Authority
 
-## Consumer adoption and schema
+Authorize the route in your own code. EF query filters don't apply; grants and row security do, where the
+database has them.
 
-The library supplies the batch operation, not a command. A consumer invokes it from its own
-finite command or scheduled job with a separately credentialed maintenance connection and an
-explicit UTC cutoff and batch size. Any check of that login's effective privileges is
-consumer policy: the library checks no grants.
-
-The storage package's outbox DDL creates a partial `(route_key, dispatched_at, message_id)`
-index on dispatched rows, which serves the batch's route, cutoff and completion order. Every
-dispatch completion therefore also writes this index. Exports' single migration creates it with
-the outbox table. Apply consumer migrations explicitly before cleanup. The index lets a batch
-stop at its row limit when the planner uses it, but on PostgreSQL dead entries left by earlier
-batches still add scan cost until vacuum. Batch row limits do not bound lock time, log volume,
-disk reclamation or vacuum behavior; this capability supplies no capacity benchmark, online
-index rollout or automatic maintenance service.
-
-[Dead-letter redrive](outbox-recovery.md), [backlog snapshots](outbox-observability.md) and
-[inbox expiry](inbox-retention.md) have separate contracts.
+On PostgreSQL the login needs `USAGE` on the schema, `DELETE` on the table, and `SELECT` on `message_id`,
+`route_key`, `dispatched_at`, `dead_lettered_at`, `lease_token` and `lease_until`. Use a login of its own: a
+dispatcher needs no `DELETE`. That grant covers the whole table, so the login could delete waiting messages
+with SQL of its own; row security can prevent that.

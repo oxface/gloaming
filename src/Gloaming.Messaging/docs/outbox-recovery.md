@@ -1,39 +1,30 @@
-# Outbox dead letters and operator redrive
+# Outbox recovery
 
-[Dispatch](outbox.md#dispatch) durably accounts for publisher and retained-envelope rebuild
-failures on every storage package. An independently registered store provides bounded metadata
-inspection and revision-conditional redrive of the same retained message. Publication still runs
-outside the database transaction. Dead letters stop later claims; they cannot retract acceptance
-or cancel an obsolete publisher still running after lease expiry.
+This guide is for whoever decides what happens to a message that can't be published. It covers the failure
+policy, what is counted, exceptions that leave an outcome open, inspecting and redriving dead letters, and
+the database grants. [Dispatch](outbox.md#dispatch) describes an attempt.
+
+- A failed publication is **retried** after a delay, without an end, unless a policy dead-letters it.
+- A **dead letter** is never claimed again until an operator redrives it. Dead-lettering doesn't take back
+  what a transport has already accepted, or stop a slow publisher that is still running.
+- A stored row that no longer forms an envelope is dead-lettered at once.
 
 ## Consumer failure policy
 
 ```csharp
 services.AddPostgresOutboxDispatcher<ExportDbContext, HttpExportPublisher>(
-    ExportDbContext.Outbox, new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(5)));
+    ExportDbContext.Outbox,
+    new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.FromSeconds(5) });
 services.AddOutboxFailurePolicy<ExportDbContext, ExportFailurePolicy>();
 ```
 
-Implement `IOutboxFailurePolicy<TStore>.Decide(OutboxFailure)`. Return
-`new FailureDecision.RetryAfter(nonnegativeDelay, safeCode)` or
-`new FailureDecision.DeadLetter(safeCode)`. One scoped policy belongs to one owning
-context/table. The input supplies the unchanged envelope, original publisher exception and
-proposed lifetime/cycle counts including this observation. The consumer interprets route, wire
-contract and transport exception types. The registered dispatcher resolves the policy from DI; a
-directly constructed dispatcher takes it as a constructor argument.
+Without a policy, a failed publication is retried after `RetryDelay`, with the code `publication-failed`, as
+often as it fails.
 
-Decide synchronously without I/O or business mutation, and return codes that follow the
-[failure-code rules](../Gloaming.Messaging/README.md#failure-codes). Null/invalid decisions,
-policy exceptions and overflow fail accounting. These are trusted consumer-code obligations, not
-a sandbox against database misuse. A zero delay makes the message eligible again at once; under
-the optional worker it then runs without pause
-([zero retry delay](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract)).
-
-Without a policy, retry continues indefinitely after the nonnegative
-`OutboxDispatchOptions.RetryDelay`, with code `publication-failed`
-(`MessagingFailureCodes.PublicationFailed`) and durable observations. There is no default
-publisher-failure threshold. A policy for an HTTP publisher might classify transport failures and
-stop after three observations per cycle:
+A store has one policy, for all its routes. `Decide(OutboxFailure)` gets the message, the publisher's
+exception and the failure counts, this failure included. It returns
+`FailureDecision.RetryAfter(delay, code)` or `FailureDecision.DeadLetter(code)`. This one, for an HTTP
+publisher, stops at the third failure since the last redrive:
 
 ```csharp
 public sealed class ExportFailurePolicy : IOutboxFailurePolicy<ExportDbContext>
@@ -54,122 +45,87 @@ public sealed class ExportFailurePolicy : IOutboxFailurePolicy<ExportDbContext>
 }
 ```
 
-## Counts, leases and uncertain outcomes
+- Decide without I/O and without changing business state.
+- Return a [valid code](../Gloaming.Messaging/README.md#failure-codes) and a delay that isn't negative. A
+  policy that throws, or returns null or an invalid decision, makes the call throw
+  `OutboxFailureAccountingException`, and the failure isn't recorded.
+- A delay of zero makes the message eligible again at once, and under a hosted worker it then [runs without
+  pause](../Gloaming.Messaging.Hosting/README.md#a-zero-retry-delay-runs-without-pause).
 
-| Field | Meaning |
+## What is counted
+
+| Column | What it counts |
 | --- | --- |
-| Attempts | Committed claims, including abandoned claims and acceptance followed by completion failure. |
-| FailureCount | Lifetime committed observations of publisher exceptions and envelope rebuild failures under a valid claim. |
-| FailuresSinceRedrive | Those observations since the latest applied operator redrive. |
-| Revision | Advances with committed claim, completion, failure accounting and operator redrive. |
-| RedriveCount | Applied operator redrives; does not count repeated stale requests. |
+| `attempts` | Committed claims, also those that a crash or a cancellation ended |
+| `failure_count` | Failures that were recorded, over the message's whole life |
+| `failures_since_redrive` | Failures that were recorded since the last redrive |
+| `redrive_count` | Redrives that were applied |
+| `revision` | Every committed claim, completion, recorded failure and redrive |
 
-An observed publisher exception is not confirmed transport rejection. A receiver may accept
-before its response is lost. Claims abandoned by death/cancellation, stale publishers and
-unconfirmed accounting need not increment failures. A consumer budget caps recorded
-observations, not all executions or accepted deliveries.
+A recorded failure raises both failure counts, stores the code and the time, ends the lease, and sets either
+the time of the next attempt or the time of the dead letter, in one update.
 
-[Dispatch](outbox.md#dispatch) commits the claim before rebuilding the envelope. If the retained
-values fail JSON decoding or current OutgoingMessage admission, the dispatcher does not call the
-publisher or publication policy. It uses the same fenced accounting transaction to dead-letter
-the row with `materialization-failed` (`MessagingFailureCodes.MaterializationFailed`) and returns
-`FailureRecorded`. Provider or commit
-faults while claiming are not rebuild failures. Redriving an unrepaired envelope repeats current
-validation and can dead-letter it again; a corrupt route that cannot be selected by the operator
-store requires native repair.
+**A limit on failures is not a limit on publications.** A crash, a cancellation, a lost claim and an
+unconfirmed outcome record no failure. And a publisher's exception doesn't prove a refusal: a transport can
+accept a message and lose the response.
 
-A publication cancelled by the [publication budget](outbox.md#dispatch) is an ordinary failure,
-so it is charged, the policy decides and the row's availability moves. After a publisher
-exception, the policy decides on the counts the claim returned, which nothing else changes while
-the row carries the claim's lease token. One UPDATE under that token, in a short transaction,
-increments failure counts/revision, records safe code/database time, sets delayed availability or
-dead-letter time, and clears the lease atomically, whether or not the lease has expired: the token
-is the [dispatch fence](outbox.md#dispatch). When a successor has replaced the token, the policy is
-still asked, but its valid decision is dropped, nothing changes and the result is `ClaimLost`; a
-policy that throws or returns no valid decision ends in `OutboxFailureAccountingException` there
-too. The dispatcher logs the publication failure once, whether the result is `FailureRecorded` or
-`ClaimLost`.
+What becomes of an attempt:
 
-A successor can claim the row while completion or accounting waits for its row lock; the waiting
-statement then evaluates the token against the row the successor commits and changes nothing. On
-PostgreSQL and SQL Server competing dispatchers skip locked rows and can process unrelated work
-during accounting; on SQLite every step waits for the database write lock
-([SQLite limits](../Gloaming.Messaging.Sqlite/README.md#limits)).
+| An attempt | Recorded | Then |
+| --- | --- | --- |
+| The publisher throws, or runs out of [its time](outbox.md#the-time-a-publication-has) | A failure, as the policy decides | A retry after the delay, or a dead letter |
+| The stored row doesn't form an envelope | A dead letter with the code `materialization-failed`; neither publisher nor policy is called | A redrive fails the same way until someone repairs the row |
+| Another dispatcher has claimed the message | Nothing (`ClaimLost`). After a failed publication the policy is asked, but its decision is dropped | The other claim decides |
+| You cancel during the publication | Nothing; the call throws `OperationCanceledException` | The message is claimed again after the lease expires |
+| The process dies | Nothing | The message is claimed again after the lease expires |
 
-Publication cancellation retains the claim for expiry. Successful acceptance followed by
-uncommitted completion failure can redeliver the same MessageId/envelope after expiry. A missing
-commit response can instead leave completion or accounting committed. Inspect fresh storage; do
-not infer rollback or issue an unconditional recovery write. An obsolete publisher can
-still accept externally after successor dead-lettering/operator redrive, but its database
-completion/accounting cannot change the successor's state. Receiver deduplication remains
-necessary.
+A claim that fails on the database is not a failure of the message and isn't counted. SQLite stores the
+message ID as text: an ID that can't be read makes every dispatch that reaches the row throw
+`InvalidDataException`, until someone repairs it. Only other SQL can leave one, and the table's own checks
+refuse nearly every such write.
 
-Fresh database scopes do not repair a permanently closed native broker channel. The
-[standalone worker's consumer policy](worker-recovery.md) observes terminal session loss,
-stops and requires supervised fresh-process restart. Temporary native resource alarms keep
-ordinary publication retry. Cancellation/teardown leaves acceptance ambiguous and does not
-release a claim early or change this accounting/completion protocol.
+**After you have cancelled**, an exception of the publisher that is, or contains, a `DbException` also
+counts as the cancellation, because a driver can report a cancelled statement as a failure ([the
+rule](../../Gloaming.EntityFrameworkCore/README.md#the-callers-cancellation-for-capability-authors)). So a
+real database error of the publisher isn't recorded then. Any other exception is recorded as a failure, also
+the `InvalidOperationException` that SqlClient can, rarely, throw for a cancelled command. Once the
+publisher has returned or thrown, your token no longer applies: completion and the recording of a failure
+run to their end, each statement within its command timeout.
 
 ## Accounting and completion faults, supervision
 
-Policy/validation, metadata SQL or accounting-commit failure throws
-`OutboxFailureAccountingException`. MessageId identifies the retained work; PublicationFailure,
-also the InnerException, preserves the original publisher or rebuild error, AccountingFailure
-preserves the accounting error, and `ToString` describes both. Accounting is unconfirmed, not
-necessarily uncommitted. The operation disposes its transaction without a second accounting attempt
-or unconditional lease release.
+Two exceptions say that a write could not be confirmed. The write may have committed all the same. Nothing
+tries it a second time, and nothing ends the lease early.
 
-After the publisher returns normally, failure starting, executing, committing or disposing
-the completion transaction throws `OutboxCompletionException`. MessageId identifies the retained
-work and InnerException preserves the original error. It means completion was not confirmed;
-the transaction may already have committed. It never invokes publication policy, consumes the
-failure budget, marks a dead letter or releases the lease with a compensating write.
-ClaimLost remains an ordinary result for a claim a successor replaced; it does not fault the worker.
+| Exception | When | What it carries |
+| --- | --- | --- |
+| `OutboxFailureAccountingException` | The publication failed, and recording that failed, the policy included | `MessageId`, `PublicationFailure` (also the inner exception) and `AccountingFailure` |
+| `OutboxCompletionException` | The publisher returned, and recording the completion failed | `MessageId` and the inner exception. The policy isn't asked, and no failure is counted |
 
-Publication-stage requested cancellation throws `OperationCanceledException` and retains the
-claim. A publisher that uses the database can see its cancelled statement reported as a failure, as
-SqlClient does. So once the caller has cancelled, a publisher's exception with a `DbException` in
-its chain is a cancellation too: it becomes the inner exception and no failure is recorded. This has
-two limits. A real database error that the publisher throws after the cancellation is not counted
-either. SqlClient can also, rarely, report a cancelled command as an
-`InvalidOperationException`, also inside EF's `DbUpdateException`; that is still recorded as a
-failure. Any other exception stays a failure, also after the cancellation. An EF store of Gloaming
-that the publisher calls reports its own cancelled call as a cancellation. Once the publisher has
-returned or thrown, completion and failure accounting run with `CancellationToken.None`: cancelling
-them cannot undo the publication or the failure, so requested cancellation waits for these bounded
-writes (each statement is bounded by the command timeout; the host's shutdown timeout still ends the
-process).
+The [hosted worker](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract) logs both as
+critical and goes on. A loop of your own does the same: log the message ID, wait, and dispatch again.
 
-For what the optional outbox worker does on either exception, see the
-[worker contract](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract): it
-logs a critical entry naming the MessageId, waits its failure delay and dispatches on. Direct
-dispatcher callers own equivalent supervision: record the MessageId from either exception, keep
-dispatching or back off as they choose, and inspect fresh storage after repair.
+Then repair what failed and read the row again:
 
-Repair the failing dependency and inspect fresh state; a running worker resumes on its own. A
-retained abandoned claim waits for expiry. A dead letter requires a separately authorized redrive;
-dispatching does not retry stopped work. A completed row needs no action. An undispatched row can
-publish again after expiry with the same identity/payload. A dead-letter redrive is inapplicable to
-both pending and completed work; there is no recovery command for completion faults.
+- **Completed:** nothing to do. The write had committed.
+- **Neither completed nor dead-lettered:** the message is published again after the lease expires, with the
+  same ID. No command is needed, and a redrive doesn't apply.
+- **Dead-lettered:** a redrive starts it again.
 
-While completion stays broken, each attempt claims the eligible message due first, publishes it
-and fails to complete it, leaving it leased. The next attempt, one failure delay later, takes
-the next eligible message only while the earlier leases are live; once the first lease expires,
-that message is claimed and published again. The worker therefore cycles over the first-due
-messages it can claim within one `LeaseDuration`, about one per `FailureDelay`, republishing each
-after every lease expiry, and the messages behind them are not published. When `FailureDelay` is
-at least `LeaseDuration`, every attempt republishes the first-due message and none behind it is
-published. A completion whose response was lost committed after all: that message is dispatched
-and leaves the cycle. None of this consumes the failure budget, as with other dispatchers or a
-restarted host. Alerting on the critical entry, readiness, process restart policy and host exit
-code remain consumer responsibilities.
+Don't write these columns yourself.
+
+**While completion stays broken, messages are published again and again.** Each attempt claims the first
+eligible message, publishes it and leaves it leased. With a worker, about `LeaseDuration` divided by
+`FailureDelay` messages take turns this way, each published again after its lease expires, and the messages
+behind them aren't published. When `FailureDelay` is at least `LeaseDuration`, it is one message. No failure
+count grows, so no policy stops it: alert on the critical log entry.
 
 ## Authorized inspection and redrive
 
 ```csharp
 services.AddPostgresOutboxDeadLetters<ExportDbContext>(ExportDbContext.Outbox);
 
-// Authenticate/authorize first; select the permitted route in consumer code.
+// Authorize the operator, and choose the route they may see, first.
 await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
 var page = await deadLetters.ListAsync(transaction.GetDbTransaction(),
     "exports.render", new(PageSize: 25), cancellationToken);
@@ -180,8 +136,12 @@ var result = await deadLetters.RedriveAsync(transaction.GetDbTransaction(),
 await transaction.CommitAsync(cancellationToken);
 ```
 
-An HTTP operator endpoint is consumer code. Here the authorization policy runs before the
-endpoint resolves the store, and a stale or inapplicable request is a conflict:
+`IOutboxDeadLetters<TStore>` needs no publisher or worker. Each operation runs on your transaction, which
+you commit. **It checks no authority:** authorize every call, and set up the login or row-security context
+that limits what it reaches. EF query filters don't apply to it.
+
+An operator endpoint is your code. Here the authorization policy runs first, and a redrive that doesn't
+apply is a conflict:
 
 ```csharp
 app.MapPost("/operations/outbox/{messageId:guid}/redrive", async (Guid messageId,
@@ -196,95 +156,58 @@ app.MapPost("/operations/outbox/{messageId:guid}/redrive", async (Guid messageId
 }).RequireAuthorization("outbox-operator");
 ```
 
-IOutboxDeadLetters requires no producer, publisher or worker. Each operation runs SQL on the
-caller's open transaction, and the caller commits. Any transaction on the outbox's database
-works: a Dapper caller passes its own, and an EF caller passes the one it began through its
-context. The registered store is scoped. Resolving a store grants no application or database
-authority.
-
-List/Get read detached metadata for undispatched dead letters in one exact route. Results
-exclude payload, tenant, correlation/causation, tracing, exception text and lease tokens.
-Get returns null for missing, invisible, wrong-route, pending, redriven or completed work.
-Inspection takes no processing claim or row lock; its revision may become stale immediately.
-The reads see the rows the login can see under database grants and row security, where the
-database has them; EF query filters don't apply.
+`ListAsync` and `GetAsync` return the dead letters of one exact route, without the payload, tenant,
+correlation, trace context, exception text or lease token. `GetAsync` returns null for a message that is
+missing, hidden from the login, of another route, or not a dead letter. Neither locks the row, so a revision
+can be out of date at once.
 
 ### Dead-letter queries
 
-Dead-letter queries, outbox and inbox alike, take a PageSize of 1–100 (default 50), an optional
-exact FailureCode, which must be a valid [failure code](../Gloaming.Messaging/README.md#failure-codes),
-and an opaque After continuation. Ordering is database dead-letter time then message ID (each
-database's own UUID ordering), and at most PageSize + 1 metadata rows are fetched. NextCursor
-binds the store kind (outbox or inbox), the table's schema and name, the exact lane and the code
-filter; malformed, unsupported or mismatched tokens reject before database work. Page size may
-change between pages. Paging observes live state, without a total count or multi-page snapshot:
-redriven rows disappear, re-dead-lettered messages may move forward and appear again, and a
-continuation may return an empty page after concurrent changes. In an unchanged result set, tied
-timestamps page without skipping or repeating rows. Cursors are positions, not authorization;
-the consumer keeps the same admitted credential and row-security context across calls. The public
-[`DeadLetterPageRequest`](../Gloaming.Messaging/README.md#shared-storage-rules) enforces this
-contract for every storage package.
+These rules hold for the outbox and the inbox:
+
+- `PageSize` is from 1 through 100, 50 by default. `FailureCode` filters on one exact
+  [code](../Gloaming.Messaging/README.md#failure-codes).
+- `After` takes the `NextCursor` of the page before. It belongs to one kind of store, table, route (or
+  subscription and producer) and code filter; with any other, or when it is malformed, the call throws
+  `ArgumentException` before it reads. The page size may change.
+- The order is the time of the dead letter, then the message ID in the database's own order.
+- Pages show the live state, without a total. A redriven message disappears; one that is dead-lettered again
+  can appear a second time; a continuation can return an empty page.
+- A cursor is a position, not a permission. Authorize every page.
 
 ### Operator redrive
 
-A redrive conditionally updates the route/message at the supplied revision only while
-undispatched, dead-lettered and without a current lease. It clears dead-letter state,
-sets availability to database now, resets only FailuresSinceRedrive, increments revision/
-RedriveCount and records LastRedrivenAt. Attempts, lifetime failures, last-failure evidence,
-queued time and every envelope field remain unchanged. A subsequent dispatcher repeats
-current publisher validation; operator redrive cannot force acceptance or completion.
+`RedriveAsync` applies only to a dead letter that still has the revision you pass. It makes the message
+eligible at once, sets `failures_since_redrive` to zero, and raises `revision` and `redrive_count`. The
+message, its queued time, `attempts`, `failure_count` and the last failure stay as they are. The next
+attempt runs the same publisher and policy, so a message whose cause isn't repaired fails again.
 
-Redriven means eligibility was written in the caller's transaction; it takes effect when the
-caller commits. NotApplied covers missing/invisible, wrong-route, active/pending, completed or
-stale work. Ordinary row locking makes qualifying updates wait and recheck; same-revision
-requests apply once. A stale repetition cannot reopen a later dead letter. After response loss,
-repeat the original revision; choosing a new revision is a new consumer operator-policy
-decision. SQL faults/cancellation throw. Native redrive SQL does not use EF query filters as an
-authority boundary. Authorize every call and establish appropriate credentials/row-security
-context before invocation.
+`Redriven` means that the change is written in your transaction, and takes effect when you commit.
+`NotApplied` means that nothing changed: the message is missing, hidden, of another route, waiting,
+completed, or was changed since you read it. Of two redrives with the same revision, one applies.
+
+When the response to your commit is lost, repeat the redrive with the same revision. If the first one had
+committed, the repeat doesn't apply. Reading a new revision and redriving that is a new decision.
 
 ## Schema, grants and deployment
 
-The storage package's outbox DDL
-([PostgreSQL](../Gloaming.Messaging.Postgres/README.md#tables),
-[SQL Server](../Gloaming.Messaging.SqlServer/README.md#tables),
-[SQLite](../Gloaming.Messaging.Sqlite/README.md#tables)) creates zero-default `revision`,
-`failure_count`, `failures_since_redrive` and `redrive_count` counts, nullable `last_failed_at`,
-`dead_lettered_at` and `last_redriven_at` times, and a `last_failure_code` of at most 128
-characters. Constraints enforce nonnegative counts, cycle <= lifetime <= Attempts, consistent
-failure/redrive metadata, completion/dead-letter exclusion, and no lease on either stopped or
-completed work. The candidate index excludes dead letters; a partial
-`(route_key, dead_lettered_at, message_id)` index supports inspection. Native/bulk writes are
-privileged.
+The storage package's README has the table for
+[PostgreSQL](../Gloaming.Messaging.Postgres/README.md#tables), [SQL
+Server](../Gloaming.Messaging.SqlServer/README.md#tables) and
+[SQLite](../Gloaming.Messaging.Sqlite/README.md#tables). Apply the migration and the grants before you
+deploy; no worker creates or changes a table. Run every dispatcher and operator of one outbox on the same
+Gloaming release.
 
-Apply migrations and reviewed restricted grants before deploying. Every dispatcher and operator
-of one outbox runs the same Gloaming release; mixed releases and rollback across a schema change
-are unsupported. Before 1.0, a release need not read rows that an earlier release stored
-([pre-1.0 versions](../../../docs/compatibility.md#pre-10-versions)). Workers perform no DDL.
+On PostgreSQL, besides `USAGE` on the schema, a login needs on the outbox table:
 
-On PostgreSQL, where the proofs establish these grants, dispatch needs SELECT plus UPDATE on
-lease_token, lease_until, attempts, available_at,
-dispatched_at, revision, failure_count, failures_since_redrive, last_failed_at,
-last_failure_code and dead_lettered_at. It does not need operator-only redrive_count or
-last_redriven_at UPDATE. The
-[dispatch tests](../tests/MessagingOutboxPostgres.Tests/DispatchTests.cs) publish, retry
-and dead-letter on a login with exactly these grants. Checking a login's effective privileges,
-including PUBLIC and inherited ones, is consumer policy: the library checks no grants.
+| Login | Grants |
+| --- | --- |
+| A producer | `INSERT`. Enqueue reads nothing back |
+| A dispatcher | `SELECT`, and `UPDATE` on `lease_token`, `lease_until`, `attempts`, `available_at`, `dispatched_at`, `revision`, `failure_count`, `failures_since_redrive`, `last_failed_at`, `last_failure_code` and `dead_lettered_at` |
+| An operator who inspects | `SELECT` on the columns that a query returns or tests, without `payload` |
+| An operator who redrives | The same, with `lease_token` and `lease_until`, and `UPDATE` on `dead_lettered_at`, `available_at`, `failures_since_redrive`, `revision`, `redrive_count` and `last_redriven_at` |
 
-Restricted producers need INSERT on the outbox and no SELECT: enqueue inserts with SQL and
-reads nothing back, so it needs no payload SELECT or outbox lifecycle UPDATE either. The
-[producer tests](../tests/MessagingOutboxPostgres.Tests/ProducerTests.cs) enqueue with
-that grant alone under a tenant policy, which refuses another tenant's message.
+Column grants don't enforce the protocol: a login that may update `dead_lettered_at` can clear it with SQL
+of its own. The library checks no grants, neither these nor those of `PUBLIC` or an inherited role.
 
-SELECT-only credentials can inspect. A redrive additionally needs UPDATE on dead_lettered_at,
-available_at, failures_since_redrive, revision, redrive_count and last_redriven_at, plus SELECT
-on metadata and predicate columns including dispatched_at/lease_token/lease_until. A restricted
-operator can use these column grants without payload SELECT. Column privileges do not enforce the
-legal lifecycle protocol: a credential able to set dead_lettered_at can issue arbitrary SQL
-to clear it. Database grants/row security and trusted application authority remain separate
-obligations.
-
-Provider/process tests cover native completion/accounting
-supervision, cancellation, backend loss and fresh-process recovery. Read-only
-[backlog snapshots](outbox-observability.md) and separately authorized
-[completed-outbox retention](outbox-retention.md) have their own contracts.
+[Backlog reads](outbox-observability.md) and [retention](outbox-retention.md) have their own.

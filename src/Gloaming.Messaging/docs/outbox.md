@@ -1,105 +1,121 @@
-# Outbox enqueue and dispatch
+# Outbox
 
-The outbox commits a module's outgoing work with its business changes and publishes it later,
-outside that transaction. The roles are `IOutbox<TStore>` and `IOutboxDispatcher<TStore>`
-([role contracts](../Gloaming.Messaging/README.md#role-contracts)). The
-[PostgreSQL](../Gloaming.Messaging.Postgres/README.md),
-[SQL Server](../Gloaming.Messaging.SqlServer/README.md) and
-[SQLite](../Gloaming.Messaging.Sqlite/README.md) storage packages implement them, each from EF or
-plain ADO.NET; each package README states its tables, locking and what differs on its database.
-Failure policy, dead letters and supervision are in [outbox recovery](outbox-recovery.md).
+This guide is for a module that sends messages. The outbox stores a message in the transaction of the
+business change and publishes it later, outside that transaction. It covers enqueue, dispatch and what your
+publisher must do; [outbox recovery](outbox-recovery.md) covers failed publications.
+
+The [PostgreSQL](../Gloaming.Messaging.Postgres/README.md), [SQL
+Server](../Gloaming.Messaging.SqlServer/README.md) and [SQLite](../Gloaming.Messaging.Sqlite/README.md)
+packages implement `IOutbox<TStore>` and `IOutboxDispatcher<TStore>`. Each README has the table, the
+registration and what differs on its database.
 
 ## Enqueue
 
-Each module creates its outbox table in its own migrations, from its storage package's DDL or from
-the EF mapping for [PostgreSQL](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md),
-[SQL Server](../Gloaming.Messaging.EntityFrameworkCore.SqlServer/README.md) or
-[SQLite](../Gloaming.Messaging.EntityFrameworkCore.Sqlite/README.md).
-Enqueue inserts the row at once with SQL on the transaction the caller passes; no change tracker,
-registry, EF mapping or save guard is involved. An EF caller begins the transaction through its
-context, so EF's transaction interceptors run, and passes `GetDbTransaction()`:
+Create the outbox table in the module's own migrations, from the storage package's DDL or its EF mapping.
+`EnqueueAsync` then inserts the row at once, with SQL on the transaction you pass, and never commits. An EF
+caller begins the transaction through its context and passes `GetDbTransaction()`:
 
 ```csharp
 await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
-// Decide and change business state using native concurrency predicates.
+// Decide, and change the tracked business state.
 await outbox.EnqueueAsync(transaction.GetDbTransaction(), message, cancellationToken);
 await database.SaveChangesAsync(cancellationToken);
 await transaction.CommitAsync(cancellationToken);
 ```
 
-The row is written before the caller's other writes are saved. Commit only when every write in
-the transaction succeeded: a caller that catches a failed save and commits anyway commits the
-message without the business change.
-
-Enqueue preserves the caller's isolation level. ReadCommitted is the sample baseline;
-RepeatableRead and Serializable producers keep their native serialization errors (including
-Npgsql's transient-failure wrapper), and the consumer retries the whole decision in a fresh
-context when appropriate. No package escalates isolation or supplies a universal transaction
-scope. Several DbContexts coordinate only through an explicitly shared native connection and
-transaction; the outbox enqueues on the one transaction it receives. Atomicity does not replace
-the concurrency predicates that protect business decisions. An event-sourced module enqueues
-explicitly beside its appended events; rebuild and replay publish nothing.
+- **Commit only when every write succeeded.** The message is written before the context saves. A caller that
+  catches a failed save and commits anyway commits the message without the business change.
+- **The message doesn't protect the decision.** Keep the concurrency check that your business change needs.
+  Enqueue accepts every isolation level. When your database refuses the transaction, for example with a
+  serialization failure, run the whole decision again in a new one.
+- **One transaction.** Several contexts can take part only when they share one connection and transaction.
+- **An event-sourced module enqueues explicitly**, beside the events it appends. Rebuilding or replaying a
+  projection sends nothing.
+- A message ID that is already in the table fails with the driver's unique violation, and a payload over the
+  [budget](../Gloaming.Messaging/README.md#payload-admission) with `JsonException`.
 
 ## Dispatch
 
-`DispatchNextAsync(connection, ct)` takes an open connection with no transaction on it and begins
-its own short transactions there. It never opens, closes or disposes the connection. Each call:
+`DispatchNextAsync(connection, ct)` takes an open connection without a transaction and begins its own short
+transactions on it. It never opens or closes the connection. Each call handles at most one message:
 
-1. Claims one eligible message and commits a fresh lease token, a database-clock lease expiry and
-   the Attempts and Revision increments before publication. Competing dispatchers skip a claimed
-   row; each storage package states its own locking. Selection is best effort by available time,
-   queued time and message ID, optionally restricted to [selected routes](route-selection.md). It
-   is not FIFO.
-2. Rebuilds the envelope through current admission and calls the publisher outside any
-   transaction, holding no row lock during network work.
-3. Records completion, or a failure observation, in another short transaction that requires the
-   claim's lease token. Every claim writes a fresh token, so a stale publisher cannot complete or
-   defer a successor's claim. Expiry only permits a successor: an expired lease that nobody has
-   claimed again still records the outcome.
-
-The dispatcher cancels the publisher's token after three quarters of `LeaseDuration`, measured
-from before the claim. If the publisher throws `OperationCanceledException` on that budget and the
-caller has not cancelled, the dispatcher records a `TimeoutException` as a publication failure.
-The remaining quarter leaves time to record the outcome before the row can be claimed again.
-Cancellation cannot stop a publisher that ignores its token; if it outlasts the lease and a
-successor claims the row, its result is `ClaimLost` and the successor may publish again. Give the
-transport client a deadline well below three quarters of the lease; the
-[Delivery sample](../samples/Delivery/README.md#guarantees-and-limits) pairs a 30-second lease
-with a five-second publication deadline.
+1. It claims an eligible message and commits the claim: a new lease token, a lease that expires by the
+   database's clock, and one more attempt. Competing dispatchers don't get a message whose lease is live.
+   The message that has been available longest comes first, then the one queued first. This is a preference,
+   not an order you can rely on.
+2. It calls your publisher, outside any transaction, so it holds no lock during network work.
+3. It records completion, or a failure, in another short transaction, if the row still carries its lease
+   token. Every claim writes a new token, so a slow publisher can't change what a later claim did. A lease
+   that has expired still records the outcome when nobody has claimed the message again.
 
 | Result | Meaning |
 | --- | --- |
-| `NoWork` | No row was claimable at that moment. It does not mean the backlog is empty. |
-| `Published` | The transport accepted the message and the fenced completion committed. |
-| `FailureRecorded` | A publication or envelope-rebuild failure was recorded under the claim's fence. |
-| `ClaimLost` | The row no longer carried the claim's lease token, normally because a successor claimed it, so this attempt recorded nothing, whether publication returned or failed. It can follow acceptance. |
-| An exception | No durable outcome is known. |
+| `NoWork` | Nothing could be claimed at that moment. Messages can still wait for a later time, or be leased. |
+| `Published` | The publisher returned, and the completion is committed. |
+| `FailureRecorded` | The publication failed, or the stored row no longer forms an envelope, and the failure is committed. |
+| `ClaimLost` | The row no longer carried this claim's token, normally because another dispatcher claimed it. This attempt recorded nothing, whether the publication succeeded or failed. |
+| An exception | No outcome is confirmed ([what to do](outbox-recovery.md#accounting-and-completion-faults-supervision)). |
 
-There is no hidden producer or transport retry. [Outbox recovery](outbox-recovery.md) states how
-publisher and rebuild failures are recorded, the policy, the counts, the unconfirmed-outcome
-exceptions and operator redrive. `OutboxDispatchOptions` are admitted by
-[`MessagingStorageRules`](../Gloaming.Messaging/README.md#shared-storage-rules).
+Nothing retries inside a call. Call again in a loop of your own, or use the [hosted
+worker](../Gloaming.Messaging.Hosting/README.md).
 
-## Publishers and transports
+### The time a publication has
 
-`IMessagePublisher` returns only after its documented acceptance condition
-([envelopes and publisher](../Gloaming.Messaging/README.md)). Routes, connection lifetime,
-confirmations, acknowledgements, startup, scaling and permissions are consumer code. A successful
-dispatch does not prove that the receiver's business processing completed.
+The publisher's token is cancelled after three quarters of `LeaseDuration`, counted from before the claim,
+so that the outcome can be recorded before another dispatcher may claim the message. An
+`OperationCanceledException` that the publisher throws then is recorded as a failure with a
+`TimeoutException`; another exception is recorded as it is.
 
-A publisher may hand the message to another database as its transport. It must then commit the
-receiving intake before returning acceptance; the sender can still fail to record completion and
-repeat the delivery, so the receiver still deduplicates. No database-handoff runtime is supplied.
+A publisher that ignores its token isn't stopped. When it outlasts the lease and another dispatcher claims
+the message, the message can be published twice and the first result is `ClaimLost`. Give the transport a
+deadline well below three quarters of the lease. The [Delivery
+sample](../samples/Delivery/README.md#guarantees-and-limits) has a lease of 30 seconds and a deadline of
+five.
 
-## Authority and guarantees
+### Dispatch some routes
 
-Dispatch is privileged table-wide SQL across owners. It does not impersonate each tenant, rebind
-tenancy per message or infer trust from the payload. Restrict who runs it and grant the dispatch
-login only what it needs ([grants](outbox-recovery.md#schema-grants-and-deployment)).
+One outbox can hold messages for several publishers. `OutboxDispatchOptions.RouteKeys` limits a dispatcher
+to the routes that its publisher handles, on every database:
 
-Delivery is at least once while dispatch continues, the transport accepts and the rows are
-retained; duplicate effects are the receiver's to suppress. Lease fencing protects database
-completion, not external effects. Wholesale's
-[Sales command publisher](../../../samples/Wholesale/Worker/Broker/SalesCommandPublisher.cs)
-is an executable publisher. The [family README](../README.md#not-supported) lists what is not
-supported.
+```csharp
+services.AddPostgresOutboxDispatcher<SalesDbContext, InventoryPublisher>(
+    SalesDbContext.Outbox,
+    new()
+    {
+        RouteKeys = ["inventory.reserve-stock", "inventory.release-reservation"],
+    });
+```
+
+- A service container holds one dispatcher per store, so run each publisher in a container of its own, such
+  as a separate worker process, or construct the dispatchers yourself.
+- Null, the default, claims every route. An empty list throws `ArgumentException`, because a list that came
+  out empty by mistake must not claim everything. The keys follow the [key
+  rule](../Gloaming.Messaging/README.md#shared-storage-rules), are compared exactly, and are copied when the
+  dispatcher is registered or constructed.
+- Messages of other routes stay untouched, so a message whose route no dispatcher claims waits forever.
+  Watch the [backlog](outbox-observability.md) of every route.
+- On PostgreSQL and SQL Server, dispatchers of different routes work at the same time. On SQLite they wait
+  for the one write lock, so run [one dispatcher per
+  database](../Gloaming.Messaging.Sqlite/README.md#limits).
+- This limits what a dispatcher claims, not what its login may read or change.
+
+## Your publisher
+
+`IMessagePublisher` returns only when the transport has accepted the message
+([contract](../Gloaming.Messaging/README.md#envelopes)). Routes, connections, confirmations and credentials
+are yours. `Published` doesn't say that the receiver has processed the message.
+
+A publisher can hand the message to another database instead of a broker. It then commits the receiver's
+inbox intake before it returns. Recording the completion can still fail afterwards, so the receiver gets the
+message again and must drop the repeat.
+
+## Guarantees and authority
+
+A message is delivered at least once, as long as dispatch keeps running, the transport accepts it and its
+row is kept. The lease token protects the row, not effects outside the database, so a receiver must expect
+repeats.
+
+Dispatch reads and changes the messages of every tenant in the table, and takes no authority from a payload.
+Restrict who runs it, and give its login only [the grants it
+needs](outbox-recovery.md#schema-grants-and-deployment). The family README lists what [isn't
+supported](../README.md#not-supported).
