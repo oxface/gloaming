@@ -33,12 +33,16 @@ public abstract class InlineStateEventStore<
     // The state row read with each stream's header; null for a stream that has none.
     private readonly Dictionary<Guid, TInlineStateRecord?> _observedStates = [];
 
-    /// <summary>Binds the native context, the event and state mappings and the append clock.</summary>
+    /// <summary>Binds the context, the event and state mappings and the append clock of a
+    /// store.</summary>
     /// <param name="database">The consumer's context, which maps all three row types.</param>
     /// <param name="records">Encodes events and names the stream type.</param>
     /// <param name="mapping">Converts between the state row and the aggregate.</param>
     /// <param name="timeProvider">Supplies each append's recorded time.</param>
-    /// <exception cref="InvalidOperationException">The model does not map the row types as the store requires.</exception>
+    /// <exception cref="ArgumentException">The mapping's stream type is blank or longer than 100
+    /// characters.</exception>
+    /// <exception cref="InvalidOperationException">The model does not map the row types as the
+    /// store requires.</exception>
     protected InlineStateEventStore(
         DbContext database,
         EventRecordMapping<TEvent, TStreamRecord, TStoredEventRecord> records,
@@ -58,6 +62,8 @@ public abstract class InlineStateEventStore<
     /// <param name="stream">The untracked header of the stream to load.</param>
     /// <param name="cancellationToken">Not used: the row is already read.</param>
     /// <returns>The aggregate that the state mapping restores.</returns>
+    /// <exception cref="InvalidDataException">The state row is missing, or its version or recorded
+    /// time differs from the header's.</exception>
     protected sealed override Task<TAggregate> LoadAggregateAsync(
         TStreamRecord stream,
         CancellationToken cancellationToken

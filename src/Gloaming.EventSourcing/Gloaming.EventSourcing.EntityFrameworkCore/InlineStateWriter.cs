@@ -10,7 +10,7 @@ internal sealed class InlineStateWriter<TStreamRecord, TInlineStateRecord>(
     where TStreamRecord : class, IEventStreamRecord
     where TInlineStateRecord : class, IInlineStateRecord
 {
-    // Fill persistence metadata on a detached encoding before any unit-of-work mutation.
+    // Runs before anything is tracked, so a refusal here leaves the context as it was.
     internal void PopulateMetadata(
         TStreamRecord streamRecord,
         TInlineStateRecord? observedRow,
@@ -55,7 +55,6 @@ internal sealed class InlineStateWriter<TStreamRecord, TInlineStateRecord>(
             );
     }
 
-    // Track encoded state; aggregate evolution has already happened in consumer domain code.
     internal TInlineStateRecord AddOrUpdate(
         TInlineStateRecord? observedRow,
         TInlineStateRecord candidate
@@ -66,7 +65,7 @@ internal sealed class InlineStateWriter<TStreamRecord, TInlineStateRecord>(
             database.Set<TInlineStateRecord>().Add(candidate);
             return candidate;
         }
-        // Attach the observation first so EF retains the version used by the native UPDATE predicate.
+        // Attached as it was read, so that EF's UPDATE checks the version that was read.
         database.Set<TInlineStateRecord>().Attach(observedRow);
         database.Entry(observedRow).CurrentValues.SetValues(candidate);
         return observedRow;

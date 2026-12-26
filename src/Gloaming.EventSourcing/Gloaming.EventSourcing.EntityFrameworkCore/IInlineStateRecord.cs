@@ -1,15 +1,15 @@
 namespace Gloaming.EventSourcing.EntityFrameworkCore;
 
-/// <summary>
-/// Technical metadata of one inline row per stream; state shape remains consumer-owned. The row's
-/// mapped primary key is its foreign key to the complete stream primary key, under
-/// consumer-selected property names; the library reads and fills it through the native model.
-/// </summary>
+/// <summary>The columns of a stream's state row that the store reads and writes.</summary>
+/// <remarks>There is one row per stream, and the state's shape is the consumer's. The row's mapped
+/// primary key is its foreign key to the complete stream primary key, under property names that the
+/// consumer chooses.</remarks>
 public interface IInlineStateRecord
 {
-    /// <summary>The stream or inline-state version represented by this record.</summary>
+    /// <summary>The stream version that the state is for.</summary>
     long Version { get; set; }
 
-    /// <summary>UTC application append time, distinct from commit time.</summary>
+    /// <summary>The UTC recorded time of the append that reached that version, not its commit
+    /// time.</summary>
     DateTimeOffset RecordedAt { get; set; }
 }

@@ -6,7 +6,11 @@ using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace Gloaming.EventSourcing.EntityFrameworkCore;
 
-/// <summary>Native complete-key prefix loading and integrity checks; consumers decode each event.</summary>
+/// <summary>Reads a stream's events by its complete key, checks their versions and times, and has
+/// the consumer decode each.</summary>
+/// <typeparam name="TEvent">The type that the events share.</typeparam>
+/// <typeparam name="TStreamRecord">The mapped stream header.</typeparam>
+/// <typeparam name="TStoredEventRecord">The mapped event row.</typeparam>
 public abstract class EventHistoryReader<TEvent, TStreamRecord, TStoredEventRecord>
     : IEventHistoryReader<TEvent, TStreamRecord>
     where TEvent : class
@@ -17,7 +21,12 @@ public abstract class EventHistoryReader<TEvent, TStreamRecord, TStoredEventReco
     private readonly string _streamType;
     private readonly IForeignKey _streamForeignKey;
 
-    /// <summary>Binds the native context and stable stream discriminator without selecting a serializer or reducer.</summary>
+    /// <summary>Binds the context and stream type of a history reader.</summary>
+    /// <param name="database">The consumer's context, which maps both row types.</param>
+    /// <param name="streamType">The stream type of the streams to read.</param>
+    /// <exception cref="ArgumentException">The stream type is blank.</exception>
+    /// <exception cref="InvalidOperationException">The model does not map the event row's reference
+    /// to the complete stream key with unconverted properties.</exception>
     protected EventHistoryReader(DbContext database, string streamType)
     {
         ArgumentNullException.ThrowIfNull(database);
@@ -39,16 +48,33 @@ public abstract class EventHistoryReader<TEvent, TStreamRecord, TStoredEventReco
         _streamType = streamType;
     }
 
-    /// <summary>Decodes the concrete payload using consumer-owned aliases, schemas and serialization.</summary>
+    /// <summary>Returns the event that a stored row holds.</summary>
+    /// <remarks>When it returns null, <see cref="ReadAsync"/> throws
+    /// <see cref="InvalidDataException"/>.</remarks>
+    /// <param name="record">The stored row.</param>
+    /// <returns>The event.</returns>
     protected abstract TEvent DecodeEvent(TStoredEventRecord record);
 
-    /// <summary>Reads positions 1 through the requested version, bounded by the observed stream.</summary>
+    /// <summary>Reads and decodes a stream's events from version 1 through a version of an observed
+    /// stream header.</summary>
+    /// <remarks>A read needs no transaction.</remarks>
+    /// <param name="observedStream">The stream's header, as read earlier.</param>
+    /// <param name="throughVersion">The last version to read, or null for the header's
+    /// version.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The decoded events in version order.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The last version is less than 1 or past the
+    /// header's version.</exception>
+    /// <exception cref="InvalidDataException">The header is not valid, the event times disagree
+    /// with it, or <see cref="DecodeEvent"/> returned null.</exception>
+    /// <exception cref="EventHistoryException">The events have a gap, a missing version or recorded
+    /// times that go back.</exception>
     /// <exception cref="InvalidOperationException">The context's transaction was ended underneath
     /// EF.</exception>
-    /// <exception cref="OperationCanceledException">The token was cancelled before the read completed.
-    /// The exception of EF or the driver, if there was one, is the inner exception. SQLite doesn't
-    /// interrupt a wait for a lock: there the call ends only when the lock is released or the command
-    /// timeout passes.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the read
+    /// completed. The exception of EF or the driver, if there was one, is the inner exception.
+    /// SQLite doesn't interrupt a wait for a lock: there the call ends only when the lock is
+    /// released or the command timeout passes.</exception>
     public async Task<IReadOnlyList<ReplayedEvent<TEvent>>> ReadAsync(
         TStreamRecord observedStream,
         long? throughVersion = null,
@@ -59,7 +85,7 @@ public abstract class EventHistoryReader<TEvent, TStreamRecord, TStoredEventReco
         cancellationToken.ThrowIfCancellationRequested();
         EventStreamValidation.ValidateExistingStream(observedStream, _streamType);
 
-        // Capture the bound and endpoints before querying. Do not discover a newer stream version.
+        // Fixed before the query, so an append that commits during the read is left out.
         long targetVersion = throughVersion ?? observedStream.Version;
         if (targetVersion < 1 || targetVersion > observedStream.Version)
             throw new ArgumentOutOfRangeException(nameof(throughVersion));

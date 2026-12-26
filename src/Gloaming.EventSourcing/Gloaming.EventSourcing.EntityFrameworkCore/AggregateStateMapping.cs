@@ -1,13 +1,21 @@
 namespace Gloaming.EventSourcing.EntityFrameworkCore;
 
-/// <summary>Consumer-owned state decoding and candidate encoding, without stream orchestration.</summary>
+/// <summary>The consumer's conversion between an aggregate and its inline state row.</summary>
+/// <typeparam name="TAggregate">The aggregate.</typeparam>
+/// <typeparam name="TInlineStateRecord">The mapped state row.</typeparam>
 public abstract class AggregateStateMapping<TAggregate, TInlineStateRecord>
     where TAggregate : class
     where TInlineStateRecord : class, IInlineStateRecord
 {
-    /// <summary>Converts the stored inline state into the consumer aggregate observed at its persisted version; no history is replayed.</summary>
+    /// <summary>Returns the aggregate that a stored state row describes, without replaying
+    /// events.</summary>
+    /// <param name="stateRow">The stored row.</param>
+    /// <returns>The aggregate, at the row's version and without pending events.</returns>
     public abstract TAggregate ToAggregate(TInlineStateRecord stateRow);
 
-    /// <summary>Returns a fresh detached row containing candidate state; the store sets keys/version/time.</summary>
+    /// <summary>Returns a new, untracked row that holds the aggregate's state.</summary>
+    /// <remarks>The store sets the row's key, version and recorded time.</remarks>
+    /// <param name="aggregate">The aggregate.</param>
+    /// <returns>The row.</returns>
     public abstract TInlineStateRecord ToRow(TAggregate aggregate);
 }

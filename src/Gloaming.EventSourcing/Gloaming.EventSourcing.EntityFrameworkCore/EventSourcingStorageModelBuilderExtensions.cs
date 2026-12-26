@@ -7,7 +7,9 @@ using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace Gloaming.EventSourcing.EntityFrameworkCore;
 
-/// <summary>Registers explicit native stream/event mappings without choosing consumer ownership, decoding or transactions.</summary>
+/// <summary>Maps a consumer's stream header and event row types into the EF model.</summary>
+/// <remarks>Ownership, payload column type, migrations, decoding, saving and transactions stay the
+/// consumer's.</remarks>
 public static class EventSourcingStorageModelBuilderExtensions
 {
     // Policy: the column widths this mapping gives both names. The append checks them before
@@ -21,14 +23,23 @@ public static class EventSourcingStorageModelBuilderExtensions
     // runtime annotation then, and an ordinary one would reach the consumer's migration snapshot.
     private static readonly ConditionalWeakTable<IMutableEntityType, object> Configured = new();
 
-    /// <summary>Registers storage using Id/EventId keys and StreamId references, without tenancy.</summary>
-    /// <remarks>A later call for the same row types must give equal options and the same keys.</remarks>
-    /// <exception cref="InvalidOperationException">
-    /// An earlier call configured a row type with other options or keys.
-    /// </exception>
-    /// <exception cref="ArgumentOutOfRangeException">
-    /// <see cref="EventSourcingStorageOptions.MaxPayloadBytes"/> is not positive.
-    /// </exception>
+    /// <summary>Maps the two row types with <c>Id</c> and <c>EventId</c> as keys and
+    /// <c>StreamId</c> as the reference, without tenancy.</summary>
+    /// <remarks>A later call for the same row types must give equal options and the same
+    /// keys.</remarks>
+    /// <typeparam name="TStreamRecord">The stream header type.</typeparam>
+    /// <typeparam name="TStoredEventRecord">The event row type.</typeparam>
+    /// <param name="model">The model being built.</param>
+    /// <param name="options">The table names, schema and payload limit, or null for the
+    /// defaults.</param>
+    /// <returns>The same model builder.</returns>
+    /// <exception cref="InvalidOperationException">An earlier call configured a row type with other
+    /// options or keys, or a row type is not an ordinary single-table entity of its
+    /// own.</exception>
+    /// <exception cref="ArgumentException">A table name or the schema is blank, or both row types
+    /// or both tables are the same.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><see cref="EventSourcingStorageOptions.MaxPayloadBytes"/>
+    /// is not positive.</exception>
     public static ModelBuilder ConfigureEventSourcingStorage<TStreamRecord, TStoredEventRecord>(
         this ModelBuilder model,
         EventSourcingStorageOptions? options = null
@@ -42,17 +53,27 @@ public static class EventSourcingStorageModelBuilderExtensions
             options
         );
 
-    /// <summary>
-    /// Registers two consumer row types using native key expressions. Payload/provider mapping,
-    /// ownership filters, migrations, value population and saving remain consumer responsibilities.
-    /// </summary>
-    /// <remarks>A later call for the same row types must give equal options and the same keys.</remarks>
-    /// <exception cref="InvalidOperationException">
-    /// An earlier call configured a row type with other options or keys.
-    /// </exception>
-    /// <exception cref="ArgumentOutOfRangeException">
-    /// <see cref="EventSourcingStorageOptions.MaxPayloadBytes"/> is not positive.
-    /// </exception>
+    /// <summary>Maps the two row types with the given keys and stream reference.</summary>
+    /// <remarks>A later call for the same row types must give equal options and the same keys. The
+    /// key of an event row starts with the same ownership columns as its stream
+    /// reference.</remarks>
+    /// <typeparam name="TStreamRecord">The stream header type.</typeparam>
+    /// <typeparam name="TStoredEventRecord">The event row type.</typeparam>
+    /// <param name="model">The model being built.</param>
+    /// <param name="streamKey">The header's primary key, ending in <c>Id</c>.</param>
+    /// <param name="eventKey">The event row's primary key, ending in <c>EventId</c>.</param>
+    /// <param name="eventStreamKey">The event row's reference to the header's primary key, ending
+    /// in <c>StreamId</c>.</param>
+    /// <param name="options">The table names, schema and payload limit, or null for the
+    /// defaults.</param>
+    /// <returns>The same model builder.</returns>
+    /// <exception cref="InvalidOperationException">An earlier call configured a row type with other
+    /// options or keys, a row type is not an ordinary single-table entity of its own, or the keys
+    /// do not have the required form.</exception>
+    /// <exception cref="ArgumentException">A table name or the schema is blank, or both row types
+    /// or both tables are the same.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><see cref="EventSourcingStorageOptions.MaxPayloadBytes"/>
+    /// is not positive.</exception>
     public static ModelBuilder ConfigureEventSourcingStorage<TStreamRecord, TStoredEventRecord>(
         this ModelBuilder model,
         Expression<Func<TStreamRecord, object?>> streamKey,
