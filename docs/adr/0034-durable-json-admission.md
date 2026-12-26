@@ -51,12 +51,12 @@ one measure that is the same on every database, and refuses before any SQL runs 
 tracked. Readers do not measure, so a lower budget leaves stored rows readable.
 
 **Where it applies.** Envelopes, contribution values and audit entries admit at construction, event
-appends while the batch is encoded. A conversation transcript gets only the size check, when an
-entry is appended. Rows that a consumer stages directly or writes with SQL are not admitted, because
-a guard there would protect only against the consumer's own code. Inbox, outbox and contribution
-reads admit again as a consistency check on rows from other writers; the check does not bound the
-read. Unusable trace context is dropped instead of rejecting the message, as
-[0012](0012-durable-diagnostic-context-and-native-telemetry.md) decided;
+appends while the batch is encoded. A conversation transcript gets only the size check and refuses
+invalid UTF-8, when an entry is appended. Rows that a consumer stages directly or writes with SQL
+are not admitted, because a guard there would protect only against the consumer's own code. Inbox,
+outbox and contribution reads admit again as a consistency check on rows from other writers; the
+check does not bound the read. Unusable trace context is dropped instead of rejecting the message,
+as [0012](0012-durable-diagnostic-context-and-native-telemetry.md) decided;
 [the observability guide](../../src/Gloaming.Messaging/docs/observability.md#capture-and-schema)
 gives the form that is kept.
 
