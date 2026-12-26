@@ -5,17 +5,19 @@ using Microsoft.AspNetCore.Http;
 
 namespace Gloaming.ActorIdentity.AspNetCore;
 
-/// <summary>Establishes actor context after native policy authentication and before authorization.</summary>
+/// <summary>Initializes the actor context between policy authentication and
+/// authorization.</summary>
 public sealed class ActorContextPolicyEvaluator : IPolicyEvaluator
 {
     private readonly IPolicyEvaluator _inner;
     private readonly IHttpActorContextResolver _resolver;
     private readonly IActorContextInitializer _initializer;
 
-    /// <summary>Wraps the native evaluator.</summary>
-    /// <param name="inner">The native policy evaluator this evaluator delegates to.</param>
+    /// <summary>Wraps a policy evaluator.</summary>
+    /// <param name="inner">The evaluator that authenticates and authorizes.</param>
     /// <param name="resolver">Maps an authenticated principal to its actor context.</param>
-    /// <param name="initializer">Publishes the established actor context, resolved or anonymous, for the request's operation.</param>
+    /// <param name="initializer">Sets the actor context, resolved or anonymous, of the request's
+    /// scope.</param>
     public ActorContextPolicyEvaluator(
         IPolicyEvaluator inner,
         IHttpActorContextResolver resolver,
@@ -31,7 +33,17 @@ public sealed class ActorContextPolicyEvaluator : IPolicyEvaluator
         _initializer = initializer;
     }
 
-    /// <summary>Delegates native authentication and establishes the canonical actor before authorization handlers run.</summary>
+    /// <summary>Authenticates with the wrapped evaluator and initializes the request's actor
+    /// context before authorization handlers run.</summary>
+    /// <param name="policy">The authorization policy.</param>
+    /// <param name="context">The request.</param>
+    /// <returns>The wrapped evaluator's result.</returns>
+    /// <exception cref="HttpActorResolutionException">The authenticated principal maps to no
+    /// identified actor.</exception>
+    /// <exception cref="InvalidOperationException">The resolver replaced the request principal, the
+    /// scope's context was already initialized elsewhere, or the principal differs from the one for
+    /// which this scope received the actor.</exception>
+    /// <exception cref="OperationCanceledException">The request was aborted.</exception>
     public async Task<AuthenticateResult> AuthenticateAsync(
         AuthorizationPolicy policy,
         HttpContext context
@@ -46,7 +58,12 @@ public sealed class ActorContextPolicyEvaluator : IPolicyEvaluator
         return result;
     }
 
-    /// <summary>Preserves native policy authorization outcomes using the already established operation actor.</summary>
+    /// <summary>Authorizes with the wrapped evaluator and returns its outcome unchanged.</summary>
+    /// <param name="policy">The authorization policy.</param>
+    /// <param name="authenticationResult">The result of authentication.</param>
+    /// <param name="context">The request.</param>
+    /// <param name="resource">The resource that the policy protects, or null.</param>
+    /// <returns>The wrapped evaluator's result.</returns>
     public Task<PolicyAuthorizationResult> AuthorizeAsync(
         AuthorizationPolicy policy,
         AuthenticateResult authenticationResult,

@@ -29,11 +29,11 @@ internal static class HttpActorContextEstablishment
                 return;
             }
 
-            // Error handling re-executed the pipeline in a fresh scope (CreateScopeForErrors,
-            // createScopeForStatusCodePages), whose holder is empty. Its authentication may
-            // present the first pass's principal, a new object for the same identity or, with
-            // other schemes, a different user. Publish the first actor without resolving again;
-            // the principal check in this scope starts from the principal present here.
+            // Re-execution for an error or status code page can run in a fresh scope
+            // (CreateScopeForErrors, createScopeForStatusCodePages), whose accessor is empty.
+            // Publish the first pass's actor without resolving again. This pass's principal can be
+            // a new object, or another user under other schemes, so this scope's check starts from
+            // it.
             initializer.Initialize(established.Actor);
             established.Scopes.Add(initializer, principal);
             return;
@@ -66,8 +66,8 @@ internal static class HttpActorContextEstablishment
     {
         internal ActorContext Actor { get; } = actor;
 
-        // Every holder that received the actor, with the principal its scope presented. Leaving
-        // a fresh error scope returns to a scope that already holds the actor.
+        // Every initializer that received the actor, with the principal its scope presented.
+        // Leaving a fresh error scope returns to a scope that already holds the actor.
         internal Dictionary<IActorContextInitializer, ClaimsPrincipal> Scopes { get; } =
             new(ReferenceEqualityComparer.Instance);
     }
