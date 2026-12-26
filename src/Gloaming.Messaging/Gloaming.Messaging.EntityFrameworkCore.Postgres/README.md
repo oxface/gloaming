@@ -46,7 +46,7 @@ Pass the `StorageTable` that you pass to the stores. The
 The migration creates the same columns, defaults, constraints and indexes as the DDL text, under the
 same names. Only the order of the columns differs, because EF sorts them by name; Gloaming's SQL
 names every column. A
-[test](../tests/MessagingEntityFrameworkCorePostgres.Tests/MappedTableTests.cs) compares the two in
+[test](../tests/Behaviour/Mapping/MappedTableBehaviour.cs) compares the two in
 PostgreSQL's catalog.
 
 A precision, collation or converter that your `ConfigureConventions` gives every property of a type

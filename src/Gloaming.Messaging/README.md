@@ -94,10 +94,11 @@ behaviour suite](tests/Behaviour/Storage) states the outbox and inbox behaviours
 once. The PostgreSQL and SQL Server suites run all of it through the plain driver (Npgsql or
 SqlClient); the SQLite suite, through Microsoft.Data.Sqlite, runs all of it except the cases that need
 two open writers or a chosen isolation level. Each runs its [cases about what the caller
-brings](tests/Behaviour/Storage/CallerBehaviour.cs) again through an EF context. The [scheduling
-suite](tests/Behaviour/Storage/SchedulingBehaviour.cs) does the same for due intents and contribution
-sets, and the [recurrence suite](tests/Behaviour/Storage/RecurrenceBehaviour.cs) for recurrence, on
-plain Npgsql and plain Microsoft.Data.Sqlite. The PostgreSQL, inbox and outbox suites each share one
+brings](tests/Behaviour/Storage/CallerBehaviour.cs) again through an EF context. Beside them
+are the cases for [due intents](tests/Behaviour/Storage/DueIntentBehaviour.cs), [contribution
+sets](tests/Behaviour/Storage/ContributionBehaviour.cs) and
+[recurrence](tests/Behaviour/Storage/RecurrenceBehaviour.cs), which run on plain Npgsql and plain
+Microsoft.Data.Sqlite. The PostgreSQL, inbox and outbox suites each share one
 PostgreSQL container, with separate databases. Broker tests also require RabbitMQ, and the Delivery
 suite's Kafka proofs start a Kafka broker; that suite shares one container of each kind.
 Architecture tests remain repository-owned.
