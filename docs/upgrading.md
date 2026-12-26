@@ -340,17 +340,31 @@ these to the constructor.
 
 ## Event stores with inline state have their own base class
 
-Since 0.4.0 `ConfigureInlineState` is gone. A store that called it:
+Since 0.4.0 `ConfigureInlineState` is gone, and with it the check of each save that a store with inline
+state had to declare. For a store that called it:
 
-1. derives from `InlineStateEventStore` instead of `EventStore`, with its state row type as the fifth
-   type argument;
-2. passes the state mapping to the base constructor, between the event mapping and the `TimeProvider`;
-3. removes the call.
+1. Derive from `InlineStateEventStore` instead of `EventStore`, with the state row type as the fifth
+   type argument.
+2. Pass the state mapping to the base constructor, between the event mapping and the `TimeProvider`,
+   and remove the call of `ConfigureInlineState`.
+3. Remove `ConfigureRequiredInlineState` from the model. The mapping of the state row stays: its key,
+   its foreign key to the header and the concurrency token.
+4. Remove `AddEventStreamValidation` from the registration, or `ValidateEventStreamChanges` from the
+   overrides of `SaveChanges`, whichever you used.
 
-A raw store that overrides `LoadAggregateAsync` changes nothing. One that doesn't must now implement it.
-No stored data changes. The
+Nothing replaces that check: Gloaming no longer refuses a save in which your own code changed a header,
+an event or a state row through EF.
+
+A raw store that overrides `LoadAggregateAsync` keeps its base class. One that doesn't must now
+implement it. No stored data changes. The
 [store's README](../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#load-decide-and-append)
 compares the two base classes.
+
+**A stale `expectedVersion` has another exception type,** in both kinds of store:
+`DbUpdateConcurrencyException` in 0.3.0, `StreamVersionMismatchException` now. The same goes for
+`InlineStateReader` when the state row is ahead of the header that you read. The new type is not a
+`DbUpdateException`, so a `catch` of the old one still compiles and no longer matches. A race for a
+stream that is lost at the save is still a `DbUpdateException`.
 
 ## Operations that need a closed connection
 
