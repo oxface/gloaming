@@ -1,7 +1,7 @@
 # Gloaming.EventReactions.EntityFrameworkCore
 
-Runs the reactions to the events that your entities raised as part of `SaveChanges`, so that both are saved in your
-transaction or not at all.
+As part of `SaveChanges`, runs the reactions to the events that your EF Core entities raised, so that the reactions'
+changes and your own are saved together in your transaction, or not at all.
 
 ## When to use it
 
