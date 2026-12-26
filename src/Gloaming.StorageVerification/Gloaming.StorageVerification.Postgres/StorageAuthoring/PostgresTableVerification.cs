@@ -88,9 +88,7 @@ public sealed class PostgresTableVerification : TableVerification
     /// <param name="createExpectedSql">The DDL text, written for tables in
     /// <see cref="ExpectedSchema"/>.</param>
     /// <param name="expectedTable">The table in that text to compare the live one with.</param>
-    /// <exception cref="ArgumentException"><paramref name="capability"/>,
-    /// <paramref name="schema"/>,
-    /// <paramref name="table"/> or <paramref name="expectedTable"/> is null or blank.</exception>
+    /// <exception cref="ArgumentException">An argument is blank.</exception>
     public PostgresTableVerification(
         string capability,
         string schema,
@@ -105,7 +103,11 @@ public sealed class PostgresTableVerification : TableVerification
             Rendering + createExpectedSql,
             ExpectedSchema,
             expectedTable
-        ) { }
+        )
+    {
+        // The base class checks Rendering and the text together, which is never blank.
+        ArgumentException.ThrowIfNullOrWhiteSpace(createExpectedSql);
+    }
 
     /// <summary>The schema of <see cref="ReferencedTable"/>.</summary>
     public string? ReferencedSchema { get; init; }
