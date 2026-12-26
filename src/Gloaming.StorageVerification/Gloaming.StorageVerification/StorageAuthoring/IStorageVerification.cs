@@ -2,8 +2,8 @@ using System.Data.Common;
 
 namespace Gloaming.StorageVerification.StorageAuthoring;
 
-/// <summary>One piece of storage that Gloaming provides, such as a table, and the comparison of the
-/// live one with what this version needs.</summary>
+/// <summary>Compares one piece of storage that Gloaming provides, such as a table, with what this
+/// version needs.</summary>
 /// <remarks>Gloaming's storage packages implement this interface; it is not a supported extension
 /// point. A registration method of such a package records one for each table that it takes, or for
 /// what else it needs in the database, as a keyed singleton under the type of its store key, and
@@ -25,8 +25,8 @@ public interface IStorageVerification
     /// <returns>Each difference as one line without <see cref="Name"/>; empty when nothing
     /// differs.</returns>
     /// <exception cref="InvalidOperationException">The comparison can't run: the connection has a
-    /// transaction, an ambient transaction is current, the connection is not open, or it lacks a
-    /// right that the message names.</exception>
+    /// transaction, an ambient transaction is current, the connection is not open or is of a driver
+    /// that the verification can't use, or it lacks a right that the message names.</exception>
     /// <exception cref="DbException">The database refused a statement.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
     /// completed.</exception>

@@ -4,11 +4,13 @@ using System.Transactions;
 
 namespace Gloaming.StorageVerification.StorageAuthoring;
 
-/// <summary>Compares a live table with the table that a storage package's DDL text creates. The
-/// sequence, the comparison and its wording are the same on every database and live here; each
-/// database package derives a sealed class whose protected steps read that database's
-/// catalog.</summary>
+/// <summary>Compares a live table with the table that a storage package's DDL text
+/// creates.</summary>
 /// <remarks>
+/// <para>
+/// The sequence, the comparison and its wording are the same on every database and live here; each
+/// database package derives a sealed class whose protected steps read that database's catalog.
+/// </para>
 /// <para>
 /// A verification compares with the DDL text only and does not read an optional EF mapping of the
 /// table: the text runs against a temporary table, the database describes both, and the transaction
@@ -16,7 +18,7 @@ namespace Gloaming.StorageVerification.StorageAuthoring;
 /// </para>
 /// <para>
 /// It looks from the text to the live table. What the live table has in addition is accepted, except
-/// a column that is <c>NOT NULL</c> without a default.
+/// a column that is <c>NOT NULL</c>, has no default and is not one that the database fills itself.
 /// </para>
 /// <para>
 /// Gloaming's database packages derive this class; it is not a supported extension point, and its
@@ -31,7 +33,7 @@ public abstract class TableVerification : IStorageVerification
     private readonly string _expectedSchema;
     private readonly string _expectedTable;
 
-    /// <summary>Called by a database package's verification; see the class remarks.</summary>
+    /// <summary>Names the live table and the DDL text to compare it with.</summary>
     /// <param name="capability">What the table stores, such as <c>outbox</c>, for
     /// <see cref="Name"/>.</param>
     /// <param name="schema">The live table's schema.</param>
@@ -40,6 +42,7 @@ public abstract class TableVerification : IStorageVerification
     /// temporary table that it references.</param>
     /// <param name="expectedSchema">The temporary table's schema.</param>
     /// <param name="expectedTable">The temporary table's name.</param>
+    /// <exception cref="ArgumentException">An argument is null or blank.</exception>
     protected TableVerification(
         string capability,
         string schema,
@@ -67,7 +70,8 @@ public abstract class TableVerification : IStorageVerification
     public string Name { get; }
 
     /// <summary>The columns that the DDL text leaves nullable and an application may make
-    /// <c>NOT NULL</c>; none by default.</summary>
+    /// <c>NOT NULL</c>.</summary>
+    /// <remarks>There are none by default.</remarks>
     public IReadOnlyList<string> TightenableColumns { get; init; } = [];
 
     /// <inheritdoc/>
@@ -102,11 +106,12 @@ public abstract class TableVerification : IStorageVerification
         return [.. expected.Differences(live, TightenableColumns)];
     }
 
-    /// <summary>Begins the transaction that is never committed. The default begins one at the
-    /// driver's default isolation level.</summary>
-    /// <remarks>It refuses a connection on which a transaction is open, also one that the caller
-    /// began with SQL text: the rollback at the end would undo the caller's work. A database whose
-    /// driver doesn't notice such a transaction overrides this step.</remarks>
+    /// <summary>Begins the transaction that is never committed.</summary>
+    /// <remarks>The default begins one at the driver's default isolation level. A connection on
+    /// which a transaction is open must be refused, also one that the caller began with SQL text,
+    /// because the rollback at the end would undo the caller's work. The default leaves that to the
+    /// driver: a database whose driver doesn't notice such a transaction overrides this
+    /// step.</remarks>
     /// <param name="connection">The caller's open connection.</param>
     /// <param name="cancellationToken">Cancels the statements.</param>
     /// <returns>The transaction, which the caller of this step disposes.</returns>
@@ -159,8 +164,8 @@ public abstract class TableVerification : IStorageVerification
         CancellationToken cancellationToken
     );
 
-    /// <summary>Creates a command on the transaction. It sets no timeout, so the connection's
-    /// default applies.</summary>
+    /// <summary>Creates a command on the transaction.</summary>
+    /// <remarks>It sets no timeout, so the connection's default applies.</remarks>
     /// <param name="transaction">The transaction from <see cref="BeginAsync"/>.</param>
     /// <param name="sql">The command's text.</param>
     /// <returns>The command, which the caller disposes.</returns>
