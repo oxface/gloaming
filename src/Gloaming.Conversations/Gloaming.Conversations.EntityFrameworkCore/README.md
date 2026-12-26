@@ -87,7 +87,7 @@ entry and who may read it is yours to define.
   `JsonAdmission.Admit` first if you need them.
 - **An append is refused while an event is pending that its save can see.** This concerns a context that also uses
   `Gloaming.EventReactions`, which
-  [doesn't support context factories](../../Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md#registration-and-sources).
+  [doesn't support context factories](../../Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md#one-instance-of-the-context).
   The transcript needs one, so this is what happens and not a supported combination. With the registration above, the save
   of an append sees the events raised through the operation's `IEventSink`, and those in the buffers that it collects
   through `CollectSources`, such as the buffer of a scoped object that your code and the source share. While one waits, an

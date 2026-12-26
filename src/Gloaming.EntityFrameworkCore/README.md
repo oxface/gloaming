@@ -89,7 +89,7 @@ scoped `AddDbContext`. Under a pool or a singleton factory, such a context fails
 `Cannot resolve scoped service … from root provider.` only when DI scope validation is on. .NET hosts
 turn it on by default only in Development; without it the capability works on the root scope's services,
 not the operation's, and event reactions
-[refuse the save](../Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md#registration-and-sources).
+[refuse the save](../Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md#one-instance-of-the-context).
 
 Contexts can share the options and so the save coordinator, which keeps the saves of each apart. A pooled
 context starts anew each time the pool hands it out.

@@ -1,53 +1,100 @@
 # Gloaming.EventReactions
 
-Platform-only event buffers and ordered reaction dispatch. No EF, messaging, DI, identity or tenancy
-dependency. Consumers define ordinary event types; they require no marker or inheritance.
+Collects the events that your objects raise and passes each one to its reactions, in order, before you save and
+commit.
+
+## When to use it
+
+One change must cause another in the same transaction, and the object that makes the first shouldn't know the second.
+Call a method instead when the order of the steps, a branch or a result matters to the reader: subscriptions hide
+those.
+
+With EF Core, use
+[Gloaming.EventReactions.EntityFrameworkCore](../Gloaming.EventReactions.EntityFrameworkCore/README.md), which runs
+this as part of a save. For work after the commit, in another module or outside the database, use
+[Gloaming.Messaging](../../Gloaming.Messaging/README.md): nothing here is stored.
+
+## Install
+
+```bash
+dotnet add package Gloaming.EventReactions
+```
+
+It brings no other package.
+
+## Example
 
 ```csharp
 public sealed record ItemAccepted(Guid Id);
 
 var pending = new PendingEvents();
 var registry = new EventReactionRegistry<ImportScope>();
-registry.Add<ItemAccepted>(new RecordAcceptedItem());
+registry.Add<ItemAccepted>(new RecordAcceptedItem()); // an IEventReaction<ItemAccepted>
 var dispatcher = new EventReactionDispatcher<ImportScope>(registry, pending);
 
 pending.Raise(new ItemAccepted(id));
 await dispatcher.DispatchAsync(new ImportBuffers(import), cancellationToken);
-// The caller owns validation, persistence and commit.
+// Then you save and commit.
 
-// The integration's selection of other buffers, read again on every wave.
+// The buffers of other objects, asked for again on every wave.
 sealed class ImportBuffers(ImportRun import) : IPendingEventSource
 {
     public IEnumerable<PendingEvents> Collect() => [import.Events];
 }
 ```
 
-IEventReaction<TEvent> supplies HandleAsync; ISynchronousEventReaction<TEvent> optionally supplies
-Handle for synchronous dispatch. Register explicit instances before constructing the dispatcher.
-Registrations freeze at construction. Bindings match the exact CLR type and execute serially in
-registration order. Missing handlers fail. The configurable positive ceiling defaults to 128
-reaction invocations per dispatch. Sync rejects an async-only binding without blocking.
+## Guides
 
-PendingEvents implements IEventSink. Any object can own one; there is no supplied AggregateRoot, and
-the objects that own buffers implement no Gloaming interface. The constructor-supplied operation
-buffer is included automatically. Dispatcher.Sink and PendingCount expose that buffer only.
-Additional buffers come from the IPendingEventSource passed to Dispatch or DispatchAsync, whose
-Collect runs on every wave. The optional EF adapter exposes IEventSink<TModule> in the operation scope.
+- [Raise events](#raise-events), [how a dispatch runs](#how-a-dispatch-runs) and [after a failure](#after-a-failure).
+- [Reactions while EF Core saves](../Gloaming.EventReactions.EntityFrameworkCore/README.md).
+- [ADR 0016](../../../docs/adr/0016-local-domain-event-dispatch.md): the reasons for the design.
 
-Each Raise captures a distinct occurrence with an internal process-local sequence. Collected waves
-preserve capture order across sources and the operation sink. Equal payloads and the same object
-raised twice remain separate occurrences. Duplicate buffers in a wave are collected once. Each
-batch clears before handling; downstream facts and newly exposed sources join subsequent waves.
-Expose every current participating buffer before dispatch; later discovery cannot reorder completed
-work. The sequence is neither persisted nor a distributed order or domain version.
+## Raise events
 
-Repeated dispatch handles newly raised facts only. Handler/collection failure, cancellation, exceeding
-the ceiling and nested dispatch fault the dispatcher. Roll back and discard the operation; reconstruct
-state and re-decide. Clear-before-handling is not acknowledgment or durability, and a later persistence
-failure does not restore consumed facts. Cancellation is cooperative and cannot interrupt a hung
-reaction. Buffers, dispatchers and handlers are not thread safe.
+An event is any record or class of yours. Any object can own a `PendingEvents` and call `Raise` on it; neither needs a
+base type or an interface of this package. The buffer that you give the dispatcher is always collected, and `Sink` and
+`PendingCount` show that one only. Every other buffer comes from the `IPendingEventSource` that you pass to the
+dispatch. **An event in a buffer that no source returns is not handled, and nothing reports it.**
 
-The core does not save, validate, own transactions, expose Stage or retain handled history. Use
-explicit application orchestration for complex business dependencies. See the
-[lifecycle contract](../docs/local-dispatch.md) and
-[optional EF integration](../Gloaming.EventReactions.EntityFrameworkCore/README.md).
+The type argument, `ImportScope` in the example, only keeps the reactions of one registry apart from those of another.
+It can be any type.
+
+## How a dispatch runs
+
+1. It collects the buffers and empties them. All their events are one wave, in the order in which they were raised,
+   across all buffers.
+2. For each event it calls the reactions to **exactly its type**, one after another in the order of registration. An
+   event without a reaction fails the dispatch with `InvalidOperationException`; a reaction to a base type or
+   interface doesn't count.
+3. It collects again: events that the reactions raised, and buffers that the source returns now, are the next wave. It
+   ends with a wave without events.
+
+- **Return every buffer from the start.** An event in a buffer that appears later is handled in a later wave, although
+  it was raised before work that is already done.
+- **Two equal events are two events,** also when it is the same object raised twice. A buffer that is returned twice
+  is collected once.
+- **The order is that of `Raise` in this process.** It isn't stored and says nothing about time or other processes.
+- **At most 128 reaction calls** in one dispatch, unless you give the constructor another positive number. One more
+  fails with `InvalidOperationException`. This stops a loop, not a reaction that hangs.
+- **`Dispatch` is for synchronous code.** It calls reactions that also implement `ISynchronousEventReaction<TEvent>`,
+  and fails with `InvalidOperationException` when it reaches one that doesn't. Reactions before that one have already
+  run.
+
+Register every reaction before you construct a dispatcher: after that, `Add` throws `InvalidOperationException`, as it
+does for the same instance twice for one event.
+
+## After a failure
+
+When a reaction or a source throws, the limit is reached, a reaction dispatches again or you cancel, the dispatcher
+refuses every later call. The events were removed before they were handled, and no rollback puts them back or undoes a
+change to your objects. Roll back, discard the dispatcher, the buffers and the objects, load again and decide again.
+That also holds when the dispatch succeeds and your save or commit fails afterwards.
+
+One operation uses a dispatcher, its buffers and its reactions, and doesn't use them concurrently. You can dispatch
+again after a success; only new events are handled.
+
+## Not supported
+
+- Saving, validating and transactions: those are yours.
+- Storing events, sending them later or to another module, and a record of what was handled.
+- Finding reactions or buffers by scanning.

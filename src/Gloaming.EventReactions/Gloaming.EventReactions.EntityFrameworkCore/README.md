@@ -1,13 +1,30 @@
 # Gloaming.EventReactions.EntityFrameworkCore
 
-Preparation for the [save coordinator](../../Gloaming.EntityFrameworkCore/README.md).
-Dependencies are Gloaming.EventReactions, Gloaming.EntityFrameworkCore, EF Relational and DI
-Abstractions. SQLite tests prove its behaviour. It is not tested on PostgreSQL or SQL Server,
-because the package runs no SQL ([database support](../../../docs/compatibility.md#database-support)).
+Runs the reactions to the events that your entities raised as part of `SaveChanges`, so that both are saved in your
+transaction or not at all.
 
-## Registration and sources
+## When to use it
+
+- A change to one entity must change others in the same context and transaction.
+- The entity raises an event and doesn't know who reacts.
+
+[Gloaming.EventReactions](../Gloaming.EventReactions/README.md) says when a plain method call is better, and how
+events are ordered. For work after the commit, use [Gloaming.Messaging](../../Gloaming.Messaging/README.md).
+
+## Install
+
+```bash
+dotnet add package Gloaming.EventReactions.EntityFrameworkCore
+```
+
+It brings EF Core Relational, `Gloaming.EventReactions` and
+[`Gloaming.EntityFrameworkCore`](../../Gloaming.EntityFrameworkCore/README.md), and no database provider. The package
+runs no SQL and is tested on SQLite only ([database support](../../../docs/compatibility.md#database-support)).
+
+## Example
 
 ```csharp
+// In the registration:
 services.AddDbContext<OrdersContext>(options => options.UseNpgsql(connection));
 services.AddScoped<ImportRequest>();
 services.AddEventReactions<OrdersContext, OrdersScope>(reactions => reactions
@@ -19,113 +36,117 @@ services.AddEventReactions<OrdersContext, OrdersScope>(reactions => reactions
 modelBuilder.ConfigureEventReactions();
 modelBuilder.Entity<Order>().Ignore(order => order.Events);
 
-// The integration's selection of the scoped request's buffer.
+// In the operation, with the injected OrdersContext:
+await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+order.Submit(); // raises OrderSubmitted on order.Events
+await database.SaveChangesAsync(cancellationToken); // runs ReserveAllowance, then saves
+await transaction.CommitAsync(cancellationToken);
+
+// The buffer of a scoped object that is not an entity.
 sealed class ImportRequestEvents(ImportRequest request) : IPendingEventSource
 {
     public IEnumerable<PendingEvents> Collect() => [request.Events];
 }
 ```
 
-`AddEventReactions` also installs the save coordinator on the context. Without it nothing dispatches
-the events, and [some mistakes report nothing](../../Gloaming.EntityFrameworkCore/README.md#saves-that-no-guard-checks).
+## Guides
 
-These are ordinary consumer classes and event records. CollectFrom<TEntity>(selector) selects
-buffers from tracked entries of that registered type, including Deleted entries. It does not infer
-sources through inheritance or scan unrelated properties. CollectSources<TSource>() supplies other
-composed buffers, including scoped non-entity objects, through an IPendingEventSource that the save
-resolves from the current operation provider on each wave; it registers TSource as a scoped service
-when it has no registration. Sources are explicit integration obligations: omitted buffers are not
-discovered, drained or validated. Capture deletion facts before detaching their source.
+- [Registration and sources](#registration-and-sources), and
+  [events that are lost without an error](#events-that-are-lost-without-an-error).
+- [One instance of the context](#one-instance-of-the-context) for the save and its reactions.
+- [Saving and recovery](#saving-and-recovery).
 
-An application adapter can instead inject IEventSink<OrdersScope> to raise facts into the operation
-buffer, which is always collected. Its first Raise fails when the context's model omits
-ConfigureEventReactions, because no save of that model would dispatch the fact. A pure model may return facts to that adapter without referencing
-this library. The tag selects routing and DI bindings; it does not prescribe module architecture.
+## Registration and sources
 
-Keep native context options, source selectors and typed reactions in the module/application registration
-extension called by the host. Models contain stable requirements; scoped services remain outside them.
-AddReaction<TEvent,TReaction> registers TReaction as a scoped service when it has no registration;
-to construct it explicitly, register it yourself with native DI. Adding the same event and reaction type twice to one registration throws. Resolution is deferred until handling so reactions may inject the completed context.
+`AddEventReactions<TContext, TModule>` takes all the reactions and sources of one context. A second call for the same
+context throws `InvalidOperationException`, and so does a `TModule` that another context already uses. `TModule` is
+any type of yours that names this set. The call also installs the
+[save coordinator](../../Gloaming.EntityFrameworkCore/README.md#registration), without which nothing runs.
 
-Use one AddEventReactions registration per context, with a distinct tag for each independently bound
-context, and one context instance per operation. A second registration for the same context throws
-during service setup, including when it uses a different tag. Put all that context's reactions and
-source selectors in its single registration. Context pooling, context factories, singleton/shared
-options and concurrent operation work are unsupported. Register the context with scoped
-`AddDbContext` and save the injected instance, the one the reactions receive. No event service is
-injected into the context, and no save override is needed.
+- **`CollectFrom<TEntity>(selector)`** takes the buffer of every tracked entity of that type, also of a derived type
+  and of a deleted entity. `TEntity` can be a base type or an interface.
+- **`CollectSources<TSource>()`** takes the buffers that your `IPendingEventSource` returns. Each wave of a save
+  resolves `TSource` again, from the provider that the context's options were built with. It is registered as scoped
+  unless you registered it.
+- **`IEventSink<TModule>`** can be injected, to raise an event that belongs to no object. It is always collected. When
+  the context's model lacks `ConfigureEventReactions()`, its first `Raise` throws `InvalidOperationException`.
+- **`AddReaction<TEvent, TReaction>()`** registers `TReaction` as scoped unless you registered it, and constructs it
+  when its first event is handled, so it can inject the context. It handles events of exactly `TEvent`, not of a
+  derived type. An event without a reaction fails the save. The same pair twice throws `InvalidOperationException`.
+- **`MaxReactionInvocations`** is the most reaction calls in one save, 128 unless set.
 
-A save on another instance would lose what the reactions add to theirs, so it throws an
-`InvalidOperationException` before any reaction runs and before anything is written, also when no
-reaction uses the context:
+### Events that are lost without an error
+
+In these cases the reaction doesn't run, and nothing reports it:
+
+- **No source returns the buffer.** That includes an entity that isn't tracked when you save, or was detached before.
+- **`TSource`, as you registered it, doesn't return the buffer that the event was raised on.** A source that keeps its
+  own `PendingEvents` works as scoped, the default. Registered as transient, before or after `CollectSources`, each
+  wave gets a new source with an empty buffer. What counts is the lifetime of the buffer: a transient source that
+  returns the buffer of a scoped service works, and a scoped source that returns the buffer of a transient service
+  doesn't.
+- **The model lacks `ConfigureEventReactions()`,** and the event is in the buffer of an entity or of a `TSource`.
+- **The options have no save coordinator.** See
+  [saves that no guard checks](../../Gloaming.EntityFrameworkCore/README.md#saves-that-no-guard-checks).
+- **The context that the root provider itself holds is saved,** as with a singleton context or one that a singleton
+  captured, and the event was raised in a request scope through `IEventSink` or a scoped source.
+- **A context was built by hand with options that got the root provider,** its type isn't registered, and the event
+  comes from a scoped `CollectSources` source.
+- **You don't call `SaveChanges`,** because the change went through SQL, `ExecuteUpdate` or a bulk write.
+
+A singleton source with its own buffer is worse than lost: the save of another operation handles the event.
+
+## One instance of the context
+
+The reactions inject the context, so the one that is saved must be the one that the operation's scope provides.
+Register it with a scoped `AddDbContext` and save the injected instance. A save on another instance would lose what
+the reactions add to theirs, so it throws before any reaction runs and before anything is written:
 
 ```text
 Event reactions of OrdersContext would receive another instance of it than the one saving: register it with AddDbContext, context and options both scoped (a singleton factory registered before AddDbContext leaves singleton options), and save the instance that the operation's scope provides.
 ```
 
-- Under a pool, a singleton factory or a pooled factory, a save from a request scope is refused
-  with or without events on Microsoft's container, because it cannot see the events that the scope
-  raised.
-- The same holds for `AddDbContext` with singleton options, and for `AddDbContextFactory`, which is
-  singleton by default, registered before `AddDbContext`: EF keeps the first registration of the
-  options. For such a factory, register it with `AddDbContextFactory(…, ServiceLifetime.Scoped)`
-  instead. Swapping the two calls is not enough: a singleton factory cannot use scoped options, and
-  with DI validation on the host does not start.
-- A context that a scoped factory creates is refused when events are pending. Without events it
-  saves. An event raised through the sink stays pending, and saving the scope's own context handles
-  it. A transient context is likewise refused when events are pending, and saves without them.
-- A context built by hand, when DI also registers its type, is refused when events are pending,
-  and with or without them when its options were given the root provider. The save resolves the
-  registered context from the provider it was given, so a registered context that cannot be built
-  there fails even a save without events: give the hand-built context a provider that does not
-  register the type.
+| The context comes from | The save throws |
+| --- | --- |
+| A pool, or a singleton or pooled factory | With or without events |
+| `AddDbContext` with singleton options, or with `AddDbContextFactory` registered before it | With or without events. EF keeps the first registration of the options. Use `AddDbContextFactory(…, ServiceLifetime.Scoped)`; swapping the two calls isn't enough. |
+| A scoped factory, or a transient registration | When events are pending |
+| Your own `new`, when the type is also registered | When events are pending, or always when its options got the root provider |
 
-These cases still lose an event without an error:
+The refusals without events, and of an event raised through `IEventSink`, are tested on Microsoft's container only. On
+a container that wraps `IServiceProvider` anew for each resolution, a pool or a singleton factory is refused for an
+event of an entity and not for the others. With DI scope validation on, a pool, a singleton factory and singleton
+options fail earlier, with the container's own `Cannot resolve scoped service … from root provider.`
 
-- When the context that the root provider itself holds is the one saved, as with a singleton context
-  or one that a singleton captured, an event raised through `IEventSink` or a scoped source in a
-  request scope is not handled.
-- The refusal of a save without events and of a sink-raised event is proven on Microsoft's container
-  only: under a container whose `IServiceProvider` is a new wrapper for each resolution (Autofac was
-  measured), a pool or a singleton factory is refused for an entity-raised event and not for the
-  others.
-- A context built by hand with options given the root provider, whose type DI does not register,
-  loses an event raised through a scoped `CollectSources` source.
-
-With DI scope validation on, a pool, both singleton factories and singleton options fail earlier,
-with the container's own `Cannot resolve scoped service … from root provider.`
+A context that you build by hand resolves the registered one from the provider in its options. When that one can't be
+built there, even a save without events fails: give it a provider that doesn't register the type.
 
 ## Saving and recovery
 
-Begin the caller transaction, execute operations, save through any native SaveChanges overload, then
-commit after saving returns. Pending events require an active context transaction. The adapter never
-creates or commits one. Shared preparation drains every downstream wave; then the save coordinator
-runs the selected feature validators before one native save, after one change-detection pass when
-automatic change detection is on. With automatic detection off nothing detects a
-reaction's direct edit to a tracked entity for it: the reaction calls `DetectChanges()` itself, or
-an edit to an `Unchanged` entity is neither validated nor saved. Register the save guards
-the context needs, such as those of tenant ownership and audit, separately.
+Begin the transaction first. A save with pending events and no open transaction throws `InvalidOperationException`
+("Begin the owning transaction before handling domain events."); this package never begins or commits one. A save
+then:
 
-Capture order is preserved across selected sources and the operation sink; handler order is stable
-within an event. It does not infer business dependencies. Use explicit application orchestration for
-complex sequences. The default bound is 128 reaction invocations per dispatch. Sync saving rejects
-async-only reactions without blocking. A reaction stages local work without saving or committing
-independent effects.
+1. runs all waves of reactions,
+2. detects changes once, when automatic detection is on,
+3. runs the save guards that you registered, such as those of tenancy or auditing,
+4. saves once.
 
-There is no Stage API, save acknowledgment, transaction-end binding or completion interceptor.
-SaveChanges(false) retains native EF state: use ChangeTracker.AcceptAllChanges after success before
-continuing work. Incorrectly accepting unsaved row changes does not withdraw their raised events.
+- **With automatic change detection off,** a reaction that edits a tracked entity calls `DetectChanges()` itself.
+  Otherwise the edit is neither checked nor saved.
+- **A reaction changes the context and doesn't save, commit or call outside.** Saving in a reaction throws.
+- **`SaveChanges()` without `Async`** refuses a reaction that doesn't also implement
+  `ISynchronousEventReaction<TEvent>`, with `InvalidOperationException`.
+- **Don't raise events in a save interceptor or after the save.** They can stay pending although it succeeded.
+- **`SaveChanges(false)`** leaves your rows pending as in EF: call `AcceptAllChanges()` after a success. Accepting
+  them without a save discards the rows but not their events.
 
-On any error, roll back/dispose the transaction and discard the scope. Retry with fresh state and
-a new business decision. Observed preparation/dispatch errors reject reuse; native write, concurrency,
-cancellation and commit errors have no universal reuse guard. Successful saving does not establish
-later caller commit or repair consumed buffers after rollback.
+**After any failure, also of the save or the commit, roll back and discard the scope,** then load and decide again.
+The events were removed before they were handled, and nothing puts them back. A failed reaction makes later saves of
+the scope throw; after a failed write or commit nothing stops you from using the context again, so don't.
 
-Do not raise events in persistence/completion callbacks: they can remain pending after saving succeeds.
-Suppression, SQL/bulk writes, arbitrary tracker changes, options without the save coordinator and
-automatic same-context retry are outside this contract. No tracker mirror, repository, durable queue,
-event log, serializer, integration-message mapping or aggregate base is provided.
+## Not supported
 
-See [compiled registration](../tests/Behaviour/DirectOrdersRegistration.cs),
-[scoped source tests](../tests/Behaviour/AdHocSourceBehaviour.cs) and the
-[execution contract](../docs/local-dispatch.md).
+- Context pools, singleton context factories and saving one context concurrently.
+- Repeating a save on the same context, by yourself or through an EF retry.
+- Storing events, sending them later or to another module, and a base class for aggregates.

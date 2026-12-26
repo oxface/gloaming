@@ -70,8 +70,10 @@ public sealed class EventReactionRegistration<TContext, TModule>
     /// <summary>Adds a source whose buffers each save takes events from.</summary>
     /// <remarks>On every wave the save resolves <typeparamref name="TSource"/> from the provider
     /// that the context's options were built with, so a source can take the operation's scoped
-    /// services in its constructor. It is registered as scoped unless it is already registered. No
-    /// source is found by itself.</remarks>
+    /// services in its constructor. It is registered as scoped unless it is already registered. A
+    /// registration of your own must return, on every wave, the buffers that the operation raised
+    /// its events on: a transient source with a buffer of its own is empty, and the save loses
+    /// those events without an error. No source is found by itself.</remarks>
     /// <typeparam name="TSource">The source.</typeparam>
     /// <returns>This registration, for chaining.</returns>
     public EventReactionRegistration<TContext, TModule> CollectSources<TSource>()
