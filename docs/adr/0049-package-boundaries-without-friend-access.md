@@ -78,8 +78,7 @@ A package is a core, a utility, an adapter or a vendor package. The
 ## Considered options
 
 - **Reviewed friend access**, rejected for the three costs above. OpenTelemetry .NET uses it among the core
-  packages that it releases together from one repository at one version, which is not how Gloaming's packages
-  are installed.
+  packages that it releases together from one repository at one version.
 - **Public types in an `.Internal` namespace**, rejected. EF Core has them for its providers and documents
   that they may change without notice. The member is public in the binary but unsupported in the
   documentation, so a provider author can't tell what is stable, and a change carries no breaking-change
