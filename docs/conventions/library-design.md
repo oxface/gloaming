@@ -164,10 +164,12 @@ gives the reasons, and the README of each database package the details of its da
 - **No EF raw SQL.** Storage that also serves callers without EF does not use `ExecuteSql…`,
   `FromSql…` or `SqlQuery…`.
 - **Database time.** A statement that needs the current time takes it from the database, so that
-  every host using that database reads one clock. On PostgreSQL that is `clock_timestamp()`, because
-  `now()` stays at the start of the caller's transaction. A time that the caller supplies, such as a
-  retention cutoff, is used as given. On SQLite the database's clock is the
-  host's clock, and the SQLite packages support a single host.
+  every host using that database reads one clock. On PostgreSQL that is `clock_timestamp()` for a time
+  that is stored, and `statement_timestamp()` for a time that a query compares rows with: it has one
+  value for the whole statement, so it can bound an index scan, which a volatile clock can't. Never
+  use `now()`, which stays at the start of the caller's transaction. A time that the caller supplies,
+  such as a retention cutoff, is used as given. On SQLite the database's clock is the host's clock,
+  and the SQLite packages support a single host.
 - **Type mapping.** How a value is stored on one database is decided in that database's package.
 
 ## Transactions and connections
