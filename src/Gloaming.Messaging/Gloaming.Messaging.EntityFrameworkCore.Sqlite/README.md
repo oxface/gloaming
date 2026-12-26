@@ -1,30 +1,38 @@
-# SQLite Messaging tables in EF migrations
+# Gloaming.Messaging.EntityFrameworkCore.Sqlite
 
-An EF Core mapping of the tables that
-[Gloaming.Messaging.Sqlite](../Gloaming.Messaging.Sqlite/README.md#tables) writes, for migrations
-only. With it, `dotnet ef migrations add` creates the tables, and after a Gloaming update writes the
-change. Without it, you copy the DDL text into a migration and write each change by hand; that stays
-supported, and is the way for an application without EF.
+An EF Core mapping of the SQLite Messaging tables, for migrations only: `dotnet ef migrations add`
+creates the tables that [Gloaming.Messaging.Sqlite](../Gloaming.Messaging.Sqlite/README.md#tables)
+writes, and after a Gloaming update writes the change.
+
+## When to use it
+
+Your application uses the SQLite Messaging stores and has EF Core migrations. Without this package you
+copy the DDL text into a migration and write each later change by hand. That is supported too, and is the
+way for an application without EF.
+
+**On SQLite, EF can lose a row that another process writes during a migration.** Read
+[when a migration rebuilds a table](#when-a-migration-rebuilds-a-table) before you apply an upgrade.
+
+## Install
 
 ```bash
 dotnet add package Gloaming.Messaging.EntityFrameworkCore.Sqlite
 ```
 
-The package references `Gloaming.Messaging`, EF Core Relational and
+It brings `Gloaming.Messaging`, EF Core Relational and
 [Gloaming.EntityFrameworkCore.Sqlite](../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.Sqlite/README.md),
-which holds `UseSqliteStrictTables()` and brings EF's SQLite provider without a native SQLite
-library, so that you choose the library. An application that references
-`Microsoft.EntityFrameworkCore.Sqlite` has one. No storage package references this one.
+which holds `UseSqliteStrictTables()` and brings EF's SQLite provider without SQLite itself, the compiled
+library, so that you choose it. An application that references `Microsoft.EntityFrameworkCore.Sqlite` has
+one. The stores do not reference this package.
 
-Read [when a migration rebuilds a table](#when-a-migration-rebuilds-a-table) before you apply an
-upgrade: on SQLite, EF can lose a row that another process writes meanwhile.
+## Example
 
-## Map the tables
-
-Call one method for each table that the module uses, and `UseSqliteStrictTables()` on the options:
+Call one method for each table that the module uses, with the `StorageTable` that you pass to the stores,
+and `UseSqliteStrictTables()` on the options:
 
 ```csharp
 using Gloaming.EntityFrameworkCore.Sqlite;
+using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore.Sqlite;
 
 protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
@@ -36,6 +44,21 @@ protected override void OnModelCreating(ModelBuilder modelBuilder)
 }
 ```
 
+## Guides
+
+- [Gloaming's tables in your EF migrations](../../Gloaming.EntityFrameworkCore/docs/mapped-tables.md):
+  [after an update](../../Gloaming.EntityFrameworkCore/docs/mapped-tables.md#after-a-gloaming-update),
+  [renaming a table](../../Gloaming.EntityFrameworkCore/docs/mapped-tables.md#if-you-rename-or-move-a-table),
+  [tables you already have](../../Gloaming.EntityFrameworkCore/docs/mapped-tables.md#if-you-already-have-the-table)
+  and [what EF does not see](../../Gloaming.EntityFrameworkCore/docs/mapped-tables.md#what-ef-does-not-see).
+- [Gloaming.EntityFrameworkCore.Sqlite](../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.Sqlite/README.md):
+  [where to call `UseSqliteStrictTables()`](../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.Sqlite/README.md#where-to-make-the-call),
+  and how to [repair a table that is not `STRICT`](../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.Sqlite/README.md#a-table-that-is-not-strict).
+- [Gloaming.Messaging.Sqlite](../Gloaming.Messaging.Sqlite/README.md): the stores that write the tables, and
+  [how to verify the tables](../Gloaming.Messaging.Sqlite/README.md#verifying-the-tables).
+
+## Names and limits
+
 | Method | Table, as in `SqliteMessagingSchema` | Entity name |
 | --- | --- | --- |
 | `ConfigureSqliteOutboxTable(table)` | `CreateOutboxTableSql` | `Gloaming.Outbox:main.name` |
@@ -45,90 +68,36 @@ protected override void OnModelCreating(ModelBuilder modelBuilder)
 | `ConfigureSqliteRecurringIntentTable(table)` | `CreateRecurringIntentTableSql` | `Gloaming.RecurringIntent:main.name` |
 | `ConfigureSqliteWorkflowTable(table)` | `CreateWorkflowTableSql` | `Gloaming.Workflow:main.name` |
 
-Call only the mapping methods for the database that this context uses, and `UseSqliteStrictTables()`
-only when that is SQLite: EF does not always report either mistake, and can then write SQL that your
-database refuses, or tables that differ from the DDL text.
+The migration creates the same columns, defaults, constraints and indexes as the DDL text, in `STRICT`
+tables. EF also gives each key a name, which the DDL text doesn't.
 
-Pass the `StorageTable` that you pass to the stores. Its schema must be `main`, because EF's SQLite
-provider has no schemas; for a table in an attached database, use the DDL text. A name that starts
-with `sqlite_` is reserved by SQLite. Both throw `ArgumentException`.
+- **`UseSqliteStrictTables()` is required.** Without the call each method above throws
+  `InvalidOperationException` while EF builds the model. One call serves the tables of every Gloaming
+  mapping package in the context.
+- **A table that is not `STRICT`** works, but it also stores a value of a wrong type. An `available_at`
+  that another writer stores as a date text, for example, is never due, so that message is never sent.
+  The [verification](../Gloaming.Messaging.Sqlite/README.md#verifying-the-tables) reports such a table.
+- **Schema and name.** The schema must be `main`, because EF's SQLite provider has no schemas; for a
+  table in an attached database, use the DDL text. A name that starts with `sqlite_` is reserved by
+  SQLite. Both throw `ArgumentException`.
+- **One database.** Call only the mapping methods for the database that this context uses, and
+  `UseSqliteStrictTables()` only when that is SQLite: EF does not always report either mistake, and can
+  then write SQL that your database refuses, or tables that differ from the DDL text.
+- **Your conventions.** A length, precision, collation or converter that your `ConfigureConventions`
+  gives every property of a type doesn't change these tables. `HaveAnnotation` does, so set such an
+  annotation per entity instead. A convention class or a loop of your own that sets every column does
+  too; leave out the entities in the table above there.
+- **No row class and no `DbSet`.** The stores write the rows with SQL on your transaction, so EF's
+  change tracking, query filters and save interceptors don't see them. EF can reach the rows through
+  `Set<Dictionary<string, object>>("Gloaming.Outbox:main.outbox")`, but writing them that way is not
+  supported. For a read model of your own, map a class in a separate context.
 
-The migration creates the same columns, defaults, constraints and indexes as the DDL text. The
-columns are in another order, because EF sorts them by name, and Gloaming's SQL names every column.
-EF also gives each key a name, which the DDL text doesn't. A
-[test](../tests/Behaviour/Mapping/MappedTableBehaviour.cs) compares the two in
-SQLite's catalog.
+## When a migration rebuilds a table
 
-A length, precision, collation or converter that your `ConfigureConventions` gives every property
-of a type doesn't change these tables. `HaveAnnotation` does, so set such an annotation per entity
-instead. A convention class or a loop of your own that sets every column does too; leave the
-entities in the table above out of it.
-
-The mapping has no row class and no `DbSet`. Gloaming keeps writing the rows with SQL on your
-transaction, so EF's change tracking, query filters and save interceptors don't see them. EF can
-reach the rows through `Set<Dictionary<string, object>>("Gloaming.Outbox:main.outbox")`, but writing
-them that way is not supported. For a read model of your own, map a class in a separate context.
-
-## STRICT tables
-
-The DDL text creates `STRICT` tables, in which SQLite refuses a value of a wrong type. EF needs
-`UseSqliteStrictTables()` for that, and **without the call each method above throws
-`InvalidOperationException`** while EF builds the model. One call serves the tables of every
-Gloaming mapping package in the context.
-[Its page](../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.Sqlite/README.md#where-to-make-the-call)
-says where to make it, what it means for a SQL generator of your own, and how to
-[repair a table that is not `STRICT`](../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.Sqlite/README.md#a-table-that-is-not-strict).
-
-Such a table works, but an `available_at` that another writer stores as a date text, for example, is
-never due, so that message is never sent.
-[`Verify…TableAsync`](../Gloaming.Messaging.Sqlite/README.md#verifying-the-tables) reports the
-table.
-
-## After a Gloaming update
-
-Run `dotnet ef migrations add`, read the migration and apply it. Before you add it, EF's `Migrate`
-throws for the pending model change.
-
-A column that a later version renames keeps its property name in the mapping, so EF renames the
-column and keeps its data.
-
-If you rename a table yourself, by passing another name, EF drops the old table and creates a new
-one, because the entity is named after its table. Replace the generated operations with
-`migrationBuilder.RenameTable(...)` and a `migrationBuilder.RenameIndex(...)` for each of its
-indexes.
-
-### When a migration rebuilds a table
-
-For many changes, such as a dropped column, another default or a new check, EF rebuilds the table:
-it copies the rows to a new one and drops the old. The table stays `STRICT` and keeps its rows. **A
-rebuild is not one transaction**, so what another process writes in between is lost: a new message
-or receipt disappears, a message that was just dispatched is sent again, and an inbox message that
-was just processed is handled again.
-
-[When a migration rebuilds a table](../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.Sqlite/README.md#when-a-migration-rebuilds-a-table)
-says how to see it beforehand, how to apply such a migration and what happens to what you added by
-hand.
-
-## If you already have the tables
-
-EF compares the model with its own snapshot, not with the database. An application whose tables came
-from the DDL text starts with an emptied migration:
-
-1. Check that each table is the one of this version, with
-   [`Verify…TableAsync`](../Gloaming.Messaging.Sqlite/README.md#verifying-the-tables), and change
-   what it reports.
-2. Add the `ConfigureSqlite…` calls and `UseSqliteStrictTables()`, and run
-   `dotnet ef migrations add MapMessagingTables`.
-3. In that migration, delete the operations for these tables from `Up` and from `Down`. Keep the
-   snapshot and the designer file.
-
-The next Gloaming update then gives a migration with only its change. Keep the older migration that
-holds the DDL text, because a new database still gets its tables from it. If you gave indexes names
-of your own, rename them to those in the operations you deleted, because a later migration changes
-them by name.
-
-## What EF does not see
-
-A change made by hand, such as a dropped index, stays invisible to EF: it reports no pending change
-and `Migrate` succeeds. The verification reads the live table and reports the difference. Run it in
-a test or a deployment step also when EF creates your tables.
+For many changes, such as a dropped column, another default or a new check, EF rebuilds the table: it
+copies the rows to a new one and drops the old. **A rebuild is not one transaction**, so what another
+process writes in between is lost: a new message or receipt disappears, a message that was just
+dispatched is sent again, and an inbox message that was just processed is handled again. The page of
+`UseSqliteStrictTables()` says
+[how to see it beforehand, how to apply such a migration](../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.Sqlite/README.md#when-a-migration-rebuilds-a-table)
+and what happens to what you added by hand.
