@@ -1,248 +1,226 @@
-# Gloaming
+# Glossary
 
-The project's vocabulary for reusable capabilities, the applications that adopt them,
-and the identity of work performed in those applications.
+The terms of Gloaming's documentation and public API, with one definition each. _Avoid_ lists words that
+mean something else or are not used for it.
 
-## Language
+## The repository
 
 **Gloaming**:
-The independently adoptable .NET libraries and the repository that develops them.
-Wholesale is its reference application.
+The .NET libraries in this repository, and the repository itself.
 
 **Family**:
-A reusable capability area with one documented contract, from which a consumer selects packages.
-Its folder groups those packages and their documentation; the family itself is not a dependency
-or application runtime.
-_Avoid_: Application framework, umbrella package, module
-
-**Package**:
-One independently selectable NuGet package within a library family, with its own declared
-dependencies and README contract. A consumer selects only the packages it needs.
-_Avoid_: Family, module, project reference
-
-**Application patterns**:
-Documents describing a preferred consumer-owned application structure and implementation
-tasks, adapted to the target repository and selected capabilities.
-_Avoid_: Application runtime
-
-**Reference application**:
-A working application that proves and shows how selected capabilities work together. It is not
-the structure to copy; the application patterns are.
-_Avoid_: Reference sample, complete product, template
+A folder of related packages with their documentation and tests, such as Messaging. It is not a package:
+an application installs only the packages that it needs.
+_Avoid_: Module, umbrella package
 
 **Consumer**:
-An application adopting selected library capabilities and its own application structure.
-_Avoid_: Sample, business customer
+An application that uses Gloaming's packages, with its own structure. A guide calls it "your application".
+_Avoid_: Customer, message consumer
+
+**Application patterns**:
+The documents in [`modular-monolith-patterns/`](modular-monolith-patterns/README.md), which describe a
+structure for an application and the steps to build it.
+_Avoid_: Template, application runtime
+
+**Reference application**:
+[Wholesale](samples/Wholesale/README.md), a sample application that shows families working together. It
+is not the structure to copy; the application patterns are.
+_Avoid_: Template
 
 **Capability**:
-A behavior a package supplies for a consumer to select, such as the outbox, audit staging or
-tenant ownership. A save capability is one the save coordinator runs: the context's model
-declares it and the consumer registers it for that context.
-_Avoid_: Plugin, feature flag, module
+Something that a package does for a consumer that chooses it, such as the outbox or tenant ownership. A
+**save capability** is narrower: a guard or a preparation that the save coordinator runs.
+_Avoid_: Plugin, feature flag
 
-**Native**:
-Belonging to the framework, driver or database that the consumer already uses, such as EF Core's
-own transaction, and not supplied by Gloaming.
-_Avoid_: Built-in, unmanaged code
+**Admission**:
+A check that accepts or refuses something before any work relies on it. Always say which one:
+JSON or text admission checks a value before it is stored; tenant admission decides whether the
+caller may work in the requested tenant; identity admission decides whether an authenticated
+identity may use the application. The last two are the consumer's.
+_Avoid_: "Admission" alone, authentication
+
+## Saving with EF Core
 
 **Save coordinator**:
-The role of `Gloaming.EntityFrameworkCore`: one native EF interceptor per context, which registering
-a save capability installs and which runs the save capabilities the context's model declares
-([contract](src/Gloaming.EntityFrameworkCore/README.md)).
-_Avoid_: Shared save composition, shared save integration, EF capability composition or
-integration, unit of work
+The one EF Core interceptor per context that runs the save capabilities which the context's model declares.
+Registering a save capability installs it on the options that EF's dependency injection builds
+([contract](src/Gloaming.EntityFrameworkCore/README.md#registration)).
+_Avoid_: Unit of work
 
 **Save guard**:
-A capability's check that the save coordinator runs before EF writes
+A save capability that checks what a context is about to save, and refuses it or lets it pass
 ([contract](src/Gloaming.EntityFrameworkCore/README.md#execution-and-extension)).
-_Avoid_: Save validation, validation middleware, authorization check
+_Avoid_: Validation middleware, authorization check
 
 **Context lease**:
-One use of a `DbContext` instance, identified by `DbContext.ContextId`. A pooled instance starts
-a new lease each time it is rented. The save coordinator keeps the saves of each lease apart.
-_Avoid_: Connection lease; "lease" alone, which means the outbox lease
+One use of a `DbContext` instance. A pooled instance starts a new lease each time the pool hands it out, and
+the save coordinator keeps the saves of each lease apart.
+_Avoid_: "Lease" alone, which means the outbox lease
 
-**EventReactions**:
-The Gloaming library family for local event capture and reactions, independent of an application's
-domain model.
-_Avoid_: DDD foundation, Reactive Streams
-
-**Committed feed**:
-An explicitly selected retained sequence of native source facts whose progress cannot skip an
-earlier unresolved capturing transaction. Its publication order is technical, not domain causality.
-_Avoid_: Allocated global identity, timestamp watermark, message delivery order
-
-**Projection generation**:
-One retained reducer compatibility identity, checkpoint and generation-qualified secondary output.
-The consumer separately selects which generation its readers observe.
-_Avoid_: Command aggregate, automatic reader deployment
-
-**Outbox**:
-The table in which a module commits outgoing messages together with its business changes, for
-publication after the commit.
-_Avoid_: Queue, message broker
-
-**Inbox**:
-The table in which a receiver commits incoming deliveries before it acknowledges them, for
-processing afterwards.
-_Avoid_: Queue, subscription
-
-**Envelope**:
-One message as Gloaming retains and hands it on: its payload together with its identity, name,
-schema version and other metadata.
-_Avoid_: Transport message
-
-**Route**:
-The key on an outgoing message that names where it goes. A dispatcher can be limited to selected
-routes; the consumer maps a route to its transport.
-_Avoid_: Queue name, subscription
-
-**Subscription**:
-The receiver's own name for one processing lane of an inbox, with one handler. Several
-subscriptions can retain the same delivery independently.
-_Avoid_: Broker queue
-
-**Intake**:
-Writing an incoming delivery to the inbox in the caller's transaction, or recognizing it as
-already received. The transport is acknowledged only after that transaction commits.
-_Avoid_: Processing, consumption
-
-**Claim**:
-A dispatcher's committed selection of one outbox message for one publication attempt. The claim
-writes a lease.
-_Avoid_: Lock
-
-**Lease**:
-The limited time for which a claim holds an outbox message, identified by a fresh token. Once it
-expires, another dispatcher may claim the message.
-_Avoid_: Row lock, context lease
-
-**Fence**:
-The condition that an outcome is recorded only while the message still carries the claim's lease
-token, so a late publisher cannot overwrite its successor. It protects the database row, not
-external effects.
-_Avoid_: Lock, exactly-once delivery
-
-**Store key**:
-The type argument (`TStore`) that names one module's storage in every registration that takes one,
-such as those of the outbox, the inbox and command receipts. EF consumers use their context type, as
-tenant row security always does. A store uses the key only as a name.
-_Avoid_: Connection name, tenant key
+## Storage
 
 **Storage package**:
 A package that implements a family's storage on one database with ADO.NET, such as
 `Gloaming.Messaging.Postgres`.
 _Avoid_: Provider, driver
 
-**Table identity**:
-The validated schema and table name that a storage package uses in its SQL.
-_Avoid_: Store key, entity type
+**Store key**:
+The type argument (`TStore`) that names one module's storage in the registrations that take one, such as
+those of the outbox, the inbox and command receipts. Those stores take any type, because they use the key
+only as a name. Applications with EF Core use their context type, which
+`Gloaming.Messaging.EntityFrameworkCore` and tenant row security require.
+_Avoid_: Connection name, tenant key
 
 **Storage verification**:
-The comparison of live storage with what the running Gloaming version needs, made when the application
-asks for it and changing nothing. It covers one table, or everything that the application registered:
-tables and deployed tenant row security ([contract](src/Gloaming.StorageVerification/README.md)).
-_Avoid_: Health check, migration check, schema validation
+The comparison of live storage with what the running Gloaming version needs. It is made when the application
+asks for it, and changes nothing ([contract](src/Gloaming.StorageVerification/README.md)).
+_Avoid_: Health check, migration check
 
-**Admission**:
-A check that accepts or refuses something before any work relies on it. Always say which one:
-JSON or text admission bounds a value before it is stored; tenant admission decides whether the
-caller may work in the requested tenant; identity admission decides whether an authenticated
-identity may use the application. The consumer owns the last two.
-_Avoid_: "Admission" alone, authentication
+## Messages
 
-**Dead letter**:
-A retained inbox delivery or outbox message excluded from automatic selection, either by the
-consumer's failure policy or, when its retained envelope cannot be rebuilt, with the fixed
-`materialization-failed` code. Outbox dead-letter state cannot retract external acceptance or
-cancel an obsolete publisher already in flight.
+**Envelope**:
+One message as Gloaming stores it and hands it on: the payload with its ID, name, schema version and
+other metadata. The committed feed uses the word for something else, its JSON copy of an event's row.
+_Avoid_: Transport message
 
-**Redrive**:
-An authorized operator's request that makes a dead letter eligible again, with the same identity
-and payload. Its failures since the redrive are counted anew.
-_Avoid_: Retry (an automatic further attempt), replay, resend
+**Outbox**:
+The table in which a module stores outgoing messages in the transaction of its business change, to be
+published after the commit.
+_Avoid_: Queue, message broker
+
+**Route**:
+The key on an outgoing message that names where it goes. The consumer's publisher maps it to an exchange, a
+topic or an endpoint, and a dispatcher can be limited to selected routes.
+_Avoid_: Queue name, subscription
+
+**Claim**:
+A dispatcher's committed selection of one outbox message for one attempt to publish it. It writes a lease.
+_Avoid_: Lock
+
+**Lease**:
+The limited time for which a claim holds an outbox message, identified by a token that is new for each claim.
+After it expires, another dispatcher may claim the message. An outcome is recorded only while the message
+still carries the claim's token. That condition is the **fence**: it protects the row, not effects outside
+the database.
+_Avoid_: Row lock, context lease
+
+**Inbox**:
+The table in which a receiver stores incoming deliveries before it acknowledges them, to process them
+afterwards.
+_Avoid_: Queue, subscription
+
+**Subscription**:
+The receiver's name for one lane of an inbox, with one handler. Several subscriptions can each store the
+same message.
+_Avoid_: Broker queue
+
+**Intake**:
+Storing an incoming delivery in the inbox on the caller's transaction, or recognizing it as already
+received. The receiver acknowledges the transport only after that transaction commits.
+_Avoid_: Processing, consumption
 
 **Receipt generation**:
-One lifetime of an inbox receipt, the retained evidence for one delivery, identified by
-ReceiptId. A duplicate or a redrive keeps that generation. Deleting the receipt ends its duplicate
-protection; receiving the delivery again then creates another generation.
-_Avoid_: Message identity, operator authority
+One lifetime of an inbox receipt, the stored row of one delivery, identified by its `ReceiptId`. A repeat
+and a redrive keep it. After the row is deleted, the same message can be stored again, as another generation.
+_Avoid_: Message ID, command receipt
 
-**Command receipt**:
-Retained evidence for a consumer-selected logical action and its original business result.
-Different deliveries may represent that same action. Equal retained attempts recover the result;
-removing the evidence ends its duplicate protection. The receipt grants no authority.
-_Avoid_: Inbox receipt, entity identity, current business state
+**Dead letter**:
+An inbox delivery or outbox message that stays stored and isn't selected again until it is redriven. The
+consumer's failure policy decides it, or Gloaming when the stored row no longer forms an envelope. It takes
+nothing back that a transport has already accepted.
 
-**Occurrence**:
-One planned instance of due or recurring work, with an identity of its own that stays the same
-however often it is planned or released.
-_Avoid_: Schedule, retry attempt
+**Redrive**:
+An operator's request that makes a dead letter eligible again, with the same identity and payload. Its
+failures since the redrive are counted anew.
+_Avoid_: Retry (an automatic further attempt), replay, resend
 
 **Due intent**:
-A retained finite occurrence and the original message to hand off when it becomes eligible.
-Its occurrence identity is distinct from delivery identity; handoff does not prove the work
-is still relevant or that its external effect completed.
-_Avoid_: Retry delay, business deadline, recurring schedule
+A complete message for a later time, stored with the instant at which it becomes due. It can be suppressed
+while it is pending; a release copies it into the outbox.
+_Avoid_: Retry delay, deadline
+
+**Occurrence**:
+One planned instance of due or recurring work, with a key that is never used for another one.
+_Avoid_: Schedule, retry attempt
 
 **Recurrence calendar**:
-The rule that gives the due instants of repeated work, with a description that is stored and compared.
-It reads neither the clock nor the machine's time zone.
+The rule that gives the due instants of repeated work, with a description that is stored and compared. It
+doesn't read the clock or the machine's local time zone.
 _Avoid_: Schedule, business calendar
 
 **Contribution set**:
-One retained work generation with explicit named contributors, their original content and a
-consumer-selected distinct count for technical completion. That completion is separate from
-business acceptance, permission and approval.
-_Avoid_: Human approval workflow, business quorum policy, delivery receipt
+One piece of work that waits for several named contributors. It stores what each of them adds, and enqueues
+one message when the required number is reached, or another one if it times out first. The number is a
+technical count, not an approval.
+_Avoid_: Approval workflow, quorum policy
 
 **Workflow**:
-A retained process instance that runs a consumer's saved, typed methods one at a time
-([contract](src/Gloaming.Messaging/docs/workflows.md)). Some guides call it a durable
-continuation, because each step saves which method continues when the next message arrives.
-_Avoid_: Workflow engine, saga orchestrator, continuation runner, agent workflow (the
-`Gloaming.Agents.Workflows` packages start, resume and checkpoint Microsoft Agent Framework
-workflows, a different thing)
+A stored process that runs one of the consumer's methods at a time and saves which method continues when a
+reply or signal arrives. Its guide also calls it a durable continuation
+([contract](src/Gloaming.Messaging/docs/workflows.md)).
+_Avoid_: Workflow engine, saga orchestrator, agent workflow (the `Gloaming.Agents.Workflows` packages run
+Microsoft Agent Framework workflows, a different thing)
+
+## Commands and events
+
+**Command receipt**:
+The stored input and result of one logical action, written in the transaction of its work. A retry with the
+same key and input gets that result back for as long as the receipt is kept
+([contract](src/Gloaming.CommandReceipts/README.md)).
+_Avoid_: Inbox receipt, current business state
+
+**Committed feed**:
+A module's own committed events across all streams of a fixed set of tables, in one order, so that a reader's
+progress never skips an event that commits later. The order is technical and says nothing about cause
+([contract](src/Gloaming.EventSourcing/Gloaming.EventSourcing/README.md#committed-event-feed-contract)).
+_Avoid_: Global sequence number, message delivery order
+
+**Projection generation**:
+One version of a projection over the committed feed, with a checkpoint of its own and output rows that carry
+it. Readers use the generation that the consumer activated.
+_Avoid_: Aggregate state
+
+## Tenants and actors
 
 **Tenant**:
-The boundary within which an application's data and operations are isolated.
-_Avoid_: Organization, membership
+The boundary within which an application's data and operations are kept apart. The application can call it an
+organization or a workspace.
+_Avoid_: Membership
 
 **Tenantless execution**:
-Work deliberately performed outside a tenant boundary.
+Work that is deliberately outside every tenant. It gets no access to the data of all tenants by that.
 _Avoid_: Missing tenant, unrestricted access
 
 **Policy-only table**:
-A table that only a deployed PostgreSQL row security policy on its tenant column protects,
-without EF tenant ownership, query filter or save guard.
-Gloaming's audit, agent and conversation tables are the usual examples.
+A table whose tenants only a deployed PostgreSQL row security policy keeps apart, without the EF ownership
+filter and guard. Usual ones are the audit, agent and conversation tables
+([contract](src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#policy-only-tables)).
 _Avoid_: Tenant-owned table, unprotected table
 
 **Tenantless lane**:
-A separate DbContext type and login for deliberate cross-tenant work under PostgreSQL row
-security, whose only database authority is a deployed policy that names an exempt role.
-_Avoid_: BYPASSRLS session, missing tenant
+A context type and a login of its own for work on the rows of all tenants under PostgreSQL row security. Its
+access comes only from an exempt role
+([contract](src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#tenantless-lanes)).
+_Avoid_: `BYPASSRLS` login, missing tenant
 
 **Exempt role**:
-A PostgreSQL role that a tenant context's model declares for a table, whose deployed exempt
-policy lets it read and write every row of that table
-([contract](src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#tenantless-lanes)).
-_Avoid_: Superuser, BYPASSRLS, privileged role in general
+A PostgreSQL role that a tenant context's model names for a table, and whose deployed policy lets it read and
+write the rows of every tenant there, as far as its grants and any restrictive policies allow.
+_Avoid_: Superuser, `BYPASSRLS`
 
 **Actor**:
-The human or system identity performing the current operation, or its explicit anonymous
-designation when no such identity is established. Anonymous work is deliberate; a missing actor
-is an error.
-_Avoid_: Initiator, authorized user, actor-model component
+The human or system that performs the current operation, or the explicit anonymous one. Anonymous work is
+deliberate; a missing actor is an error.
+_Avoid_: Initiator, authorized user, the actor model of concurrency
 
 **Identified actor**:
-A human or system actor whose identity is known to be present, as opposed to the anonymous
-designation. It states who acts, not that the work is trusted or permitted.
+A human or system actor, as opposed to the anonymous one. It says who acts, not that the work is trusted or
+permitted.
 _Avoid_: Authenticated user, authorized actor
 
 **Initiator**:
-The identity that originally caused work to begin, which may differ from its current actor.
-_Avoid_: Executing actor, authority
+The identity that caused the work, when it is known. It can differ from the actor and grants no authority.
+_Avoid_: Executing actor
 
-The reference application's own domain terms (Access model, application user, external identity,
-Organization, membership) are defined in the [Wholesale README](samples/Wholesale/README.md#vocabulary).
+The terms of the sample application, such as Organization and membership, are in the
+[Wholesale README](samples/Wholesale/README.md#vocabulary).
