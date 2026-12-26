@@ -112,21 +112,34 @@ public sealed partial class MembershipTests
         Assert.Single(await MembershipAuditsAsync(app));
     }
 
+    // One application takes both faults in turn: each one leaves the revision that the next
+    // attempt expects.
     [Fact]
-    public async Task Suspension_WhenItsAuditRecordCannotBeWritten_ChangesNothingAndCanBeRetried()
+    public async Task Suspension_WhenItsOwnOrItsAuditWriteFails_ChangesNothingAndCanBeRetried()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         await PrepareMembershipsAsync(app);
-        await app.ExecuteAsync(
-            "ALTER TABLE access.audit_entries ADD CONSTRAINT proof_membership_audit CHECK (schema_version > 1)"
-        );
-        await Assert.ThrowsAsync<DbUpdateException>(() => ChangeMembershipAsync(app, true, 1));
-        Assert.Equal(1, (await StoredMembershipAsync(app)).Status);
-        Assert.Equal(1, (await StoredMembershipAsync(app)).Revision);
-        Assert.Empty(await MembershipAuditsAsync(app));
-        await app.ExecuteAsync(
-            "ALTER TABLE access.audit_entries DROP CONSTRAINT proof_membership_audit"
-        );
+        foreach (
+            var (table, condition) in new[]
+            {
+                ("access.memberships", "revision < 2"),
+                ("access.audit_entries", "schema_version > 1"),
+            }
+        )
+        {
+            await app.ExecuteAsync(
+                $"ALTER TABLE {table} ADD CONSTRAINT injected_fault CHECK ({condition})"
+            );
+            await Assert.ThrowsAsync<DbUpdateException>(() => ChangeMembershipAsync(app, true, 1));
+            var stored = await StoredMembershipAsync(app);
+            int audits = (await MembershipAuditsAsync(app)).Length;
+            Assert.True(
+                (stored.Status, stored.Revision, audits) == (1, 1, 0),
+                $"{table}: status {stored.Status}, revision {stored.Revision}, {audits} audits"
+            );
+            await app.ExecuteAsync($"ALTER TABLE {table} DROP CONSTRAINT injected_fault");
+        }
+
         Assert.IsType<MembershipChangeResult.Changed>(await ChangeMembershipAsync(app, true, 1));
         Assert.Single(await MembershipAuditsAsync(app));
     }
