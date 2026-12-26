@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Stores an aggregate as its events in your EF Core context, with its current state in one row beside them, saved and committed together in your transaction.</Description>
+    <Description>Stores an aggregate as its events in your EF Core context, with its current state in one row beside them if you choose, saved and committed together in your transaction.</Description>
     <PackageTags>event-sourcing;event-store;projections;efcore</PackageTags>
   </PropertyGroup>
   <ItemGroup>

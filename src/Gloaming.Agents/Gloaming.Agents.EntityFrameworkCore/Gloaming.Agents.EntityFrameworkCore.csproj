@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Stores the chat history of a Microsoft Agent Framework (MAF) agent through your EF Core context, as one immutable snapshot for each run.</Description>
+    <Description>Stores the chat history of a Microsoft Agent Framework (MAF) agent through your EF Core context, as one immutable snapshot for each successful run.</Description>
     <PackageTags>agents;agent-framework;chat-history;efcore</PackageTags>
   </PropertyGroup>
   <ItemGroup>

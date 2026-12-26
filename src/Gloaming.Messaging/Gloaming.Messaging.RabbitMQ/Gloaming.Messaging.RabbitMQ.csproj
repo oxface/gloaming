@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Two helpers for RabbitMQ.Client, usable apart: one maps Gloaming.Messaging messages to and from AMQP, and one owns a connection and its channels and closes them safely.</Description>
+    <Description>Two helpers for RabbitMQ.Client, usable apart: one maps a Gloaming.Messaging message to AMQP properties and a delivery to a message, and one owns a connection and its channels and closes them safely.</Description>
     <PackageTags>messaging;message-envelopes;rabbitmq;amqp</PackageTags>
   </PropertyGroup>
   <ItemGroup>

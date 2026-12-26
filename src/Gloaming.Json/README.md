@@ -1,7 +1,7 @@
 # Gloaming.Json
 
 Admission of JSON values, and of identity and label text, before they are stored: one fixed rule for
-every database, so that a value that is accepted can be stored and read back on each of them.
+every supported database, so that a value that is accepted can be stored and read back on each of them.
 
 ## When to use it
 

@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Sets the tenant of each ASP.NET Core request, from the route, the subdomain or a rule of your own, after authorization and before the endpoint.</Description>
+    <Description>Sets the tenant of an ASP.NET Core request, once your code admits it, from the route, the subdomain or a rule of your own, after authorization and before the endpoint.</Description>
     <PackageTags>tenancy;multi-tenancy;aspnetcore</PackageTags>
   </PropertyGroup>
   <ItemGroup>

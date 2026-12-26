@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Admission of JSON values, and of identity and label text, before they are stored: one fixed rule, so that an accepted value can be stored and read back on every database Gloaming supports.</Description>
+    <Description>Checks JSON values, and identity and label text, before you store them: one fixed rule, so that an accepted value can be stored and read back on every database Gloaming supports.</Description>
     <PackageTags>json;validation;storage</PackageTags>
   </PropertyGroup>
 </Project>

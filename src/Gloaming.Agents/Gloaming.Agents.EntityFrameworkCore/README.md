@@ -1,7 +1,7 @@
 # Gloaming.Agents.EntityFrameworkCore
 
 Stores the chat history of a Microsoft Agent Framework (MAF) agent through your EF Core context, as one immutable
-snapshot for each run.
+snapshot for each successful run.
 
 ## When to use it
 
