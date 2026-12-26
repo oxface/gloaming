@@ -1,202 +1,216 @@
-# Event-sourced aggregate bookkeeping
+# Gloaming.EventSourcing
 
-This package-free core supports one bounded event-append capability and holds the
-[committed feed contract](#committed-event-feed-contract). It has no EF, codec, tenancy, hosting
-or module dependency; only the feed contract uses the shared framework's System.Text.Json and
-ADO.NET base types. The write contract is
-`IEventSourcedAggregate<TEvent>`: Id, captured ExpectedVersion, proposed Version and ordered
-PendingEvents. Implementing it is required for the EF appender; inheriting the supplied
-`EventSourcedAggregate<TState, TEvent>` is optional. `TEvent` is any reference type, typically
-a consumer family interface over several concrete facts; no domain-event base or persistence
-envelope is required.
+The contracts of an event-sourced aggregate, with a base class that keeps its version and new events, and the contract
+of a committed event feed.
 
-The package also holds the storage-neutral application contracts. `IEventStore<TAggregate>`
-loads an aggregate for writing and appends its pending batch, returning `EventAppendResult`.
-`IAggregateRebuilder<TAggregate>` replays one stream into its inline state, returning
-`AggregateRebuildResult`. Their signatures name no storage type, so application code that
-loads, decides and appends depends on this package only; the EF package implements both. A store
-reports a stream that is not at the command's expected version with this package's
-`StreamVersionMismatchException` (`StreamId`, `Expected`, and `Actual`, null for a missing
-stream), so a command maps a stale version to its own conflict result without a storage reference.
+## When to use it
 
-The base initializes already-loaded state at its observed version. Version zero requires
-null state; positive versions require state. A consumer creation method can initialize at version
-zero and apply its opening event. Initialization creates no pending facts and
-never applies today's command eligibility to historical state. The optional EF store validates its captured header/inline state; consumers using other
-readers remain responsible for state/version consistency and historical decoding/integrity.
+- Your aggregate decides and evolves without a reference to EF Core or a database.
+- Application code loads, decides and appends through `IEventStore<TAggregate>`.
+- You write a projection that runs on more than one database.
 
-Consumer aggregate methods decide eligibility, produce immutable facts, then call protected
-`ApplyChanges(batch)`. The base snapshots the batch, checks nulls and version arithmetic,
-invokes pure `Evolve(state, batch)` and validates its final candidate exactly once through
-`ValidateCandidate`. Only a successful complete candidate changes State, Version and the
-read-only pending collection. An empty decision changes nothing. ExpectedVersion stays fixed
-across accepted decisions; PendingEvents retains their order.
+To store events, add
+[Gloaming.EventSourcing.EntityFrameworkCore](../Gloaming.EventSourcing.EntityFrameworkCore/README.md). For the feed,
+add the package of your database: [PostgreSQL](../Gloaming.EventSourcing.Postgres/README.md) or
+[SQLite](../Gloaming.EventSourcing.Sqlite/README.md).
 
-```csharp
-internal bool TryIssue(IReadOnlyList<StockIssue> issues, out decimal requested)
-{
-    var state = RequireOpen();
-    Validate(issues);
+## Install
 
-    requested = issues.Sum(issue => issue.Quantity);
-    if (requested > state.Available)
-        return false;
-    ApplyChanges(issues
-        .Select(issue => (IStockPositionEvent)new StockPositionIssued(issue.Quantity))
-        .ToArray());
-    return true;
-}
-
-protected override StockPositionState Evolve(
-    StockPositionState? state, IReadOnlyList<IStockPositionEvent> events) =>
-    Apply(state, events);
+```bash
+dotnet add package Gloaming.EventSourcing
 ```
 
-ApplyChanges mutates accepted aggregate bookkeeping; Evolve calculates a candidate. Here
-`Apply` is the aggregate's private reducer, and the aggregate's `FromHistory` factory
-reconstructs history with it, without collecting pending facts or sharing business policy with
-the library. Different projection state shapes retain their own reducers. The whole-batch hook
-avoids repeatedly copying a growing collection for each fact.
+It brings no other package.
 
-`Evolve` applies facts and asks no business rule: a fact that was accepted once must still load.
-Refusing a gap, an unknown event or a wrong version is not such a rule and stays.
+## Example
 
-An append stores the state computed in memory; a rebuild computes it from decoded events. The two
-differ when a member is not serialized or `Evolve` depends on the batch size, and nothing reports it.
-Test it per aggregate: after each decision, encode and decode the events, replay them and compare the
-result with the state read back from its row. Then compare one batch with the same events applied one
-at a time. [The stock position's test](../../../samples/Wholesale/Tests/Domain/StockPositionReplayTests.cs)
-does both.
+```csharp
+public sealed record Movement(int Amount);
+public sealed record Balance(int Amount);
 
-States/facts and consumer evolution/policy must be immutable and free of side effects. The
-base preserves its own accepted state/version/pending after ordinary failures; it cannot
-undo arbitrary consumer mutation or external effects. An aggregate belongs to one operation
-and must not be used concurrently. Pending events are proposals until caller commit. Discard
-the aggregate and context after persistence failure/rollback and load committed state for a
-new decision.
+public sealed class Ledger(Guid id, long version, Balance? state)
+    : EventSourcedAggregate<Balance, Movement>(id, version, state)
+{
+    public static Ledger Create(Guid id)
+    {
+        var ledger = new Ledger(id, 0, null);
+        ledger.Move(10);
+        return ledger;
+    }
 
-The constructor throws `ArgumentOutOfRangeException` for an empty `Guid` identity or a negative
-version and `ArgumentException` when state is supplied for version zero or missing for a positive
-version.
-`ApplyChanges` throws `ArgumentNullException` for a null batch or fact, `OverflowException`
-when the version would overflow and `InvalidOperationException` when `Evolve` returns null.
-Exceptions from consumer `Evolve` and `ValidateCandidate` propagate unchanged.
+    public void Move(int amount) => ApplyChanges([new Movement(amount)]);
 
-See the [EF store](../Gloaming.EventSourcing.EntityFrameworkCore/README.md),
-[consumer aggregate](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionAggregate.cs)
-and [core tests](../tests/EventSourcing.Tests/AggregateTests.cs).
+    // Applies facts and asks no business rule: a fact that was accepted once must still load.
+    protected override Balance Evolve(Balance? state, IReadOnlyList<Movement> events) =>
+        new((state?.Amount ?? 0) + events.Sum(item => item.Amount));
+
+    protected override void ValidateCandidate(Balance candidate)
+    {
+        if (candidate.Amount < 0)
+            throw new InvalidOperationException("Insufficient balance.");
+    }
+}
+```
+
+## Guides
+
+- [The aggregate](#the-aggregate), [the store contracts](#the-store-contracts) and
+  [a test for replay](#test-that-a-replay-gives-the-same-state).
+- [Personal data in events](#personal-data-in-events): decide before the first event.
+- [Committed event feed contract](#committed-event-feed-contract), and
+  [how to run a projection with EF](../docs/maintenance.md#run-a-projection).
+
+## The aggregate
+
+A store needs `IEventSourcedAggregate<TEvent>`: `Id`, `ExpectedVersion`, `Version` and `PendingEvents`. Deriving from
+`EventSourcedAggregate<TState, TEvent>` is optional. `TEvent` is any reference type, often an interface that several
+records share; the library has no event base type.
+
+The constructor takes loaded state at its version: version 0 has no state, a later version must have one. It creates
+no event and asks no rule.
+
+A method of yours decides, then calls `ApplyChanges(batch)` with the new events. `ApplyChanges` calls `Evolve(state,
+batch)` once for the whole batch, then `ValidateCandidate` with the result. Only when both succeed do `State`,
+`Version` and `PendingEvents` change. An empty batch changes nothing. `ExpectedVersion` stays the loaded version,
+however many decisions follow.
+
+- **States, events, `Evolve` and `ValidateCandidate` have no side effects.** When one of them fails the base keeps its
+  own state, version and events, but it can't undo what your code changed elsewhere.
+- **Refuse a gap, an unknown event or a wrong version** in `Evolve` if you like. That is not a business rule.
+- **One aggregate belongs to one operation** and isn't used concurrently. Its new events are proposals until you
+  commit: after a failed save or a rollback, discard it and load again.
+
+| Exception | When |
+| --- | --- |
+| `ArgumentOutOfRangeException` | The constructor got an empty ID or a negative version. |
+| `ArgumentException` | The constructor got state for version 0, or none for a later version. |
+| `ArgumentNullException` | The batch or one of its events is null. |
+| `OverflowException` | The version would overflow. |
+| `InvalidOperationException` | `Evolve` returned null. |
+
+What `Evolve` and `ValidateCandidate` throw passes unchanged.
+
+## The store contracts
+
+`IEventStore<TAggregate>` loads an aggregate for writing and appends its new events. `IAggregateRebuilder<TAggregate>`
+computes a stream's inline state again from its events. Their signatures name no storage type, and
+`Gloaming.EventSourcing.EntityFrameworkCore` implements both. A store reports a stream that isn't at the version that
+the command expects with `StreamVersionMismatchException`, which has `StreamId`, `Expected` and `Actual`, null for a
+missing stream.
+
+## Test that a replay gives the same state
+
+An append stores the state computed in memory; a rebuild computes it from decoded events. The two differ when a member
+is not serialized or `Evolve` depends on the batch size, and nothing reports it. Test it per aggregate: after each
+decision, encode and decode the events, replay them and compare the result with the state read back from its row. Then
+compare one batch with the same events applied one at a time.
+[The stock position's test](../../../samples/Wholesale/Tests/Domain/StockPositionReplayTests.cs) does both.
 
 ## Personal data in events
 
-Events are never changed or deleted, so decide how to erase personal data before you store the first
-event. Encrypt the personal fields with a key per person before they enter an event, and delete the
-key to erase them. Encrypting later does not reach events already stored. Inline state, outbox
-messages, audit rows, projections and backups can hold further copies. `Evolve` and every reducer must
-accept a field that can no longer be decrypted. Gloaming supplies no encryption.
+Events are never changed or deleted, so decide how to erase personal data before you store the first event. Encrypt
+the personal fields with a key per person before they enter an event, and delete the key to erase them. Encrypting
+later does not reach events already stored. Inline state, outbox messages, audit rows, projections and backups can
+hold further copies. `Evolve` and every reducer must accept a field that can no longer be decrypted. Gloaming supplies
+no encryption.
 
 ## Committed event feed contract
 
-The package also holds the committed feed's database-neutral contract: a feed over a fixed set of
-consumer source tables that serves committed multi-stream reads, runs bounded transactional
-projection turns and conditionally activates a projection generation. Each database package
-implements it: [PostgreSQL](../Gloaming.EventSourcing.Postgres/README.md) and
-[SQLite](../Gloaming.EventSourcing.Sqlite/README.md). `EventFeed` is an abstract base: it holds
-the read, turn and activation sequences once, and each database package supplies their statements
-as protected steps. Those steps are public surface but not an extension point: only Gloaming's
-database packages derive `EventFeed`.
+A feed gives a module its own committed events across all streams of a fixed set of tables, in one order, and keeps
+the progress of each projection beside them. `EventFeed` holds the read, the turn and the activation;
+`PostgresEventFeed` and `SqliteEventFeed` implement it. Only Gloaming's database packages derive from it: its
+protected members are public surface, but not an extension point.
 
-**Sources and the canonical envelope.** An `EventFeedSource` names an append-only table, its
-declared `EventFeedColumn`s (one to 32), its complete stream key, its positive integer version
-column and its complete primary key in declared order (one to eight columns each). Keys and the
-version must be declared columns; key columns are text, UUID or integer, the version integer.
-`EventFeedLocation(schema, feedId)` places the feed's own tables and names its permanent
-identity. Schema, table, source and column names are nonblank identifiers of at most 63 ASCII
-letters, digits or underscores, starting with a letter or underscore; the constructors throw
-`ArgumentException` for the affected parameter otherwise.
+| Guarantee | PostgreSQL | SQLite |
+| --- | --- | --- |
+| Feed position | One per committed source transaction | One per captured row |
+| Order of positions | Commit order, behind a lock on the head row that is held until commit | Insert order under the single database writer |
+| Order within a stream | Left to the constraints of your table | Capture refuses any version but the stream's next |
+| A competing turn of the same generation | `Busy` at once | Waits for the write lock, then fails with the driver's busy error |
+| A running turn | Excludes only its generation | Every writer of the database waits |
+| A running activation | Also holds the feed's writers until its transaction ends | Every writer of the database waits |
+| Row-level security | The source tables must not use it | Doesn't exist |
 
-Capture is a trigger on every database: each committed insert into a source is copied with no
-application registration, so a writer cannot bypass the feed short of removing or disabling the
-installed trigger. Each captured row
-becomes one envelope, a JSON object holding exactly the declared columns, each rendered by its
-`EventFeedColumnType` in the same form on every database:
+### Sources and the envelope
+
+An `EventFeedSource` names an append-only table, the columns to copy (1 to 32), and which of them are the whole stream
+key, the version and the whole primary key (a key has 1 to 8 columns). Key columns are text, UUID or integer; the
+version is an integer. `EventFeedLocation(schema, feedId)` says where the feed's own tables are and gives the feed its
+permanent identity. Every one of these names is 1 to 63 ASCII letters, digits or underscores and doesn't start with a
+digit; the constructors throw `ArgumentException` otherwise.
+
+**A trigger copies each inserted row,** whoever writes it, so writers need no registration, and only removing or
+disabling the trigger bypasses it. The copy is one envelope: a JSON object with exactly the declared columns, in the
+same form on every database. A reducer that reads only the envelope runs unchanged on both.
 
 | Type | Envelope value |
 | --- | --- |
 | `Text` | JSON string |
 | `WholeNumber` | JSON number, a 64-bit signed integer |
 | `Uuid` | JSON string, lower-case hyphenated |
-| `Timestamp` | JSON string in UTC with six fractional digits, `2026-12-20T01:02:03.123456Z`; PostgreSQL stores microseconds, rounding finer text input, and SQLite truncates finer stored digits |
-| `Json` | the document as a JSON value; a database may normalize its whitespace, member order and number spelling, and PostgreSQL keeps only the last of repeated member names, so producers must not repeat them |
+| `Timestamp` | JSON string in UTC with six fractional digits, `2026-12-20T01:02:03.123456Z`. PostgreSQL stores microseconds and rounds finer text input; SQLite truncates finer digits. |
+| `Json` | The document as a JSON value. A database can change its whitespace, member order and number spelling, and PostgreSQL keeps only the last of repeated member names, so don't write them. |
 
-A reducer that reads only the envelope therefore runs unchanged on every database. `FeedEvent`
-also carries its source name, stream key and event key as JSON arrays, its version and its feed
-position. Undeclared columns are not captured.
+`FeedEvent` also has the source name, the stream key and event key as JSON arrays, the version and the feed position.
 
-**Reads.** `ReadAsync(connection, transaction, cursor, limits)` runs on the caller's open
-connection, optionally inside one of its transactions, and reads head and entries in one
-snapshot. The transaction must not have captured rows it has not committed: PostgreSQL throws
-`InvalidOperationException`, and SQLite returns them. `FeedLimits` bounds a page to 1 to 4,096
-events and to the envelope text you choose, at least 1 byte, counted in UTF-8; it throws
-`ArgumentOutOfRangeException` outside those ranges. The reader holds a page in memory, so the byte
-limit is your memory decision. An oversized first event throws `FeedEventTooLargeException` with
-its identity and size, and no progress; read again with a limit that covers it.
-Envelopes nest at most 65 containers, a 64-level payload inside the envelope object; a deeper
-retained envelope throws `InvalidDataException`, whose message names the event's position, source
-and version. `FeedCursor.Start(feedId)` starts at the beginning, a page's `Next` resumes after it,
-and `FeedCursor.Parse` restores a persisted `Value`; it throws `ArgumentException` for a null or
-blank value and `FormatException` for any other value that is not a v1 cursor. A turn or activation
-whose own checkpoint holds such a value throws `InvalidDataException`, which names the projection
-and generation. A cursor is opaque progress, not authority: accepting a caller-chosen cursor can
-skip facts. A cursor of another feed identity is refused with `ArgumentException`.
+### Reads
 
-**Turns.** `ProjectNextAsync(transaction, generation, projection, limits)` runs one projection
-turn on the caller's open transaction. It locks the generation against competing turns, creates
-its checkpoint at Start on the first turn, refuses a retained different `DefinitionId`, reads one
-page after the checkpoint, calls the consumer's `IProjection.ApplyAsync` with the same
-transaction when the page holds events, and advances the checkpoint exactly. It returns `Applied`
-with the page, also an empty one when the turn created the checkpoint or moved it past empty
-positions; `NoWork` when the checkpoint already sat at the head; or, on PostgreSQL, `Busy` when
-another turn or an activation holds the generation. The caller commits only an `Applied` result
-and rolls back every other status or exception; `NoWork` and `Busy` wrote nothing. A reducer writes output qualified
-by the generation in the turn's transaction; it must not end the transaction, append source facts
-or perform external effects, and it may run again after a rollback. A reducer that ends the
-transaction, whether or not it then begins another, fails the turn with
-`InvalidOperationException` before the checkpoint advances; what it committed stays committed, so
-the next turn applies the same events again. One case on SQLite is
-[not noticed](../Gloaming.EventSourcing.Sqlite/README.md#the-sqlite-contract): a `COMMIT` sent as
-SQL text.
-`ProjectionGeneration`
-names, generations and definition identities are nonblank, at most 256 characters and contain no
-NUL.
+`ReadAsync(connection, transaction, cursor, limits)` runs on your open connection, inside one of its transactions or
+in none, and returns one page, read in one snapshot with the feed's head. In a transaction that has captured rows of
+its own that aren't committed, PostgreSQL throws `InvalidOperationException` and SQLite returns them, so don't read
+there.
 
-**Activation.** `ActivateAsync(transaction, name, generation, expectedActiveGeneration)` fences
-source writers, checks that no retained fact lies after the candidate's checkpoint and changes
-the active pointer only when it names the expected generation. It returns `Activated`,
-`AlreadyActive` (even after later appends), `NotCaughtUp`, `Conflict` or, on PostgreSQL while a
-turn or another activation of the candidate holds its lock, `Busy`; commit only `Activated`. Readers join the pointer and
-generation-qualified output in one statement, or one stable snapshot.
+- **`FeedLimits`** bounds a page to 1 to 4,096 events and to the UTF-8 bytes of envelope text that you choose; other
+  values throw `ArgumentOutOfRangeException`. The whole page is in memory.
+- **A first event over the byte limit** throws `FeedEventTooLargeException` with its identity and size, and there is
+  no progress. Read again with a limit that covers it.
+- **An envelope with more than 65 nested containers** throws `InvalidDataException`, which names its position, source
+  and version. That is a payload of 64 levels in the envelope's object.
+- **`FeedCursor.Start(feedId)`** starts at the beginning, and a page's `Next` continues after it. Store its `Value`,
+  and restore it with `FeedCursor.Parse`, which throws `ArgumentException` for null or blank text and
+  `FormatException` for any other text that isn't a cursor. A cursor of another feed throws `ArgumentException`. Treat
+  it as opaque, and don't take one from an untrusted caller: it can skip events.
 
-The [EF projection runner](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#committed-feed-projection-runner)
-owns the scope, context, transaction, save and commit of a turn or activation for EF reducers,
-and throws `CommitNotConfirmedException` when its commit is not acknowledged; without EF, the caller
-owns them.
+### Turns
 
-| Guarantee | PostgreSQL | SQLite |
+`ProjectNextAsync(transaction, generation, projection, limits)` runs one turn in your open transaction. It locks the
+generation, reads the page after its checkpoint, calls your `IProjection.ApplyAsync` with the same transaction when
+the page has events, and advances the checkpoint. The first turn of a generation creates the checkpoint.
+
+| Status | Meaning | You |
 | --- | --- | --- |
-| Feed position | One per committed source transaction | One per captured row |
-| Publication order | Commit order behind a head-row lock held until commit | Insert order under the single database writer |
-| Stream order | Left to the source's constraints | Capture refuses any version but the stream's next |
-| Competing turn of a generation | `Busy` at once | Waits for the write lock, then the driver's busy error |
-| A running turn or activation | Excludes only its generation; activation fences capturing writers until its transaction ends | Holds the database writer: every writer waits |
-| Row-level security | Sources must not use it | Not applicable |
+| `Applied` | The checkpoint advanced or was created. The page can be empty. | commit |
+| `NoWork` | The checkpoint was at the head. Nothing was written. | roll back |
+| `Busy` | PostgreSQL only: another turn or activation holds the generation. Nothing was written. | roll back |
 
-Both feeds are proven by one [shared behaviour suite](../tests/Behaviour/Feed/EventSourcing.FeedBehaviour.csproj),
-derived once by each database's test project.
+Roll back after an exception too. What the reducer must keep to:
+
+- **It writes rows that carry the generation,** in the turn's transaction, and can run again for the same events after
+  a rollback. So it has no outside effects, and it appends no source events.
+- **It doesn't end the transaction.** If it does, also when it begins another, the turn throws
+  `InvalidOperationException` before the checkpoint advances. What it committed stays stored, and the next turn
+  applies the same events again. One case on SQLite is
+  [not noticed](../Gloaming.EventSourcing.Sqlite/README.md#the-sqlite-contract): a `COMMIT` sent as SQL text.
+- **When it computes something else than before,** use a new generation and a new `DefinitionId`. A turn refuses
+  another `DefinitionId` for an existing generation; it can't see changed code.
+
+`ProjectionGeneration` takes a name, a generation and a definition ID, each nonblank, at most 256 characters and
+without NUL. A turn or activation whose stored checkpoint isn't a cursor any more throws `InvalidDataException`, which
+names the projection and generation.
+
+### Activation
+
+Readers join the active generation and its rows in one statement or one stable snapshot. `ActivateAsync(transaction,
+name, generation, expectedActiveGeneration)` changes which one is active. It holds the feed's writers, checks that no
+event lies after the generation's checkpoint, and changes the pointer only when it names the generation that you
+expect, or none for null. Commit only `Activated`; roll back `AlreadyActive`, `NotCaughtUp`, `Conflict` and, on
+PostgreSQL, `Busy`. `AlreadyActive` is returned also when newer events wait.
+
+With EF, the [projection runner](../docs/maintenance.md#run-a-projection) owns the transaction, the save and the
+commit of a turn or activation. Without it, you do.
 
 ## Not supported
 
-- An implementation that loads, replays or validates stored history: the core fetches nothing.
-- A general reconstitution engine, discovered `Apply` methods or a projector registry.
-- Pending reset or rebase, automatic persistence, retry, a durability result, a transaction
-  abstraction and messaging dispatch.
-- Snapshot-plus-tail loading and persisted replay progress.
+- Loading or checking stored history in this package: it reads nothing.
+- Discovered `Apply` methods, a registry of projectors and snapshots.
+- Clearing or renumbering pending events, saving, retrying and sending messages.

@@ -55,7 +55,6 @@ the documents supply the workflow and completion checks.
 - [Native agent persistence](src/Gloaming.Agents/samples/AgentPersistenceDemo/README.md): deterministic document-editor reconstruction, refinement and acceptance in one consumer-owned transaction.
 - [Native actor/tenant composition](src/Gloaming.Tenancy/README.md#actor-and-tenant-in-one-operation): explicit DI scopes and independent context establishment, without a business sample.
 - [Ownership](src/Gloaming.Tenancy/samples/PersistenceDemo/README.md): module-owned contexts/migrations, protected writes and ordinary native transactions.
-- [Counter storage](src/Gloaming.EventSourcing/tests/Fixtures/CounterStorage/README.md): a test-owned EventSourcing mapping that the provider tests run.
 - [Durable delivery](src/Gloaming.Messaging/samples/Delivery/README.md): independent module libraries, producer API and separately selected worker roles.
 - [Wholesale](samples/Wholesale/README.md): Access, Sales and Inventory compose the cross-family reference application, with consumer-owned business policy and real runtime/browser proofs.
 
