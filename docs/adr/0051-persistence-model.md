@@ -90,9 +90,9 @@ suites, may start with the outbox, the inbox and workflows, and states its gaps 
 
 ## Consequences
 
-- An application without EF can use every capability that writes with SQL. Auditing, event append and
-  rebuilding, the capture of local events on save, tenant ownership and row security, and the agent and
-  conversation stores need EF.
+- An application without EF can use every capability that writes with SQL. Auditing, event append,
+  reading event history, rebuilding, the EF projection runner, the capture of local events on save, tenant
+  ownership and row security, and the agent and conversation stores need EF.
 - An EF application's message or command receipt can be written before its business change is saved. The
   caller commits only when every write in the transaction succeeded.
 - EF's query filters and command interceptors, and Gloaming's save guards, do not apply to the

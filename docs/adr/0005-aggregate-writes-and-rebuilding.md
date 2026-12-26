@@ -52,7 +52,8 @@ need a contract of their own ([0028](0028-committed-feed-and-projection-generati
 
 The header carries a `ConcurrencyStamp` beside its version, and every append and every repair changes it. A
 repair keeps the version, so only the stamp lets it invalidate a writer that has decided from the old state.
-Of two operations that loaded the same header, the one that saves second fails at its save.
+Of two operations that loaded the same header, the one that saves second fails at its save, unless SQL Server
+ends either of them first as a deadlock victim.
 
 `EventStreamConflicts` tells such a lost race from other failures without the names of constraints. Only
 Npgsql reports a unique violation by SQLSTATE, so on SQL Server the consumer passes the driver's rule, and
@@ -87,7 +88,8 @@ established before the database is resolved, so the operation needs no callback 
   other asynchronous .NET operations do. A caller that checks only for completion can't lose one.
 - **The commit doesn't take the caller's token**, so that a cancellation never leaves its outcome in doubt.
   A commit that isn't acknowledged throws `CommitNotConfirmedException` and is not repeated.
-- **A cleanup failure never replaces the outcome** or the operation's own failure.
+- **A cleanup failure never hides an acknowledged commit**, whose result carries it, or the operation's own
+  failure. When nothing was committed, it is thrown.
 
 The [maintenance guide](../../src/Gloaming.EventSourcing/docs/maintenance.md#regenerate-one-stream) states
 the refusals, outcomes and exceptions. No hosted service, scheduler, queue or lease is added.

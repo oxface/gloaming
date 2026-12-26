@@ -31,7 +31,7 @@ parses, so no setting could relax them:
 
 | Limit | Reason |
 | --- | --- |
-| 64 nested containers | The default depth of `System.Text.Json` readers |
+| 64 nested containers | The default depth of `System.Text.Json` readers. A reader of a wrapper adds its own containers to `JsonAdmission.MaxDepth` |
 | 131,072 integer digits, 16,383 fraction digits, an exponent of ±1,073,741,822 | PostgreSQL `numeric`, which holds every `jsonb` number. Versions before 16 refuse the next exponent |
 | No repeated property name, after decoding escapes | `jsonb` keeps only the last |
 | No NUL or unpaired surrogate; valid UTF-8 | PostgreSQL `text`, and Npgsql's strict UTF-8 |
@@ -50,9 +50,9 @@ Readers don't measure, so a lower budget leaves stored rows readable.
 **A value is checked where it enters**: envelopes, contribution values and audit entries at construction, and
 events while an append encodes them. A conversation transcript checks only the size and the encoding. Rows
 that a consumer writes around Gloaming are not checked, because a guard there would protect only against the
-consumer's own code. The Messaging stores check a value again when they read it, which finds rows of other
-writers. Trace context that isn't valid is dropped and doesn't refuse the message
-([0012](0012-durable-diagnostic-context-and-native-telemetry.md)).
+consumer's own code. Outbox dispatch, inbox processing and contribution operations check a value again when
+they read it, which finds rows of other writers. Trace context that isn't valid is dropped and doesn't refuse
+the message ([0012](0012-durable-diagnostic-context-and-native-telemetry.md)).
 
 **Messaging hands payloads on without rendered whitespace.** `jsonb` renders a space after every `,` and `:`.
 The PostgreSQL stores remove it, so that the next store measures about what was accepted.

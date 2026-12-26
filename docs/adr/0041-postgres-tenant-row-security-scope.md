@@ -116,8 +116,9 @@ lane. Rejected alternatives:
   type would no longer identify the lane.
 - An interceptor that checks the lane's login at every open and transaction: it inspects the consumer's
   deployment on its own initiative, at a round trip each, and misses the transactions that the outbox
-  dispatcher begins with ADO.NET. The database already refuses a login without the exempt role. What is lost
-  is the clear message, and the refusal of a lane login that later becomes a superuser or gets `BYPASSRLS`.
+  dispatcher begins with ADO.NET. Without the exempt role a login already gets a permission error, or reads no
+  rows and has its writes rejected. What is lost is the clear message, and the refusal of a lane login that
+  later becomes a superuser or gets `BYPASSRLS`.
 - Binding a lane's registration to a connection name: this is the consumer's configuration.
 
 ## Consequences
