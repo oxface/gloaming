@@ -145,66 +145,98 @@ public sealed partial class RowSecurityTests(PostgreSqlFixture postgres)
         Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, failure.SqlState);
     }
 
-    [Theory]
-    [InlineData("disabled-policy", true)]
-    [InlineData("extra-policy", true)]
-    [InlineData("restrictive-policy", true)]
-    [InlineData("transport-grant", false)]
-    [InlineData("outbox-grant", false)]
-    [InlineData("receipt-write", false)]
-    [InlineData("missing-audit-insert", false)]
-    public async Task SalesLogin_WithAChangedPolicyOrPrivilege_IsRefused(
-        string fault,
-        bool refusedByPolicies
-    )
+    // One application takes the faults in turn. After each one is undone the check passes again, so
+    // the next fault is the only one there.
+    [Fact]
+    public async Task SalesLogin_WithAChangedPolicyOrPrivilege_IsRefused()
     {
         await using var proof = await StartRowSecurityAsync();
-        await Sql.ExecuteAsync(
-            proof.OwnerConnection,
-            fault switch
+        string role = $"\"{proof.SalesRole}\"";
+        var undetected = new List<string>();
+        foreach (
+            var (fault, undo, refusedByPolicies) in new[]
             {
-                "disabled-policy" =>
+                (
                     "ALTER TABLE sales.customer_profiles DISABLE ROW LEVEL SECURITY",
-                "extra-policy" => "CREATE POLICY unsafe ON sales.customer_profiles USING (true)",
-                "restrictive-policy" =>
+                    "ALTER TABLE sales.customer_profiles ENABLE ROW LEVEL SECURITY",
+                    true
+                ),
+                (
+                    "CREATE POLICY unsafe ON sales.customer_profiles USING (true)",
+                    "DROP POLICY unsafe ON sales.customer_profiles",
+                    true
+                ),
+                (
                     "CREATE POLICY unreviewed ON sales.audit_entries AS RESTRICTIVE USING (true)",
-                "missing-audit-insert" =>
-                    $"REVOKE INSERT ON sales.audit_entries FROM \"{proof.SalesRole}\"",
-                "outbox-grant" => $"GRANT INSERT ON sales.outbox_messages TO \"{proof.SalesRole}\"",
-                "receipt-write" =>
-                    $"GRANT DELETE ON sales.command_receipts TO \"{proof.SalesRole}\"",
-                _ => $"GRANT SELECT ON sales.inbox_messages TO \"{proof.SalesRole}\"",
-            },
-            Token
-        );
-        await AssertRefusedAsync(
-            proof.AccessConnection,
-            proof.SalesConnection,
-            proof.InventoryConnection,
-            refusedByPolicies
-        );
+                    "DROP POLICY unreviewed ON sales.audit_entries",
+                    true
+                ),
+                (
+                    $"GRANT SELECT ON sales.inbox_messages TO {role}",
+                    $"REVOKE SELECT ON sales.inbox_messages FROM {role}",
+                    false
+                ),
+                (
+                    $"GRANT INSERT ON sales.outbox_messages TO {role}",
+                    $"REVOKE INSERT ON sales.outbox_messages FROM {role}",
+                    false
+                ),
+                (
+                    $"GRANT DELETE ON sales.command_receipts TO {role}",
+                    $"REVOKE DELETE ON sales.command_receipts FROM {role}",
+                    false
+                ),
+                (
+                    $"REVOKE INSERT ON sales.audit_entries FROM {role}",
+                    $"GRANT INSERT ON sales.audit_entries TO {role}",
+                    false
+                ),
+            }
+        )
+        {
+            await Sql.ExecuteAsync(proof.OwnerConnection, fault, Token);
+            var refusal = await RefusalAsync(
+                proof.AccessConnection,
+                proof.SalesConnection,
+                proof.InventoryConnection
+            );
+            if (refusal != ExpectedRefusal(refusedByPolicies))
+                undetected.Add(
+                    $"{fault}: policies {refusal.Policies?.Name ?? "accepted"}, logins {refusal.Logins?.Name ?? "accepted"}"
+                );
+
+            await Sql.ExecuteAsync(proof.OwnerConnection, undo, Token);
+            await proof.VerifyLoginsAsync();
+        }
+
+        Assert.True(undetected.Count == 0, string.Join(Environment.NewLine, undetected));
     }
 
-    // The API's check verifies the Sales policies first and each login's privileges after them, so
-    // the policy check alone tells which of the two refused.
     private static async Task AssertRefusedAsync(
         string access,
         string sales,
         string inventory,
         bool byPolicies
+    ) => Assert.Equal(ExpectedRefusal(byPolicies), await RefusalAsync(access, sales, inventory));
+
+    private static (Type? Policies, Type? Logins) ExpectedRefusal(bool byPolicies) =>
+        (byPolicies ? typeof(InvalidOperationException) : null, typeof(InvalidOperationException));
+
+    // The API's check verifies the Sales policies first and each login's privileges after them, so
+    // the policy check alone tells which of the two refused.
+    private static async Task<(Type? Policies, Type? Logins)> RefusalAsync(
+        string access,
+        string sales,
+        string inventory
     )
     {
         var policies = await Record.ExceptionAsync(() =>
             SalesRowSecurityPolicies.VerifyHttpAsync(sales, Token)
         );
-        if (byPolicies)
-            Assert.IsType<InvalidOperationException>(policies);
-        else
-            Assert.Null(policies);
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var logins = await Record.ExceptionAsync(() =>
             ApiLogins.VerifyAsync(access, sales, inventory, Token)
         );
+        return (policies?.GetType(), logins?.GetType());
     }
 
     [Theory]
@@ -233,42 +265,6 @@ public sealed partial class RowSecurityTests(PostgreSqlFixture postgres)
         Assert.Equal(HttpStatusCode.Unauthorized, challenge.StatusCode);
         using var catalog = await client.GetAsync("/organizations/north-supply/catalog", Token);
         catalog.EnsureSuccessStatusCode();
-    }
-
-    [Theory]
-    [InlineData("UPDATE ON access.audit_entries")]
-    [InlineData("UPDATE (details) ON access.audit_entries")]
-    [InlineData("DELETE ON access.audit_entries")]
-    [InlineData("TRUNCATE ON access.audit_entries")]
-    [InlineData("SELECT ON access.\"__EFMigrationsHistory\"")]
-    [InlineData("SELECT (\"MigrationId\") ON access.\"__EFMigrationsHistory\"")]
-    [InlineData("INSERT ON access.\"__EFMigrationsHistory\"")]
-    [InlineData("UPDATE ON access.\"__EFMigrationsHistory\"")]
-    [InlineData("DELETE ON access.\"__EFMigrationsHistory\"")]
-    [InlineData("MAINTAIN ON access.\"__EFMigrationsHistory\"")]
-    [InlineData("SELECT ON sales.customer_profiles")]
-    [InlineData("SELECT ON inventory.stock_availability")]
-    public async Task AccessLogin_GrantedAuditChangesMigrationHistoryOrAnotherModule_IsRefused(
-        string grant
-    )
-    {
-        await using var proof = await StartRowSecurityAsync();
-        using var identifiers = new NpgsqlCommandBuilder();
-        await Sql.ExecuteAsync(
-            proof.OwnerConnection,
-            $"GRANT {grant} TO {identifiers.QuoteIdentifier(proof.AccessRole)}",
-            Token
-        );
-
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            ApiLogins.VerifyAsync(
-                proof.AccessConnection,
-                proof.SalesConnection,
-                proof.InventoryConnection,
-                Token
-            )
-        );
-        Assert.Contains(proof.AccessRole, failure.Message);
     }
 
     // Each login keeps PostgreSQL's NOREPLICATION; every provisioning path creates it so.

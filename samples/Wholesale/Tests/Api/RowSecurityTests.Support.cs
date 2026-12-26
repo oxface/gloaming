@@ -1,3 +1,4 @@
+using Gloaming.Samples.Wholesale.Api;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.AspNetCore.Routing;
 using Npgsql;
@@ -40,6 +41,10 @@ public sealed partial class RowSecurityTests
         internal string AccessRole => new NpgsqlConnectionStringBuilder(logins.Access).Username!;
         internal string InventoryRole =>
             new NpgsqlConnectionStringBuilder(logins.Inventory).Username!;
+
+        // The check that every start of the Api runs on its three logins.
+        internal Task VerifyLoginsAsync() =>
+            ApiLogins.VerifyAsync(logins.Access, logins.Sales, logins.Inventory, Token);
 
         // Another start of the Api on the database and logins of this one.
         internal Task<ApiHost> RestartAsync(PostgreSqlFixture postgres) =>

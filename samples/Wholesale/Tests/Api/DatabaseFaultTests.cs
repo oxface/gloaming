@@ -10,19 +10,10 @@ public sealed class DatabaseFaultTests(PostgreSqlFixture postgres)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Theory]
-    [InlineData("access.memberships", "40001")]
-    [InlineData("access.memberships", "40P01")]
-    [InlineData("access.memberships", "23514")]
-    [InlineData("sales.customer_addresses", "40001")]
-    [InlineData("sales.customer_addresses", "40P01")]
-    [InlineData("sales.customer_addresses", "23514")]
-    [InlineData("sales.draft_orders", "40001")]
-    [InlineData("sales.draft_orders", "40P01")]
-    [InlineData("sales.draft_orders", "23514")]
-    public async Task VersionedEdit_FailingOnADatabaseError_IsAServerErrorNotAConflict(
-        string table,
-        string state
-    )
+    [InlineData("access.memberships")]
+    [InlineData("sales.customer_addresses")]
+    [InlineData("sales.draft_orders")]
+    public async Task VersionedEdit_FailingOnADatabaseError_IsAServerErrorNotAConflict(string table)
     {
         await using var app = await ApiHost.StartAsync(postgres);
         await MembershipTests.PrepareMembershipsAsync(app);
@@ -41,21 +32,29 @@ public sealed class DatabaseFaultTests(PostgreSqlFixture postgres)
                 _ => DraftOrderTests.DraftEditRequest(editor),
             };
 
-        // The trigger raises the state on the edit's UPDATE without any competing writer.
-        await app.ExecuteAsync(
-            $"""
-            CREATE FUNCTION public.fail_update() RETURNS trigger LANGUAGE plpgsql AS $$
-            BEGIN RAISE EXCEPTION 'injected' USING ERRCODE = '{state}'; END; $$;
-            CREATE TRIGGER fail_update BEFORE UPDATE ON {table}
-            FOR EACH ROW EXECUTE FUNCTION public.fail_update();
-            """
-        );
-        using var first = Edit();
-        using var faulted = await client.SendAsync(first, Token);
-        Assert.Equal(HttpStatusCode.InternalServerError, faulted.StatusCode);
+        var wrongAnswers = new List<string>();
+        foreach (string state in new[] { "40001", "40P01", "23514" })
+        {
+            // The trigger raises the state on the edit's UPDATE without any competing writer.
+            await app.ExecuteAsync(
+                $"""
+                CREATE OR REPLACE FUNCTION public.fail_update() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN RAISE EXCEPTION 'injected' USING ERRCODE = '{state}'; END; $$;
+                CREATE TRIGGER fail_update BEFORE UPDATE ON {table}
+                FOR EACH ROW EXECUTE FUNCTION public.fail_update();
+                """
+            );
+            using var edit = Edit();
+            using var faulted = await client.SendAsync(edit, Token);
+            if (faulted.StatusCode != HttpStatusCode.InternalServerError)
+                wrongAnswers.Add($"{state}: {faulted.StatusCode}");
 
-        // The fault rolled back, so the same revision still commits; replaying it is then stale.
-        await app.ExecuteAsync($"DROP TRIGGER fail_update ON {table}");
+            await app.ExecuteAsync($"DROP TRIGGER fail_update ON {table}");
+        }
+
+        Assert.True(wrongAnswers.Count == 0, string.Join(Environment.NewLine, wrongAnswers));
+
+        // Every fault rolled back, so the same revision still commits; replaying it is then stale.
         using var next = Edit();
         using var recovered = await client.SendAsync(next, Token);
         recovered.EnsureSuccessStatusCode();
