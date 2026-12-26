@@ -17,9 +17,10 @@ checks the [local Markdown links](#local-links). The tests check that every xUni
 [named by the rule](../../tests/README.md#test-method-names), that a Fast suite declares each xUnit
 fixture type once, that Release Please's
 [changelog exclusions](../../docs/releases.md#changelog-selection) list every family directory
-that holds no package, that every container image is [pinned](#container-images), and that the C#
-example in the [root README](../../README.md#a-first-outbox) equals the region of the sample program
-that the build compiles. The root `npm run verify` runs `check` after the C# formatting check, and
+that holds no package, that every container image is [pinned](#container-images), that commitlint
+[checks the shape of a breaking footer](#commit-messages), and that the C# example in the
+[root README](../../README.md#a-first-outbox) equals the region of the sample program that the build
+compiles. The root `npm run verify` runs `check` after the C# formatting check, and
 [CI](../../docs/development.md#ci) runs it in the `checks` job.
 
 Commands with a script in this directory:
@@ -160,8 +161,9 @@ Conventional Commits: a recognized lowercase type, optional scope and nonempty s
 capitalization and header length are unrestricted, so both `chore: bump dependencies` and
 `chore: Bump dependencies` pass, as do dependency-update titles that name several packages,
 paths and a group. Body and footer lines keep `@commitlint/config-conventional`'s 100-character
-limit, and its other rules remain enabled. CI and the commit hook use the same configuration;
-dependency bots receive no validation bypass.
+limit, and its other rules remain enabled. One rule of the repository's own checks the shape of a
+breaking footer, which the release notes print as one line. CI and the commit hook use the same
+configuration; dependency bots receive no validation bypass.
 
 Which type to use and what a breaking entry says are review rules in the
 [repository workflow](../../docs/conventions/repository.md#commit-messages).
