@@ -78,12 +78,13 @@ use `migrationBuilder.EnsureSchema(...)`. Grants stay yours.
 - **At most 128 characters,** as SQL Server's identifiers. Every constructor, registration method, DDL
   method and static operation rejects a longer name with an `ArgumentException` before any database work.
 - **Constraints hold the table's name,** such as `pk_outbox`, `ck_outbox_lease` and `df_outbox_revision`, so
-  a later migration can drop one by name. A `]` is left out, and the table's name is cut where the whole
-  would be longer than 128 characters.
-- **Two long names can clash.** SQL Server allows a constraint name once per schema. The second
-  `CREATE TABLE` fails with error 2714 if two outbox or inbox tables have names that share their first 102
-  characters, if two workflow tables have names that share their first 106, or if two names differ only by
-  a `]`.
+  a later migration can drop one by name. Every `]` is taken out of the table's name first. What remains is
+  cut where the whole would be longer than 128 UTF-16 code units, and never inside a surrogate pair.
+- **Two names can clash.** SQL Server allows a constraint name once per schema, so the second `CREATE TABLE`
+  fails with error 2714 when the constraint names are equal. Compare the two table names without any `]`.
+  They clash if they are equal, if both name an outbox or inbox and share their first 102 UTF-16 code units,
+  or if both name a workflow table and share their first 106. With a surrogate pair at the cut, one unit
+  less is enough.
 - **Indexes have the same names in every table:** `ix_pending`, `ix_dead_letters`, `ix_dispatched`,
   `ix_received` and `ix_processed`. SQL Server needs them unique only within a table.
 
@@ -128,8 +129,8 @@ work at every database compatibility level. Only the verification needs level 11
 
 ## Verifying the tables
 
-`SqlServerMessagingSchema.VerifyOutboxTableAsync`, `VerifyInboxTableAsync` and
-`VerifyWorkflowTableAsync` compare a live table with the table that this version's DDL text creates:
+Each DDL method has a `Verify…TableAsync` method beside it, which compares the live table with this version's
+DDL text and throws when it lacks something:
 
 ```csharp
 await using var connection = new SqlConnection(connectionString);
@@ -138,14 +139,12 @@ await SqlServerMessagingSchema.VerifyOutboxTableAsync(connection, outboxTable, c
 await SqlServerMessagingSchema.VerifyInboxTableAsync(connection, inboxTable, cancellationToken);
 ```
 
-Each returns when the table lacks nothing. Otherwise it throws `InvalidOperationException`, whose
-message lists every difference of that table. Gloaming calls none of them. Call them in a test that
-runs your migrations against a real SQL Server, in a deployment step after the migrations, or at
-startup, so that a worker stops instead of running on a table it can't use.
+[Storage verification](../../Gloaming.StorageVerification/README.md#verify-everything-that-is-registered) says
+when to call it and has one call for everything that is registered, and it lists
+[what the check reports](../../Gloaming.StorageVerification/README.md#what-a-verification-reports) and
+[what it needs](../../Gloaming.StorageVerification/README.md#what-it-needs).
 
-[What a verification reports](../../Gloaming.StorageVerification/README.md#what-a-verification-reports) and
-[what it needs](../../Gloaming.StorageVerification/README.md#what-it-needs) are the same for every storage
-package. On SQL Server the login needs `VIEW DEFINITION` on each table. Messaging's own rules are:
+On SQL Server the login needs `VIEW DEFINITION` on each table. Messaging's own rules are:
 
 - A `tenant_key` tightened to `NOT NULL` is accepted.
 - The inbox's index `ix_pending` must have that name, because the processing step names it.
@@ -199,10 +198,11 @@ outcome isn't recorded, and the dispatcher throws `OutboxCompletionException` or
   processing steps and dispatch, `RedriveAsync` and the retention counts. `SET NOCOUNT ON`, whether
   a pooled session kept it or the server's `user options` set it, and statements inside triggers
   therefore don't change them.
-- **Parameters.** Text parameters are declared `nvarchar(4000)`, or `nvarchar(max)` for a value longer than
-  4,000 characters, never with the value's own length, so values of different lengths reuse a
-  statement's cached plan. Only a payload can be that long, so a statement has at most two
-  parameter declarations.
+- **Parameters.** A text parameter is declared `nvarchar(4000)`, or `nvarchar(max)` for a value longer than
+  4,000 UTF-16 code units, never with the value's own length, so values of different lengths reuse a
+  statement's cached plan. A statement has one plan for each combination. An outbox or inbox insert has at
+  most two, because only its payload can be that long. A workflow insert can have more, because its input,
+  state and operations can each be that long.
 
 ## Locking
 
@@ -306,7 +306,8 @@ Take this table as a caution, not as a complete list:
 ## Workflows
 
 `SqlServerWorkflow` stores [durable continuations](../docs/workflows.md), one row per workflow with the
-primary key `(workflow_type, id)`, both key texts under `Latin1_General_100_BIN2`, and
+primary key `(workflow_type, id)`, `workflow_type` and `tenant_key` under the collation
+`Latin1_General_100_BIN2`, and
 `nvarchar(max)` input, state and operations with an `ISJSON` check. `status` is 1 while the workflow
 waits for a reply, 2 when it is completed and 3 while it waits for input.
 
