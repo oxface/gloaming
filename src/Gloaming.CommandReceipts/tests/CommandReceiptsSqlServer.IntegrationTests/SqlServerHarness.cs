@@ -26,6 +26,10 @@ internal sealed class SqlServerHarness(SqlServerFixture sqlServer, bool readComm
         );
         await using var connection = await OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
+        // The classes derived for each setting prove nothing about it on a database without it.
+        command.CommandText =
+            "SELECT is_read_committed_snapshot_on FROM sys.databases WHERE database_id = DB_ID()";
+        Assert.Equal(readCommittedSnapshot, await command.ExecuteScalarAsync(cancellationToken));
         command.CommandText = "CREATE SCHEMA [receipt]]proof]";
         await command.ExecuteNonQueryAsync(cancellationToken);
         command.CommandText = $"""
