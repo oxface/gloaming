@@ -36,7 +36,7 @@ internal sealed class InboxRows(StorageTable table)
         SqlServerSql.Parameter(command, "id", messageId);
     }
 
-    // The columns of a retained delivery, in the order Retained reads them.
+    // The columns of a stored delivery, in the order Retained reads them.
     internal const string RetainedColumns = """
         producer_key, message_id, failure_count, failures_since_redrive, message_name,
         schema_version, payload, tenant_key, correlation_id, causation_id, trace_parent, trace_state,
