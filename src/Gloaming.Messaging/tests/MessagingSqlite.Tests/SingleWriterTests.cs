@@ -5,7 +5,7 @@ using Microsoft.Data.Sqlite;
 namespace Gloaming.Messaging.Sqlite.Tests;
 
 // What one database writer means for the stores: SQLite's counterpart of the shared suite's
-// CompetingWriterBehaviour. Each proof uses its own database file.
+// OutboxCompetitionBehaviour and InboxCompetitionBehaviour. Each proof uses its own database file.
 public sealed class SingleWriterTests : IAsyncLifetime
 {
     private const string Subscription = "billing";
