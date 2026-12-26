@@ -3,10 +3,22 @@ using Microsoft.AspNetCore.Http;
 
 namespace Gloaming.Tenancy.AspNetCore;
 
-/// <summary>Optional request candidate extraction. Neither method resolves or admits a tenant.</summary>
+/// <summary>Extracts an unverified tenant candidate from a request.</summary>
+/// <remarks>Neither method looks up a tenant or decides whether the caller may work in
+/// it.</remarks>
 public static class HttpTenantCandidates
 {
-    /// <summary>Reads one subdomain label, in lower case, beneath an explicit base domain, without admission.</summary>
+    /// <summary>Returns the single subdomain label that the request's host has beneath the base
+    /// domain.</summary>
+    /// <remarks>Hosts are compared without regard to case or a terminal dot.</remarks>
+    /// <param name="context">The request.</param>
+    /// <param name="baseDomain">The base domain, as an ASCII DNS name such as
+    /// <c>example.com</c>.</param>
+    /// <returns>The label in lower case, or null when the host is the base domain itself.</returns>
+    /// <exception cref="ArgumentException"><paramref name="baseDomain"/> is blank, is an IP address
+    /// or is not an ASCII DNS name.</exception>
+    /// <exception cref="HttpTenantResolutionException">The host is neither the base domain nor one
+    /// label beneath it.</exception>
     public static string? FromSubdomain(HttpContext context, string baseDomain)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -69,7 +81,13 @@ public static class HttpTenantCandidates
         && char.IsAsciiLetterOrDigit(value[^1])
         && value.All(character => char.IsAsciiLetterOrDigit(character) || character == '-');
 
-    /// <summary>Reads a named string route value, preserving accepted text exactly.</summary>
+    /// <summary>Returns a named route value as the tenant candidate, exactly as routed.</summary>
+    /// <param name="context">The request.</param>
+    /// <param name="routeValueName">The name of the route value.</param>
+    /// <returns>The value, or null when the request has no such route value.</returns>
+    /// <exception cref="ArgumentException"><paramref name="routeValueName"/> is blank.</exception>
+    /// <exception cref="HttpTenantResolutionException">The route value is not a string, or is
+    /// blank.</exception>
     public static string? FromRoute(HttpContext context, string routeValueName)
     {
         ArgumentNullException.ThrowIfNull(context);

@@ -1,11 +1,12 @@
 namespace Gloaming.Tenancy.AspNetCore;
 
-/// <summary>Distinguishes operations requiring an admitted tenant from those permitting explicit tenantless execution.</summary>
+/// <summary>Whether an endpoint requires a tenant.</summary>
 public enum TenantRequirement
 {
-    /// <summary>Admission must resolve a selected tenant before the endpoint executes.</summary>
+    /// <summary>The request needs a tenant before the endpoint executes.</summary>
     Required = 1,
 
-    /// <summary>Consumer resolution may explicitly choose tenantless execution; it grants no unrestricted access.</summary>
+    /// <summary>The resolver may return a tenantless context, which grants no unrestricted
+    /// access.</summary>
     TenantlessAllowed = 2,
 }

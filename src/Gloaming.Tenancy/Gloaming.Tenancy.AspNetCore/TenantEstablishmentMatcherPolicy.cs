@@ -48,7 +48,7 @@ internal sealed class TenantEstablishmentMatcherPolicy : MatcherPolicy, IEndpoin
                 selectedScore = candidates[i].Score;
         }
 
-        // Native selection takes the lowest score; inspect only the endpoint(s) it can run.
+        // ASP.NET Core selects the lowest score; inspect only the endpoints that it can run.
         for (int i = 0; i < candidates.Count; i++)
         {
             if (!candidates.IsValidCandidate(i) || candidates[i].Score != selectedScore)

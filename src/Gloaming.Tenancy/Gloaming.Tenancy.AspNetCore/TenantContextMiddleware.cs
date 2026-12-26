@@ -5,13 +5,17 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Tenancy.AspNetCore;
 
-/// <summary>Establishes the admitted tenant before endpoint work, after native authorization.</summary>
+/// <summary>Establishes the request's tenant context after authorization and before the
+/// endpoint.</summary>
 public sealed class TenantContextMiddleware
 {
     private readonly RequestDelegate _next;
     private readonly TenantEstablishmentMatcherPolicy _routingPolicy;
 
-    /// <summary>Binds the next middleware and requires the tenancy routing guard from application services.</summary>
+    /// <summary>Creates the middleware, which requires the tenancy routing guard.</summary>
+    /// <param name="next">The next middleware in the pipeline.</param>
+    /// <param name="matcherPolicies">The application's matcher policies, among them the routing
+    /// guard.</param>
     /// <exception cref="InvalidOperationException">No tenancy routing guard is registered.</exception>
     public TenantContextMiddleware(RequestDelegate next, IEnumerable<MatcherPolicy> matcherPolicies)
     {
@@ -25,7 +29,20 @@ public sealed class TenantContextMiddleware
             );
     }
 
-    /// <summary>Resolves consumer admission, establishes immutable tenancy once and invokes the endpoint only when its tenancy requirement is satisfied.</summary>
+    /// <summary>Establishes the tenant context for the request's endpoint, then calls the next
+    /// middleware.</summary>
+    /// <remarks>A request without a selected endpoint gets no tenant context. A re-execution of the
+    /// pipeline keeps the context of the first pass.</remarks>
+    /// <param name="context">The request.</param>
+    /// <returns>A task that completes when the rest of the pipeline has.</returns>
+    /// <exception cref="HttpTenantResolutionException">The candidate is invalid, or the resolver
+    /// returned null.</exception>
+    /// <exception cref="TenantRequiredException">The endpoint requires a tenant and the context is
+    /// tenantless.</exception>
+    /// <exception cref="InvalidOperationException">A required registration is missing, the resolver
+    /// replaced the request principal, the scope's context was already initialized elsewhere, or
+    /// routing after this middleware selected an endpoint.</exception>
+    /// <exception cref="OperationCanceledException">The request was aborted.</exception>
     public async Task InvokeAsync(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -35,7 +52,7 @@ public sealed class TenantContextMiddleware
             await EstablishAsync(context, endpoint);
 
         // Routing downstream, from a misordered UseRouting() or re-executing middleware, would
-        // select an endpoint without its own admission; the matcher policy rejects that.
+        // select an endpoint without its own establishment; the matcher policy rejects that.
         var previous = context.Features.Get<TenantEstablishmentDownstream>();
         context.Features.Set(TenantEstablishmentDownstream.Instance);
         try
@@ -53,21 +70,22 @@ public sealed class TenantContextMiddleware
         CancellationToken cancellationToken = context.RequestAborted;
         cancellationToken.ThrowIfCancellationRequested();
 
-        // Consumer services come from the request scope only when an endpoint is selected, and
-        // the resolver only when it runs, so unmatched requests and re-executions construct none.
+        // The application's services come from the request scope only when an endpoint is selected,
+        // and the resolver only when it runs: an unmatched request constructs none, and a
+        // re-execution no resolver.
         ITenantContextInitializer initializer =
             context.RequestServices.GetRequiredService<ITenantContextInitializer>();
 
         TenantRequirement requirement = _routingPolicy.RequirementOf(endpoint);
-        // Error handling re-executes the pipeline within the same request. Keep the context
-        // the first pass admitted rather than resolving again; the re-executed endpoint's
-        // requirement still applies to it.
+        // Error handling re-executes the pipeline within the same request. Keep the first pass's
+        // context rather than resolving again; the re-executed endpoint's requirement still
+        // applies.
         if (context.Features.Get<EstablishedTenant>() is { } established)
         {
             if (requirement == TenantRequirement.Required)
                 established.Context.RequireTenant();
 
-            // A fresh error scope (CreateScopeForErrors) has its own empty holder; a later
+            // A fresh error scope (CreateScopeForErrors) has its own empty accessor; a later
             // re-execution in that scope finds it already initialized.
             if (!established.Holders.Contains(initializer))
             {
@@ -84,8 +102,8 @@ public sealed class TenantContextMiddleware
         TenantContext? resolved = await resolver.ResolveAsync(context, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 
-        // Resolution may await; admission must still concern the same request principal.
-        // Replacing it is a host programming error, not a resolution failure to map to a response.
+        // Resolution may await, and the decision must still concern the same principal. Replacing
+        // it is a programming error of the host, not a resolution failure to map to a response.
         if (!ReferenceEquals(principal, context.User))
             throw new InvalidOperationException(
                 "Tenant resolution must not replace the request principal."
@@ -108,7 +126,7 @@ public sealed class TenantContextMiddleware
     {
         internal TenantContext Context { get; } = context;
 
-        // Every holder that received the context, compared by reference.
+        // Every initializer that received the context, compared by reference.
         internal HashSet<ITenantContextInitializer> Holders { get; } =
             new(ReferenceEqualityComparer.Instance);
     }

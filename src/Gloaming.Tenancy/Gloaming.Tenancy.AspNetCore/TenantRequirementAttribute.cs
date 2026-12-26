@@ -1,6 +1,6 @@
 namespace Gloaming.Tenancy.AspNetCore;
 
-/// <summary>Overrides the HTTP tenant default on a controller, action or endpoint.</summary>
+/// <summary>Overrides the default tenant requirement on a controller, action or endpoint.</summary>
 [AttributeUsage(
     AttributeTargets.Class | AttributeTargets.Method,
     AllowMultiple = false,
@@ -8,7 +8,11 @@ namespace Gloaming.Tenancy.AspNetCore;
 )]
 public sealed class TenantRequirementAttribute : Attribute
 {
-    /// <summary>Declares one explicit endpoint tenancy requirement; native authorization remains independent.</summary>
+    /// <summary>Declares the endpoint's tenant requirement.</summary>
+    /// <param name="requirement">The requirement; authorization policies are independent of
+    /// it.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="requirement"/> is not a
+    /// defined value.</exception>
     public TenantRequirementAttribute(TenantRequirement requirement)
     {
         if (!Enum.IsDefined(requirement))
@@ -16,6 +20,6 @@ public sealed class TenantRequirementAttribute : Attribute
         Requirement = requirement;
     }
 
-    /// <summary>The endpoint tenancy requirement selected by this metadata.</summary>
+    /// <summary>The declared requirement.</summary>
     public TenantRequirement Requirement { get; }
 }
