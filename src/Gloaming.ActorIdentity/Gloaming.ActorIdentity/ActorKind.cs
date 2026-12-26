@@ -1,14 +1,16 @@
 namespace Gloaming.ActorIdentity;
 
-/// <summary>Distinguishes explicit anonymity from human and system identities. Zero is invalid.</summary>
+/// <summary>The kind of an actor: anonymous, human or system.</summary>
+/// <remarks>Zero is not a valid value.</remarks>
 public enum ActorKind
 {
-    /// <summary>Explicitly unauthenticated execution, subject to consumer policy.</summary>
+    /// <summary>Deliberately anonymous work, subject to the application's policy.</summary>
     Anonymous = 1,
 
-    /// <summary>An authenticated application person, after consumer identity resolution.</summary>
+    /// <summary>A person whom the application has authenticated and resolved to its
+    /// identity.</summary>
     Human = 2,
 
-    /// <summary>A consumer-selected system identity, independent of human admission.</summary>
+    /// <summary>A system identity that the application names, such as a worker.</summary>
     System = 3,
 }

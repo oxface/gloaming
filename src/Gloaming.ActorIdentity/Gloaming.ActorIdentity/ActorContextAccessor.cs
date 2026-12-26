@@ -1,9 +1,8 @@
 namespace Gloaming.ActorIdentity;
 
-/// <summary>
-/// A scope-owned context holder. Consumers establish it before starting business work
-/// and dispose it after all operation branches finish. Reads are safe to perform concurrently.
-/// </summary>
+/// <summary>Holds the actor context of one operation scope.</summary>
+/// <remarks>The host initializes it once, before business work starts, and disposes it after all
+/// the operation's branches finish. Concurrent reads are safe.</remarks>
 public sealed class ActorContextAccessor
     : IActorContextAccessor,
         IActorContextInitializer,
