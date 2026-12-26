@@ -64,8 +64,9 @@ The package sets the actor in two places, because neither reaches every request 
 Your resolver runs in whichever comes first, and the other reuses its result. Neither place changes the
 results of authentication and authorization, and the package registers no authentication scheme or policy.
 
-An endpoint with `ShortCircuit()` runs inside routing, before both, so it has no actor and reading one
-fails.
+An endpoint with `ShortCircuit()` runs inside routing, before both, so neither sets an actor for it, and reading
+one fails. Only as an error page in the same scope can it find the actor of the
+[first pass](#error-pages-that-run-the-pipeline-again).
 
 ## Which actor a request gets
 
@@ -74,7 +75,8 @@ fails.
 | Not authenticated | The actor is `Actor.Anonymous`, and the resolver is not called. Authorization decides about access, so a policy that permits anonymous users sees this actor. |
 | Authenticated, and the resolver returns a human or system actor | That actor, with its initiator, is set in the request's scope, also on an endpoint with `AllowAnonymous()`. |
 | Authenticated, and the resolver returns null or the anonymous actor | `HttpActorResolutionException`. No authorization handler and no endpoint runs. Choose the response yourself. |
-| The resolver throws, or the request is aborted | The exception propagates unchanged, without a retry, and no actor is set. |
+| The resolver throws | The exception propagates unchanged, without a retry, and no actor is set. |
+| The request is aborted before the actor is set | `OperationCanceledException`, and no actor is set. This is checked at the start and again after the resolver. An abort after that doesn't clear the actor. |
 | The resolver replaces `HttpContext.User` | `InvalidOperationException`, and no actor is set. |
 | `HttpContext.User` was replaced after the actor was set, in the same scope | `InvalidOperationException` when the policy evaluator or the middleware runs next, instead of keeping an actor that may no longer fit. |
 
@@ -84,7 +86,8 @@ Mapping a user grants no permission.
 
 - Validate the external identity, and decide what a user with several authenticated identities maps to.
 - **Don't modify the principal in place** and don't authenticate again after the actor is set. The check
-  compares the object by reference, so it sees a replaced principal and no changed claims.
+  compares the object by reference, and only when the policy evaluator or the middleware runs again. It sees a
+  principal that was replaced by another object, and no changed claims.
 - Don't initialize the scope's actor elsewhere in the request. The package's own initialization then
   throws `InvalidOperationException`.
 - Finish anything that authenticates before you read the actor.
@@ -145,4 +148,5 @@ new request, and calls the resolver for an authenticated user.
 - A default claim. Which claim names the user is your resolver's decision.
 - What the [core package](../Gloaming.ActorIdentity/README.md#not-supported) leaves out, such as passing the
   actor to workers and messages.
-- Topologies that no test covers: reverse proxies, and pipelines that change the principal. Test your own.
+- Reverse proxies, and pipelines that change the claims of a principal in place, which nothing detects. No test
+  covers them, so test your own.
