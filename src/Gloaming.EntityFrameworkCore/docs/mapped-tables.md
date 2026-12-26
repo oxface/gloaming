@@ -10,6 +10,10 @@ every mapping package. The README of each one has its calls, the names it gives 
 | SQL Server | [mapping](../../Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.SqlServer/README.md) | [mapping](../../Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.SqlServer/README.md) |
 | SQLite | [mapping](../../Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Sqlite/README.md) | [mapping](../../Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Sqlite/README.md) |
 
+The migration creates a table with the columns of the DDL text. Only their order differs: EF puts the
+key's columns first and sorts the others by name. Gloaming's SQL names every column, so the order makes no
+difference to it.
+
 Without a mapping you copy the DDL text of the storage package into a migration and write each later
 change by hand. That is supported too, and is the way for an application without EF.
 
@@ -37,6 +41,9 @@ operations that EF generated. A later migration changes these by name:
 | PostgreSQL | The key, the indexes, the foreign key of a contributions table and the check of a command receipts table |
 | SQL Server | The key, checks and defaults, with `sp_rename` |
 | SQLite | The indexes, with `migrationBuilder.RenameIndex(...)` |
+
+With another name for the table of contribution sets, EF also drops the foreign key of the contributions
+table and adds it again. Leave out these two operations too: the foreign key follows the renamed table.
 
 With another schema, EF moves the table with its rows. On SQLite the schema is always `main`.
 
