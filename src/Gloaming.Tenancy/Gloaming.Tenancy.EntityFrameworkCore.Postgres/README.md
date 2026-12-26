@@ -80,8 +80,8 @@ them](#deploy-policies-apply-then-verify), after every migration.
 | [Tenantless lanes](#tenantless-lanes) | Work that crosses tenants on purpose | A context type, a login and an exempt role of its own |
 
 All of them share the [limits and consumer obligations](#limits-and-consumer-obligations).
-[Row security with a second context](../docs/row-security-second-context.md) is the full guide to adoption
-and lanes. [ADR 0041](../../../docs/adr/0041-postgres-tenant-row-security-scope.md) has the reasons and the
+**Follow [Row security with a second context](../docs/row-security-second-context.md) before two contexts share
+a transaction and before you deploy a lane.** This page only summarizes both. [ADR 0041](../../../docs/adr/0041-postgres-tenant-row-security-scope.md) has the reasons and the
 rejected alternatives. [Sales in the Wholesale
 sample](../../../samples/Wholesale/Api/README.md#restricted-logins-and-sales-row-security) runs with
 restricted logins and row security.
@@ -91,7 +91,8 @@ restricted logins and row security.
 `HasRlsSetting` declares the context's one setting, which the policies of all its tables read: a lowercase
 name with a dot in it, such as `app.tenant_id`. A later call replaces the name. A model that selects a table
 without a setting, or with a column type that isn't supported, fails with `InvalidOperationException` at its
-first use, for example the first transaction, save or deployment.
+first transaction, save, command or deployment, and in [connection scope](#opt-in-connection-scope) when EF
+opens the connection, before any SQL runs.
 
 A selected entity has [one of the mappings that ownership
 supports](../Gloaming.Tenancy.EntityFrameworkCore/README.md#supported-mappings), also where it declares no
@@ -126,15 +127,17 @@ modelBuilder.ConfigureAgentHistory("workspace")
 
 `HasRlsPolicy(propertyName)` works on any `EntityTypeBuilder`. The property has the types above and may be
 nullable. It adds **no EF filter and no save guard**. The table uses the context's one setting, and it makes
-the context a protected one like `HasRls` does, so its reads fail without a transaction too.
+the context a protected one like `HasRls` does, so its reads fail without a transaction too, unless the context
+opts in to [connection scope](#opt-in-connection-scope).
 
 - **A row whose column is NULL is invisible, and inserting one is refused.** Audit rows without a
   `tenant_key` disappear when the policy is deployed. Fill in or remove them before; afterwards the runtime
   login can't reach them, only a [tenantless lane](#tenantless-lanes).
-- **The column must hold exactly the text of the setting**, which is the current `TenantId.Value`. Rows
-  with any other value are hidden. Gloaming doesn't check the `PartitionKey` that you give to agent and
+- **A text column must hold exactly the text of the setting**, which is the current `TenantId.Value`. Rows
+  with any other text are hidden. Gloaming doesn't check the `PartitionKey` that you give to agent and
   conversation stores, so write the tenant's exact text in every context that uses the setting, for example
-  `tenantGuid.ToString("D")` where tenant IDs are created so.
+  `tenantGuid.ToString("D")` where tenant IDs are created so. A `uuid` column compares the value, so every
+  spelling of the `Guid` matches.
 
 ## Registration
 
@@ -142,7 +145,7 @@ the context a protected one like `HasRls` does, so its reads fail without a tran
 [save coordinator](../../Gloaming.EntityFrameworkCore/README.md#registration) on the options that EF's
 dependency injection builds for the context. The save coordinator then requires a registration for every
 save capability that the model declares. A second registration for one context type throws
-`InvalidOperationException`.
+`InvalidOperationException`. Calling `UseRls` again on the same options changes nothing.
 
 - **Use scoped `AddDbContext`.** The interceptor belongs to one operation. Pooled contexts, singleton
   factories and options shared between operations are not supported
@@ -158,12 +161,15 @@ save capability that the model declares. A second registration for one context t
 ## The transaction carries the tenant
 
 When EF begins a transaction on a protected context, the interceptor sets the operation's tenant in it before
-`BeginTransactionAsync` returns, with `set_config(setting, tenant, true)`. You make no call for it and begin
-and end the transaction as usual. If that fails or is cancelled, the transaction is rolled back and disposed.
+`BeginTransactionAsync` returns, with `set_config(setting, tenant, true)`, and checks that the database returned
+that tenant. You make no call for it and begin and end the transaction as usual. If setting the tenant fails or is
+cancelled, the new transaction is rolled back and disposed. After that, a failure in your own work is yours to
+roll back.
 
 **Every EF command of the context then needs that transaction:** reads, bulk and raw SQL, saves, and queries
-of its global tables. Without one the command fails with `InvalidOperationException`, instead of returning no
-rows. A context that selects no table needs neither a tenant nor a transaction.
+of its global tables. Without one the command fails with `InvalidOperationException` before it reaches the
+database, instead of returning no rows. A command on another connection, or with another transaction than the
+context's current one, is refused too. A context that selects no table needs neither a tenant nor a transaction.
 
 - **The value ends with the transaction,** by commit or rollback, also when the connection stays open. The
   next transaction sets it again. Rolling back to a savepoint keeps it.
@@ -173,10 +179,11 @@ rows. A context that selects no table needs neither a tenant nor a transaction.
 - **Objects on the search path can't replace the check:** the functions, operators and collation that these
   statements use are named with their schema.
 
-ADO.NET commands that you run yourself are not checked. Use the context's transaction, and don't change its
-setting or end it behind EF. If you set the tenant yourself, without EF, call
-`pg_catalog.set_config(setting, tenant, true)` with parameters on your own transaction; nothing then refuses an
-existing value.
+ADO.NET commands that you run yourself are not checked. Use the context's transaction, or in
+[connection scope](#opt-in-connection-scope) the connection that EF opened, and don't change its setting or end it
+behind EF. If you set the tenant yourself, without EF, call `pg_catalog.set_config(setting, tenant, true)` with
+parameters on your own transaction. Nothing then refuses an existing value, checks the pool's reset, or guards the
+commands.
 
 `No Reset On Close=true` in the connection string works here, because the tenant ends with its transaction,
 and Npgsql rolls back an open one when the connection closes. But whatever your own SQL leaves on the
@@ -195,26 +202,32 @@ services.AddPostgresTenantRls<NotesContext>(RlsScope.TransactionOrConnection);
 var notes = await database.Notes.ToArrayAsync(cancellationToken);
 ```
 
-When EF opens a connection for the context, the interceptor sets the tenant for that connection's session. It
-refuses a setting that already has a value, and closes the connection if that fails or is cancelled. Reads,
-bulk statements and raw SQL then run on it without a transaction, under the same policies.
+When EF opens a connection for the context, the interceptor sets the tenant for that connection's session and
+checks the value that the database returns. It refuses a setting that already has a value, and closes the
+connection if that fails or is cancelled. Reads, bulk statements and raw SQL then run on it without a
+transaction, under the same policies.
 
 - **Saves still need a transaction.** One begun on such a connection sets the tenant for itself as usual, and
-  its end leaves the session's value in place.
+  its end leaves the session's value in place. That value is the only one that a transaction accepts in the
+  setting beforehand, and only while it is the same tenant's.
 - **It costs one round trip for each connection that EF opens.** Without a transaction EF opens one for each
   query. Open the connection once with `OpenConnection` to pay once.
 - **Only connections that EF opens qualify.** On a connection that you opened, commands still need a
   transaction. The exception is one that EF opened for another context of the same type in the same
-  operation. A connection that you pass closed is opened by EF and qualifies. Once a connection closes, by
-  any route, it no longer qualifies, also when you reopen it yourself.
+  operation, for the same tenant. A connection that you pass closed is opened by EF and qualifies. Once a
+  connection closes, by any route, it no longer qualifies, also when you reopen it yourself.
 - **Every open needs the operation's tenant,** so a tenantless operation fails there, and not at its first
   command.
-- **`No Reset On Close=true` is refused** when EF opens the connection.
+- **`No Reset On Close=true` is refused** when EF opens the connection. A connection that you opened accepts it,
+  for a transaction only.
+- **Ambient transactions are refused:** one that is current makes the open fail, and once you enlist one with
+  `Database.EnlistTransaction`, the commands on the connection are refused.
 - **Don't use a transaction or statement pooler,** such as PgBouncer in those modes. It would carry the
   setting to other clients, and Gloaming can't detect it.
 
 Tenants stay apart in Npgsql's pool because Npgsql resets a session before its next use, and because a value
-that is still there is refused. Until that next use, the value stays on the idle session.
+that is still there is refused. Until that next use, the value stays on the idle session. Gloaming doesn't promise
+that a physical connection whose reset fails is discarded.
 
 ## Same-tenant adoption
 
@@ -222,12 +235,16 @@ Two protected contexts can write in one transaction when they share a connection
 scope: one begins the transaction, and the other joins it with EF's `UseTransaction`. It is meant for two
 contexts of one module. The joining context is accepted only in a transaction that a protected context of the
 same operation began for the same tenant, and only that owner ends it. Build the joining context's options
-with `UseRls`; without it none of these checks run. The [guide](../docs/row-security-second-context.md#same-tenant-adoption)
-has the recipe, everything that is refused, and the limits.
+with `UseRls`; without it none of these checks run.
+
+**Follow [the guide](../docs/row-security-second-context.md#same-tenant-adoption) before you share a
+transaction.** It has the registration, the recipe, everything that is refused, and the endings that Gloaming
+can't detect.
 
 ## Deploy policies: apply, then verify
 
-Policies come from the model and not from migrations. After the migrations, make two calls:
+Policies come from the model and not from migrations. After the tables exist, by `Migrate`, `EnsureCreated` or a
+schema that you wrote yourself, make two calls:
 
 ```csharp
 // The same context type, and so the same selected tables, on the connection of the migration login.
@@ -252,9 +269,10 @@ application works as usual. Only the [verification](#verify-the-deployment) noti
 
 ### The policies
 
-For each selected table, `ApplyAsync` enables and forces row security, drops the policies `gloaming_tenant` and
-`gloaming_tenant_exempt` if they exist, and creates them again: the first always, the second only for
-[exempt roles](#tenantless-lanes). Both names are reserved. For a text column the tenant policy is:
+For each selected table, `ApplyAsync` drops the policies `gloaming_tenant_exempt` and `gloaming_tenant` if they
+exist, then enables and forces row security, and then creates the policies again: `gloaming_tenant` always, and
+`gloaming_tenant_exempt` only for [exempt roles](#tenantless-lanes). Both names are reserved. All of it runs in
+one transaction. For a text column the tenant policy is:
 
 ```sql
 CREATE POLICY gloaming_tenant ON "workspace"."notes" FOR ALL TO PUBLIC
@@ -292,15 +310,16 @@ selects no tables. Running it again leaves the same policies.
 
 - **All or nothing.** It runs in the context's current transaction, or else in one of its own. If you supply
   the transaction, commit it before you verify, because the verification connects separately, and roll it
-  back when `ApplyAsync` fails or is cancelled. A transaction that has ended is refused.
+  back when `ApplyAsync` fails or is cancelled. A transaction that Gloaming can tell has ended is refused with
+  `InvalidOperationException`; it can't tell in every case, so end transactions through EF.
 - **It locks each table exclusively** until the transaction ends. Run it at deployment and not at every start
   under load.
 - **A commit of its own that is not confirmed** throws `TenantRlsCommitNotConfirmedException`, with the cause
   as its inner exception. The policies may or may not be deployed; run it again. An execution strategy that
   retries repeats a failure before the commit and never the commit. Cancelling has no effect once the commit
   has begun.
-- **An ambient `System.Transactions` transaction is refused** with `InvalidOperationException`, because the
-  policies would not roll back with it.
+- **An ambient `System.Transactions` transaction is refused** with `InvalidOperationException` before any SQL,
+  because the policies would not roll back with it.
 - **A schema, table or policy column with a name of more than 63 UTF-8 bytes is refused** with
   `ArgumentException` before any SQL, also by the script and the verification, because PostgreSQL would cut
   the name.
@@ -325,8 +344,9 @@ psql --single-transaction --set ON_ERROR_STOP=1 --file policies.sql "$MIGRATION_
 ```
 
 - **Run it in one transaction.** It contains no `BEGIN` or `COMMIT`. Run statement by statement, a table has no
-  policy between `DROP POLICY` and `CREATE POLICY`, and stays so if a statement in between fails. On a table
-  whose row security was already on, the rows are then hidden from everyone under row security, not exposed.
+  `gloaming_tenant` policy between `DROP POLICY` and `CREATE POLICY`, and stays so if a statement in between
+  fails. Its rows are then exposed if row security was off, or if another permissive policy admits them, because
+  the script leaves other policies alone. Otherwise they are hidden from everyone under row security.
 - **Run it as the owner of the tables;** PostgreSQL refuses it for a login that isn't. Don't make the runtime
   login an owner for that: an owner can remove the policies, and the verification refuses it.
 - **Don't call `GenerateApplyScript` inside a migration.** It renders the model of the code that runs it, so on
@@ -383,8 +403,10 @@ verified = await TenantRls.VerifyAsync(notesContext, runtimeDataSource, cancella
 ```
 
 It throws one `InvalidOperationException` that lists every violation with its table or role. Otherwise it
-returns the tables that it checked, with the restrictive policies and the exempt roles of each. Review those:
-restrictive policies only narrow access, so they don't fail. A context that selects no tables is refused.
+returns the tables that it checked, with the restrictive policies and the exempt roles of each. **Review the
+restrictive policies.** They only narrow access, so they don't fail, but PostgreSQL combines them with AND: one
+can hide rows from the application and from a [lane](#tenantless-lanes) that has every grant. A context that
+selects no tables is refused.
 
 **Each selected table:**
 
@@ -396,37 +418,48 @@ restrictive policies only narrow access, so they don't fail. A context that sele
   `PUBLIC`, with both clauses. PostgreSQL renders the deployed and the expected policy, and the two texts must
   be equal. An operator or function of another schema with the same name fails too;
 - has no other permissive policy. The exception is `gloaming_tenant_exempt` where the model declares
-  [exempt roles](#tenantless-lanes), for exactly those roles.
+  [exempt roles](#tenantless-lanes): permissive, for all commands, to exactly those roles, with both `USING` and
+  `WITH CHECK` equal to PostgreSQL's rendering of `true`. A missing clause fails.
 
-**The runtime login,** counting everything it holds through a membership, direct or not, and even one without
-`INHERIT` or `SET`:
+**The runtime login:**
 
 - connects as itself, not switched by `SET ROLE` or `SET SESSION AUTHORIZATION`;
-- has no `SUPERUSER` or `BYPASSRLS`, which skip the policies, no `REPLICATION`, which works outside them, and
-  no `CREATEROLE`, on any version of PostgreSQL;
-- is not in `pg_execute_server_program`, `pg_read_server_files` or `pg_write_server_files`;
-- is not an exempt role of this context, nor a member of one;
-- doesn't own the database, a selected table or its schema. The owner of a schema can drop its tables and
+- sees no value in the setting, such as one from `ALTER ROLE ... SET`;
+- has no `CREATE` on the schema of a selected table, of its own, through `PUBLIC` or through a role that it
+  inherits.
+
+The rest also counts what the login reaches through a membership, direct or not, even one without `INHERIT` or
+`SET`:
+
+- no `SUPERUSER` or `BYPASSRLS`, which skip the policies, no `REPLICATION`, which works outside them, and no
+  `CREATEROLE`, on any version of PostgreSQL;
+- not in `pg_execute_server_program`, `pg_read_server_files` or `pg_write_server_files`;
+- not an exempt role of this context, nor a member of one;
+- not the owner of the database, a selected table or its schema. The owner of a schema can drop its tables and
   grant itself `CREATE` again;
-- has no `CREATE` on the schema of a selected table;
-- has no `TRUNCATE`, `REFERENCES` or `TRIGGER` on a selected table, also not through `PUBLIC`. Row security
-  doesn't limit truncation, foreign key checks and triggers, so these reach other tenants' rows;
-- sees no value in the setting, such as one from `ALTER ROLE ... SET`.
+- no `TRUNCATE`, `REFERENCES` or `TRIGGER` on a selected table, also not through `PUBLIC`. Row security doesn't
+  limit truncation, foreign key checks and triggers, so these reach other tenants' rows.
 
 **What the verifier needs.** Without `TEMPORARY`, it throws an `InvalidOperationException` that names the
-database. Other missing rights end it with Npgsql's `PostgresException`, code `42501`:
+database. An error of PostgreSQL itself reaches you as Npgsql's `PostgresException`, with code `42501` for a
+missing right. When the verifier fails for such a reason, the deployment is not verified:
 
 - a writable endpoint, not a hot standby: it creates temporary tables to render the expected policies, and
   rolls them back;
 - `TEMPORARY` on the database. Every role has it unless you revoked it from `PUBLIC`; then grant it to the
   runtime login. It needs no `CREATE` on a schema;
 - `USAGE` on the schema of a custom collation that a policy column uses;
-- `SELECT` on `pg_stat_activity`, which every role has unless it was revoked;
+- `SELECT` on `pg_stat_activity`, which every role has unless it was revoked. `VerifyLaneAsync` needs it too, for
+  the lane's own login;
 - with a data source from `NpgsqlSlimDataSourceBuilder`, `EnableArrays()`. Without it, the verifier fails with
   `InvalidCastException`.
 
+The verifier opens one connection from the data source, closes it, and never disposes the data source.
+
 **What a pass doesn't tell:**
 
+- **`CREATE` on a schema that the login could reach only by switching roles,** through a membership without
+  `INHERIT`. The runtime login must not have that either, so check its memberships yourself.
 - **Tables that the model doesn't select.** Test in your application that every table is either selected or
   meant to be global.
 - **The grants that row security does limit** (`SELECT`, `INSERT`, `UPDATE` and `DELETE`), other logins, and
@@ -446,8 +479,9 @@ database. Other missing rights end it with Npgsql's `PostgresException`, code `4
 
 `AddPostgresTenantRls<TContext>` also registers these checks under `TContext`, so
 [`VerifyGloamingStorageAsync<TContext>`](../../Gloaming.StorageVerification/README.md#verify-everything-that-is-registered)
-makes them together with the comparison of the module's outbox, inbox and receipt tables. That page says
-which connection to pass and how the call reports. Three things are particular to row security:
+makes them together with the comparison of the module's outbox, inbox and receipt tables. Pass an open connection
+of the runtime login without a transaction, to the application's database and with its search path. Verify a
+[lane](#tenantless-lanes) separately with `VerifyLaneAsync`. Three things are particular to row security:
 
 - **It returns only a name,** such as `tenant row security of Notes.NotesContext`. Call `VerifyAsync` to
   review the restrictive policies, the exempt roles and the schema of each table.
@@ -484,19 +518,24 @@ accounts.HasTenantOwnership(row => row.TenantId, () => RequiredTenant)
     .HasRls(exemptRoles: ["accounts_lane"]);
 ```
 
-**A session with the privileges of that role reads and writes every tenant's rows,** as far as its grants
-allow. The runtime login must not be a member of it, and the verifier refuses one that is. Gloaming installs
-nothing on the lane's context and checks nothing there at run time. The
-[guide](../docs/row-security-second-context.md#tenantless-lanes) has the mapping, the roles, `VerifyLaneAsync`
-for the lane's login, and the limits.
+**A session with the privileges of that role reads and writes every tenant's rows,** as far as its grants and any
+restrictive policies allow. The runtime login must not be a member of it, and the verifier refuses one that is.
+Gloaming installs nothing on the lane's context and checks nothing there at run time: your lane must refuse an
+operation that has a tenant, and set the owner of each row that it writes.
+
+**Follow [the guide](../docs/row-security-second-context.md#tenantless-lanes) before you deploy a lane.** Map it,
+create the exempt role before `ApplyAsync` runs, review the restrictive policies, and verify both logins: the
+lane's with `VerifyLaneAsync`, the tenant contexts' with `VerifyAsync`.
 
 ## Limits and consumer obligations
 
 Yours to do:
 
 - Keep two logins: one that owns and migrates the tables, and a restricted one for the runtime that meets
-  [the verifier's rules](#verify-the-deployment). Deploy with the first and verify with the second after every
-  migration. The runtime setup doesn't check policies or roles.
+  [the verifier's rules](#verify-the-deployment). By no route, including a role that it could switch to, may the
+  runtime login own the tables, change policies or have `CREATE` on their schemas. Deploy with the first and
+  verify with the second after every migration. The runtime setup doesn't check policies or roles.
+- Set the owner of each new row, and keep relationships within a tenant with keys that contain the tenant.
 - Check the tables that the model doesn't select, and the permissions within a tenant.
 - Give work across tenants a [lane](#tenantless-lanes) with an authorization of its own.
 

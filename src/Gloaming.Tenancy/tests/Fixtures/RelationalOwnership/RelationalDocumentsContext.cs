@@ -12,7 +12,10 @@ namespace RelationalOwnershipConsumer;
 /// <remarks>
 /// The tenant is a property of the entity itself. The complex values have no identity and no table
 /// of their own. An optional value has a required member, which tells an absent value from one whose
-/// other members are null.
+/// other members are null. The tests create the table with <c>EnsureCreated</c> in a database that
+/// they throw away; an application uses migrations. The provider tests of this context and of
+/// <see cref="ValueShapesContext"/> turn automatic change detection off, and call
+/// <c>DetectChanges</c> themselves before a save.
 /// </remarks>
 public class RelationalDocumentsContext(DbContextOptions options, string tenant)
     : DbContext(options)

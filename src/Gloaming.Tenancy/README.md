@@ -7,8 +7,8 @@ Core filter with a save guard, and PostgreSQL row security.
 | --- | --- |
 | [Gloaming.Tenancy](Gloaming.Tenancy/README.md) | The tenant values, the holder of an operation's tenant with its registration, and the check that there is one. It references no other package and isolates no data. |
 | [Gloaming.Tenancy.AspNetCore](Gloaming.Tenancy.AspNetCore/README.md) | ASP.NET Core: sets the tenant of a request after authorization, from the route, the subdomain or a rule of your own. |
-| [Gloaming.Tenancy.EntityFrameworkCore](Gloaming.Tenancy.EntityFrameworkCore/README.md) | EF Core on any of the supported databases: queries return only the tenant's rows, and a save refuses rows of another tenant. It doesn't reference `Gloaming.Tenancy`. |
-| [Gloaming.Tenancy.EntityFrameworkCore.Postgres](Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md) | PostgreSQL row security under it: the database applies the tenant's policy to all SQL of the application's login. |
+| [Gloaming.Tenancy.EntityFrameworkCore](Gloaming.Tenancy.EntityFrameworkCore/README.md) | EF Core on any of the supported databases: for the entities that you declare, queries with the filter on return only the tenant's rows, and a save refuses rows of another tenant. The filter compares owners as the database does, which [on SQL Server](Gloaming.Tenancy.EntityFrameworkCore/README.md#text-owners-on-sql-server) can match two different texts. It doesn't reference `Gloaming.Tenancy`. |
+| [Gloaming.Tenancy.EntityFrameworkCore.Postgres](Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md) | PostgreSQL row security under it: on the tables that you select, the database applies the tenant's policy to the reads and writes of a restricted login, raw SQL included. |
 
 The [Wholesale Api](../../samples/Wholesale/Api/README.md) uses all four packages, and
 [PersistenceDemo](samples/PersistenceDemo/README.md) the first and the third. The
@@ -17,9 +17,13 @@ The [Wholesale Api](../../samples/Wholesale/Api/README.md) uses all four package
 ## Actor and tenant in one operation
 
 `Gloaming.ActorIdentity` and `Gloaming.Tenancy` don't know each other. Use one, or both as here, without
-EF Core, HTTP or a host:
+EF Core, HTTP or a host. The example also needs the `Microsoft.Extensions.DependencyInjection` package:
 
 ```csharp
+using Gloaming.ActorIdentity;
+using Gloaming.Tenancy;
+using Microsoft.Extensions.DependencyInjection;
+
 var services = new ServiceCollection();
 services.AddActorContext();
 services.AddTenantContext();
@@ -44,6 +48,8 @@ neither.
 
 - **One scope for one operation.** Each iteration of a worker gets its own scope. A child scope starts empty
   and doesn't inherit the values. Dispose the scope when all of the operation's work has finished.
+- **Reading too early or too late fails.** Both accessors throw before their value is set and after the scope is
+  disposed, also through a reference that you kept.
 - **Two values, set one after the other.** If setting the second fails, dispose the scope and run no
   business work. The first value can't be reset.
 - **Set both before parallel work starts.** Reading them in parallel is safe. That makes no other scoped
