@@ -25,7 +25,8 @@ public sealed class PostgresInboxProcessor<TStore> : InboxProcessor<TStore>
     /// <param name="failurePolicy">The consumer's policy for every subscription's handler and
     /// completion failures, or null to retry after <paramref name="retryDelay"/>.
     /// It is called after successful rollback to the savepoint, with the subscription key in
-    /// <see cref="InboxFailure.SubscriptionKey"/>; unreadable retained envelopes bypass it.</param>
+    /// <see cref="InboxFailure.SubscriptionKey"/>; a delivery whose envelope cannot be
+    /// rebuilt bypasses it.</param>
     /// <param name="logger">Records each failure returned as a result, while its activity is
     /// current, or null. A thrown failure is left to the caller to log.</param>
     /// <exception cref="ArgumentException">A table name is longer than 63 UTF-8 bytes.</exception>

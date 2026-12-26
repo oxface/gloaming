@@ -59,7 +59,7 @@ public static class PostgresDueIntentServiceCollectionExtensions
     /// <param name="sets">The set table.</param>
     /// <param name="contributions">The contribution table.</param>
     /// <param name="maxPayloadBytes">The most UTF-8 bytes of JSON text a contribution or a
-    /// retained notice can have.</param>
+    /// stored notice can have.</param>
     /// <param name="maxExpected">The most contributors a registered set can expect.</param>
     /// <returns>The same service collection.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPayloadBytes"/> or

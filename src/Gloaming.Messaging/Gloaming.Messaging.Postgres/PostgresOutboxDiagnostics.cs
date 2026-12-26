@@ -2,8 +2,8 @@ using System.Data.Common;
 
 namespace Gloaming.Messaging.Postgres;
 
-/// <summary>Callable, read-only PostgreSQL observations of one outbox table, independent of dispatch and
-/// recovery registration.</summary>
+/// <summary>Reads the backlog of a PostgreSQL outbox table, without any dispatch or dead-letter
+/// registration.</summary>
 public static class PostgresOutboxDiagnostics
 {
     /// <summary>Reads one exact route's counts and oldest eligible age at a single database statement
@@ -20,8 +20,10 @@ public static class PostgresOutboxDiagnostics
     /// <returns>The route's backlog at the statement's database time.</returns>
     /// <exception cref="ArgumentException">A key is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
-    /// <exception cref="InvalidOperationException">The transaction is not ReadCommitted, or an ambient
-    /// transaction exists.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the operation
+    /// completed.</exception>
+    /// <exception cref="InvalidOperationException">The transaction has ended or is not
+    /// ReadCommitted, or an ambient transaction is current.</exception>
     public static async Task<OutboxBacklogSnapshot> ReadBacklogAsync(
         DbTransaction transaction,
         StorageTable table,

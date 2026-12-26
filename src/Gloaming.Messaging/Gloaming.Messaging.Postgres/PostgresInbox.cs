@@ -6,7 +6,7 @@ namespace Gloaming.Messaging.Postgres;
 
 /// <summary>PostgreSQL intake into one inbox table, on the caller's transaction.</summary>
 /// <remarks>
-/// Inserts the delivery, or compares it with the retained one under the same subscription, producer
+/// Inserts the delivery, or compares it with the stored one under the same subscription, producer
 /// and message identity. The caller commits. The object holds only the table identity and opens no
 /// connection, so it can be constructed directly or registered with
 /// <see cref="PostgresInboxServiceCollectionExtensions.AddPostgresInbox{TStore}"/>.
@@ -34,9 +34,9 @@ public sealed class PostgresInbox<TStore> : IInbox<TStore>
     }
 
     /// <inheritdoc />
-    /// <exception cref="DBConcurrencyException">Three insert and compare observations saw neither a new
-    /// row nor a retained one, for example under concurrent retention or row security that hides the
-    /// retained row.</exception>
+    /// <exception cref="DBConcurrencyException">Three times in a row the insert added nothing and
+    /// no stored row could then be read, for example under concurrent retention or row security
+    /// that hides the row.</exception>
     public async Task<InboxReceiveResult> ReceiveAsync(
         DbTransaction transaction,
         string subscriptionKey,
@@ -70,11 +70,11 @@ public sealed class PostgresInbox<TStore> : IInbox<TStore>
             if (await insert.ExecuteScalarAsync(cancellationToken) is not null)
                 return InboxReceiveResult.Queued;
 
-            // Compare business content only (RetainedIncoming.HasSameContent): a retry may carry a
-            // different transport span. The first committed intake retains its diagnostic context.
-            // INSERT can wait for another writer to commit, then do nothing even though that row
-            // was not visible when INSERT started. A separate ReadCommitted statement sees the
-            // committed winner; a SELECT inside the same statement could still miss it.
+            // Compare business content only (RetainedIncoming.HasSameContent): a retry may carry
+            // another trace context, and the stored one stays. INSERT can wait for another writer
+            // to commit and then do nothing although it could not see that row when it started. A
+            // separate ReadCommitted statement sees it; a SELECT inside the same statement could
+            // miss it.
             await using var compare = PostgresSql.Command(
                 transaction,
                 $"""
