@@ -36,8 +36,7 @@ repository files to `eng/repository`. For any other test, take the first answer 
 
 ## Rules
 
-Cite a rule by its name. Review enforces each one unless its **Check** says otherwise. Some older
-suites predate a rule; new and moved ones follow it.
+Cite a rule by its name. Review enforces each one unless its **Check** says otherwise.
 
 ### One proof per guarantee
 
@@ -59,7 +58,39 @@ database's suite, derive these classes in one file, `Behaviour.cs`, which is an 
 A derived class with tests of its own is declared in a file of its own, and may keep them in part
 files named after it.
 
-Some guarantees still have a copy per database.
+One exception to where a body is: `StorageComposition.IntegrationTests` holds
+[its own](StorageComposition.IntegrationTests/RegisteredStorageBehaviour.cs), because a root suite
+has no family and this one runs all three databases itself.
+
+These guarantees have a case in several suites instead of a body:
+
+- Messaging, in the `RegistrationTests` of its database suites: the cases about registering a store,
+  a dispatcher or a workflow. Each calls the registration methods of its own package, and the
+  packages do not have the same ones.
+- Messaging, on PostgreSQL and SQLite, for the same reason:
+  `ContributionSet_LargerThanItsStoreAccepts_IsRejectedBeforeUsingTheTransaction` tests a limit that
+  a registration method takes, and
+  `ClosedIntentRetention_WithAnInvalidScopeOrBatchSize_IsRejectedBeforeUsingTheTransaction` a static
+  method of each package.
+- Messaging, on SQL Server and SQLite:
+  `StorageOperations_AfterTheirTransactionEnded_AreRefusedByName`, because Npgsql refuses an ended
+  transaction itself.
+- Messaging, on PostgreSQL and SQL Server:
+  `TableName_OverTheIdentifierLimit_IsRejectedBeforeUsingTheConnection`, because SQLite has no such
+  limit.
+- Messaging, on SQLite: `Dispatchers_ConcurrentOnOneBacklog_ShareItAndPublishEachMessageOnce`,
+  because the rest of
+  [its body](../src/Gloaming.Messaging/tests/Behaviour/Storage/OutboxCompetitionBehaviour.cs) needs
+  concurrent writers.
+- Agents, on SQLite: the two cases of `SqliteDuplicateSequenceTests`, because two appends cannot
+  overlap there, as they do in
+  [the body](../src/Gloaming.Agents/tests/Behaviour/CompetingAppendBehaviour.cs).
+- Agents, on PostgreSQL and SQLite:
+  `TranscriptEntry_ReadByAKeyOfOtherCaseOrTrailingSpaces_IsNotFound`, because SQL Server finds the
+  entry.
+- EventSourcing, on PostgreSQL and SQLite:
+  `FeedCommand_InATurnActivationOrRead_HasTheConnectionStringsCommandTimeout`, because each driver
+  shows a command's timeout in a way of its own.
 
 ### Second runs
 
@@ -127,6 +158,10 @@ a class fixture starts once for each class that declares it.
 Split first, run cases in parallel second: set
 `[assembly: Parallelization(Mode = ParallelMode.All)]` only for a suite whose cases cannot be
 separated into classes, and measure that it helps.
+
+Two suites are split by subject and keep the setting. `MessagingPostgres.Tests` measured faster with
+it. `MessagingSqlServer.IntegrationTests` measured no clear difference, but without it a long class
+that starts last would add its time to the suite.
 
 ### A broker or a process is the last choice
 
