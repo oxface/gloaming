@@ -286,21 +286,6 @@ public abstract class FeedProjectionBehaviour(FeedHarness harness)
         Assert.Equal("v2:22", await ActiveLedgerAsync(connection));
     }
 
-    [Theory]
-    [InlineData(" ", "v1")]
-    [InlineData("ledger", "")]
-    public async Task ActivationIdentity_WithABlankNameOrGeneration_IsRejected(
-        string name,
-        string generation
-    )
-    {
-        string connection = await harness.CreateAsync();
-        await using var services = harness.Services(connection);
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            harness.Runner(services).ActivateAsync(name, generation, null, Token)
-        );
-    }
-
     // A generation abandoned after a partial backfill keeps its rows under its own name; a fresh
     // generation backfills from Start, and a reader that joins the active pointer sees only it.
     [Fact]

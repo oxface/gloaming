@@ -11,7 +11,8 @@ namespace Gloaming.EventSourcing.EventStoreBehaviour;
 
 public abstract class KeyQueryBehaviour(TestDatabase provider)
 {
-    private static CancellationToken Token => TestContext.Current.CancellationToken;
+    protected TestDatabase Provider => provider;
+    protected static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly DateTimeOffset RecordedAt = new(2026, 10, 23, 0, 0, 0, TimeSpan.Zero);
 
     [Theory]
@@ -86,33 +87,7 @@ public abstract class KeyQueryBehaviour(TestDatabase provider)
         );
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task NullKeyComponent_OnAnInlineStateOrHistoryRead_IsRejectedWithoutTracking(
-        bool history
-    )
-    {
-        string connection = await provider.CreateDatabaseAsync(Token);
-        var options = provider
-            .Use(new DbContextOptionsBuilder<QueryDatabase>(), connection)
-            .Options;
-        await using var database = new QueryDatabase(options, provider);
-        await database.Database.EnsureCreatedAsync(Token);
-        var incomplete = Stream(null!, Guid.NewGuid());
-        if (history)
-            await Assert.ThrowsAsync<ArgumentException>(() =>
-                new HistoryReader(database).ReadAsync(incomplete, cancellationToken: Token)
-            );
-        else
-            await Assert.ThrowsAsync<InvalidDataException>(() =>
-                new InlineStateReader<StreamRow, StateRow>(database).ReadAsync(incomplete, Token)
-            );
-
-        Assert.Empty(database.ChangeTracker.Entries());
-    }
-
-    private static StreamRow Stream(string owner, Guid id) =>
+    protected static StreamRow Stream(string owner, Guid id) =>
         new()
         {
             Owner = owner,
@@ -159,21 +134,21 @@ public abstract class KeyQueryBehaviour(TestDatabase provider)
         );
     }
 
-    private sealed class QueryDatabase(
+    protected sealed class QueryDatabase(
         DbContextOptions<QueryDatabase> options,
         TestDatabase provider
     ) : DbContext(options)
     {
-        protected override void OnModelCreating(ModelBuilder model)
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
-            model.ConfigureEventSourcingStorage<StreamRow, EventRow>(
+            modelBuilder.ConfigureEventSourcingStorage<StreamRow, EventRow>(
                 stream => new { stream.Owner, stream.Id },
                 row => new { row.Partition, row.EventId },
                 row => new { row.Partition, row.StreamId }
             );
-            provider.MapJson(model.Entity<EventRow>().Property(row => row.Payload));
-            model.Entity<EventRow>().HasQueryFilter(row => row.Visible);
-            var state = model.Entity<StateRow>();
+            provider.MapJson(modelBuilder.Entity<EventRow>().Property(row => row.Payload));
+            modelBuilder.Entity<EventRow>().HasQueryFilter(row => row.Visible);
+            var state = modelBuilder.Entity<StateRow>();
             state.HasKey(row => new { row.Partition, row.StreamId });
             state
                 .HasOne<StreamRow>()
@@ -184,7 +159,7 @@ public abstract class KeyQueryBehaviour(TestDatabase provider)
         }
     }
 
-    private sealed class StreamRow : IEventStreamRecord
+    protected sealed class StreamRow : IEventStreamRecord
     {
         public string Owner { get; set; } = null!;
         public Guid Id { get; set; }
@@ -195,7 +170,7 @@ public abstract class KeyQueryBehaviour(TestDatabase provider)
         public DateTimeOffset UpdatedAt { get; set; }
     }
 
-    private sealed class StateRow : IInlineStateRecord
+    protected sealed class StateRow : IInlineStateRecord
     {
         public string Partition { get; set; } = null!;
         public Guid StreamId { get; set; }
@@ -205,7 +180,7 @@ public abstract class KeyQueryBehaviour(TestDatabase provider)
         public bool Visible { get; set; }
     }
 
-    private sealed class EventRow : IStoredEventRecord
+    protected sealed class EventRow : IStoredEventRecord
     {
         public string Partition { get; set; } = null!;
         public Guid EventId { get; set; }
@@ -218,9 +193,9 @@ public abstract class KeyQueryBehaviour(TestDatabase provider)
         public bool Visible { get; set; }
     }
 
-    private sealed record AmountEvent(int Amount);
+    protected sealed record AmountEvent(int Amount);
 
-    private sealed class HistoryReader(QueryDatabase database)
+    protected sealed class HistoryReader(QueryDatabase database)
         : EventHistoryReader<AmountEvent, StreamRow, EventRow>(database, "query-proof")
     {
         protected override AmountEvent DecodeEvent(EventRow row) =>
