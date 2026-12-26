@@ -364,6 +364,8 @@ psql --single-transaction --set ON_ERROR_STOP=1 --file policies.sql "$MIGRATION_
 ### Later migrations
 
 - **`dotnet ef migrations script` contains no policies,** unless you put the text above in a migration.
+- **The model snapshot gets `Gloaming:PostgresTenantRls…` annotations** for the setting and for each selected
+  table. They deploy nothing.
 - **A new table has no row security until `ApplyAsync` runs,** so the data that its migration seeds is written
   without a policy.
 - **A migration that changes data runs under the policies,** because forced row security covers the owner too.
