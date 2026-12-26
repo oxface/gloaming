@@ -95,9 +95,10 @@ with SqlClient's exception as the inner one. In every case the caller disposes t
 
 The [SQL Server
 suite](../tests/CommandReceiptsSqlServer.IntegrationTests/CommandReceiptsSqlServer.IntegrationTests.csproj)
-runs the shared behaviour suite twice, with `READ_COMMITTED_SNAPSHOT` off and on, and the
-verification and registration suites once. It checks the isolation and identifier rules and the
-cached plans that receipts of different lengths share. It also holds an acquisition that has
-inserted nothing and checks that a second caller using `[Results]`, `[results]` or `[Results ]`
-times out on the same lock, and that the alias replays the holder's receipt after the commit. It
-starts one SQL Server 2022 container, which needs about 2 GB of memory, so it is a Library suite.
+runs the shared behaviour, verification and registration suites with `READ_COMMITTED_SNAPSHOT` off,
+and the cases of attempts beside each other also with it on. It checks the isolation and identifier
+rules and the cached plans that receipts of different lengths share. It also holds an acquisition
+that has inserted nothing and checks that a second caller using `[Results]`, `[results]` or
+`[Results ]` times out on the same lock, and that the alias replays the holder's receipt after the
+commit. It starts one SQL Server 2022 container, which needs about 2 GB of memory, so it is a
+Library suite.

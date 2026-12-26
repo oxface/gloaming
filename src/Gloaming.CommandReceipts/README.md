@@ -239,20 +239,22 @@ receipts. The result is a business DTO or reference, not an HTTP response replay
 ## Executable proofs
 
 One [behaviour suite](tests/Behaviour/ReceiptBehaviour.cs) drives each store through the
-`CommandReceiptStore` base on every database: eight concurrent attempts on one key execute once
-and all return its result, equal attempts replay the retained result exactly and changed input
-conflicts, input outside the text rule or over the size budget is refused before anything
-executes and such results before anything is stored, input and result at the budget, default or
-configured, are kept exactly, a result longer than the reading store's budget is replayed,
-rollback leaves the key unclaimed, owner removal reopens a key, key text is ordinal, a key of the
-longest scope and operation in three-byte characters is kept, a waiting
-attempt replays what its holder commits, and an ended transaction and one beside an ambient
-transaction are refused. It runs on
+`CommandReceiptStore` base on every database: equal attempts replay the retained result exactly
+and changed input conflicts, input outside the text rule or over the size budget is refused before
+anything executes and a result over the budget before anything is stored, input and result at the
+budget, default or configured, are kept exactly, a result longer than the reading store's budget is
+replayed, rollback leaves the key unclaimed, owner removal reopens a key, key text is ordinal, a key
+of the longest scope and operation in three-byte characters is kept, and an ended transaction and
+one beside an ambient transaction are refused. A
+[second one](tests/Behaviour/ReceiptContentionBehaviour.cs) shows what attempts on one key see of
+each other: eight concurrent ones execute once and all return its result, and a waiting one replays
+what its holder commits. Both run on
 [PostgreSQL](tests/CommandReceiptsPostgres.Tests/CommandReceiptsPostgres.Tests.csproj), on
-[SQLite](tests/CommandReceiptsSqlite.Tests/CommandReceiptsSqlite.Tests.csproj) with deferred and
-immediate caller transactions, and on
+[SQLite](tests/CommandReceiptsSqlite.Tests/CommandReceiptsSqlite.Tests.csproj) with deferred caller
+transactions, and on
 [SQL Server](tests/CommandReceiptsSqlServer.IntegrationTests/CommandReceiptsSqlServer.IntegrationTests.csproj)
-with `READ_COMMITTED_SNAPSHOT` off and on. Two more shared suites cover the
+with `READ_COMMITTED_SNAPSHOT` off. The second runs again with immediate transactions on SQLite and
+with `READ_COMMITTED_SNAPSHOT` on. Two more shared suites cover the
 [verification](tests/Behaviour/ReceiptTableBehaviour.cs), which passes on a table from the store's text
 and names each difference of a broken one, and the
 [registration](tests/Behaviour/ReceiptRegistrationBehaviour.cs).
@@ -263,14 +265,14 @@ identifier rules and an EF caller; the SQL Server
 isolation and identifier rules and one lock for every spelling of a table; SQLite's identifier
 rule, a deterministic deferred contention case and its failure after a stale deferred read.
 One more [shared suite](tests/Behaviour/MappedTableBehaviour.cs) runs each optional mapping on its
-database: a migration from the mapping creates a table that passes the verification and has the
-catalog of the DDL text, apart from the key's name on SQLite; a table created from a changed text is
-altered with its receipt by the next migration; and the store retains and replays in the mapped
-table. The [PostgreSQL](tests/CommandReceiptsPostgres.Tests/CommandReceiptsPostgres.Tests.csproj),
+database: a migration from the mapping creates the table of the DDL text, which passes the
+verification, with the same catalog apart from the key's name on SQLite; a table created from a
+changed text is altered with its receipt by the next migration; and the store retains and replays in
+the mapped table. The [PostgreSQL](tests/CommandReceiptsPostgres.Tests/CommandReceiptsPostgres.Tests.csproj),
 [SQL Server](tests/CommandReceiptsSqlServer.IntegrationTests/CommandReceiptsSqlServer.IntegrationTests.csproj)
 and [SQLite](tests/CommandReceiptsSqlite.Tests/CommandReceiptsSqlite.Tests.csproj)
 suites derive it.
 [Sales](../../samples/Wholesale/modules/Sales/command-receipts.md) adds permission checks, row
-security, required reactions, workflow outbox composition and real process death. The key and
-result rules every store shares need [no database](tests/CommandReceipts.Tests/CommandReceipts.Tests.csproj). These proofs
+security, required reactions, workflow outbox composition and real process death. The key, result
+and budget rules every store shares need [no database](tests/CommandReceipts.Tests/CommandReceipts.Tests.csproj). These proofs
 do not certify custom table shapes or production capacity.
