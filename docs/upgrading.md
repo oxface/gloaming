@@ -1,4 +1,7 @@
-## Upgrades
+# Upgrading
+
+For applications that move to a newer Gloaming release. The steps apply to every upgrade; the
+sections after them say what to change from 0.3.0 to 0.4.0.
 
 Review the changelog's breaking changes for every version between the current and selected
 one. They describe each change but not always the consumer action; these steps catch what a
@@ -6,7 +9,7 @@ reading can miss:
 
 1. If the selected release targets a newer .NET than the application, retarget first: the SDK
    in `global.json` and every `TargetFramework`. Then move the release-train packages that the
-   selected Gloaming packages depend on (the requirements at the top of this page) to their
+   selected Gloaming packages depend on ([requirements](compatibility.md)) to their
    new major, together with the application's own Microsoft.Extensions, ASP.NET Core, EF Core,
    Npgsql and `dotnet-ef` references. EF Core and ASP.NET Core packages restore only on their
    own target framework or a newer one, so the retarget comes first. Remove the references
@@ -40,7 +43,7 @@ reading can miss:
    migration is applied, and a host still on the previous version fails after it. Rolling back
    across a renamed column needs a reverse migration you write.
 
-### Tenant ownership and row security packages have new names
+## Tenant ownership and row security packages have new names
 
 Since 0.4.0 two packages have the names of their family, and their namespaces follow. Replace the
 package references and the `using`s:
@@ -51,13 +54,14 @@ package references and the `using`s:
 | `Gloaming.Persistence.EntityFrameworkCore.Postgres` | `Gloaming.Tenancy.EntityFrameworkCore.Postgres` |
 
 The old IDs get no 0.4.0, so a version update doesn't find the new ones. Left at 0.3.0 beside 0.4.0
-packages, they still compile and throw `MissingMethodException` at registration. The rename changes
-nothing stored: deployed policies and model annotations keep their names.
+packages, they break the [one Gloaming version](compatibility.md#one-gloaming-version) rule:
+restore accepts them, and they fail at run time. The rename changes nothing stored: deployed
+policies and model annotations keep their names.
 `Gloaming.Tenancy.EntityFrameworkCore.Postgres` existed up to 0.3.0 with one method,
 `EstablishTenantDatabaseContextAsync`, and returns with the row security that replaced it
 ([transaction setup](../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#existing-operation-owner-begins-the-transaction)).
 
-### Command receipts move to ADO.NET stores
+## Command receipts move to ADO.NET stores
 
 Since 0.4.0, the receipt store of `Gloaming.CommandReceipts.EntityFrameworkCore.Postgres` is gone;
 the [receipt stores](../src/Gloaming.CommandReceipts/README.md) run on the caller's transaction
@@ -104,15 +108,10 @@ restores, and the 0.3.0 calls don't compile. For each module that used it:
    Scope and operation text follow the same text rule and also may not end with a space. No
    stored receipt is repaired or migrated.
 
-The mapping call of step 2 was run from 0.3.0's mapping on PostgreSQL 18.6, with one context for the
-default column names and one for a renamed scope column, each with its table in a schema of its own
-and one stored receipt. Each migration applied, the table passed its verification, EF reported no
-pending model change and the 0.4.0 store replayed the receipt. No run had a row-security policy or
-tenant ownership on the record, and 0.3.0 had no receipt package for SQL Server or SQLite. Gloaming
-does not promise to read receipts that 0.3.0 stored ([pre-1.0 versions](compatibility.md#pre-10-versions)), so try
-the migration on a copy of your data.
+Gloaming does not promise to read receipts that 0.3.0 stored
+([pre-1.0 versions](compatibility.md#pre-10-versions)), so try the migration on a copy of your data.
 
-### Messaging outbox and inbox move to Gloaming.Messaging.Postgres
+## Messaging outbox and inbox move to Gloaming.Messaging.Postgres
 
 Since 0.4.0, PostgreSQL outbox and inbox storage is the EF-free
 [`Gloaming.Messaging.Postgres`](../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md)
@@ -190,7 +189,7 @@ For each module that used the outbox or inbox:
     exit, and drop any restart step that only served to resume such a worker
     ([worker contract](../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract)).
 
-### Due intents and contribution sets move to Gloaming.Messaging.Postgres
+## Due intents and contribution sets move to Gloaming.Messaging.Postgres
 
 Since 0.4.0 this storage is no longer in `Gloaming.Messaging.EntityFrameworkCore.Postgres`, which
 now holds an optional mapping of the tables for EF migrations. The contracts are
@@ -249,7 +248,7 @@ module that used them:
    `await RegisterAsync(transaction, …)`. No `SaveChangesAsync` is needed between the operation and
    the commit.
 
-### Keep the Messaging tables in EF migrations
+## Keep the Messaging tables in EF migrations
 
 Since 0.4.0, `Gloaming.Messaging.EntityFrameworkCore.Postgres` holds an optional
 [mapping](../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md) of the
@@ -290,17 +289,11 @@ it restores, and the 0.3.0 calls don't compile. For each context:
 5. Apply the migration and run the
    [storage verification](../src/Gloaming.StorageVerification/README.md).
 
-This was run from 0.3.0's mapping on PostgreSQL 18.6, with all six calls in one schema and the
-default table names; 0.3.0 had no Messaging storage for SQL Server or SQLite. On an empty database
-the migration applied, every table passed its verification and EF reported no pending model change.
-With the line of step 4 it applied to released and cancelled occurrences, and every table passed its
-verification. It also kept pending, finished, dead-lettered and redriven outbox and inbox rows, and
-contribution sets, recurrences and workflows. None of these rows was read back through the 0.4.0
-stores, and no run had a row-security policy. Gloaming does not promise to read rows that 0.3.0
-stored ([pre-1.0 versions](compatibility.md#pre-10-versions)), so finish pending work before the upgrade, and try
-the migration on a copy of your data.
+Gloaming does not promise to read rows that 0.3.0 stored
+([pre-1.0 versions](compatibility.md#pre-10-versions)), so finish pending work before the upgrade,
+and try the migration on a copy of your data.
 
-### Registrations record storage for the one verification
+## Registrations record storage for the one verification
 
 Since 0.4.0 the registration methods of the Messaging and command-receipt storage packages also record
 their tables, and `AddPostgresTenantRls<TContext>` the row security of its context.
@@ -321,7 +314,7 @@ live database ([0052](adr/0052-storage-verification.md)). Nothing makes that cal
   passed can fail the call after an upgrade. Make the call in a test that runs your migrations, to see
   it before you deploy.
 
-### Exception types for stored data and conflicts
+## Exception types for stored data and conflicts
 
 Since 0.4.0, stored data that can no longer be read is `InvalidDataException` in the cases below. A
 `catch` of the old type still compiles and no longer matches, so search for these:
@@ -345,7 +338,7 @@ A missing agent checkpoint is still `KeyNotFoundException`, and `FeedCursor.Pars
 the set's `Key` and the `ContributorId`. Code that constructs one, such as a test double, passes
 these to the constructor.
 
-### Operations that need a closed connection
+## Operations that need a closed connection
 
 Since 0.4.0, the operations below throw `InvalidOperationException` for a context whose connection
 is already open. The regenerator, inbox processor and outbox dispatcher of 0.3.0 accepted an open
@@ -359,7 +352,7 @@ one. Don't open the context's connection in the scope that these get:
   outbox worker. EF opens the connection, so that its connection interceptors, such as tenant setup,
   run before the dispatcher uses it.
 
-### Reads on a transaction that ended underneath EF
+## Reads on a transaction that ended underneath EF
 
 Since 0.4.0, the reads below throw `InvalidOperationException` before any command for a context
 whose transaction ended underneath EF: committed, rolled back or disposed through ADO.NET, or its
@@ -373,7 +366,7 @@ names the endings that it can't see.
 - `EfCheckpointStore.RetrieveIndexAsync` and `RetrieveCheckpointAsync`.
 - `EfConversationTranscript.ReadAsync`.
 
-### Cancelled store calls throw OperationCanceledException
+## Cancelled store calls throw OperationCanceledException
 
 Since 0.4.0, the calls below report your cancellation as `OperationCanceledException` with your
 token. 0.3.0 let the exception of EF or of the driver through. Where you catch such an exception to
@@ -410,11 +403,9 @@ be `InvalidOperationException`. What you run yourself reports as EF does: your o
 
 Tests hold the new behaviour on SQL Server and PostgreSQL with statements that wait on a lock, on
 SQLite with a history store that waits for the write lock, on all three with a save that an
-interceptor refuses, and for each exception type with constructed exceptions. What 0.3.0 threw is
-read from its code and from the tests with waiting statements, run without the translation; no run
-used the 0.3.0 packages.
+interceptor refuses, and for each exception type with constructed exceptions.
 
-### Save capabilities run through the save coordinator
+## Save capabilities run through the save coordinator
 
 Since 0.4.0 the public `Validate…Changes` methods that a context's save overrides called are gone.
 Command receipts and the Messaging outbox, inbox, due intents, contribution sets and recurrence no
