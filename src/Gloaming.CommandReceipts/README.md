@@ -266,10 +266,10 @@ One more [shared suite](tests/Behaviour/MappedTableBehaviour.cs) runs each optio
 database: a migration from the mapping creates a table that passes the verification and has the
 catalog of the DDL text, apart from the key's name on SQLite; a table created from a changed text is
 altered with its receipt by the next migration; and the store retains and replays in the mapped
-table. The [PostgreSQL](tests/CommandReceiptsEntityFrameworkCorePostgres.Tests/CommandReceiptsEntityFrameworkCorePostgres.Tests.csproj),
-[SQL Server](tests/CommandReceiptsEntityFrameworkCoreSqlServer.IntegrationTests/CommandReceiptsEntityFrameworkCoreSqlServer.IntegrationTests.csproj)
-and [SQLite](tests/CommandReceiptsEntityFrameworkCoreSqlite.Tests/CommandReceiptsEntityFrameworkCoreSqlite.Tests.csproj)
-projects derive it.
+table. The [PostgreSQL](tests/CommandReceiptsPostgres.Tests/CommandReceiptsPostgres.Tests.csproj),
+[SQL Server](tests/CommandReceiptsSqlServer.IntegrationTests/CommandReceiptsSqlServer.IntegrationTests.csproj)
+and [SQLite](tests/CommandReceiptsSqlite.Tests/CommandReceiptsSqlite.Tests.csproj)
+suites derive it.
 [Sales](../../samples/Wholesale/modules/Sales/command-receipts.md) adds permission checks, row
 security, required reactions, workflow outbox composition and real process death. The key and
 result rules every store shares need [no database](tests/CommandReceipts.Tests/CommandReceipts.Tests.csproj). These proofs

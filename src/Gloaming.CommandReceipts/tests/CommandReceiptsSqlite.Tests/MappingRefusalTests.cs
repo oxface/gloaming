@@ -1,7 +1,7 @@
 using Gloaming.CommandReceipts.EntityFrameworkCore.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.CommandReceipts.EntityFrameworkCoreSqlite.Tests;
+namespace Gloaming.CommandReceipts.Sqlite.Tests;
 
 // What the SQLite mapping refuses, and the mappings of the other databases don't.
 public sealed class MappingRefusalTests

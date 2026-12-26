@@ -6,9 +6,9 @@ using Gloaming.EntityFrameworkCore.Sqlite;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.CommandReceipts.EntityFrameworkCoreSqlite.Tests;
+namespace Gloaming.CommandReceipts.Sqlite.Tests;
 
-internal sealed class SqliteHarness(SqliteFixture sqlite)
+internal sealed class SqliteMappedTableHarness(SqliteFixture sqlite)
     : MappedTableHarness(new SqliteDatabase(sqlite))
 {
     public override string Schema => "main";

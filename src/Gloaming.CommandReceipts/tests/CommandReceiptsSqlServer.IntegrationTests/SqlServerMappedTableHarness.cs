@@ -5,9 +5,9 @@ using Gloaming.CommandReceipts.SqlServer;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.CommandReceipts.EntityFrameworkCoreSqlServer.IntegrationTests;
+namespace Gloaming.CommandReceipts.SqlServer.IntegrationTests;
 
-internal sealed class SqlServerHarness(SqlServerFixture sqlServer)
+internal sealed class SqlServerMappedTableHarness(SqlServerFixture sqlServer)
     : MappedTableHarness(new SqlServerDatabase(sqlServer))
 {
     public override string Schema => "app";

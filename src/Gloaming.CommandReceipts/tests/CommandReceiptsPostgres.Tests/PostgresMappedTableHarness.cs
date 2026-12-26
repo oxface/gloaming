@@ -5,9 +5,9 @@ using Gloaming.CommandReceipts.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.CommandReceipts.EntityFrameworkCorePostgres.Tests;
+namespace Gloaming.CommandReceipts.Postgres.Tests;
 
-internal sealed class PostgresHarness(PostgreSqlFixture postgres)
+internal sealed class PostgresMappedTableHarness(PostgreSqlFixture postgres)
     : MappedTableHarness(new PostgreSqlDatabase(postgres))
 {
     public override string Schema => "app";

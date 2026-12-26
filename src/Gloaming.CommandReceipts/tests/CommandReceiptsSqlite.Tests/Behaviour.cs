@@ -1,4 +1,5 @@
 using Gloaming.CommandReceipts.Behaviour;
+using Gloaming.Tests.Infrastructure;
 
 namespace Gloaming.CommandReceipts.Sqlite.Tests;
 
@@ -14,3 +15,6 @@ public sealed class SqliteReceiptRegistrationBehaviour()
 
 public sealed class SqliteReceiptTableBehaviour()
     : ReceiptTableBehaviour(new SqliteHarness(deferred: true));
+
+public sealed class SqliteMappedTableTests(SqliteFixture sqlite)
+    : MappedTableBehaviour(new SqliteMappedTableHarness(sqlite));
