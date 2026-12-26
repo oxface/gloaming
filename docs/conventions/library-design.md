@@ -42,8 +42,7 @@ Document exactly what is delegated; every other decision stays with the consumer
 
 Provide independent expected outcomes and relevant failure proofs: native rollback and
 concurrency, uncertain completion and process recovery where the capability claims them.
-A new package joins the package smoke consumer automatically, and its dependencies need a
-reviewed row in the architecture tests' package table. Add
+A new package joins the package smoke consumer and the architecture tests automatically. Add
 executable adoption in the owning suite or Wholesale when the capability needs it. Actual
 provider tests establish provider support; an abstraction alone does not.
 
@@ -95,7 +94,9 @@ feel like one product because each does the same thing in the same way. **Check:
 A package ID is `Gloaming.<Family>[.<Sub>][.<Adapter>][.<Vendor>]`, so the ID tells what the package
 needs. The adapter is `EntityFrameworkCore`, `AspNetCore` or `Hosting`, and `EntityFrameworkCore` is
 present exactly when the package references EF Core. A database or broker is spelled `Postgres`,
-`SqlServer`, `Sqlite`, `RabbitMQ` or `Kafka`. **Check:** review.
+`SqlServer`, `Sqlite`, `RabbitMQ` or `Kafka`. **Check:**
+[`ProjectNameTests`](../../tests/Architecture.Tests/ProjectNameTests.cs) for the family and the
+folder; review for the rest.
 
 ### Namespaces
 
@@ -119,8 +120,7 @@ a new type does not join them. **Check:** review.
 A shipped package declares only what it compiles against. In particular, a vendor package
 references its database driver only when its code names a driver type; otherwise the consumer's
 connection supplies the driver, in the version the consumer chose. **Check:** review of the
-package's row in
-[`PackageDependencyTests`](../../tests/Architecture.Tests/PackageDependencyTests.cs).
+package's project file.
 
 ### Vendor words
 

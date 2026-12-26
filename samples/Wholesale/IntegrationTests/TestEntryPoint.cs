@@ -32,10 +32,7 @@ internal static class TestEntryPoint
         return args.Any(argument => argument is "--server" or "--internal-msbuild-node")
             ? await Xunit.MicrosoftTestingPlatform.TestPlatformTestFramework.RunAsync(
                 args,
-                global::Wholesale
-                    .IntegrationTests
-                    .SelfRegisteredExtensions
-                    .AddSelfRegisteredExtensions
+                SelfRegisteredExtensions.AddSelfRegisteredExtensions
             )
             : await Xunit.Runner.InProc.SystemConsole.ConsoleRunner.Run(args);
     }

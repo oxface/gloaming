@@ -1,8 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <OutputType>Exe</OutputType>
-    <IsTestProject>true</IsTestProject>
-  </PropertyGroup>
   <!-- One SQL Server container for the storage package, driven through plain SqlClient and through
        an EF context, and for its EF mapping against the DDL text. -->
   <ItemGroup>
@@ -14,8 +10,6 @@
     <ProjectReference Include="../../../../tests/Support/SqlServer/TestSupport.SqlServer.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
     <PackageReference Include="Testcontainers.MsSql" />
-    <PackageReference Include="xunit.v3.mtp-v2" />
-    <Using Include="Xunit" />
   </ItemGroup>
   <!-- The workflow behaviour suite on the same container. -->
   <ItemGroup>

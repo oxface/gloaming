@@ -1,8 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <OutputType>Exe</OutputType>
-    <IsTestProject>true</IsTestProject>
-  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.CommandReceipts.EntityFrameworkCore.Sqlite/Gloaming.CommandReceipts.EntityFrameworkCore.Sqlite.csproj" />
     <ProjectReference Include="../../Gloaming.CommandReceipts.Sqlite/Gloaming.CommandReceipts.Sqlite.csproj" />
@@ -10,7 +6,5 @@
     <ProjectReference Include="../../../../tests/Support/EntityFrameworkCoreSqlite/TestSupport.EntityFrameworkCoreSqlite.csproj" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
-    <PackageReference Include="xunit.v3.mtp-v2" />
-    <Using Include="Xunit" />
   </ItemGroup>
 </Project>

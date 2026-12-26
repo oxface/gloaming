@@ -85,7 +85,8 @@ rules out copies. Due-intent release copies columns inside the database and meas
   acknowledged. Transport adapters classify that `JsonException` or `ArgumentException` as an invalid
   envelope instead of retrying it.
 - Selecting Messaging, event storage, audit or conversation transcripts also restores
-  `Gloaming.Json`, which references only the runtime. Architecture tests enforce both.
+  `Gloaming.Json`, which references only the runtime. An architecture test checks that its compiled
+  code references only the runtime.
 - On PostgreSQL a value can read back about 55 times its size, as an array of `1e324` does, so 1 MiB
   reads back as at most about 55 MiB. A budget above about 18 MiB can admit a row whose rendering
   passes PostgreSQL's 1 GB text limit, which fails every read of it.

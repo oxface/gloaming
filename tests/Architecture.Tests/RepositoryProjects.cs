@@ -9,6 +9,8 @@ internal static class RepositoryProjects
     private static readonly Lazy<IReadOnlyDictionary<string, ProjectDeclaration>> ShippingPackages =
         new(DiscoverPackages);
 
+    private static readonly string[] TestSuffixes = [".Tests", ".IntegrationTests", ".SystemTests"];
+
     public static string Root { get; } =
         typeof(RepositoryProjects)
             .Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
@@ -20,7 +22,7 @@ internal static class RepositoryProjects
     public static IReadOnlyDictionary<string, ProjectDeclaration> Packages =>
         ShippingPackages.Value;
 
-    private static readonly string[] SolutionProjectPaths = XDocument
+    public static readonly string[] SolutionProjectPaths = XDocument
         .Load(Path.Combine(Root, "Gloaming.slnx"))
         .Descendants("Project")
         .Select(project => Path.GetFullPath(Path.Combine(Root, (string)project.Attribute("Path")!)))
@@ -32,17 +34,17 @@ internal static class RepositoryProjects
             .Select(path => Path.GetFileNameWithoutExtension(path))
             .ToHashSet(StringComparer.Ordinal);
 
-    // Solution projects that set IsTestProject, by assembly name. The same set as the suite
-    // inventory in eng/repository/test-suites.test.ts.
+    // Solution projects whose name makes them test projects (Directory.Build.props), by assembly
+    // name.
     public static IReadOnlyDictionary<string, string> TestProjects { get; } =
         SolutionProjectPaths
-            .Where(path =>
-                XDocument
-                    .Load(path)
-                    .Descendants("IsTestProject")
-                    .Any(property => property.Value == "true")
-            )
+            .Where(IsTestProject)
             .ToDictionary(path => Path.GetFileNameWithoutExtension(path), StringComparer.Ordinal);
+
+    public static bool IsTestProject(string path) =>
+        TestSuffixes.Any(suffix =>
+            Path.GetFileNameWithoutExtension(path).EndsWith(suffix, StringComparison.Ordinal)
+        );
 
     public static ProjectDeclaration Load(string relativePath) =>
         ProjectDeclaration.Load(Path.Combine(Root, relativePath));

@@ -157,11 +157,11 @@ The strategy's [kinds of tests](STRATEGY.md#kinds-of-tests) say which level catc
 Use literal consumer payloads and migration inputs with independently stated expected outcomes.
 Test the configured Gloaming or application behavior when it depends on a framework.
 Architecture checks enforce the module and package dependency boundaries. They read each
-shipping package's project file in place and check its compiled references, so a new package
-fails until it has a reviewed row in the
-[package dependency table](Architecture.Tests/PackageDependencyTests.cs). Its boundary rows
-name the families, optional packages and third-party dependencies that each package's closure
-must exclude, so a change to a project file and its row together still fails a named intent.
+shipping package's project file in place and check its compiled references, so a new package is
+checked without an edit to them. The boundary rows of the
+[package dependency tests](Architecture.Tests/PackageDependencyTests.cs) name the families,
+optional packages and third-party dependencies that each package's closure must exclude, so a
+project-file change that crosses one fails a named intent.
 Every package not named for a vendor (`.Postgres`, `.SqlServer`, `.Sqlite`, `.RabbitMQ`, `.Kafka`) also
 keeps the named database drivers, EF providers and broker clients (`Npgsql`,
 `Microsoft.Data.SqlClient`, `Microsoft.Data.Sqlite`, the SQL Server and SQLite EF providers,
@@ -195,7 +195,7 @@ traces.
 
 ## Repository tooling
 
-The tests in [`eng/repository`](../eng/repository/README.md) check suite membership and naming,
+The tests in [`eng/repository`](../eng/repository/README.md) check suite membership,
 test method names, fixture declarations, the changelog exclusions and image pins. They run without
 .NET builds or containers. They do not replace native restore/build, package README rendering,
 provider/runtime proofs or independent code/architecture review.

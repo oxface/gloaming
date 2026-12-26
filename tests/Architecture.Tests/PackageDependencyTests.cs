@@ -4,17 +4,14 @@ using System.Xml.Linq;
 
 namespace Gloaming.ArchitectureTests;
 
-// Every shipping package needs one reviewed row here. The rules below apply to the discovered
-// package set, so a new package fails until its declaration is reviewed.
+// The rules below apply to the discovered package set, so a new package meets them without an edit
+// here.
 public sealed class PackageDependencyTests
 {
     private const string Ef = "Microsoft.EntityFrameworkCore";
-    private const string EfRelational = "Microsoft.EntityFrameworkCore.Relational";
     private const string Logging = "Microsoft.Extensions.Logging.Abstractions";
     private const string DependencyInjection =
         "Microsoft.Extensions.DependencyInjection.Abstractions";
-    private const string NpgsqlEf = "Npgsql.EntityFrameworkCore.PostgreSQL";
-    private const string AspNetCore = "Microsoft.AspNetCore.App";
     private const string Hosting = "Gloaming.Messaging.Hosting";
 
     private const string ActorIdentity = "Gloaming.ActorIdentity";
@@ -35,173 +32,7 @@ public sealed class PackageDependencyTests
     ];
     private static readonly string[] IncludeOnly = ["Include"];
 
-    private static readonly Dictionary<string, Dependencies> Expected = new(StringComparer.Ordinal)
-    {
-        ["Gloaming.ActorIdentity"] = Declares(),
-        ["Gloaming.ActorIdentity.AspNetCore"] = Declares(
-            projects: ["Gloaming.ActorIdentity"],
-            frameworks: [AspNetCore]
-        ),
-        ["Gloaming.Agents.EntityFrameworkCore"] = Declares(
-            projects: ["Gloaming.EntityFrameworkCore"],
-            packages: ["Microsoft.Agents.AI.Abstractions", EfRelational]
-        ),
-        ["Gloaming.Agents.Workflows"] = Declares(packages: ["Microsoft.Agents.AI.Workflows"]),
-        ["Gloaming.Agents.Workflows.EntityFrameworkCore"] = Declares(
-            projects: ["Gloaming.EntityFrameworkCore"],
-            packages: ["Microsoft.Agents.AI.Workflows", EfRelational]
-        ),
-        // Audit Details are admitted with the shared JSON limits (ADR 0034).
-        ["Gloaming.Auditing.EntityFrameworkCore"] = Declares(
-            projects: ["Gloaming.ActorIdentity", "Gloaming.EntityFrameworkCore", "Gloaming.Json"],
-            packages: [EfRelational]
-        ),
-        // The receipt stores share the key, result and conflict types and reference no EF
-        // (ADR 0050). The SQL Server and SQLite stores use the base ADO.NET types; the caller's
-        // connection supplies the driver.
-        ["Gloaming.CommandReceipts"] = Declares(),
-        // The mappings of the PostgreSQL and SQL Server tables for migrations. The relational API
-        // expresses all of both, so they need neither a provider nor a storage package.
-        ["Gloaming.CommandReceipts.EntityFrameworkCore.Postgres"] = Declares(
-            packages: [EfRelational]
-        ),
-        ["Gloaming.CommandReceipts.EntityFrameworkCore.SqlServer"] = Declares(
-            packages: [EfRelational]
-        ),
-        // The mapping of the SQLite table, with the shared STRICT call.
-        ["Gloaming.CommandReceipts.EntityFrameworkCore.Sqlite"] = Declares(
-            projects: ["Gloaming.EntityFrameworkCore.Sqlite"],
-            packages: [EfRelational]
-        ),
-        ["Gloaming.CommandReceipts.Postgres"] = Declares(
-            projects: ["Gloaming.CommandReceipts", "Gloaming.StorageVerification.Postgres"],
-            packages: ["Npgsql"]
-        ),
-        ["Gloaming.CommandReceipts.Sqlite"] = Declares(
-            projects: ["Gloaming.CommandReceipts", "Gloaming.StorageVerification.Sqlite"]
-        ),
-        ["Gloaming.CommandReceipts.SqlServer"] = Declares(
-            projects: ["Gloaming.CommandReceipts", "Gloaming.StorageVerification.SqlServer"]
-        ),
-        // Transcript payloads are held to their budget with the shared JSON rule (ADR 0034).
-        ["Gloaming.Conversations.EntityFrameworkCore"] = Declares(
-            projects: ["Gloaming.EntityFrameworkCore", "Gloaming.Json"],
-            packages: [EfRelational]
-        ),
-        ["Gloaming.EntityFrameworkCore"] = Declares(packages: [Ef]),
-        // The STRICT call that the SQLite mapping packages share. Its SQL generator derives from the
-        // provider's. The application chooses the native SQLite library.
-        ["Gloaming.EntityFrameworkCore.Sqlite"] = Declares(
-            packages: ["Microsoft.EntityFrameworkCore.Sqlite.Core"]
-        ),
-        ["Gloaming.Evaluations"] = Declares(packages: ["Microsoft.Extensions.AI.Evaluation"]),
-        ["Gloaming.EventReactions"] = Declares(),
-        ["Gloaming.EventReactions.EntityFrameworkCore"] = Declares(
-            projects: ["Gloaming.EntityFrameworkCore", "Gloaming.EventReactions"],
-            packages: [EfRelational]
-        ),
-        ["Gloaming.Events.History"] = Declares(),
-        ["Gloaming.Events.Serialization"] = Declares(),
-        ["Gloaming.EventSourcing"] = Declares(),
-        ["Gloaming.EventSourcing.EntityFrameworkCore"] = Declares(
-            projects:
-            [
-                "Gloaming.EntityFrameworkCore",
-                "Gloaming.EventSourcing",
-                "Gloaming.Events.History",
-                "Gloaming.Json",
-            ],
-            packages: [EfRelational]
-        ),
-        // The committed feed per database over the caller's ADO.NET transaction.
-        ["Gloaming.EventSourcing.Postgres"] = Declares(
-            projects: ["Gloaming.EventSourcing"],
-            packages: ["Npgsql"]
-        ),
-        ["Gloaming.EventSourcing.Sqlite"] = Declares(
-            projects: ["Gloaming.EventSourcing"],
-            packages: ["Microsoft.Data.Sqlite"]
-        ),
-        ["Gloaming.Json"] = Declares(),
-        ["Gloaming.Messaging"] = Declares(projects: ["Gloaming.Json"]),
-        ["Gloaming.Messaging.EntityFrameworkCore"] = Declares(
-            projects: ["Gloaming.EntityFrameworkCore", "Gloaming.Messaging"],
-            packages: [EfRelational]
-        ),
-        // The mapping of the PostgreSQL tables for migrations. The relational API expresses all of
-        // it, so it needs neither the Npgsql provider nor the storage package.
-        ["Gloaming.Messaging.EntityFrameworkCore.Postgres"] = Declares(
-            projects: ["Gloaming.Messaging"],
-            packages: [EfRelational]
-        ),
-        // The mapping of the SQLite tables for migrations, with the shared STRICT call.
-        ["Gloaming.Messaging.EntityFrameworkCore.Sqlite"] = Declares(
-            projects: ["Gloaming.EntityFrameworkCore.Sqlite", "Gloaming.Messaging"],
-            packages: [EfRelational]
-        ),
-        // The mapping of the SQL Server tables. The relational API has no clustered index,
-        // nonclustered key or included columns, so it needs the provider.
-        ["Gloaming.Messaging.EntityFrameworkCore.SqlServer"] = Declares(
-            projects: ["Gloaming.Messaging"],
-            packages: ["Microsoft.EntityFrameworkCore.SqlServer"]
-        ),
-        [Hosting] = Declares(projects: ["Gloaming.Messaging"]),
-        // PostgreSQL outbox, inbox, due-intent and contribution storage over the caller's ADO.NET transaction (ADR 0050).
-        ["Gloaming.Messaging.Postgres"] = Declares(
-            projects: ["Gloaming.Messaging", "Gloaming.StorageVerification.Postgres"],
-            packages: ["Npgsql"]
-        ),
-        // SQLite and SQL Server storage on the base ADO.NET types; the caller's connection supplies
-        // the driver.
-        ["Gloaming.Messaging.Sqlite"] = Declares(
-            projects: ["Gloaming.Messaging", "Gloaming.StorageVerification.Sqlite"]
-        ),
-        ["Gloaming.Messaging.SqlServer"] = Declares(
-            projects: ["Gloaming.Messaging", "Gloaming.StorageVerification.SqlServer"]
-        ),
-        ["Gloaming.Messaging.Kafka"] = Declares(
-            projects: ["Gloaming.Messaging"],
-            packages: ["Confluent.Kafka"]
-        ),
-        ["Gloaming.Messaging.RabbitMQ"] = Declares(
-            projects: ["Gloaming.Messaging"],
-            packages: ["RabbitMQ.Client"]
-        ),
-        // The cron calendar. Recurrence itself is in the core and the storage packages, which stay
-        // free of Cronos.
-        ["Gloaming.Messaging.Cronos"] = Declares(
-            projects: ["Gloaming.Messaging"],
-            packages: ["Cronos"]
-        ),
-        // The comparison of live storage with DDL text, for the storage packages of every family. The
-        // database packages use the base ADO.NET types; the caller's connection supplies the driver.
-        [StorageVerification] = Declares(),
-        ["Gloaming.StorageVerification.Postgres"] = Declares(projects: [StorageVerification]),
-        ["Gloaming.StorageVerification.Sqlite"] = Declares(projects: [StorageVerification]),
-        ["Gloaming.StorageVerification.SqlServer"] = Declares(projects: [StorageVerification]),
-        ["Gloaming.Tenancy"] = Declares(),
-        ["Gloaming.Tenancy.AspNetCore"] = Declares(
-            projects: ["Gloaming.Tenancy"],
-            frameworks: [AspNetCore]
-        ),
-        ["Gloaming.Tenancy.EntityFrameworkCore"] = Declares(
-            projects: ["Gloaming.EntityFrameworkCore"],
-            packages: [EfRelational]
-        ),
-        ["Gloaming.Tenancy.EntityFrameworkCore.Postgres"] = Declares(
-            projects:
-            [
-                "Gloaming.Tenancy.EntityFrameworkCore",
-                StorageVerification,
-                "Gloaming.Tenancy",
-            ],
-            packages: ["Npgsql", NpgsqlEf]
-        ),
-    };
-
-    // Boundaries a reviewed row must not cross, so editing a project file and its row together
-    // still fails a named intent. Each family's packages keep the listed families out of their
-    // closures.
+    // Each family's packages keep the listed families out of their closures.
     private static readonly Dictionary<string, string[]> FamilyBoundaries = new(
         StringComparer.Ordinal
     )
@@ -415,16 +246,6 @@ public sealed class PackageDependencyTests
 
     public static TheoryData<string> Optional => new(OptionalPackages);
 
-    [Fact]
-    public void DependencyTableRows_AgainstTheShippingPackages_MatchOneForOne()
-    {
-        Assert.Contains("Gloaming.Json", RepositoryProjects.Packages.Keys);
-        Assert.Equal(
-            Expected.Keys.Order(StringComparer.Ordinal),
-            RepositoryProjects.Packages.Keys.Order(StringComparer.Ordinal)
-        );
-    }
-
     // The Namespaces and Authoring namespaces rules of docs/conventions/library-design.md. A
     // namespace under the package ID other than *Authoring could be another package's ID.
     [Theory]
@@ -449,23 +270,6 @@ public sealed class PackageDependencyTests
 
     [Theory]
     [MemberData(nameof(ShippingPackages))]
-    public void ShippingPackage_InItsProjectFile_DeclaresExactlyItsReviewedDependencies(
-        string package
-    )
-    {
-        Assert.True(
-            Expected.TryGetValue(package, out var expected),
-            $"Add a reviewed dependency row for {package}."
-        );
-
-        var declaration = RepositoryProjects.Packages[package];
-        Assert.Equal(expected.Projects.Order(StringComparer.Ordinal), declaration.Projects);
-        Assert.Equal(expected.Packages.Order(StringComparer.Ordinal), declaration.Packages);
-        Assert.Equal(expected.Frameworks.Order(StringComparer.Ordinal), declaration.Frameworks);
-    }
-
-    [Theory]
-    [MemberData(nameof(ShippingPackages))]
     public void ProjectFile_InShippingPackage_HoldsOnlyPropertiesReferencesAndInternalsGrants(
         string package
     )
@@ -473,7 +277,7 @@ public sealed class PackageDependencyTests
         var project = RepositoryProjects.Packages[package].Document.Root!;
         Assert.Equal("Microsoft.NET.Sdk", (string?)project.Attribute("Sdk"));
         // Imports, targets, linked sources and other items would compile or pack content that the
-        // reviewed declaration does not show.
+        // declared dependencies do not show.
         Assert.Empty(
             project
                 .Elements()
@@ -594,8 +398,7 @@ public sealed class PackageDependencyTests
     }
 
     // Vendor neutrality as a convention, not a row per package: a package not named for a vendor
-    // keeps the listed database drivers, EF providers and broker clients out of its closure, so
-    // editing a neutral package's project file together with its reviewed row still fails.
+    // keeps the listed database drivers, EF providers and broker clients out of its closure.
     [Theory]
     [MemberData(nameof(NeutralPackages))]
     public void NeutralPackage_InItsClosure_HasNoListedVendorDependency(string package)
@@ -651,12 +454,6 @@ public sealed class PackageDependencyTests
         Grant[] undeclared = grants.Where(grant => !IsOwnTestAssembly(grant)).ToArray();
         Assert.Empty(undeclared);
     }
-
-    private static Dependencies Declares(
-        string[]? projects = null,
-        string[]? packages = null,
-        string[]? frameworks = null
-    ) => new(projects ?? [], packages ?? [], frameworks ?? []);
 
     private static Boundary Excludes(
         string[]? families = null,
@@ -764,8 +561,6 @@ public sealed class PackageDependencyTests
     [MemberData(nameof(ShippingPackages))]
     public void AssemblyVersion_ShippingPackage_IsTheRetainedIdentity(string package) =>
         Assert.Equal(new Version(1, 0, 0, 0), Compiled(package).GetName().Version);
-
-    private sealed record Dependencies(string[] Projects, string[] Packages, string[] Frameworks);
 
     private sealed record Boundary(string[] Families, string[] Packages, string[] Prefixes);
 

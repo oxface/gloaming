@@ -1,8 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <OutputType>Exe</OutputType>
-    <IsTestProject>true</IsTestProject>
-  </PropertyGroup>
   <!-- The storage package, driven through Microsoft.Data.Sqlite and through an EF context. No
        server. -->
   <ItemGroup>
@@ -13,8 +9,6 @@
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
-    <PackageReference Include="xunit.v3.mtp-v2" />
-    <Using Include="Xunit" />
   </ItemGroup>
   <!-- The workflow behaviour suite, also EF on SQLite, and the workflow cases that need no server:
        registration and refusals. -->
