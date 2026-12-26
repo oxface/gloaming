@@ -50,8 +50,8 @@ var page = await transcript.ReadAsync(
 
 Register the guard once for each context: agent history and agent checkpoints share it. Without it,
 [a save may run no guard](../../Gloaming.EntityFrameworkCore/README.md#saves-that-no-guard-checks). Keep the factory
-[scoped and without a pool](../../Gloaming.EntityFrameworkCore/README.md#the-context-factory-of-a-store). The table
-comes with your own migrations.
+[scoped and without a pool](../../Gloaming.EntityFrameworkCore/README.md#the-context-factory-of-a-store): an append
+refuses a pooled one with `InvalidOperationException` and stores nothing. The table comes with your own migrations.
 
 ## Guides
 
@@ -66,37 +66,46 @@ JSON, and the time when it happened, which is stored and returned in UTC. An emp
 below 1 and an undefined payload are refused with an `ArgumentException`. What types and versions mean, who wrote an
 entry and who may read it is yours to define.
 
-- **An append needs your open transaction.** Without one, or when it was ended underneath EF, the append throws
-  `InvalidOperationException`. It commits nothing.
+- **An append needs your open transaction,** and commits nothing. Without one the append throws
+  `InvalidOperationException`, also when it can tell that the transaction was ended without EF. It
+  [can't always tell](../../Gloaming.EntityFrameworkCore/README.md#the-callers-transaction-for-capability-authors), so end
+  transactions through EF.
 - **It saves its one entry and nothing else,** through a context of its own on the connection and in the transaction of
   `db`. You save your own changes on `db` yourself. `db` doesn't track the returned entry; attach it before you relate an
   entity of yours to it. Settings that you make on the `db` instance, such as `SetCommandTimeout`, don't apply to the
   append; set them in the options of the factory.
-- **You let one append to a conversation run at a time.** An append takes the highest stored sequence and adds one. A
-  unique index refuses the second of two equal ones with `DbUpdateException`; it doesn't make writers wait.
+- **You let one append to a conversation run at a time.** An append takes the highest stored sequence and adds one, and a
+  unique index refuses the second of two equal ones with `DbUpdateException`. That detects two appends at once and doesn't
+  run them one after the other: on PostgreSQL, the second waits until the transaction of the first has ended, so code that
+  waits for both appends before it commits can hang.
 - **An ID that the conversation already has is refused** by the database, with `DbUpdateException`. The transcript doesn't
   treat it as a repeated call that succeeded.
 - **The payload is stored as given, and only its size and encoding are checked.** More than 1 MiB of UTF-8 text, or your
   own `maxPayloadBytes`, and invalid UTF-8 throw `JsonException` before a query runs. The other limits of the
   [admission rule](../../Gloaming.Json/README.md#admission-rule), such as nesting, are not applied. Call
   `JsonAdmission.Admit` first if you need them.
-- **Event reactions run in your own save, not in an append.** When the context also uses
-  [`Gloaming.EventReactions`](../../Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md) and
-  comes from the registration above, an append throws `InvalidOperationException` and stores nothing while an event waits
-  that was raised through `IEventSink` or in a `CollectSources` source. Save `db` first, which handles the event.
-  Events of entities that `db` tracks don't stop an append; they wait for your save.
+- **An append is refused while an event reaction is pending.** This concerns a context that also uses
+  `Gloaming.EventReactions`, which
+  [doesn't support context factories](../../Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md#registration-and-sources).
+  The transcript needs one, so this is what happens and not a supported combination. While an event waits that was raised
+  through `IEventSink` or in a `CollectSources` source, an append throws `InvalidOperationException` and stores nothing.
+  Save `db` first, in the open transaction, which handles the event. An event of an entity that only `db` tracks, from
+  `CollectFrom`, is not seen by the append's own context: the append goes through, and the event waits for your save.
 
-A cancelled append or read throws `OperationCanceledException` with your token
+A cancelled append or read throws `OperationCanceledException` with your token, also when the save guard or a pending
+event would have refused the append
 ([the caller's cancellation](../../Gloaming.EntityFrameworkCore/README.md#the-callers-cancellation-for-capability-authors)).
 After a failure, throw the context away and continue from what is committed. Nothing is retried.
 
 ## Reading
 
 `ReadAsync` returns the entries after `afterSequence`, oldest first, 100 unless you ask for another number from 1 to 1000.
-The order is that of the appends; the time of an entry plays no part in it.
+`afterSequence` is 0 or more. A value outside these ranges throws `ArgumentOutOfRangeException`. The order is that of the
+appends; the time of an entry plays no part in it.
 
-A read needs no transaction. When the transaction of `db` was ended underneath EF, it throws `InvalidOperationException`
-before a query runs. A read doesn't measure payloads, so a lower size limit leaves stored entries readable.
+A read needs no transaction, unless your context needs one for another reason, such as PostgreSQL row security. When it
+can tell that the transaction of `db` was ended without EF, it throws `InvalidOperationException` before a query runs. A
+read doesn't measure payloads, so a lower size limit leaves stored entries readable.
 
 ## Keys
 
