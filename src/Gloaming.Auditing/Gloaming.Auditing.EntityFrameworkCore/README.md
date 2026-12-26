@@ -83,11 +83,12 @@ query filter and no tenant ownership.
 - **It needs your open transaction,** the same one until the save. You can save several times in it, and one context can
   run several operations one after the other.
 - **When a save or another part of the work fails, or is cancelled, roll back and go on with a new context.**
-  An entry that the context still holds as added is refused in another transaction, so a retry on the same context fails.
-  An entry that EF took as saved is not refused, and after a rollback it is silently missing. Run each attempt of an
-  execution strategy on a context of its own.
-- **`SaveChanges(acceptAllChangesOnSuccess: false)` leaves a written entry as added.** A save in a later transaction on
-  that context then fails, even without new changes, until you accept the changes. Accept them only after the commit.
+  The guard refuses to save an entry in another transaction while the context still holds it as added, so a retry on the
+  same context can fail. It doesn't refuse one that EF took as saved: if that save was rolled back, the entry is silently
+  missing. Run each attempt of an execution strategy on a context of its own.
+- **`SaveChanges(acceptAllChangesOnSuccess: false)` leaves a written entry as added.** The guard then refuses a save in a
+  later transaction on that context, even without new changes, until you accept the changes. Accept them
+  only after the commit.
 - **When a commit fails without telling you its outcome,** find out what was stored before you repeat the work.
 - **In a transactional inbox handler, only stage.** The base class `EfInboxHandler` saves, and the caller of the
   processing step commits.
@@ -106,7 +107,7 @@ it, which names the parameter. Details that fail the [admission rule](#details-a
 
 | Parameter | Rule |
 | --- | --- |
-| `id` | Not empty, which the constructor checks. It must also be unique in the table: the context and the database check that when you stage and save. |
+| `id` | Not empty, which the constructor checks. It must also be unique in the table: the context compares it with the entries that it tracks when you stage, and the database with the stored ones when you save. |
 | `occurredAt` | When it happened by your clock, converted to UTC. It is not the commit time and gives no total order. PostgreSQL keeps whole microseconds. |
 | `attribution` | An `ActorContext`: the actor who acted and, if any, the initiator. |
 | `source`, `action`, `subjectType` | Your names for them. Required, not blank. |
@@ -187,8 +188,8 @@ var timeline = await db.Set<AuditRecord>()
     .ToArrayAsync(cancellationToken);
 ```
 
-- **The query sees every tenant's entries** unless you add a filter on `TenantKey` or a tenant query filter, or the
-  database applies a row security policy to the table. Who may read them is yours to check too.
+- **The query sees every tenant's entries** unless you add a filter on `TenantKey` or a tenant query filter, or a
+  row security policy of the database limits your login to one tenant's entries. Who may read them is yours to check too.
 - **The order is for display.** It is not the order of the commits.
 - **On SQLite, EF can't translate the order by `OccurredAt`.** Order in memory there.
 
