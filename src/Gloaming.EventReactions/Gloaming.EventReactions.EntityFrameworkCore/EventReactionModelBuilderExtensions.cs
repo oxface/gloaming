@@ -13,7 +13,7 @@ public static class EventReactionModelBuilderExtensions
     /// Where the save coordinator is installed without that registration, a save fails; where it is
     /// not installed, nothing dispatches events.</remarks>
     /// <param name="model">The model being built.</param>
-    /// <returns>The same model builder.</returns>
+    /// <returns>The same model builder, for chaining.</returns>
     public static ModelBuilder ConfigureEventReactions(this ModelBuilder model) =>
         model.HasSaveCapability(
             EventReactionServiceCollectionExtensions.CapabilityKey,

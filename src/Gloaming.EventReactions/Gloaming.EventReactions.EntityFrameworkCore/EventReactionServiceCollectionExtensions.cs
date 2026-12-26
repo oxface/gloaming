@@ -27,7 +27,7 @@ public static class EventReactionServiceCollectionExtensions
     /// <typeparam name="TModule">The type that names the consumer's module.</typeparam>
     /// <param name="services">The service collection.</param>
     /// <param name="configure">Adds the reactions and sources.</param>
-    /// <returns>The same service collection.</returns>
+    /// <returns>The same service collection, for chaining.</returns>
     /// <exception cref="InvalidOperationException">Event reactions are already registered for
     /// <typeparamref name="TContext"/> or with <typeparamref name="TModule"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><see cref="EventReactionRegistration{TContext, TModule}.MaxReactionInvocations"/>

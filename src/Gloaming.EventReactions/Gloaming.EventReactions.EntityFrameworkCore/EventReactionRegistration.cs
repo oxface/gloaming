@@ -29,7 +29,7 @@ public sealed class EventReactionRegistration<TContext, TModule>
     /// is resolved when its first event is dispatched.</remarks>
     /// <typeparam name="TEvent">The type of the event.</typeparam>
     /// <typeparam name="THandler">The reaction.</typeparam>
-    /// <returns>This registration.</returns>
+    /// <returns>This registration, for chaining.</returns>
     /// <exception cref="InvalidOperationException">This reaction is already added for this event
     /// type.</exception>
     public EventReactionRegistration<TContext, TModule> AddReaction<TEvent, THandler>()
@@ -73,7 +73,7 @@ public sealed class EventReactionRegistration<TContext, TModule>
     /// services in its constructor. It is registered as scoped unless it is already registered. No
     /// source is found by itself.</remarks>
     /// <typeparam name="TSource">The source.</typeparam>
-    /// <returns>This registration.</returns>
+    /// <returns>This registration, for chaining.</returns>
     public EventReactionRegistration<TContext, TModule> CollectSources<TSource>()
         where TSource : class, IPendingEventSource
     {
@@ -87,7 +87,7 @@ public sealed class EventReactionRegistration<TContext, TModule>
     /// <typeparam name="TEntity">The entity type, or a base type or interface of the
     /// entities.</typeparam>
     /// <param name="selectEvents">Returns an entity's buffer.</param>
-    /// <returns>This registration.</returns>
+    /// <returns>This registration, for chaining.</returns>
     public EventReactionRegistration<TContext, TModule> CollectFrom<TEntity>(
         Func<TEntity, PendingEvents> selectEvents
     )

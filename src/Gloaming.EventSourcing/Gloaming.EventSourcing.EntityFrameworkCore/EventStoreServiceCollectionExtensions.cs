@@ -16,7 +16,7 @@ public static class EventStoreServiceCollectionExtensions
     /// <typeparam name="TAggregate">The aggregate.</typeparam>
     /// <typeparam name="TStore">The store.</typeparam>
     /// <param name="services">The service collection.</param>
-    /// <returns>The same service collection.</returns>
+    /// <returns>The same service collection, for chaining.</returns>
     /// <exception cref="InvalidOperationException">A store is already registered for
     /// <typeparamref name="TAggregate"/>.</exception>
     public static IServiceCollection AddEventStore<TAggregate, TStore>(
@@ -43,7 +43,7 @@ public static class EventStoreServiceCollectionExtensions
     /// <typeparam name="TAggregate">The aggregate.</typeparam>
     /// <typeparam name="TRebuilder">The rebuilder.</typeparam>
     /// <param name="services">The service collection.</param>
-    /// <returns>The same service collection.</returns>
+    /// <returns>The same service collection, for chaining.</returns>
     /// <exception cref="InvalidOperationException">A rebuilder is already registered for
     /// <typeparamref name="TAggregate"/>.</exception>
     public static IServiceCollection AddAggregateRebuilder<TAggregate, TRebuilder>(

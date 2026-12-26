@@ -32,7 +32,7 @@ public static class EventSourcingStorageModelBuilderExtensions
     /// <param name="model">The model being built.</param>
     /// <param name="options">The table names, schema and payload limit, or null for the
     /// defaults.</param>
-    /// <returns>The same model builder.</returns>
+    /// <returns>The same model builder, for chaining.</returns>
     /// <exception cref="InvalidOperationException">An earlier call configured a row type with other
     /// options or keys, or a row type is not an ordinary single-table entity of its
     /// own.</exception>
@@ -66,7 +66,7 @@ public static class EventSourcingStorageModelBuilderExtensions
     /// in <c>StreamId</c>.</param>
     /// <param name="options">The table names, schema and payload limit, or null for the
     /// defaults.</param>
-    /// <returns>The same model builder.</returns>
+    /// <returns>The same model builder, for chaining.</returns>
     /// <exception cref="InvalidOperationException">An earlier call configured a row type with other
     /// options or keys, a row type is not an ordinary single-table entity of its own, or the keys
     /// do not have the required form.</exception>
