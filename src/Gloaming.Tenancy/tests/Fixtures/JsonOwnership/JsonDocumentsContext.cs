@@ -5,7 +5,14 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace JsonOwnershipConsumer;
 
-// Independent consumer shapes: init-only records with EF-compatible constructors/collections.
+/// <summary>
+/// One tenant-owned entity with three JSON columns: an object with a nested collection, an object
+/// with an optional nested value and two nested collections, and a root collection.
+/// </summary>
+/// <remarks>
+/// EF Core can't bind a complex collection or a complex value to a constructor, so the records that
+/// contain one have a private parameterless constructor.
+/// </remarks>
 public class JsonDocumentsContext(DbContextOptions options, string tenant) : DbContext(options)
 {
     public string RequiredTenant => tenant;

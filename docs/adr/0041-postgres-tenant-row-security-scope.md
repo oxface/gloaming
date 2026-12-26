@@ -21,7 +21,7 @@ section it governs.
 The tenant setting is transaction-local by default, set by an interceptor that the capability's
 registration installs, or `UseRls` on options built by hand. Every option below extends this default
 without changing it
-([contract](../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#existing-operation-owner-begins-the-transaction)).
+([contract](../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#the-transaction-carries-the-tenant)).
 
 A transaction-local setting ends with the work it scopes, and the existing operation owner
 already begins and ends that transaction, so the package needs no transaction owner of its own.

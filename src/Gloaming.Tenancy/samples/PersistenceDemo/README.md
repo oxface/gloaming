@@ -1,33 +1,37 @@
 # Tenant ownership example
 
-Two native DbContexts own separate schemas and migration histories in one PostgreSQL database.
-Each uses the optional ownership mapping and registers its save guard explicitly, with a scoped
-Tenancy accessor. The application supplies owner values, migrations, transaction boundaries,
-SaveChanges and commits. It references neither ActorIdentity nor the Wholesale application.
+A console program with two modules, Inventory and Sales, in one PostgreSQL database. Each module has a
+`DbContext`, a schema and a migration history of its own. It uses
+[`Gloaming.Tenancy`](../../Gloaming.Tenancy/README.md) for the tenant of a scope and
+[`Gloaming.Tenancy.EntityFrameworkCore`](../../Gloaming.Tenancy.EntityFrameworkCore/README.md) for the filter and the
+save guard.
+
+Run it from the repository root against a database that you can throw away:
 
 ```bash
 export PERSISTENCE_DEMO_CONNECTION_STRING='<disposable PostgreSQL connection string>'
 dotnet run --project src/Gloaming.Tenancy/samples/PersistenceDemo/PersistenceDemo.csproj
 ```
 
-[Program](Program.cs) explicitly migrates Inventory and Sales, then creates or reads one row
-per module for each of `demo-alpha` and `demo-beta`. Repeated execution against the same
-disposable database retains those rows. Each run ends by showing that `demo-alpha` does not see
-`demo-beta`'s stock row and that ownership validation refuses to save a row for `demo-beta` in
-`demo-alpha`'s scope. No transaction spans the two contexts; the same native
-cached model reads the current scope's tenant through the mapped accessor. Quantities and names
-are demonstration data, not a stock or customer management feature.
+[Program](Program.cs) migrates both modules. In one scope for each of the tenants `demo-alpha` and `demo-beta` it then
+creates or reads one stock row and one customer, each module in a transaction of its own, and prints them. Running it
+again keeps the rows. At the end it shows, in a scope of `demo-alpha`, that the stock row of `demo-beta` isn't visible
+and that a save refuses a new row for `demo-beta`:
 
-[InventoryDbContext](Inventory/InventoryDbContext.cs) shows an owned row, an independent
-soft-deletion filter and a global table. [SalesDbContext](Sales/SalesDbContext.cs) also contains
-a same-tenant relationship and native optimistic version field. Each context owns its single
-migration. The [model/write-guard suite](../../tests/TenancyEntityFrameworkCore.Tests/SampleModuleSchemaTests.cs)
-checks that each context's mapping and migration stay in its own schema.
+```text
+demo-alpha: WIDGET availability=42
+demo-alpha: BUYER customer=Alpha Retail
+demo-beta: WIDGET availability=7
+demo-beta: BUYER customer=Beta Retail
+demo-alpha: sees demo-beta stock=False
+demo-alpha: refused a demo-beta row: ForeignOwner
+```
 
-The library suites ([model/write guards](../../tests/TenancyEntityFrameworkCore.Tests/TenancyEntityFrameworkCore.Tests.csproj),
-[GUID/complex-value adopters](../../tests/TenancyOwnershipPostgres.Tests/TenancyOwnershipPostgres.Tests.csproj)) own stored-owner
-forgery, missing owners, detached updates/deletes and global data. Wholesale owns the consumer
-relationship, migration and transaction journeys. See the [ownership contract](../../Gloaming.Tenancy.EntityFrameworkCore/README.md)
-for stored-owner concurrency, native SQL/bulk bypasses and supported mappings. RLS remains a
-[separately selected adapter](../../Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md)
-with consumer-provisioned policies, grants and transaction discipline.
+- [DemoComposition](DemoComposition.cs) registers the two contexts, each with its save guard.
+- [InventoryDbContext](Inventory/InventoryDbContext.cs) has a tenant-owned table with a soft-deletion filter beside the
+  tenant's, and a table that belongs to no tenant.
+- [SalesDbContext](Sales/SalesDbContext.cs) has a relationship that can't cross tenants, because the tenant is part of
+  the foreign key, and a version column as concurrency token.
+
+The program uses no [PostgreSQL row security](../../Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md), so only the
+filter and the guard separate the tenants here. SQL that goes around them reaches every tenant's rows.

@@ -1,10 +1,25 @@
-# HTTP tenant establishment
+# Gloaming.Tenancy.AspNetCore
 
-An optional adapter for [Tenancy](../Gloaming.Tenancy/README.md), referencing only that
-core and the native ASP.NET Core framework. It works without ActorIdentity, EF, an identity
-provider or the sample Access model. The consumer supplies resolution and admission.
+Sets the tenant of each ASP.NET Core request, from the route, the subdomain or a rule of your own, after
+authorization and before the endpoint.
 
-## Explicit composition
+## When to use it
+
+- Your ASP.NET Core application reads the tenant through [`Gloaming.Tenancy`](../Gloaming.Tenancy/README.md).
+- You want an endpoint without a valid tenant to fail, unless you declare that it may run without one.
+
+Your resolver looks the tenant up and decides whether the caller may work in it. The package takes no tenant
+from a request without that decision.
+
+## Install
+
+```bash
+dotnet add package Gloaming.Tenancy.AspNetCore
+```
+
+It brings `Gloaming.Tenancy`, uses the ASP.NET Core shared framework and references nothing else.
+
+## Example
 
 ```csharp
 services.AddRouteTenancy<OrganizationTenantResolver>("organization");
@@ -12,195 +27,175 @@ services.AddRouteTenancy<OrganizationTenantResolver>("organization");
 app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
-// If adopted, complete actor establishment here with UseHttpActorContext().
+// With Gloaming.ActorIdentity.AspNetCore, call UseHttpActorContext() here.
 app.UseHttpTenantContext();
 
+app.MapGet("/organizations/{organization}/catalog", Catalog);
 app.MapGet("/health", Health).AllowAnonymous().AllowTenantless();
-app.MapGet("/organizations/{organization}/catalog", Catalog).AllowAnonymous();
-app.MapGroup("/tenantless-tools").AllowTenantless();
+
+internal sealed class OrganizationTenantResolver(OrganizationDirectory organizations)
+    : IHttpTenantCandidateResolver
+{
+    public async ValueTask<TenantContext?> ResolveAsync(
+        string? candidate, HttpContext httpContext, CancellationToken cancellationToken)
+    {
+        if (candidate is null)
+            return TenantContext.Tenantless(); // Passes only where AllowTenantless() is declared.
+
+        // Null when the organization is unknown or the user is no member of it.
+        string? admitted = await organizations.AdmitAsync(candidate, httpContext.User, cancellationToken);
+        return admitted is null ? null : TenantContext.ForTenant(new TenantId(admitted));
+    }
+}
 ```
 
-Choose one registration path and add the middleware once. The presets register a scoped tenant
-holder and its read/initialization aliases (the core's `AddTenantContext()`), validated options,
-the routing guard and a scoped consumer resolver. They register no authentication,
-authorization policy or evaluator. A preset throws `InvalidOperationException` when a resolver is
-already registered; to replace its resolver, register an `IHttpTenantContextResolver` after it.
+## Guides
 
-To register the resolver yourself (for example, with a scoped factory), use the non-generic
-`AddHttpTenantContext()` instead of a preset. It registers the same holder, options and guard.
+- [What your resolver returns](#what-your-resolver-returns) and
+  [which endpoints need a tenant](#which-endpoints-need-a-tenant).
+- [Registration](#registration), [route values](#route-values) and [subdomains](#subdomains).
+- [Pipeline order](#pipeline-order), with endpoints that short-circuit and error pages that run the pipeline
+  again.
+- [Wholesale Api](../../../samples/Wholesale/Api/README.md): this package together with
+  [`Gloaming.ActorIdentity.AspNetCore`](../../Gloaming.ActorIdentity/Gloaming.ActorIdentity.AspNetCore/README.md).
 
-```csharp
-services.AddHttpTenantContext();
-services.AddScoped<IHttpTenantContextResolver>(provider =>
-    new OrganizationTenantResolver(provider.GetRequiredService<OrganizationDirectory>()));
+## What your resolver returns
 
-// In the same pipeline position shown above, use the extension or the native equivalent:
-app.UseMiddleware<TenantContextMiddleware>();
-```
+Implement `IHttpTenantCandidateResolver` for a [route value](#route-values) or a [subdomain](#subdomains): it
+receives the text from the request as an unverified candidate, or null when the request has none. Implement
+`IHttpTenantContextResolver` for a rule of your own, such as the one tenant of a user. Both return:
 
-Both middleware entry points require the guard from the application's services; a host that
-only hand-wires the resolver, holder and options fails during pipeline construction. Replace
-those common registrations with `AddHttpTenantContext()`. Let ASP.NET Core activate the
-middleware without explicit constructor arguments; constructing it yourself is not supported.
+| Result | What happens |
+| --- | --- |
+| `TenantContext.ForTenant(tenant)` | The tenant is set, once, and the request goes on |
+| `TenantContext.Tenantless()` | The request goes on without a tenant where that is allowed. Elsewhere it fails with `TenantRequiredException` |
+| `null` | The request fails with `HttpTenantResolutionException`, also where tenantless work is allowed |
 
-`TenantContextMiddleware` runs after native authorization and any adopted actor completion.
-Native challenges/forbids happen first and do not resolve a tenant. Establishment includes
-the consumer resolver's explicit admission checks before downstream work. The tenant is
-**not available inside native authorization handlers** in this composition.
+**Return null, not `Tenantless()`, for an unknown, malformed or denied tenant.** The package can't tell the two
+apart for you.
 
-## Pipeline order
+- When the request fails, no tenant is set and the endpoint doesn't run. An actor that was set before stays set
+  until the request ends.
+- An exception from your resolver propagates unchanged, without a retry. You choose the HTTP response for it and
+  for the two exceptions above.
+- Pass the cancellation token on: it is cancelled when the client aborts the request. An aborted request gets no
+  tenant.
+- Don't replace `HttpContext.User`; that fails the request with `InvalidOperationException`. Don't modify the user
+  or change the routing either, which nothing detects.
 
-Put the tenant middleware after `UseRouting()`. A `WebApplication` that never calls
-`UseRouting()` is also ordered correctly, because the host adds routing first. Every supported
-registration path adds the same routing matcher policy, which covers every endpoint. Like
-native authorization with a missing `UseAuthorization()`, a misconfigured pipeline fails
-with `InvalidOperationException` before resolution or endpoint work:
+## Which endpoints need a tenant
 
-- **Routing after establishment.** If routing selects an endpoint downstream of the middleware,
-  routing throws. That covers `UseRouting()` called after `UseHttpTenantContext()` and
-  re-executing middleware, such as `UseExceptionHandler()` or
-  `UseStatusCodePagesWithReExecute()`, registered after it; register those before
-  `UseRouting()`. Requests for which routing selects no endpoint are unaffected in either
-  order.
-- **Short-circuit endpoints.** Native `ShortCircuit()` endpoints execute inside routing, before
-  this middleware. Selecting one whose effective requirement is `Required`, whether declared
-  or the default, throws. Declare `AllowTenantless()` to short-circuit an endpoint, including
-  `MapShortCircuit()` prefixes under a required default. It then runs without resolving or
-  publishing a tenant.
-
-Re-executing middleware registered before `UseRouting()` runs the tenant middleware again in
-the same request. When the first pass established a context, the middleware keeps it: it does
-not call the resolver again, and the re-executed endpoint's requirement applies to that first
-context, so a `Required` error endpoint after a tenantless first pass throws
-`TenantRequiredException`. With `CreateScopeForErrors` or `createScopeForStatusCodePages`, the
-fresh scope's holder receives the same context. A request whose first pass established nothing,
-because routing selected no endpoint or establishment failed, is resolved normally when it is
-re-executed. The core's single-assignment rule is unchanged: code that initializes another
-context in the same scope still fails.
-
-The policy runs during native route matching, including in branches that do not use the
-middleware. It does not detect complete middleware omission for ordinary endpoints. In that
-case tenant reads still fail because no tenant is published, but endpoint code that reads no
-tenant runs without admission. Endpoint selection that bypasses routing, such as a direct
-`SetEndpoint()` call, is likewise outside the policy.
-
-The routing guard recognizes a short-circuit endpoint as routing does, by its
-`IShortCircuitMetadata`, whichever type implements that interface. The
-[pipeline tests](../tests/TenancyAspNetCore.Tests/PipelineOrderTests.cs) check the behavior of both
-native short-circuit APIs; rerun them when upgrading ASP.NET Core.
-
-## Resolver contract
-
-For route/subdomain presets, implement
-`IHttpTenantCandidateResolver.ResolveAsync(string? candidate, HttpContext, CancellationToken)`
-to map the supplied untrusted candidate and complete admission. Null candidate means absence;
-the consumer deliberately chooses whether that produces tenantless execution. Malformed
-candidate extraction fails before the consumer resolver is called.
-
-For a custom strategy, use `AddHttpTenantContext<MyResolver>()` and implement
-`IHttpTenantContextResolver.ResolveAsync(HttpContext, CancellationToken)` to own selection
-as well. This remains the escape hatch for user-to-tenant lookup and other strategies.
-Both interfaces share the result contract:
-
-| Result                            | Meaning                                                                                                      |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `TenantContext.ForTenant(tenant)` | Canonical admitted tenant; publish once and continue.                                                        |
-| `TenantContext.Tenantless()`      | Deliberate absence; publish only when tenantless work is permitted.                                          |
-| `null`                            | Resolution/admission failed; throw `HttpTenantResolutionException`, even where tenantless work is permitted. |
-
-Unknown, malformed and denied selections must not become tenantless. The library cannot
-infer arbitrary resolver input; the consumer must preserve that distinction. Lookup,
-membership, permissions, canonicalization and HTTP failure responses remain consumer-owned.
-Consumer exceptions propagate unchanged, without retries or response normalization.
-
-The middleware checks `RequestAborted` at entry and after awaiting resolution, before
-publication. It rejects principal replacement during resolution with `InvalidOperationException`:
-that is a host programming error, not a resolution failure. Keep the principal and
-routing/host information stable throughout the operation. Failed resolution publishes no
-tenant and invokes no endpoint work; an actor already established by another adapter remains
-published until the host aborts/disposes that request scope. Publication is not atomic across
-segments. Unmatched requests skip tenant establishment. Re-execution and permitted native
-short circuits follow the rules under [Pipeline order](#pipeline-order).
-
-## Requirements and overrides
-
-`HttpTenantContextOptions.DefaultRequirement` defaults to `TenantRequirement.Required` (1).
-Use `TenantlessAllowed` (2) for a different global policy:
+Every endpoint needs one unless you say otherwise:
 
 ```csharp
-services.AddRouteTenancy<MyResolver>("organization", options =>
+app.MapGroup("/tools").AllowTenantless();
+
+services.AddRouteTenancy<OrganizationTenantResolver>("organization", options =>
     options.DefaultRequirement = TenantRequirement.TenantlessAllowed);
 app.MapGroup("/organizations/{organization}").RequireTenant();
 ```
 
-Undefined values, including 0, fail configuration. `.RequireTenant()` and `.AllowTenantless()`
-attach `TenantRequirementAttribute`, also usable on controllers/actions. Native ordered
-endpoint metadata selects the most significant declaration: inner groups/actions/endpoints
-override outer declarations, and later metadata at the same level wins. There is no separate
-precedence engine.
+`RequireTenant()` and `AllowTenantless()` add a `[TenantRequirement]` attribute, which you can also put on a
+controller or action. The innermost declaration counts, and at one level the last one. An undefined
+`DefaultRequirement` fails the start of the host.
 
-On ordinary endpoints, `AllowTenantless()` still resolves and retains a valid supplied tenant.
-Permitted native short circuits do not run tenant resolution or publish a tenant.
+- **`AllowTenantless()` still runs the resolver** and sets the tenant that it returns.
+- **`AllowAnonymous()` and authorization policies don't change the tenant requirement,** and the requirement doesn't
+  change them.
+- **Call `RequireTenant()` on the tenant context in your business code too.** It also runs outside HTTP.
 
-`AllowAnonymous()` does not relax tenancy; named/default/fallback authorization policies
-cannot remove the independent requirement. Explicit tenantless results on required endpoints
-propagate the core `TenantRequiredException` before publication. Keep tenant guards at
-capability entry points for calls that bypass HTTP.
+## Registration
 
-## Optional selection utilities
+Call one of these once, and `UseHttpTenantContext()` once:
 
-Use `AddSubdomainTenancy<OrganizationTenantResolver>(baseDomain)` instead of route registration
-to choose one-label subdomain selection at startup. Invalid base-domain configuration fails
-registration. Both presets use the same middleware and
-consumer resolver; choose exactly one registration path.
+| Method | Your resolver |
+| --- | --- |
+| `AddRouteTenancy<TResolver>(routeValueName)` | An `IHttpTenantCandidateResolver`, which gets the route value |
+| `AddSubdomainTenancy<TResolver>(baseDomain)` | An `IHttpTenantCandidateResolver`, which gets the subdomain |
+| `AddHttpTenantContext<TResolver>()` | An `IHttpTenantContextResolver`, which reads the request itself |
+| `AddHttpTenantContext()` | None: register a scoped `IHttpTenantContextResolver` yourself, for example with a factory |
 
-Host filtering is a separate, explicit native call:
+Each registers the holder of the scope's tenant
+([`AddTenantContext()`](../Gloaming.Tenancy/README.md#the-holder-of-a-scope)), the options and a check of the
+[pipeline order](#pipeline-order), and the first three a scoped resolver. They register nothing for authentication or
+authorization. A second resolver through the first three, or a second registration that changes the options, throws
+`InvalidOperationException`. To replace a resolver, register an `IHttpTenantContextResolver` after the call.
+
+`app.UseMiddleware<TenantContextMiddleware>()` does the same as `UseHttpTenantContext()`. Both fail when the pipeline
+is built if none of these methods was called. Constructing the middleware yourself is not supported.
+
+## Pipeline order
+
+Put `UseHttpTenantContext()` after `UseRouting()`, `UseAuthentication()` and `UseAuthorization()`. A
+`WebApplication` that never calls `UseRouting()` is in order too, because it adds routing first.
+
+A request that authorization challenges or forbids doesn't reach the resolver, and **authorization handlers can't
+read the tenant**, because it isn't set yet. A request that matches no endpoint gets no tenant and runs no resolver.
+
+Two mistakes fail with `InvalidOperationException` while the request is routed, before a resolver or the endpoint
+runs:
+
+- **Routing after the middleware.** It throws when it selects an endpoint. This covers `UseRouting()` after
+  `UseHttpTenantContext()`, and `UseExceptionHandler()` or `UseStatusCodePagesWithReExecute()` after it, which run the
+  pipeline again. Register those before `UseRouting()`.
+- **An endpoint that short-circuits and needs a tenant.** `ShortCircuit()` and `MapShortCircuit()` run inside routing,
+  before the middleware. Declare `AllowTenantless()` on such an endpoint. It then runs without a resolver and without a
+  tenant.
+
+**Nothing reports a middleware that you left out,** or a branch of the pipeline without it. An endpoint there that
+reads the tenant fails, but one that reads none runs without admission. The same is true for an endpoint that is
+selected without routing, by `SetEndpoint()`.
+
+### Error pages that run the pipeline again
+
+`UseExceptionHandler()` and `UseStatusCodePagesWithReExecute()` run the tenant middleware a second time for the same
+request:
+
+- **When the first pass set a tenant context, the request keeps it,** and the resolver isn't called again. In a fresh
+  scope, with `CreateScopeForErrors` or `createScopeForStatusCodePages`, the scope's holder receives the same
+  context.
+- **The error endpoint's own requirement applies to that context.** An error endpoint that needs a tenant throws
+  `TenantRequiredException` after a tenantless first pass, so declare `AllowTenantless()` on error endpoints.
+- **When the first pass set none,** because it matched no endpoint or failed, the second pass resolves the tenant as for
+  a new request.
+
+## Route values
+
+`AddRouteTenancy<TResolver>("organization")` passes the route value of that name to your resolver exactly as routed. A
+missing value gives a null candidate. A blank one, or one that isn't text, fails the request with
+`HttpTenantResolutionException` before the resolver runs. `HttpTenantCandidates.FromRoute(context, name)` does the same
+in a resolver of your own.
+
+## Subdomains
+
+`AddSubdomainTenancy<TResolver>("example.com")` passes the one label in front of the base domain, so `alpha` for
+`alpha.example.com`. The base domain is an ASCII DNS name; anything else throws `ArgumentException` at registration.
+`HttpTenantCandidates.FromSubdomain(context, baseDomain)` does the same in a resolver of your own.
+
+- The label comes in lower case, because host names ignore case and a `TenantId` doesn't. An internationalized
+  subdomain comes in its ASCII form (`xn--…`); store that form as the tenant's key.
+- The base domain itself gives a null candidate. A port and a dot at the end are ignored.
+- Another domain, more than one label, a malformed label and an IP address fail the request with
+  `HttpTenantResolutionException`.
+- Only the request's `Host` counts, and `X-Forwarded-Host` is never read. Behind a proxy, configure ASP.NET Core's
+  forwarded headers for the proxies that you trust.
+
+Host filtering is a call of its own:
 
 ```csharp
-services.AddSubdomainTenancy<OrganizationTenantResolver>(baseDomain);
 services.AddHostFiltering(options => options.UseTenantSubdomainHosts(baseDomain));
 ```
 
-`UseTenantSubdomainHosts` replaces the native allowed-host list with the validated apex and
-subdomain patterns, including terminal-dot forms. Consumers can edit/add native host patterns
-and retain control of other filtering options and proxy trust. The utility neither performs
-tenant admission nor constrains wildcard matching to one label; tenant candidate extraction
-enforces that stricter boundary. Ensure native host filtering runs before selection (the
-default native web host supplies it; alternate hosts can explicitly use `UseHostFiltering`).
-[Host-selection tests](../tests/TenancyAspNetCore.Tests/HostSelectionTests.cs) run the replaced
-list through native host filtering in a test web host.
-
-`HttpTenantCandidates.FromRoute(context, routeValueName)` reads one named route value.
-Missing/null means no candidate; present values must be nonblank strings. Accepted text is
-preserved exactly, without trimming, case conversion or slug/GUID rules.
-
-`FromSubdomain(context, baseDomain)` reads only the request's `Host`, omitting the port. It
-accepts one ASCII DNS label beneath an explicitly configured ASCII DNS base domain,
-comparing DNS case insensitively and allowing a terminal dot. It returns the label in lower
-case, because host names are case-insensitive and `TenantId` is not. The candidate for an
-internationalized subdomain is its ASCII (`xn--`) form in lower case; store that form as the
-tenant key. For a host sent in ASCII, the candidate is exactly the label that was sent, in
-lower case, so it does not depend on the platform's IDNA tables. The apex means absence;
-wrong suffixes, nested prefixes, malformed labels and IP hosts throw the typed resolution
-failure. Invalid base-domain configuration throws an argument error.
-
-Neither candidate utility performs admission or chooses a strategy. Native host filtering and trusted
-forwarded-header configuration belong to the consumer before selection. Raw `X-Forwarded-Host`
-is never read. Native filtering may reject a host before candidate extraction; the opt-in
-host-options utility supplies both terminal-dot variants. A user-to-tenant resolver can use
-neither helper.
-
-[Standalone HTTP tests](../tests/TenancyAspNetCore.Tests/HttpTenantTests.cs) exercise the
-adapter without an actor dependency. [Wholesale HTTP](../../../samples/Wholesale/Api/README.md)
-composes both adapters with Organization admission and guarded Inventory reads.
+`UseTenantSubdomainHosts` replaces the list of allowed hosts with the base domain and its subdomains, each also with a
+dot at the end. The default web host runs host filtering before your pipeline; in another host, call
+`UseHostFiltering()`. It admits no tenant, and it lets more than one label through, which the selection above then
+refuses.
 
 ## Not supported
 
-- Establishing the tenant before native authorization; see
-  [explicit composition](#explicit-composition).
-- A route/host/claim fallback chain or a live strategy switch.
-- Unicode/IDN host conversion, custom domains and multiple base domains; supply a custom resolver.
-- Tenant-value stamping, which
-  [ownership validation](../Gloaming.Tenancy.EntityFrameworkCore/README.md#not-supported)
-  never does either, and anything the [core limits](../Gloaming.Tenancy/README.md#not-supported)
-  exclude: successful HTTP admission adds none of it.
+- A tenant for authorization handlers; see [pipeline order](#pipeline-order).
+- Several sources with a fallback between them, and changing the source while the application runs. Write an
+  `IHttpTenantContextResolver`.
+- Unicode base domains, several base domains, and domains of the tenants' own. Write a resolver for these too.
+- What the [core package](../Gloaming.Tenancy/README.md#not-supported) leaves out. A resolved tenant also sets no owner
+  on a row; the [save guard](../Gloaming.Tenancy.EntityFrameworkCore/README.md#not-supported) doesn't either.

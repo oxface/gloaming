@@ -1,34 +1,87 @@
-# Explicit EF tenant ownership
+# Gloaming.Tenancy.EntityFrameworkCore
 
-An opt-in EF Core Relational utility with no actor-identity, `Gloaming.Tenancy`, Access, provider,
-web or hosting dependency. Its suites run on PostgreSQL, SQL Server and SQLite; the
-[database support table](../../../docs/compatibility.md#database-support) states what each proves
-and each database's limits. The consumer supplies
-native storage keys, entities, schema, mappings, registration and saves.
+Keeps the rows of tenants apart in EF Core: one declaration on an entity adds a query filter on its owner,
+and a save guard refuses a write that belongs to another tenant.
 
-## Save coordinator
+## When to use it
 
-This package also references [Gloaming.EntityFrameworkCore](../../Gloaming.EntityFrameworkCore/README.md).
-HasTenantOwnership declares the tenant-ownership model requirement.
-`AddTenantOwnershipSaveGuard<TContext>()` registers the guard and installs the save coordinator,
-which runs it after all preparation. The guard reads the operation tenant from the context member the
-ownership filter reads, on the saving context, so that member may be private. The save
-coordinator is the guard's only save integration; it doesn't change filtering or transaction
-ownership. What it doesn't cover is listed under [Not supported](#not-supported).
+- Tenants share tables, and each tenant-owned row has a column with the key of its owner.
+- You write rows through `SaveChanges`, and want a missing or foreign owner to fail the save.
 
-## Explicit model configuration
+It is a check in your process, not a boundary of the database:
+[SQL and bulk writes bypass it](#what-it-doesnt-protect). On PostgreSQL,
+[`Gloaming.Tenancy.EntityFrameworkCore.Postgres`](../Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md)
+adds row security, which the database applies to every statement of the login.
 
-```csharp
-stock.HasTenantOwnership(row => row.OrganizationKey, () => RequiredOrganizationKey);
+## Install
+
+```bash
+dotnet add package Gloaming.Tenancy.EntityFrameworkCore
 ```
 
-The selected property must already be mapped as a direct CLR property. The required-key
-expression must read a property or field of the DbContext instance, typically a private
-property that resolves the consumer's selected tenant. Capturing a local key constant is
-rejected. Model construction never resolves the key; cached models use each current context.
+It brings EF Core Relational and the save coordinator of
+[`Gloaming.EntityFrameworkCore`](../../Gloaming.EntityFrameworkCore/README.md), and no database provider. It
+doesn't need `Gloaming.Tenancy`: your context supplies the tenant's key from wherever it gets it. It is
+tested on PostgreSQL, SQL Server and SQLite;
+[database support](../../../docs/compatibility.md#database-support) has the limits of each.
 
-Where the model is built outside the context's own `OnModelCreating`, for example in a native
-`IModelCustomizer`, pass the context being configured and read the member from it:
+## Example
+
+```csharp
+public sealed class InventoryDbContext(
+    DbContextOptions<InventoryDbContext> options, ITenantContextAccessor tenants) : DbContext(options)
+{
+    internal string RequiredOrganizationKey => tenants.Current.RequireTenant().Value;
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<StockRow>()
+            .HasTenantOwnership(row => row.OrganizationKey, () => RequiredOrganizationKey);
+}
+
+services.AddDbContext<InventoryDbContext>(options => options.UseNpgsql(connection));
+services.AddTenantOwnershipSaveGuard<InventoryDbContext>();
+```
+
+`ITenantContextAccessor` comes from [`Gloaming.Tenancy`](../Gloaming.Tenancy/README.md).
+
+## Guides
+
+- [Declare the owner](#declare-the-owner) and [what a save checks](#what-a-save-checks).
+- [Supported mappings](#supported-mappings), with
+  [complex values in columns](#complex-values-in-columns) and
+  [complex values in JSON](#complex-values-in-json).
+- [What it doesn't protect](#what-it-doesnt-protect), and
+  [text owners on SQL Server](#text-owners-on-sql-server).
+- [PersistenceDemo](../samples/PersistenceDemo/README.md): a program with two contexts and two tenants.
+
+## Declare the owner
+
+`HasTenantOwnership(owner, requiredTenant)` takes two expressions:
+
+- **The owner** is a CLR property that the entity already maps directly, such as a `string` or a `Guid`. A
+  value converter on it is refused. One context can mix owners of different types.
+- **The required tenant** reads a property or field of the context instance, which may be private. A
+  captured local value is refused. Building the model doesn't read the member; each query and each save
+  reads it from the context that runs it. Keep its value the same for the lifetime of the context.
+
+The call makes the owner required, saved as you set it and never generated, makes it a concurrency token,
+and adds a query filter that compares it with the member. Your application sets the owner of each new
+row. Keys, relationships and the schema stay yours.
+
+The filter is named `TenantOwnershipEntityTypeBuilderExtensions.DefaultFilterName` (`"TenantOwnership"`)
+unless you pass a `filterName`. A query leaves out only that filter with
+`IgnoreQueryFilters([TenantOwnershipEntityTypeBuilderExtensions.DefaultFilterName])`.
+
+**Each owned entity needs its own declaration.** A relationship to an owned row doesn't protect the other
+row, and the guard doesn't check that a referenced row has the same owner. Put the owner in the foreign
+key for that, as [Sales in the Wholesale sample](../../../samples/Wholesale/modules/Sales/Sales/SalesDbContext.cs) does.
+An entity without a declaration is global, and nothing warns about one that you forgot: test the list of
+your owned entities.
+
+### Outside `OnModelCreating`
+
+Where the model is built elsewhere, for example in an `IModelCustomizer`, pass the context that is being
+configured and read the member from it. The member must be accessible to that code:
 
 ```csharp
 public override void Customize(ModelBuilder modelBuilder, DbContext context)
@@ -41,125 +94,87 @@ public override void Customize(ModelBuilder modelBuilder, DbContext context)
 }
 ```
 
-The key expression must read a property or field of its context parameter directly. The member
-must be accessible to the customizer.
+### One model for one context type
 
-With either form the filter keeps no context instance: native EF reads the member from the querying
-context, so every context of one type that uses a cached model reads its own tenant. Use one model
-for one context type. A model given to another context type, with `UseModel` or a shared model cache
-key, is unsupported: EF refuses its queries, or those of the other type that shares the model, and
-this filter never reads the tenant of the context that built the model.
+EF caches a model, and every context of one type that uses it reads its own tenant. Don't give the model
+to another context type, through `UseModel` or a shared model cache key. EF then refuses the queries of
+that type, or those of the type that shares the model with it. The filter that this package adds never
+reads the tenant of the context that built the model.
 
-This call configures a non-null, consumer-populated property with `ValueGenerated.Never`,
-before-save behavior `Save`, a named equality filter, ownership annotations and a native
-concurrency token. It returns the native builder. Entity registration, keys, relationships and
-schema stay consumer choices. The filter is named
-`TenantOwnershipEntityTypeBuilderExtensions.DefaultFilterName` (`"TenantOwnership"`) unless the call
-passes a `filterName`; a query leaves out only that filter with
-`IgnoreQueryFilters([TenantOwnershipEntityTypeBuilderExtensions.DefaultFilterName])`.
+**A filter that you write yourself can.** If you replace the ownership filter with `HasQueryFilter`, your
+filter holds the context instance that built the model. A query from another context type that shares the
+model then reads that instance's tenant instead of being refused. EF caches the compiled query for each
+model, so later queries of the right context type can read that tenant too.
 
-## Save wiring
+## What a save checks
 
-`HasTenantOwnership` declares the `tenant-ownership` capability on the model, so the context
-needs its registration, which also installs the save coordinator from
-[Gloaming.EntityFrameworkCore](../../Gloaming.EntityFrameworkCore/README.md):
+`AddTenantOwnershipSaveGuard<TContext>()` registers the guard and installs the save coordinator that runs
+it, on the sync and async saves of the contexts that EF's dependency injection builds. A second
+registration for a context is ignored.
 
-```csharp
-services.AddDbContext<InventoryDbContext>(options => options.UseNpgsql(connection));
-services.AddTenantOwnershipSaveGuard<InventoryDbContext>();
-```
+- **Register it after `AddDbContext`** if an interceptor of yours adds or edits owned rows. Registered
+  before, the guard runs first, and another tenant's row that the interceptor adds is saved unchecked.
+- **A missing registration fails a save only where the save coordinator is installed.** Elsewhere, such as
+  with options that you build by hand, the save succeeds unchecked. See
+  [saves that no guard checks](../../Gloaming.EntityFrameworkCore/README.md#saves-that-no-guard-checks) and
+  [options that you build yourself](../../Gloaming.EntityFrameworkCore/README.md#options-that-you-build-yourself).
 
-Register it after `AddDbContext` if an interceptor of yours adds or edits owned rows. Registered
-before, the guard runs first, and another tenant's row that the interceptor adds is saved unchecked.
-Options you build by hand need
-`UseGloamingSaveCoordinator<InventoryDbContext>(provider)` too.
+Before the save writes anything, the guard checks the model and then every added, modified or deleted row
+of an owned entity. It reads the required tenant only when there is such a row, once for each member. A
+broken rule throws `TenantOwnershipException`:
 
-The save coordinator runs the tenant guard on all four public save overloads. Where it is installed
-and the registration is missing, a save fails with `Register the 'tenant-ownership' capability for
-InventoryDbContext with services.AddTenantOwnershipSaveGuard.`
-[Some mistakes report nothing](../../Gloaming.EntityFrameworkCore/README.md#saves-that-no-guard-checks).
-
-Keep the operation key fixed for the DbContext lifetime. Filtering and validation read the same
-member: for each tenant-owned write, the guard reads the member that entity's ownership filter
-compares, on the saving context, through an accessor compiled once per member.
-
-With automatic detection on, the save coordinator detects changes once before the guard runs.
-With it off, the guard reads the states the tracker holds, as EF's save does: an undetected edit
-to an `Unchanged` entry is neither checked nor written, so call `ChangeTracker.DetectChanges()`
-before saving. An entry marked `Added`, `Modified` or `Deleted` without detection is still
-checked, because the guard reads the owner's current value from the entity. For protected
-Added rows the supplied owner must match; for Modified/Deleted rows current and original
-owner must match and ownership cannot change. Comparison uses EF property equality semantics.
-An unchanged owner marked modified by native detached `Update` is permitted. The guard reads each
-tenant member once per save and only when protected writes exist; a null tenant fails with
-`TenantOwnershipFailure.InvalidConfiguration`. Unregistered/global entries receive no implicit
-ownership policy.
-
-`TenantOwnershipException` exposes `Reason`, `EntityTypeName` and `PropertyName`, without
-owner-key values. Reasons are MissingOwner=1, ForeignOwner=2, OwnershipChanged=3 and
-InvalidConfiguration=4. Constructor/argument errors use native argument exceptions; consumer
-key-resolution failures propagate. Membership, authorization and HTTP presentation are local.
-
-A detached object can claim the current owner while targeting a foreign row ID. The native
-ownership concurrency token supplies the stored-row predicate; zero affected rows remains
-`DbUpdateConcurrencyException`. In-memory checks alone cannot protect that target. The database
-evaluates that predicate with its own equality, so it refuses a foreign row only when owner
-values the database treats as equal are one owner to the consumer; the proofs refuse detached
-targets whose owners differ outright (see the collation limits below). Stable
-ownership does not detect same-tenant competing edits; configure and advance a separate
-version when the consumer needs it.
-
-## Supported configuration and limits
-
-The proofs cover native string and GUID keys and ordinary unshared single-table entities,
-including native EF Core scalar, nested and optional complex values stored as ordinary columns
-in their owner's table, and complex values/collections mapped to JSON columns. Inline and
-JSON values may coexist. Inline complex leaves are checked recursively against the owner
-table; JSON members inherit their container. Ownership remains a directly mapped CLR scalar
-property on the entity, outside all complex values. Complex-only edits retain ordinary change
-detection, ownership validation and native concurrency predicates.
-Ownership conversion, inheritance, owned entity mappings, multiple entity types sharing a table,
-entity splitting and view mappings are excluded. Registration and the save guard reject the
-exercised unsupported configurations. A removed ownership filter, disabled tokens, generated
-ownership and ignored insert ownership are rejected at the context's first save. So is a named
-filter replaced by one that doesn't compare the owner with a member of the DbContext instance; if
-the replacement compares another member, reads and the save guard both use that member.
-
-A replacement written with native `HasQueryFilter` captures the context instance that builds the
-model. If that model is also shared with another context type, a query from that type reads the
-captured instance's tenant instead of being refused. EF caches the compiled query per model, so later
-queries of the right context type can then read that tenant too.
-
-Each ownership property is validated with its own CLR type against its own filter's member, so
-one context may mix `string` and `Guid` ownership. A second registration for the same context is
-ignored.
-
-Both adapters use the same table/graph classification. A completed model is checked once, for
-all its owned entity types, before save-time entry-state filtering and without resolving the
-operation tenant, so a misconfigured entity fails a save that writes only others. Unsupported
-owned dependents in separate tables and inheritance configured after ownership registration
-therefore fail even when only an unannotated child or derived entry changes. Owned mappings
-are excluded on the protected owner as well as on an explicitly selected owned entity.
-
-| Native shape | Ownership support |
+| `Reason` | When |
 | --- | --- |
-| Inline class/record values, structs and nullable record structs | Supported when their scalar leaves map to the owner table. |
-| Primitive arrays/lists on the entity or inside an inline complex value | Supported as native PostgreSQL array columns; these are scalar properties, not EF complex collections. |
-| Root primitive collections explicitly mapped to `jsonb` | Supported (tested with Npgsql 11.0.0). |
-| Converted non-tenant scalar leaves | Supported through native EF configuration; ownership scalar converters remain excluded. |
-| Optional inline values with required members or a native discriminator marker | Supported, including present values with all consumer leaves null when a marker is configured. |
-| Complex collections | Supported as JSON; a separate collection table is an entity/relationship mapping. |
-| JSON complex subtree below an inline complex parent | Rejected by native EF Core 11; keep JSON as a separate root value or map the containing value to JSON. |
-| Owned entity graphs, inheritance, shared/split entity tables, view mappings | Deliberate unsupported ownership shapes, including native-valid variants. |
+| `MissingOwner` (1) | The row has no owner. The guard doesn't fill it in |
+| `ForeignOwner` (2) | The owner isn't the required tenant |
+| `OwnershipChanged` (3) | The current owner of an existing row differs from its original one |
+| `InvalidConfiguration` (4) | The [mapping](#supported-mappings) is unsupported, the filter or another part of the declaration was changed, the required tenant is null, or the saving context doesn't have the member that the filter reads |
 
-The [value-shape provider tests](../tests/Behaviour/RelationalOwnershipBehaviour.cs)
-compare native and ownership-enabled DDL and exercise replacement, in-place collections,
-optional transitions and foreign-write/concurrency refusal on PostgreSQL, SQL Server and SQLite.
-The [graph boundary regressions](../tests/Behaviour/MappingBoundaryBehaviour.cs)
-distinguish native-valid excluded mappings from supported payload shapes. Native model
-validity alone does not establish a tenant predicate for every separately tracked row.
+The exception names the entity and the property and never an owner's key. An exception that your own member
+throws, such as `TenantRequiredException`, propagates unchanged. After you correct the rows, the same
+context can save again.
 
-### Native relational complex value setup
+**The whole model is checked,** so a wrong mapping of one entity fails a save that writes only others.
+Changed declarations are a removed filter, a disabled concurrency token, a generated owner and an owner
+that inserts ignore. A filter of the same name that you wrote is accepted if it compares the owner with a
+member of the context; reads and the guard then both use that member.
+
+**Change detection** follows [the save
+coordinator](../../Gloaming.EntityFrameworkCore/README.md#change-detection). With automatic detection off, an
+edit that you didn't detect is neither checked nor written.
+
+**A row that was not loaded** can claim the current tenant and have the ID of another tenant's row. The guard
+can't see that, but the concurrency token can: the owner is in the `WHERE` of the update or delete, so no
+row matches, and EF throws `DbUpdateConcurrencyException`. The owner detects no competing edits within a
+tenant. For those, add a version of your own.
+
+**An owner that is part of a key** can fail earlier: EF refuses to change a key value during change
+detection, with its own exception.
+
+## Supported mappings
+
+An owned entity is an ordinary entity with a table of its own. Views, inheritance (TPH, TPT and TPC), owned
+entity types on either side, two entity types in one table and an entity split over several tables are
+refused, also where EF accepts them, because each separately tracked row needs its own owner. The
+declaration checks this for the mapping so far, and the guard for the finished model.
+
+Complex values belong to the row of their entity and need no declaration. Configure them before or after the
+owner, which stays a property of the entity itself:
+
+| Mapping | Supported |
+| --- | --- |
+| Complex classes, records, structs and nullable structs in columns | Yes, where every scalar member has a column in the entity's table |
+| An optional complex value in columns | Yes, with a required member or a discriminator, by which EF tells an absent value from a present one |
+| Arrays and lists of primitive values, on the entity or in a complex value | Yes, as EF maps them: array columns on PostgreSQL, JSON text on SQL Server and SQLite. On the entity also as `jsonb` |
+| Value converters on other properties than the owner | Yes |
+| Complex values and collections in JSON columns, also beside complex values in columns | Yes |
+| A complex collection in columns | No. Map it to JSON, or make it an entity with an owner |
+| A JSON value inside a complex value in columns | No: EF Core 11 refuses it. Map it on the entity, or the whole value to JSON |
+
+The supported shapes are tested. Other features of complex types are not, such as indexes over their
+members.
+
+### Complex values in columns
 
 ```csharp
 row.ComplexProperty(x => x.Text, text =>
@@ -167,38 +182,15 @@ row.ComplexProperty(x => x.Text, text =>
     text.Property(x => x.Name).HasColumnName("Name").HasMaxLength(200);
     text.Property(x => x.TechnologyContext).HasColumnName("TechnologyContext").IsRequired(false);
 });
-row.HasTenantOwnership(x => x.OrganizationKey, () => RequiredOrganizationKey, "Scope");
+row.HasTenantOwnership(x => x.OrganizationKey, () => RequiredOrganizationKey);
 ```
 
-Use native `ComplexProperty` configuration before or after ownership registration. No new
-ownership API, serializer or save path is required. A complex value has no separate entity
-identity; EF's term "table splitting" for its inline columns does not mean multiple entity
-types sharing a table, which remains unsupported. Nested required/optional values use the
-same mapping. An optional complex value needs a required member or native discriminator
-marker so EF Core can distinguish absence from a present value; relational complex collections
-are supported only as JSON. Entity navigations, keys/indexes into complex members (including
-EF Core 11's indexes over JSON members) and other complex-type features beyond the shapes on
-this page are outside this contract.
-See Microsoft's [complex-type guide](https://learn.microsoft.com/en-us/ef/core/modeling/complex-types)
-and the [EF Core 10 release notes](https://learn.microsoft.com/en-us/ef/core/what-is-new/ef-core-10.0/whatsnew),
-which made complex types fully supported, including JSON mapping.
+A change to only a nested value is checked like any other change of the row. If you turn existing columns
+into a complex value, keep their names, lengths and nullability, and read the generated migration before you
+run it on stored data. Microsoft describes complex types in its
+[guide](https://learn.microsoft.com/en-us/ef/core/modeling/complex-types).
 
-The [independent relational consumer](../tests/Fixtures/RelationalOwnership/README.md) proves
-explicit column names/facets, null scalar leaves, replacement, nested-only updates, optional
-transitions and mixed JSON values with automatic change detection disabled and changes detected
-before each save, through both native save paths. PostgreSQL proofs verify the actual columns,
-tenant guard failures and stored-owner concurrency refusal for detached nested-only
-updates/deletes. Registration ordering, filter/token tampering and unsupported entity shapes have
-separate model proofs.
-
-Applications own the persisted CLR property, native mapping, schema and migrations. Replacing
-a flattened projection requires a real persisted value; merely changing `Ignore` to
-`ComplexProperty` may not be sufficient. Preserve existing column names/facets and inspect
-migration SQL against retained data. This adapter neither changes schemas nor resets data.
-Relationships, collection rows, publication immutability and tenant admission remain consumer
-policy.
-
-### Native JSON value setup and compatibility
+### Complex values in JSON
 
 ```csharp
 row.ComplexProperty(x => x.Content, content =>
@@ -206,104 +198,59 @@ row.ComplexProperty(x => x.Content, content =>
     content.ToJson("ContentJson");
     content.ComplexCollection(x => x.Levels);
 });
-row.HasTenantOwnership(x => x.OrganizationKey, () => RequiredOrganizationKey, "Scope");
+row.HasTenantOwnership(x => x.OrganizationKey, () => RequiredOrganizationKey);
 ```
 
-JSON values need no separate guard registration, serializer or library-owned schema.
-Configure member names, enum conversion and column types through native EF/Npgsql.
-The [independent consumer](../tests/Fixtures/JsonOwnership/README.md) proves multiple JSON columns,
-init-only record values, collection replacement/in-place edits after reload, optional selection
-transitions, root collections and explicit nullable string-enum conversion with EF 11.0.1,
-Npgsql 11.0.0 and PostgreSQL 18.6. Both native save paths reject foreign JSON-only changes once
-they are detected; the [JSON ownership suites](../tests/Behaviour/JsonOwnershipBehaviour.cs) also
-show that, with automatic change detection disabled, an undetected one is neither checked nor
-written. The optional RLS adapter accepts the same JSON shape
-under its ownership mappings (unconverted `string` on `text` or `varchar`, or unconverted
-`Guid` on `uuid`) and deployed policy requirements; its RLS JSON proof uses `string`
-ownership.
+EF Core 11 sets these limits:
 
-Native EF Core 11 limitations still apply. Complex collection declarations
-must implement `IList<T>` (the proof uses `List<T>`); `IReadOnlyList<T>` declarations are
-rejected. Constructors cannot
-bind complex-member/collection parameters: positional records containing them need an
-EF-compatible constructor, such as a private parameterless constructor, or separate persistence
-value types. Scalar-only leaf records are exercised without that extra constructor. Initialize
-collection properties empty for materialization and seed defaults explicitly when creating a
-new entity; EF can populate an existing collection during reload. Passing the ownership model
-check does not certify arbitrary CLR shapes, custom serialization, nullability or EF features.
+- Declare a complex collection as a type that implements `IList<T>`, such as `List<T>`. `IReadOnlyList<T>` is
+  refused.
+- EF can't pass a complex value or collection to a constructor. A positional record that contains one needs
+  another constructor that EF can use, such as a private one without parameters. A record of only scalar
+  values doesn't.
+- EF can add to a collection that already exists when it loads a row. Initialize the property empty, and set
+  your defaults where you create the entity.
 
-Applications own adoption of typed JSON into existing columns. Preserve JSON member/enum
-representation intentionally and review native migration SQL against retained data; this library
-does not convert payloads or run migrations. Immutable revisions, snapshots, source locks and
-within-tenant rules remain module policy. Native MAF/Gloaming checkpoint and history JSON is
-opaque library-owned text and is outside this typed business-value mapping capability.
+Changing the names or the enum format inside a JSON value is a change of stored data, and this package
+converts none.
 
-The Sales consumer additionally proves an independently mapped child with explicit ownership
-registration and a native tenant-bearing foreign key to its parent's alternate key. A
-relationship does not automatically protect or register the child. Consumers configure
-principal/foreign keys and deletion policy themselves; row validation alone does not prove
-that a referenced parent has the same owner.
+## What it doesn't protect
 
-When ownership participates in a native EF key, key immutability can reject a change during
-change detection before a typed ownership failure is produced. The utility does not translate
-native key/relationship failures. Same-owner detached customer edits are proven with the
-Sales alternate key.
+- **Writes that skip `SaveChanges`:** `ExecuteUpdate`, `ExecuteDelete`, SQL, bulk writes and ADO.NET
+  commands, among them
+  [the PostgreSQL outbox and inbox](../../Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md#tenancy-and-row-security).
+  Restrict them with the rights of the login and with row security.
+- **Reads without the filter:** `IgnoreQueryFilters`, SQL that EF doesn't compose, and rows that the context
+  already tracks, which `Find` returns without a query.
+- **Reads under a changed model.** The guard checks the declaration when the context saves, and nothing
+  checks it for a query.
+- **Work within a tenant.** Membership, permissions and rules between a tenant's own rows are yours.
 
-Consumers keep the supported model intact. Validation is a save-time check, not a query
-interceptor; an altered/bypassed filter cannot be assumed to protect reads. Changing/removing
-ownership annotations deliberately is outside supported wiring. Unregistered entities are
-not inferred from names; consumer model tests classify all expected tables.
+It begins, commits and retries nothing.
 
-`IgnoreQueryFilters`, foreign tracked entities/identity-map lookups,
-privileged maintenance and arbitrary same-process code remain consumer responsibilities.
-The proofs compare owners under each database's default collation. PostgreSQL and SQLite compare
-text exactly. SQL Server's default collation ignores case and its `=` ignores trailing spaces, so
-there a text owner's read filter, which the database evaluates, matches owners that differ only
-in case or trailing spaces. The SQL Server suite proves that an edit to a row loaded through
-that filter is refused, because the save guard compares the tracked owners exactly; the
-PostgreSQL and SQLite suites prove the filter hides that row
-([database support](../../../docs/compatibility.md#database-support)). The detached stored-row
-predicate also uses the database's equality, and no proof covers a detached write whose owner
-differs from the stored one only in case or trailing spaces. Use a case-sensitive
-collation on text owner columns and reject or normalize trailing spaces on SQL Server.
-Custom collations, key comparers
-and storage strategies need their own proofs of consistent identity semantics. The library
-neither opens transactions, saves, commits nor retries. Registration is explicit: register the guard
-with the save coordinator as above. Native
-saves/transactions remain visible; no ambient scope or base DbContext is introduced.
+### Text owners on SQL Server
 
-See the [ownership consumer](../samples/PersistenceDemo/README.md) for executable usage.
+PostgreSQL and SQLite compare text exactly by default. SQL Server's default collation ignores case, and its
+`=` ignores trailing spaces under every collation. So for a `string` owner there:
+
+- **The filter returns rows of an owner that differs only in case or trailing spaces.** The guard compares
+  exactly and refuses to save a change to such a loaded row.
+- **A row that was not loaded** is protected only by the database's `=`. An update or delete that claims the
+  current tenant is not refused when the stored owner differs only that way. No test covers this case.
+
+Use a case-sensitive collation on the owner column, and refuse or trim trailing spaces before you store an
+owner. Only the default collations are tested; test custom collations and value comparers yourself.
 
 ## Not supported
 
-- Automatic ownership stamping. The guard rejects absent, foreign or changed ownership and never
-  fills or corrects it.
-- Tenant transfer: no operation moves a row to another owner.
-- Raw SQL, bulk writes and direct ADO.NET commands, which bypass the save guard,
-  including [PostgreSQL outbox and inbox storage](../../Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md#tenancy-and-row-security).
-  Restrict access to those tables with database grants and row-level security.
-- The excluded mapping shapes listed under
-  [supported configuration and limits](#supported-configuration-and-limits).
-- Providers other than PostgreSQL, SQL Server and SQLite are unproven.
+- Filling in or correcting an owner.
+- Moving a row to another tenant.
+- Databases other than PostgreSQL, SQL Server and SQLite are untested.
 
-## Optional PostgreSQL row security
+## For provider packages
 
-The separate [PostgreSQL adapter](../Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md)
-adds `.HasTenantOwnership(...).HasRls()`, under one `HasRlsSetting(settingName)` per context,
-for unconverted `string` ownership on `text`
-or `varchar` and `Guid` ownership on `uuid`, policy-only tables, read/write policy
-deployment from the model, a deployed-policy verifier and tenantless lanes.
-Its registration installs a native interceptor that sets the tenant transaction-locally by
-default, with opt-in connection scope, and lets a selected context adopt another one's transaction
-for the same setting and tenant. Transactions remain caller-owned. This base
-ownership package stays independent of `Gloaming.Tenancy` and Npgsql; providers read its model metadata
-through the public extensions below.
-
-## Provider integration
-
-A provider package, such as the PostgreSQL row-security adapter, reads declared ownership from
-the EF model through two public extensions on `IReadOnlyEntityType`. It needs no internal
-access to this package.
+A package that protects the same tables in the database, such as the PostgreSQL package, reads the
+declaration from the EF model through two extensions of `IReadOnlyEntityType`:
 
 ```csharp
 foreach (IReadOnlyEntityType entity in model.GetEntityTypes())
@@ -314,24 +261,11 @@ foreach (IReadOnlyEntityType entity in model.GetEntityTypes())
 }
 ```
 
-- `FindTenantOwnershipProperty()` returns the property that `HasTenantOwnership` selected, or
-  `null` when the entity declares no ownership. Its CLR type is the ownership key type; read
-  its column with native `GetColumnName(StoreObjectIdentifier)`.
-- `SupportsTenantOwnership()` reports whether the mapping is a shape ownership supports: an
-  ordinary, unshared single-table entity, with the exclusions listed under
-  [supported configuration and limits](#supported-configuration-and-limits). It needs no
-  declaration, so a provider can apply the same rule to tables it protects without ownership.
-  `HasTenantOwnership` and the save guard apply the same rule. Check the completed model:
-  configuration after the declaration can change the result.
+- `FindTenantOwnershipProperty()` returns the owner's property, or null when the entity declares none. Its CLR
+  type is the type of the key. Read its column with `GetColumnName(StoreObjectIdentifier)`.
+- `SupportsTenantOwnership()` tells whether the entity has one of the [supported
+  mappings](#supported-mappings), with or without a declaration, so that a provider can hold tables without an
+  owner to the same rule. Call it on the finished model, because configuration after the declaration can
+  change the result.
 
-The ownership filter name is an internal annotation, not provider metadata. A provider builds
-its own predicate from the property and its own tenant setting.
-
-RLS does not enforce within-tenant permissions or contain a credential holder who can forge the
-custom tenant setting.
-
-PostgreSQL tenant setup belongs to the
-[RLS adapter](../Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md)'s interceptor.
-The base ownership package generates no policies and binds no tenant context; provider-specific
-setup belongs to the selected optional package. The save coordinator retains its own
-dependencies and does not perform transaction setup.
+The name of the ownership filter is internal. Build a predicate of your own from the property.
