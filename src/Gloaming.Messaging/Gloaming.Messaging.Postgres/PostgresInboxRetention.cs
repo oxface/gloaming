@@ -2,7 +2,9 @@ using System.Data.Common;
 
 namespace Gloaming.Messaging.Postgres;
 
-/// <summary>Explicit PostgreSQL maintenance that expires retained processed-receipt evidence.</summary>
+/// <summary>Deletes old processed deliveries from a PostgreSQL inbox table, only when the consumer
+/// calls it.</summary>
+/// <remarks>A deleted delivery is no longer recognized as a duplicate.</remarks>
 public static class PostgresInboxRetention
 {
     /// <summary>Deletes one bounded batch of processed receipts in an exact subscription and producer
@@ -26,8 +28,10 @@ public static class PostgresInboxRetention
     /// <exception cref="ArgumentOutOfRangeException">The batch size is out of range.</exception>
     /// <exception cref="ArgumentException">A key is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
-    /// <exception cref="InvalidOperationException">The transaction is not ReadCommitted, or an ambient
-    /// transaction exists.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the operation
+    /// completed.</exception>
+    /// <exception cref="InvalidOperationException">The transaction has ended or is not
+    /// ReadCommitted, or an ambient transaction is current.</exception>
     public static async Task<int> DeleteProcessedBatchAsync(
         DbTransaction transaction,
         StorageTable table,

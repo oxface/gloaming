@@ -6,7 +6,7 @@ namespace Gloaming.Messaging.Postgres;
 /// <summary>PostgreSQL due intents in one table, released into one outbox table, on the caller's
 /// transaction.</summary>
 /// <remarks>
-/// <see cref="DueIntents{TStore}"/> holds the admission and decisions; this class issues the
+/// <see cref="DueIntents{TStore}"/> holds the checks and decisions; this class issues the
 /// PostgreSQL statements. Staging accepts any isolation; suppression and release require
 /// ReadCommitted, because they decide on what a transaction they waited for committed. The object
 /// holds only the table identities and opens no connection, so it can be constructed directly or

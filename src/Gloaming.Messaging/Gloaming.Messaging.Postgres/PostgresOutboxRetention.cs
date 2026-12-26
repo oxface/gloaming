@@ -2,7 +2,9 @@ using System.Data.Common;
 
 namespace Gloaming.Messaging.Postgres;
 
-/// <summary>Explicitly authorized PostgreSQL maintenance for retained completed outbox work.</summary>
+/// <summary>Deletes completed work from a PostgreSQL outbox table, only when the consumer calls
+/// it.</summary>
+/// <remarks>Authorize each call in consumer code.</remarks>
 public static class PostgresOutboxRetention
 {
     /// <summary>Deletes at most one bounded batch of completed work in an exact route, on the caller's
@@ -24,8 +26,10 @@ public static class PostgresOutboxRetention
     /// <exception cref="ArgumentOutOfRangeException">The batch size is out of range.</exception>
     /// <exception cref="ArgumentException">A key is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
-    /// <exception cref="InvalidOperationException">The transaction is not ReadCommitted, or an ambient
-    /// transaction exists.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the operation
+    /// completed.</exception>
+    /// <exception cref="InvalidOperationException">The transaction has ended or is not
+    /// ReadCommitted, or an ambient transaction is current.</exception>
     public static async Task<int> DeleteCompletedBatchAsync(
         DbTransaction transaction,
         StorageTable table,

@@ -2,7 +2,8 @@ using System.Data.Common;
 
 namespace Gloaming.Messaging.Postgres;
 
-/// <summary>Explicit PostgreSQL maintenance that deletes released and cancelled due intents.</summary>
+/// <summary>Deletes released and cancelled due intents from a PostgreSQL table, only when the
+/// consumer calls it.</summary>
 public static class PostgresDueIntentRetention
 {
     /// <summary>Deletes at most one bounded batch of released and cancelled occurrences in an exact
@@ -29,8 +30,10 @@ public static class PostgresDueIntentRetention
     /// <exception cref="ArgumentOutOfRangeException">The batch size is out of range.</exception>
     /// <exception cref="ArgumentException">The scope is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
-    /// <exception cref="InvalidOperationException">The transaction is not ReadCommitted, or an ambient
-    /// transaction exists.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the operation
+    /// completed.</exception>
+    /// <exception cref="InvalidOperationException">The transaction has ended or is not
+    /// ReadCommitted, or an ambient transaction is current.</exception>
     public static async Task<int> DeleteClosedBatchAsync(
         DbTransaction transaction,
         StorageTable table,

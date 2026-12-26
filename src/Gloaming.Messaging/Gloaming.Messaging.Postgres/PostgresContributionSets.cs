@@ -6,7 +6,7 @@ namespace Gloaming.Messaging.Postgres;
 /// <summary>PostgreSQL contribution sets in one pair of tables, on the caller's
 /// transaction.</summary>
 /// <remarks>
-/// <see cref="ContributionSets{TStore}"/> holds the admission and decisions; this class issues the
+/// <see cref="ContributionSets{TStore}"/> holds the checks and decisions; this class issues the
 /// PostgreSQL statements. Registration accepts any isolation; adding a contribution and timing out
 /// require ReadCommitted, because they decide on what a transaction they waited for committed. The
 /// object opens no connection, so it can be constructed directly or registered with
@@ -26,7 +26,7 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
     /// <param name="dueIntents">The module's due intents in the same database, for the timeout
     /// signal.</param>
     /// <param name="maxPayloadBytes">The most UTF-8 bytes of JSON text a contribution or a
-    /// retained notice can have.</param>
+    /// stored notice can have.</param>
     /// <param name="maxExpected">The most contributors a registered set can expect.</param>
     /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes, or both tables are
     /// the same.</exception>

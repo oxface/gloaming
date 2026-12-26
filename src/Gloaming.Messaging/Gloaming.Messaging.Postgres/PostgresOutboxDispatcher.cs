@@ -5,8 +5,8 @@ using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.Postgres;
 
-/// <summary>One-message PostgreSQL dispatch from one outbox table. No transaction is held across
-/// transport publication.</summary>
+/// <summary>Dispatches one message at a time from a PostgreSQL outbox table, holding no transaction
+/// while it publishes.</summary>
 /// <remarks>
 /// <see cref="OutboxDispatcher{TStore}"/> holds the dispatch sequence; this class issues its
 /// PostgreSQL statements, each step in a ReadCommitted transaction. Construct it directly or
