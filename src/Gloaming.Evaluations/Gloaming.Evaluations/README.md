@@ -1,162 +1,178 @@
-# Typed evaluation runner
+# Gloaming.Evaluations
 
-Versioned consumer-owned cases and checks run against explicitly selected typed targets.
-This optional .NET 11 package depends on native `Microsoft.Extensions.AI.Evaluation`,
-without MAF, EF, Hosting, native reporting or a model vendor. The resolved package's dependency
-metadata specifies its Evaluation minimum. Use it for ordinary code, chat
-clients, agents, workflows with or without agents, and re-scoring recorded outputs.
+Runs typed cases against the implementations that you choose, scores each result with your checks, and returns a report.
 
-## Explicit composition
+## When to use it
+
+- You compare versions of a prompt, a model or an agent with each other or with ordinary code, on the same cases.
+- You want such a comparison in a test or a console program, with a limit on attempts, time and model calls.
+- You want to score results again that you recorded earlier.
+
+It is no production host for workflows and no scheduler. The cases, the expected results, the quality scale and the
+decision to accept an implementation are yours.
+
+## Install
+
+```bash
+dotnet add package Gloaming.Evaluations
+```
+
+It brings `Microsoft.Extensions.AI.Evaluation`, whose metrics and evaluators it uses, and no model client.
+
+## Example
 
 ```csharp
 var suite = new EvaluationSuite<Request, Outcome>(
-    "documents.review", datasetVersion,
-    cases,     // ID, fresh input factory, typed expected outcome, optional tags
-    [new ReviewContract(), new FactualityJudge(judgeEvaluator)]); // IEvaluationCheck<Request, Outcome>
+    "documents.review", DatasetVersion: "reviews-v3",
+    [new("refine-description", () => new Request("Refine it"), expectedOutcome, ["review"])],
+    [new ReviewContract(), new FactualityJudge(judgeEvaluator)]);
 
-var report = await EvaluationRunner.RunAsync(suite,
-    [new RulesTarget(), new AgentWorkflowTarget(model)],         // IEvaluationTarget<Request, Outcome>
+var report = await EvaluationRunner.RunAsync(
+    suite,
+    [new RulesTarget(), new AgentTarget(chatClient)],
     new EvaluationRunOptions
     {
-        CaseIds = ["refine-description"],
         BaselineTargetId = "rules",
         Repetitions = 3,
         MaxConcurrency = 2,
         MaxModelCalls = 12,
+        IncludeJudges = true,
         AttemptTimeout = TimeSpan.FromMinutes(2),
-    }, cancellationToken: token);
-await report.WriteJsonAsync(callerOwnedStream, cancellationToken: token);
+    },
+    cancellationToken: cancellationToken);
+
+await report.WriteJsonAsync(stream, cancellationToken: cancellationToken);
 ```
 
-Each `IEvaluationTarget<TInput,TOutput>` has an ID, implementation version, evidence kind,
-metadata (empty when there is none), and an async typed `ExecuteAsync`. Each
-`IEvaluationCheck<TInput,TOutput>` has an ID, version, its declared `EvaluationMetricNames`, a
-judge flag and an async `EvaluateAsync`, the same shape as the native `IEvaluator` but over typed
-evidence. Both are ordinary consumer classes that can take their dependencies in a constructor;
-the runner reads each one's identity and metric names once, before any attempt. The consumer
-explicitly selects the suite for its workflow and supplies a target for each implementation being
-compared. No registry, DI discovery, CLI, provider factory or universal workflow abstraction is
-imposed.
+`RulesTarget` and `AgentTarget` implement `IEvaluationTarget<Request, Outcome>`, and `ReviewContract` and `FactualityJudge`
+implement `IEvaluationCheck<Request, Outcome>`.
 
-`EvaluationCase<TInput,TOutput>` calls its input factory once for each attempt; use it to
-clone mutable input. Expected outcomes and captured callback dependencies must be immutable
-or safe to share. Targets create/dispose fresh application contexts, native workflow graphs,
-agent sessions and other operation resources inside `ExecuteAsync`. The runner creates fresh
-`EvaluationExecution` state per attempt; it creates no application DI scopes or transactions.
-User callbacks/checks must support the selected concurrency. It awaits their disposal before
-reporting completion; callbacks must not start untracked work or retain execution state.
+## Guides
 
-## Matrix and native checks
+- [Targets, cases and checks](#targets-cases-and-checks), [what runs](#what-runs) and [when a metric passes](#when-a-metric-passes).
+- [Limiting model calls](#limiting-model-calls) and [the end of an attempt](#the-end-of-an-attempt).
+- [The report](#the-report).
+- [Workflow evaluations](../samples/WorkflowEvaluationDemo/README.md): a complete program, with the HTML report of
+  `Microsoft.Extensions.AI.Evaluation`.
 
-The selected case × target × repetition matrix is validated before any input/operation/check
-callback runs. IDs and declared metrics are nonblank, unique and ordinal. Unknown case/target
-IDs fail; selected tags are conjunctive. An empty selection or a matrix exceeding `MaxOperations`
-fails. Defaults: one repetition, concurrency one (configurable 1–64), maximum 1000 attempts,
-five-minute cooperative attempt deadline and zero wrapped model calls.
+## Targets, cases and checks
 
-Each selected check receives typed input, actual and expected output, the attempt execution
-and its cancellation token. It returns native `EvaluationResult`; checks retain native metric
-names, diagnostics, interpretations and serialization. The suite declares unique metric names
-across all its checks. Undeclared/mismatched identities are execution errors. Missing required
-metrics, missing/failed/unknown/inconclusive/undefined interpretations, error diagnostics,
-false/null boolean values, null string values and null/nonfinite numeric values cannot pass.
-Native interpretations define numeric acceptance; the runner imposes no quality scale,
-business threshold or improvement direction. The runner judges each attempt's metrics against
-its checks' declared metric names with the public `EvaluationGate.Passed`, described below.
-The check's `EvaluateAsync` can call a native `IEvaluator` with explicitly supplied chat
-evidence/context.
+You write ordinary classes and pass instances of them; nothing is discovered or resolved from a container.
 
-Deterministic checks run before judge checks. Judges are omitted unless `IncludeJudges` is
-explicitly true, and selected checks run even when an earlier completed metric failed.
-Judge clients/rubrics/calibration and expected negative controls remain consumer-owned.
-Judges cannot turn failed deterministic checks into a passing attempt. Exceptions stop that
-attempt's remaining checks, retain partial evidence, and do not stop unrelated attempts.
+- **A target** produces a result from an input. It has an ID, a version, a kind and metadata such as the version of the
+  prompt and the name of the model. It creates and disposes what an attempt needs, such as a scope, a workflow graph or an
+  agent session, inside `ExecuteAsync`.
+- **A case** has an ID, a function that creates its input, the expected result and tags. The function runs anew for each
+  attempt, so copy an input there that a target could change. All attempts share the expected result.
+- **A check** compares the result with the expected one and returns metrics. It declares the names of all its metrics;
+  no two checks may declare the same. It can call an `IEvaluator` with the chat messages that you give it.
+- **A judge** is a check with `IsJudge` set, usually one that asks a model. It runs only with `IncludeJudges`, and after
+  the other checks. A judge can't turn a failed check into a pass.
 
-## Judging a standalone result
+The runner reads the names and versions once, before the first attempt. `MaxConcurrency` above 1 runs your functions,
+targets, checks and observer at the same time, so they must allow that. They must not leave work running when they return.
 
-`EvaluationGate.Passed(result, expectedMetrics)` applies the runner's pass rule to an
-`EvaluationResult` produced outside a run, such as one returned directly by a native
-evaluator in a test:
+## What runs
+
+A run makes one attempt for each case, target and repetition. `CaseIds` and `TargetIds` choose by ID, and `Tags` keeps the
+cases that have all the given tags.
+
+| Option | Unless you set it | Allowed |
+| --- | --- | --- |
+| `Repetitions` | 1 | From 1 |
+| `MaxConcurrency` | 1 | 1 to 64 |
+| `MaxOperations`, the most attempts of a run | 1000 | From 1 |
+| `AttemptTimeout`, for the target and the checks together | 5 minutes | Above 0, up to about 49 days |
+| `MaxModelCalls`, for the whole run | 0 | From 0 |
+
+The runner checks all this before it calls an input function, a target or a check. A blank or repeated ID or metric name, an
+unknown ID, a selection without a case, target or check, and more attempts than `MaxOperations` throw an
+`ArgumentException`.
+
+## When a metric passes
+
+An attempt passes when every metric that its checks declare is there and passes:
+
+- It has an interpretation that isn't marked as failed, with a rating other than `Unknown` and `Inconclusive`.
+- None of its diagnostics is an error.
+- A `BooleanMetric` is `true`, a `StringMetric` isn't null, and a `NumericMetric` is a finite number.
+
+The interpretation decides whether a number is good enough. The runner has no threshold of its own: a rating of `Poor`
+that isn't marked as failed passes, and a metric without an interpretation fails. A metric that no check declared, or one
+under another name than its own, makes the attempt an error.
+
+`EvaluationGate.Passed(result, expectedMetrics)` applies the same rule to a result from elsewhere, such as one that an
+evaluator returned in a test:
 
 ```csharp
-EvaluationResult result = await evaluator.EvaluateAsync(messages, response, chatConfiguration,
-    cancellationToken: token);
+EvaluationResult result = await evaluator.EvaluateAsync(
+    messages, response, chatConfiguration, cancellationToken: cancellationToken);
 result.Interpret(metric => metric is NumericMetric { Value: >= 4 }
     ? new(EvaluationRating.Good, failed: false)
     : new(EvaluationRating.Unacceptable, failed: true));
 Assert.True(EvaluationGate.Passed(result, evaluator.EvaluationMetricNames));
 ```
 
-It returns `true` only when the expected list is nonempty and every expected metric is present
-and passes. A metric passes when its interpretation is present and not failed, its rating is
-defined and neither `Unknown` nor `Inconclusive`, and none of its diagnostics is an error. A
-`BooleanMetric` must also be `true`, a `StringMetric` non-null and a `NumericMetric` finite.
-Metrics that are not expected are ignored, and an empty expected list never passes. The gate
-reads only the interpretation's `Failed` flag and rating, with no threshold of its own. A metric
-that its evaluator left uninterpreted fails; `Interpret`, as above, applies the consumer's own
-threshold to native metrics.
+It ignores metrics that you don't list, and an empty list never passes.
 
-## Actual chat-call budget
+## Limiting model calls
 
-Wrap each physical generation/judge `IChatClient` with `execution.WrapChatClient(client)`.
-The wrapper shares one atomic run cap and counts each admitted nonstreaming request or
-stream enumeration, including failed requests. Put it immediately above the physical
-transport, below tool loops or retry layers, so every physical attempt is counted. A transport
-with hidden retries is outside that guarantee. The wrapper links the attempt token even
-when caller code omits a provider token. Disposing it disposes the wrapped client.
+Wrap each chat client with `execution.WrapChatClient(client)`, in targets and in judges. All wrapped clients of a run share
+`MaxModelCalls`, also between attempts that run at the same time. With 0, every wrapped call is refused.
 
-Zero `MaxModelCalls` rejects a wrapped call before transport. Exhaustion marks the attempt
-`CallLimitReached` even when callback code catches the limit exception. Concurrent attempts
-cannot exceed the shared cap; judges and generation spend the same budget. Scripted chat
-clients consume this cap too: counts describe admitted chat calls, not billed requests.
-This is a developer execution bound, not billing, token quotas or authorization. Arbitrary
-callbacks, unwrapped clients, hidden transport retries and nonchat tools are not intercepted.
-No credentials are loaded and no live client is constructed by the library.
+- **A call counts when it is let through,** also when it then fails. A streamed response counts once for each time that it
+  is read.
+- **Wrap the client that sends the request,** below tool loops and retries, so that each request counts. Retries inside
+  that client are not seen.
+- **A refused call throws `EvaluationCallLimitException`** and doesn't reach the client. The attempt ends as
+  `CallLimitReached`, even when your code catches the exception.
+- **The wrapper also passes on the cancellation of the attempt,** and disposing it disposes the client.
 
-## Lifecycle, reports and comparison
+This is a safety limit for development, not a bill or a token quota. A client that you don't wrap and other calls that cost
+money are not limited. With several attempts at once, it isn't fixed which of them gets the last calls.
 
-An attempt returns `Passed`, `Failed`, `Error`, `Cancelled`, `TimedOut` or `CallLimitReached`.
-`OutputAvailable` distinguishes a produced default/null value from no output. Setup errors
-throw before execution; callback exceptions become ledger entries with exception type only,
-without raw exception text/stack. To see the cause, pass an `IEvaluationFailureObserver` to
-`RunAsync`: the runner calls its `OnFailure` with the case, target, repetition and the exception
-itself for every attempt that stopped with an exception, whatever status the attempt then
-records, so the developer can log details the ledger omits. Under `MaxConcurrency` above 1 it can
-run concurrently. An exception from the observer fails the run after the attempts already running
-finish. The runner never retries. A callback's independent
-`OperationCanceledException` is an error unless the caller/attempt token was cancelled.
+## The end of an attempt
 
-Cancellation signals active operations, stops admitting callback work and returns the complete
-planned ledger, including cancelled unstarted attempts. It does not throw caller cancellation
-after admission. Deadlines/cancellation are cooperative: the runner awaits callbacks and their
-cleanup, so code ignoring cancellation can delay completion indefinitely. It never abandons
-running application scopes to meet a wall-clock limit. Caller cancellation takes precedence
-over timeout, then call-limit exhaustion, then callback error. No retained artifact is a claim
-that external effects rolled back. Callers own isolation and cleanup of databases/tools.
+| Status | Meaning |
+| --- | --- |
+| `Passed`, `Failed` | The checks completed, and every declared metric passed, or not. |
+| `Error` | The input function, the target or a check threw, or a check returned a metric that it didn't declare. |
+| `CallLimitReached` | A wrapped call was refused. |
+| `TimedOut` | `AttemptTimeout` passed. |
+| `Cancelled` | You cancelled the run, before or during the attempt. |
 
-`EvaluationReport<TOutput>` records execution/dataset identity, selected options, target
-implementation/metadata versions, selected checks/versions, typed outcomes, native metrics,
-duration, chat-call counts and explicit caller-recorded JSON artifacts. Suite/check IDs and
-versions, dataset hashes, prompt/model/options versions and recorded-output provenance must
-be supplied honestly by the consumer. `Deterministic`, `Fixture`, `Recorded` and `Live` kinds
-identify evidence; fixtures do not establish live model quality or prevent unwrapped calls.
-Caller-selected output/artifacts may contain sensitive content; callers own report disclosure,
-retention and serializer options. Artifacts are cloned and names must be unique per attempt.
+When several apply, the lower one in the table counts. An `OperationCanceledException` of your own code is an `Error` as
+long as neither you nor the timeout cancelled.
 
-An explicitly selected baseline is paired by case/repetition with each other selected target.
-Comparisons retain both statuses and finite shared numeric candidate-minus-baseline deltas
-for completed scored attempts. They supply no statistical significance, acceptance policy or
-automatic winner. Ledger order is deterministic regardless of completion order; concurrency
-does not promise execution order or a fixed distribution of shared budget among attempts.
+- **An exception ends its attempt, and the other attempts go on.** The report keeps the metrics up to then and the type of
+  the exception, but not its message. To see the exception, pass an `IEvaluationFailureObserver`. An exception from the
+  observer fails the run, once the attempts that are running have ended.
+- **Cancelling returns a report, not an exception.** No further attempt starts, and the report lists every planned one. A
+  token that is cancelled before the call has the same effect.
+- **A timeout and a cancellation only signal.** The runner waits for your target and checks and for their cleanup, so code
+  that ignores its token can hold the run up without a limit.
+- **Nothing is retried or undone.** What an attempt changed in a database or through a tool is yours to clean up.
 
-`WriteJsonAsync` writes format version 1 to a caller-owned stream. It preserves native metric
-serialization and typed consumer payloads, without a compatibility promise for arbitrary custom
-types, serializers or future native metric schemas. The ledger has no historical
-migration/old-reader guarantee. Custom output/metric serializers require their own proof.
-Nonfinite native values need suitable caller JSON number handling if retained in JSON.
+## The report
 
-Native Microsoft HTML/JSON chat reporting remains optional consumer composition. The
-[sample projection](../samples/WorkflowEvaluationDemo/DocumentEvaluations.cs) uses actual
-recorded agent conversations and leaves ordinary typed outcomes in the general ledger; it
-does not invent chat messages for nonchat execution. No automatic report storage, provider,
-background hosting, distributed scheduler, process recovery or experiment database is included.
+`EvaluationReport<TOutput>` has the attempts in a fixed order, whatever order they ended in. Each has its status, result,
+metrics, duration, number of wrapped calls, and the JSON that your code added with `execution.RecordArtifact(name, value)`;
+a name can be used once in an attempt. `OutputAvailable` tells a result that is null from none.
+
+- **With `BaselineTargetId`,** the report compares each other target with that one, for the same case and repetition: both
+  statuses, and the differences of the numeric metrics when both attempts passed or failed. It names no winner and says
+  nothing about statistical significance.
+- **The versions and the kind are what you state.** `Deterministic`, `Fixture`, `Recorded` and `Live` only say where results
+  come from. A fixture proves nothing about a real model, and nothing stops it from calling one.
+- **Results and artifacts can hold sensitive text.** Who sees a report and how long it is kept is yours to decide.
+
+`WriteJsonAsync` writes the report to your stream, as `FormatVersion` 1. A number that isn't finite throws unless your
+serializer options allow it. The shape of your own types and of the metrics isn't part of that version, and there is no
+reader for older reports.
+
+## Not supported
+
+- Storing reports and comparing runs over time.
+- Reports in the HTML and JSON formats of `Microsoft.Extensions.AI.Evaluation`. The
+  [sample](../samples/WorkflowEvaluationDemo/DocumentEvaluations.cs) writes them from recorded agent messages.
+- Continuing a run after the process ended, and spreading one over several machines.
