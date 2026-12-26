@@ -50,12 +50,11 @@ report throws, so the outbox retries; a producer built without acknowledgements 
 `PossiblyPersisted` and never completes outbox work. Cancellation does not withdraw a record the
 producer already queued.
 
-The outbox accepts payloads up to its budget, 1 MiB unless set. On PostgreSQL it publishes the
-payload without the whitespace JSONB renders, but with every number in positional form, so each
-number written with an exponent is up to 320 characters longer than measured. With headers, that
-can exceed Kafka's default record size limit of about 1 MB; such a record fails on every attempt
+The outbox accepts payloads up to its budget, 1 MiB unless set. With headers, such a payload can
+exceed Kafka's default record size limit of about 1 MB; the record then fails on every attempt
 until the application raises the broker, topic and producer limits or lowers the outbox's
-`maxPayloadBytes` below the record limit, leaving room for headers and any exponent expansion.
+`maxPayloadBytes` below the record limit. Leave room for headers and for numbers that
+[grow on PostgreSQL](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Json/README.md#admission-rule).
 Keep application payload admission and transport byte budgets consistent
 before durable staging; another transport contract may impose stricter consumer-owned limits.
 
@@ -117,8 +116,7 @@ runs the loop on a thread of its own. The sample's
 [`KafkaIntakeWorker`](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/samples/Delivery/Worker/KafkaIntakeWorker.cs)
 is that host part: a `BackgroundService` that runs `Run` on a long-running task, closes the
 consumer when the loop ends, and lets a failure fault the worker, so that under
-`BackgroundServiceExceptionBehavior.StopHost` the host stops. Copy it with the adapters. Local
-business processing runs
+`BackgroundServiceExceptionBehavior.StopHost` the host stops. Local business processing runs
 separately through `IInboxProcessor<TContext>`, one step per fresh scope and transaction of its
 caller, with atomic local effects and completion. Do not hold Kafka intake across slow external work.
 
@@ -192,18 +190,11 @@ effects. Kafka producer transactions do not atomically commit PostgreSQL effects
 
 ## Limits
 
-The proofs cover outbox dispatch through Kafka into the inbox through the hosted worker, with
-every `Consume` on the worker's own thread, publication that Kafka does not
-confirm as persisted, a rollback and a crash between committed intake and the position commit,
-a fail-stop at an inadmissible record that faults the worker and stops its host, a restart
-without a committed position under `Earliest`, the refusal of an unset reset policy, and the
-refusal of an unsupported schema version. The Kafka package's own tests cover which records are
-valid envelopes, without a broker. A failing position commit is
-reasoned about above, not exercised. The proofs use one broker, one partition per topic, the classic
-group protocol, local plaintext and sequential commits. A
-crash is simulated by disposing a consumer without closing it, so it neither commits nor leaves
-the group, as after process loss. The hosted worker runs in an in-process host; the sample's
-`--role receive` still runs RabbitMQ, and selecting the transport is the application's
-composition. Managed-service TLS/ACLs, the new consumer
-protocol, multiple partitions and rebalances during intake, parallel intake, broker
-availability, throughput and production migrations require the application's own evidence.
+The proofs use one broker, one partition per topic, the classic group protocol, local plaintext and
+sequential commits. A crash is simulated by disposing a consumer without closing it, so it neither
+commits nor leaves the group, as after process loss. A failing position commit is reasoned about
+above, not exercised. The hosted worker runs in an in-process host; the sample's `--role receive`
+runs RabbitMQ, and selecting the transport is the application's composition. Managed-service
+TLS/ACLs, the new consumer protocol, multiple partitions and rebalances during intake, parallel
+intake, broker availability, throughput and production migrations require the application's own
+evidence.
