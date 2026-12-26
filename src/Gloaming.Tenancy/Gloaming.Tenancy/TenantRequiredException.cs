@@ -1,9 +1,10 @@
 namespace Gloaming.Tenancy;
 
-/// <summary>A declared context requirement failed; consumers own failure presentation.</summary>
+/// <summary>An operation that requires a tenant ran tenantless.</summary>
+/// <remarks>The application decides how to present the failure.</remarks>
 public sealed class TenantRequiredException : InvalidOperationException
 {
-    /// <summary>Reports that the operation ran without a selected tenant.</summary>
+    /// <summary>Creates the exception.</summary>
     public TenantRequiredException()
         : base("The operation requires a selected tenant.") { }
 }

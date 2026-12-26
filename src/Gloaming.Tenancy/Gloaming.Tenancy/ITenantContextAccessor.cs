@@ -1,8 +1,9 @@
 namespace Gloaming.Tenancy;
 
-/// <summary>Read access to the context established for the owning operation scope.</summary>
+/// <summary>Reads the tenant context of an operation scope.</summary>
 public interface ITenantContextAccessor
 {
+    /// <summary>The tenant context of the current operation scope.</summary>
     /// <exception cref="InvalidOperationException">Context has not been established.</exception>
     /// <exception cref="ObjectDisposedException">The owning accessor has been disposed.</exception>
     TenantContext Current { get; }

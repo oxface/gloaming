@@ -2,20 +2,22 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Tenancy;
 
-/// <summary>Native service registration of the operation tenant context.</summary>
+/// <summary>Registers the tenant context of an operation scope with dependency injection.</summary>
 public static class TenantContextServiceCollectionExtensions
 {
-    /// <summary>
-    /// Registers a scoped <see cref="TenantContextAccessor"/> and resolves
-    /// <see cref="ITenantContextAccessor"/> and <see cref="ITenantContextInitializer"/> to it, so the
-    /// context a host initializes in a scope is the one business code reads there.
-    /// </summary>
-    /// <remarks>Registers no tenant selection or admission; the host initializes each scope. HTTP
-    /// hosts call the ASP.NET Core package's registration instead, which includes this one.
-    /// <para>Calling this again changes nothing a scope resolves. A host whose scopes must start
-    /// initialized, such as a worker that begins a row-security transaction before any handler runs,
-    /// registers its own scoped <see cref="TenantContextAccessor"/> after this call. A later call
-    /// replaces that registration.</para></remarks>
+    /// <summary>Registers a scoped <see cref="TenantContextAccessor"/> as the scope's
+    /// <see cref="ITenantContextAccessor"/> and <see cref="ITenantContextInitializer"/>.</summary>
+    /// <remarks>
+    /// <para>The context that the host initializes in a scope is the one that business code reads
+    /// there. It neither selects a tenant nor decides who may work in one; the host initializes
+    /// each scope. HTTP hosts call the ASP.NET Core package's registration instead, which includes
+    /// this one.</para>
+    /// <para>A host whose scopes must start initialized, such as a worker that begins a
+    /// row-security transaction before any handler runs, registers its own scoped
+    /// <see cref="TenantContextAccessor"/> after this call. A later call replaces that
+    /// registration; without one in between, a second call changes nothing that a scope
+    /// resolves.</para>
+    /// </remarks>
     /// <param name="services">The service collection.</param>
     /// <returns>The same service collection.</returns>
     public static IServiceCollection AddTenantContext(this IServiceCollection services)

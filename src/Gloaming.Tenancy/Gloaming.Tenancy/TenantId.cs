@@ -1,15 +1,18 @@
 namespace Gloaming.Tenancy;
 
-/// <summary>A consumer-supplied tenant key, preserved and compared exactly.</summary>
+/// <summary>An application's key for one tenant, kept and compared exactly.</summary>
 public sealed record TenantId
 {
-    /// <summary>Preserves a nonblank opaque tenant key without trimming, parsing or case conversion.</summary>
+    /// <summary>Creates a tenant key.</summary>
+    /// <param name="value">The key, stored as given: it is not trimmed, parsed or
+    /// case-converted.</param>
+    /// <exception cref="ArgumentException"><paramref name="value"/> is null or blank.</exception>
     public TenantId(string value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value);
         Value = value;
     }
 
-    /// <summary>The original opaque tenant key, compared with ordinal semantics.</summary>
+    /// <summary>The key as the application gave it; equality is ordinal.</summary>
     public string Value { get; }
 }
