@@ -5,13 +5,14 @@ using Gloaming.StorageVerification.StorageAuthoring;
 namespace Gloaming.StorageVerification.SqlServer.StorageAuthoring;
 
 /// <summary>Compares a live SQL Server table with the table that a storage package's DDL text
-/// creates. It compares no foreign key, because no Gloaming table on SQL Server has one.</summary>
-/// <remarks>It needs <c>VIEW DEFINITION</c> on the table: without it, SQL Server hides the text of
-/// checks, defaults and index filters. Any login may create a temporary table.</remarks>
+/// creates.</summary>
+/// <remarks>It compares no foreign key, because no Gloaming table on SQL Server has one. It needs
+/// <c>VIEW DEFINITION</c> on the table: without it, SQL Server hides the text of checks, defaults
+/// and index filters. Any login may create a temporary table.</remarks>
 public sealed partial class SqlServerTableVerification : TableVerification
 {
-    /// <summary>The schema for which <c>createExpectedSql</c> is written. SQL Server ignores the
-    /// schema of a temporary table.</summary>
+    /// <summary>The schema for which <c>createExpectedSql</c> is written.</summary>
+    /// <remarks>SQL Server ignores the schema of a temporary table.</remarks>
     public const string ExpectedSchema = "dbo";
 
     // {0} is the catalog of the database that holds the table: "tempdb." or "". {1} is the hint for
@@ -109,8 +110,8 @@ public sealed partial class SqlServerTableVerification : TableVerification
             $",{string.Join(',', StatedCollation().Matches(createExpectedSql).Select(match => match.Groups[1].Value))},";
     }
 
-    /// <summary>An index that a statement of the store names in a hint. It is compared with its
-    /// name; every other index only by its definition.</summary>
+    /// <summary>An index that a statement of the store names in a hint.</summary>
+    /// <remarks>It is compared with its name; every other index only by its definition.</remarks>
     public string? NamedIndex { get; init; }
 
     // SqlClient refuses only a transaction begun through it. After BEGIN TRANSACTION as text, it would
