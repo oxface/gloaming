@@ -2,7 +2,7 @@
 
 These rules apply to the C# in this repository; a rule about public types covers the shipping
 packages. Cite a rule by its name. **Check** says what enforces it: a named build diagnostic or
-test, or review. Some older code predates a rule; new and changed code follows it.
+test, or review. An exception that a rule names is no precedent for another one.
 
 Rules for packages, dependencies, registration, SQL and transactions are in the
 [library design conventions](library-design.md). Rules for tests are in the
@@ -62,6 +62,8 @@ Explicit numbering does not prevent a cast or deserializer from producing 0 or a
 undefined value. Validate enum values at external-input and persistence boundaries before
 accepting them as valid application state. **Check:** review.
 
+Two enums in tests are exceptions: `GraphShape` starts at 0, and `SqlClientCall` has no numbers.
+
 ### Options
 
 An options type is a `sealed record` without positional parameters. Its settings are `init`
@@ -75,10 +77,17 @@ the rest.
 ### Collections
 
 A public collection is never null: it is empty by default and typed `IReadOnlyList<T>` or
-`IReadOnlySet<T>`. Callers then need no null check. The one exception is
-`OutboxDispatchOptions.RouteKeys`, typed `IReadOnlyCollection<string>?`, where null selects every
-route and an empty list is refused: a list that came out empty by mistake must not claim every
-route. **Check:** review.
+`IReadOnlySet<T>`. Callers then need no null check. **Check:** review. The exceptions are:
+
+- `OutboxDispatchOptions.RouteKeys`, an `IReadOnlyCollection<string>?`, where null selects every route
+  and an empty list is refused: a list that came out empty by mistake must not claim every route.
+- Three optional parameters that can be null, which means the same as empty: `exemptRoles` of `HasRls`
+  and `HasRlsPolicy` (`IReadOnlyCollection<string>`), `Tags` of the `EvaluationCase` constructor, and
+  `upcasters` of the `JsonEventCodec` constructor (`IEnumerable<JsonEventUpcaster>`).
+- `IEvaluationCheck.EvaluationMetricNames`, an `IReadOnlyCollection<string>`, and
+  `EfCheckpointStore.RetrieveIndexAsync`, which returns an `IEnumerable<CheckpointInfo>`. Each has the
+  type that the framework's own interface has, `IEvaluator` and `ICheckpointStore`.
+- `IPendingEventSource.Collect()`, which returns an `IEnumerable<PendingEvents>`.
 
 ### Payload in records
 
@@ -102,7 +111,9 @@ of the public API file's diff.
 ### Cancellation
 
 `CancellationToken` is the last parameter. It is optional on a method that a consumer calls and
-required on a member that a consumer implements, so an implementer cannot overlook it.
+required on a member that a consumer implements, so an implementer cannot overlook it. The
+exceptions are the members of `IEventStore<TAggregate>`, `IAggregateRebuilder<TAggregate>` and
+`IEventHistoryReader`, whose tokens are optional: a consumer calls them and can also implement them.
 **Check:** CA1068 for the position; review for the rest.
 
 ### Task by default
@@ -163,9 +174,13 @@ The verb of an extension method tells the reader what it extends:
 Each returns the receiver it extends, never `void`, so calls can be chained. **Check:** review of
 the public API file's diff.
 
-Some existing `Configure*` methods differ. `ConfigureEventReactions` maps no table,
-`ConfigureEventSourcingStorage` maps two, and the methods for audit, agent and conversation tables
-return the table's `EntityTypeBuilder`. They are no precedent for a new method.
+These methods are exceptions:
+
+- `ConfigureEventReactions` maps no table, and `ConfigureEventSourcingStorage` maps two.
+- `ConfigureAudit`, `ConfigureAgentHistory`, `ConfigureAgentCheckpoints` and
+  `ConfigureConversationTranscript` return the table's `EntityTypeBuilder`.
+- `HasSaveCapability` also extends `IMutableModel`.
+- `UseTenantSubdomainHosts` extends `HostFilteringOptions`.
 
 ### Decided names
 
@@ -191,6 +206,10 @@ These names are settled, so that one concept is not named twice. Use them in new
 An extension class is named for its feature and for what it extends, as in .NET itself:
 `<Feature>ServiceCollectionExtensions`, `<Feature>ModelBuilderExtensions`. It extends one receiver
 type. **Check:** review of the public API file's diff.
+
+`SaveCapabilityModelExtensions` is an exception: it extends `IMutableModel` and `IReadOnlyModel`, which
+are one hierarchy. `ActorContextRequirements` and `TenantContextRequirements` are named for what their
+methods require of the context.
 
 ### XML documentation
 
@@ -255,17 +274,15 @@ Throw the BCL type that fits, so that the same failure has the same type in ever
 | The caller cancelled, or a time limit passed | `OperationCanceledException`, `TimeoutException` |
 
 A driver, or EF around it, can report a statement that the caller cancelled as another exception. An
-operation then throws `OperationCanceledException` instead, with that exception as the inner one (for an
-EF call with
-[`CallerCancellation`](../../src/Gloaming.EntityFrameworkCore/README.md#the-callers-cancellation-for-capability-authors)).
-Around consumer code, such as a handler, only an exception with a `DbException` in its chain counts, so
-that the code's own failure stays what it is. SqlClient's rare `InvalidOperationException` for a
-cancelled statement then stays a failure too
-([inbox recovery](../../src/Gloaming.Messaging/docs/inbox-recovery.md)). A caller can't rely on the rule
-everywhere. SQLite doesn't interrupt a statement that waits for a lock: the call ends only when the lock
-is released or the command timeout passes, and some operations then throw `SqliteException`, also after a
-cancellation. What the application runs itself, such as its own `SaveChangesAsync`, reports as EF or the
-driver does.
+operation then throws `OperationCanceledException` with the caller's token instead, and with that
+exception as the inner one. Pass an EF call through
+[`CallerCancellation`](../../src/Gloaming.EntityFrameworkCore/README.md#the-callers-cancellation-for-capability-authors),
+whose guide has the limits. Around consumer code, such as a handler, only an exception with a
+`DbException` in its chain counts, so that the code's own failure stays what it is
+([inbox recovery](../../src/Gloaming.Messaging/docs/inbox-recovery.md#what-commits-after-a-failure)).
+`Gloaming.EventSourcing.Sqlite` and most operations of `Gloaming.Messaging.Sqlite` are exceptions: they
+let the driver's exception through when a wait for a lock times out after the cancellation
+([SQLite limits](../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md#limits)).
 
 Another situation takes the most specific BCL type that fits, such as `DBConcurrencyException` for a
 locked row that changed. A member that implements a framework's interface throws what the framework
