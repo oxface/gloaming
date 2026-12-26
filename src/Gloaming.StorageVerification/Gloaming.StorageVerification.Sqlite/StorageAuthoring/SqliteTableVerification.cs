@@ -8,8 +8,8 @@ namespace Gloaming.StorageVerification.Sqlite.StorageAuthoring;
 /// creates.</summary>
 /// <remarks>Its temporary table is in the connection's own <c>temp</c> database, so it takes no write
 /// lock on the live table's database. SQLite stores checks, collations and index predicates only as
-/// the text they were written in, which is compared without regard to case, quotes, spacing and
-/// comments.</remarks>
+/// the text they were written in, which is compared without regard to quotes around names, spacing,
+/// comments and, outside string literals, case.</remarks>
 public sealed class SqliteTableVerification : TableVerification
 {
     /// <summary>The schema for which <c>createExpectedSql</c> is written: the connection's temporary
