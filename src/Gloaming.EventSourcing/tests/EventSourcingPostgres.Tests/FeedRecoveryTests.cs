@@ -16,7 +16,7 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly FeedLimits Limits = new(32, 1024 * 1024);
-    private readonly PostgresFeedHarness harness = new(postgres);
+    private readonly PostgresFeedHarness _harness = new(postgres);
 
     // The unchanged statement of a native writer that has no Gloaming reference or feed awareness.
     private const string NativeLedgerInsert = """
@@ -31,18 +31,18 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
         bool committed
     )
     {
-        string connection = await harness.CreateAsync();
+        string connection = await _harness.CreateAsync();
         var (session, transaction) = await NativeInsertAsync(connection, 1);
         if (committed)
             await transaction.CommitAsync(Token);
 
-        var before = await harness.ReadAsync(connection, harness.Start, Limits);
+        var before = await _harness.ReadAsync(connection, _harness.Start, Limits);
         Assert.Equal(committed ? 1 : 0, before.Events.Count);
         // Terminate the writer's backend as process death would, without a client rollback.
         await TerminateAsync(connection, session.ProcessID);
         await session.DisposeAsync();
-        await harness.LedgerAsync(connection, committed ? 2 : 1, 5);
-        var after = await harness.ReadAsync(connection, before.Next, Limits);
+        await _harness.LedgerAsync(connection, committed ? 2 : 1, 5);
+        var after = await _harness.ReadAsync(connection, before.Next, Limits);
         Assert.Equal(committed ? 2 : 1, Assert.Single(after.Events).Version);
         Assert.Equal(committed ? 3 : 2, after.ObservedHead);
     }
@@ -56,18 +56,18 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
         string phase
     )
     {
-        string connection = await harness.CreateAsync();
-        await harness.LedgerAsync(connection, 1, 10);
+        string connection = await _harness.CreateAsync();
+        await _harness.LedgerAsync(connection, 1, 10);
         var death = new SessionDeath(phase, pid => TerminateAsync(connection, pid));
         Exception? failure;
-        await using (var dying = harness.Services(connection, death))
+        await using (var dying = _harness.Services(connection, death))
             failure = await Record.ExceptionAsync(() =>
-                harness.Runner(dying).ProjectNextAsync(Ledger(), LedgerProjection, Limits, Token)
+                _harness.Runner(dying).ProjectNextAsync(Ledger(), LedgerProjection, Limits, Token)
             );
 
-        Assert.Equal(0, await harness.CountAsync(connection, harness.Table("ledger_view")));
-        await using var services = harness.Services(connection);
-        var result = await harness
+        Assert.Equal(0, await _harness.CountAsync(connection, _harness.Table("ledger_view")));
+        await using var services = _harness.Services(connection);
+        var result = await _harness
             .Runner(services)
             .ProjectNextAsync(Ledger(), LedgerProjection, Limits, Token);
         Assert.Equal(ProjectionTurnStatus.Applied, result.Status);
@@ -83,7 +83,7 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
     [Fact]
     public async Task Installation_BesideAnOpenNativeWriter_WaitsForItAndCapturesLaterWrites()
     {
-        string connection = await harness.CreateAsync(install: false);
+        string connection = await _harness.CreateAsync(install: false);
         var (old, oldTransaction) = await NativeInsertAsync(connection, 1);
         await using (old)
         {
@@ -91,7 +91,7 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
             await migration.OpenAsync(Token);
             await using var transaction = await migration.BeginTransactionAsync(Token);
             await using var installer = new NpgsqlCommand(
-                harness.InstallSql(harness.Sources),
+                _harness.InstallSql(_harness.Sources),
                 migration,
                 transaction
             );
@@ -107,7 +107,7 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
         await using (after)
             await afterTransaction.CommitAsync(Token);
 
-        var page = await harness.ReadAsync(connection, harness.Start, Limits);
+        var page = await _harness.ReadAsync(connection, _harness.Start, Limits);
         Assert.Equal([1L, 2L], page.Events.Select(x => x.Position));
         Assert.Equal([1L, 2L], page.Events.Select(x => x.Version));
     }
@@ -115,10 +115,10 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
     [Fact]
     public async Task FeedPosition_AfterABlockedWriterIsCancelled_IsNotConsumed()
     {
-        string connection = await harness.CreateAsync();
-        await using var holder = await harness.OpenAsync(connection);
+        string connection = await _harness.CreateAsync();
+        await using var holder = await _harness.OpenAsync(connection);
         await using var transaction = await holder.BeginTransactionAsync(Token);
-        await harness.LedgerAsync(transaction, 1, 10);
+        await _harness.LedgerAsync(transaction, 1, 10);
         await using var writer = new NpgsqlConnection(connection);
         await writer.OpenAsync(Token);
         await using var writerTransaction = await writer.BeginTransactionAsync(Token);
@@ -131,8 +131,8 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
         await cancellation.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => blocked);
         await transaction.CommitAsync(Token);
-        await harness.LedgerAsync(connection, 2, 5);
-        var page = await harness.ReadAsync(connection, harness.Start, Limits);
+        await _harness.LedgerAsync(connection, 2, 5);
+        var page = await _harness.ReadAsync(connection, _harness.Start, Limits);
         Assert.Equal([2L, 3L], page.Events.Select(x => x.Position));
     }
 
@@ -150,12 +150,12 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
         string change
     )
     {
-        string connection = await harness.CreateAsync(install: false);
-        await harness.SqlAsync(connection, change);
-        await Assert.ThrowsAsync<PostgresException>(() => harness.InstallAsync(connection));
+        string connection = await _harness.CreateAsync(install: false);
+        await _harness.SqlAsync(connection, change);
+        await Assert.ThrowsAsync<PostgresException>(() => _harness.InstallAsync(connection));
         Assert.Equal(
             true,
-            await harness.ScalarAsync(connection, "SELECT to_regclass('feed.feed_head') IS NULL")
+            await _harness.ScalarAsync(connection, "SELECT to_regclass('feed.feed_head') IS NULL")
         );
     }
 
@@ -166,23 +166,23 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
         bool cancel
     )
     {
-        string connection = await harness.CreateAsync();
-        await harness.LedgerAsync(connection, 1, 10);
+        string connection = await _harness.CreateAsync();
+        await _harness.LedgerAsync(connection, 1, 10);
         var settings = new NpgsqlConnectionStringBuilder(connection)
         {
             ApplicationName = "feed_activation_proof",
         };
-        await using var services = harness.Services(settings.ConnectionString);
-        var runner = harness.Runner(services);
+        await using var services = _harness.Services(settings.ConnectionString);
+        var runner = _harness.Runner(services);
         await runner.ProjectNextAsync(Ledger(), LedgerProjection, Limits, Token);
         await runner.ProjectNextAsync(Ledger("v2"), LedgerProjection, Limits, Token);
         Assert.Equal(
             ActivationStatus.Activated,
             (await runner.ActivateAsync("ledger", "v1", null, Token)).Status
         );
-        await using var writer = await harness.OpenAsync(connection);
+        await using var writer = await _harness.OpenAsync(connection);
         await using var transaction = await writer.BeginTransactionAsync(Token);
-        await harness.LedgerAsync(transaction, 2, 5);
+        await _harness.LedgerAsync(transaction, 2, 5);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var activating = runner.ActivateAsync("ledger", "v2", "v1", cancellation.Token);
         await WaitNamedLockAsync(connection, Token);
@@ -198,7 +198,7 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
 
         Assert.Equal(
             "v1",
-            await harness.ScalarAsync(
+            await _harness.ScalarAsync(
                 connection,
                 "SELECT generation FROM feed.projection_active WHERE name = 'ledger'"
             )
@@ -217,10 +217,10 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
     [Fact]
     public async Task TwoActivations_ExpectingTheSamePointer_EndAsOneActivatedAndOneConflict()
     {
-        string connection = await harness.CreateAsync();
-        await harness.LedgerAsync(connection, 1, 10);
-        await using var services = harness.Services(connection);
-        var runner = harness.Runner(services);
+        string connection = await _harness.CreateAsync();
+        await _harness.LedgerAsync(connection, 1, 10);
+        await using var services = _harness.Services(connection);
+        var runner = _harness.Runner(services);
         foreach (string generation in new[] { "v1", "v2", "v3" })
             await runner.ProjectNextAsync(Ledger(generation), LedgerProjection, Limits, Token);
 
@@ -263,7 +263,7 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
         string expected = ReferenceEquals(winner, outcomes[0]) ? "v2" : "v3";
         Assert.Equal(
             expected,
-            await harness.ScalarAsync(
+            await _harness.ScalarAsync(
                 connection,
                 "SELECT generation FROM feed.projection_active WHERE name = 'ledger'"
             )
@@ -273,10 +273,10 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
     [Fact]
     public async Task ReaderStatement_SpanningACutover_SeesTheGenerationItStartedWith()
     {
-        string connection = await harness.CreateAsync();
-        await harness.LedgerAsync(connection, 1, 10);
-        await using var services = harness.Services(connection);
-        var runner = harness.Runner(services);
+        string connection = await _harness.CreateAsync();
+        await _harness.LedgerAsync(connection, 1, 10);
+        await using var services = _harness.Services(connection);
+        var runner = _harness.Runner(services);
         await runner.ProjectNextAsync(Ledger(), LedgerProjection, Limits, Token);
         await runner.ProjectNextAsync(Ledger("v2"), LedgerProjection, Limits, Token);
         await runner.ActivateAsync("ledger", "v1", null, Token);
@@ -347,12 +347,12 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
     [Fact]
     public async Task Context_EnlistedInAnotherTransaction_IsRejectedByTheRunner()
     {
-        string connection = await harness.CreateAsync();
+        string connection = await _harness.CreateAsync();
         await using var native = new NpgsqlConnection(connection);
         await native.OpenAsync(Token);
         await using var open = Services(null);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            harness.Runner(open).ProjectNextAsync(Ledger(), LedgerProjection, Limits, Token)
+            _harness.Runner(open).ProjectNextAsync(Ledger(), LedgerProjection, Limits, Token)
         );
 
         using var enlisted = new CommittableTransaction();
@@ -367,10 +367,10 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
         await using var services = Services(enlisted);
         Assert.Null(Transaction.Current);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            harness.Runner(services).ProjectNextAsync(Ledger(), LedgerProjection, Limits, Token)
+            _harness.Runner(services).ProjectNextAsync(Ledger(), LedgerProjection, Limits, Token)
         );
         enlisted.Rollback();
-        Assert.Empty((await harness.ReadAsync(connection, harness.Start, Limits)).Events);
+        Assert.Empty((await _harness.ReadAsync(connection, _harness.Start, Limits)).Events);
 
         ServiceProvider Services(Transaction? enlistment) =>
             new ServiceCollection()

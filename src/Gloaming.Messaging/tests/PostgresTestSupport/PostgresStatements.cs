@@ -10,14 +10,14 @@ namespace Gloaming.Messaging.TestSupport;
 // see them. Each proof database has its own name, so parallel proofs don't leak in.
 public sealed class PostgresStatements : IDisposable
 {
-    private readonly string database;
-    private readonly ConcurrentQueue<string> sent = new();
-    private readonly ActivityListener listener;
+    private readonly string _database;
+    private readonly ConcurrentQueue<string> _sent = new();
+    private readonly ActivityListener _listener;
 
     public PostgresStatements(string connection, Action<string>? onSent = null)
     {
-        database = new NpgsqlConnectionStringBuilder(connection).Database!;
-        listener = new ActivityListener
+        _database = new NpgsqlConnectionStringBuilder(connection).Database!;
+        _listener = new ActivityListener
         {
             ShouldListenTo = source => source.Name == "Npgsql",
             Sample = (ref ActivityCreationOptions<ActivityContext> _) =>
@@ -27,27 +27,27 @@ public sealed class PostgresStatements : IDisposable
             ActivityStopped = activity =>
             {
                 if (
-                    activity.GetTagItem("db.namespace") as string == database
+                    activity.GetTagItem("db.namespace") as string == _database
                     && (activity.GetTagItem("db.query.text") ?? activity.GetTagItem("db.statement"))
                         is string text
                 )
                 {
-                    sent.Enqueue(text);
+                    _sent.Enqueue(text);
                     onSent?.Invoke(text);
                 }
             },
         };
-        ActivitySource.AddActivityListener(listener);
+        ActivitySource.AddActivityListener(_listener);
     }
 
     // Every recorded statement, in the order the activities stopped.
-    public IReadOnlyCollection<string> All => sent;
+    public IReadOnlyCollection<string> All => _sent;
 
     // The one recorded statement that contains the fragment.
     public string Sent(string fragment) =>
-        Assert.Single(sent, text => text.Contains(fragment, StringComparison.Ordinal));
+        Assert.Single(_sent, text => text.Contains(fragment, StringComparison.Ordinal));
 
-    public void Dispose() => listener.Dispose();
+    public void Dispose() => _listener.Dispose();
 
     // EXPLAIN ANALYZE runs the statement, so it runs in a transaction that is rolled back.
     // Sequential scans are discouraged, to show which index can serve the statement at all.

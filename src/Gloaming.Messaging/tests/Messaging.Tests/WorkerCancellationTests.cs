@@ -73,11 +73,11 @@ public sealed class WorkerCancellationTests
             IInboxHandler<Store>,
             IInboxTransaction
     {
-        private readonly TaskCompletionSource started = new(
+        private readonly TaskCompletionSource _started = new(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
 
-        public Task Started => started.Task;
+        public Task Started => _started.Task;
 
         public DbTransaction Transaction => null!;
 
@@ -108,7 +108,7 @@ public sealed class WorkerCancellationTests
 
         private async Task<T> CancelledAsync<T>(CancellationToken cancellationToken)
         {
-            started.TrySetResult();
+            _started.TrySetResult();
             var stopped = new TaskCompletionSource(
                 TaskCreationOptions.RunContinuationsAsynchronously
             );

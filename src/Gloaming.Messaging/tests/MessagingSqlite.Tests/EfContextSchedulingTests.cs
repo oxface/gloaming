@@ -35,13 +35,13 @@ public sealed class EfContextSchedulingTests : IAsyncLifetime
         Intents
     );
 
-    private readonly string connection = SqliteBilling.NewDatabase();
+    private readonly string _connection = SqliteBilling.NewDatabase();
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     public async ValueTask InitializeAsync()
     {
-        await using var setup = new SqliteConnection(connection);
+        await using var setup = new SqliteConnection(_connection);
         await setup.OpenAsync(Token);
         await using var command = setup.CreateCommand();
         command.CommandText = SqliteBilling.Ddl + SqliteScheduling.Ddl;
@@ -50,7 +50,7 @@ public sealed class EfContextSchedulingTests : IAsyncLifetime
 
     public ValueTask DisposeAsync()
     {
-        SqliteBilling.DeleteDatabase(connection);
+        SqliteBilling.DeleteDatabase(_connection);
         return ValueTask.CompletedTask;
     }
 
@@ -153,7 +153,7 @@ public sealed class EfContextSchedulingTests : IAsyncLifetime
 
     private async Task<T> WriteAsync<T>(Func<InvoiceContext, DbTransaction, Task<T>> operation)
     {
-        await using var database = new InvoiceContext(connection);
+        await using var database = new InvoiceContext(_connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var result = await operation(database, transaction.GetDbTransaction());
         await transaction.CommitAsync(Token);
@@ -163,7 +163,7 @@ public sealed class EfContextSchedulingTests : IAsyncLifetime
     // Only this file's fixed table names are concatenated.
     private async Task<long> CountAsync(string table)
     {
-        await using var reads = new SqliteConnection(connection);
+        await using var reads = new SqliteConnection(_connection);
         await reads.OpenAsync(Token);
         await using var command = reads.CreateCommand();
         command.CommandText = "SELECT count(*) FROM " + table;

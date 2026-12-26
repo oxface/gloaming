@@ -138,21 +138,21 @@ public sealed class WorkerResolutionTests
         Exception? attemptFailure = null
     )
     {
-        private readonly TaskCompletionSource recovered = new(
+        private readonly TaskCompletionSource _recovered = new(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
-        private int count;
+        private int _count;
 
         internal InvalidOperationException Unavailable { get; } = new("connection lost");
 
-        internal int Count => Volatile.Read(ref count);
+        internal int Count => Volatile.Read(ref _count);
 
         // Completes when an attempt runs in a scope after the failing one.
-        internal Task Recovered => recovered.Task;
+        internal Task Recovered => _recovered.Task;
 
         internal Work Resolve()
         {
-            int scope = Interlocked.Increment(ref count);
+            int scope = Interlocked.Increment(ref _count);
             if (scope == failingScope && failing == "resolution")
                 throw Unavailable;
 
@@ -167,7 +167,7 @@ public sealed class WorkerResolutionTests
             if (scope <= failingScope)
                 return true;
 
-            recovered.TrySetResult();
+            _recovered.TrySetResult();
             return false;
         }
 

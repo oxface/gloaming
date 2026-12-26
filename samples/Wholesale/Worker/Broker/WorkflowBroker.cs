@@ -26,11 +26,11 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
         ReservationRoutes.ReleaseReservation,
         ReservationRoutes.ReservationOutcomes,
     ];
-    private readonly RabbitMqSession session;
-    private readonly IChannel commands;
-    private readonly IChannel replies;
-    private readonly IReadOnlyDictionary<string, IChannel> intake;
-    private readonly string prefix;
+    private readonly RabbitMqSession _session;
+    private readonly IChannel _commands;
+    private readonly IChannel _replies;
+    private readonly IReadOnlyDictionary<string, IChannel> _intake;
+    private readonly string _prefix;
 
     private WorkflowBroker(
         RabbitMqSession session,
@@ -39,7 +39,7 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
         IReadOnlyDictionary<string, IChannel> intake,
         string prefix
     ) =>
-        (this.session, this.commands, this.replies, this.intake, this.prefix) = (
+        (_session, _commands, _replies, _intake, _prefix) = (
             session,
             commands,
             replies,
@@ -88,7 +88,7 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
     public async Task SetupAsync(CancellationToken token)
     {
         foreach (string route in Routes)
-            await intake[route]
+            await _intake[route]
                 .QueueDeclareAsync(
                     Queue(route),
                     durable: true,
@@ -102,7 +102,7 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
     public async Task RequireQueuesAsync(CancellationToken token)
     {
         foreach (string route in Routes)
-            await intake[route].QueueDeclarePassiveAsync(Queue(route), token);
+            await _intake[route].QueueDeclarePassiveAsync(Queue(route), token);
     }
 
     public async Task PublishCommandAsync(OutgoingMessage message, CancellationToken token)
@@ -117,7 +117,7 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
                 "The Sales publisher accepts only configured Inventory v1 commands."
             );
 
-        await PublishAsync(commands, message, "sales", token);
+        await PublishAsync(_commands, message, "sales", token);
     }
 
     public async Task PublishReplyAsync(OutgoingMessage message, CancellationToken token)
@@ -132,7 +132,7 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
                 "The Inventory publisher accepts only configured Inventory v1 outcomes."
             );
 
-        await PublishAsync(replies, message, "inventory", token);
+        await PublishAsync(_replies, message, "inventory", token);
     }
 
     private async Task PublishAsync(
@@ -202,7 +202,7 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
     )
         where TDatabase : DbContext
     {
-        var channel = intake[route];
+        var channel = _intake[route];
         var delivery = await channel.BasicGetAsync(Queue(route), autoAck: false, token);
         if (delivery is null)
             return false;
@@ -312,9 +312,9 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
     )]
     private static partial void DeliveryRejected(ILogger logger, string route, string reason);
 
-    private string Queue(string route) => prefix + "." + route;
+    private string Queue(string route) => _prefix + "." + route;
 
-    public ValueTask DisposeAsync() => session.DisposeAsync();
+    public ValueTask DisposeAsync() => _session.DisposeAsync();
 }
 
 public sealed class SalesCommandPublisher(WorkflowBroker broker) : IMessagePublisher

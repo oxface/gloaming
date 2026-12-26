@@ -13,7 +13,7 @@ namespace Gloaming.Messaging.Delivery.IntegrationTests.Rendering;
 /// </summary>
 internal sealed class KafkaIntakeHost : IDisposable
 {
-    private readonly IHost host;
+    private readonly IHost _host;
 
     internal KafkaIntakeHost(string connection, IConsumer<byte[], byte[]> consumer)
     {
@@ -25,8 +25,8 @@ internal sealed class KafkaIntakeHost : IDisposable
         RenderServices.AddRendering(builder.Services, connection);
         builder.Services.AddSingleton(Consumer.Proxy);
         builder.Services.AddHostedService<KafkaIntakeWorker>();
-        host = builder.Build();
-        Worker = host.Services.GetServices<IHostedService>().OfType<KafkaIntakeWorker>().Single();
+        _host = builder.Build();
+        Worker = _host.Services.GetServices<IHostedService>().OfType<KafkaIntakeWorker>().Single();
     }
 
     internal RecordedConsumer Consumer { get; }
@@ -34,29 +34,30 @@ internal sealed class KafkaIntakeHost : IDisposable
     internal KafkaIntakeWorker Worker { get; }
 
     internal Task StartAsync(CancellationToken cancellationToken) =>
-        host.StartAsync(cancellationToken);
+        _host.StartAsync(cancellationToken);
 
     internal Task StopAsync(CancellationToken cancellationToken) =>
-        host.StopAsync(cancellationToken);
+        _host.StopAsync(cancellationToken);
 
     /// <summary>Runs the host until it stops itself or <paramref name="cancellationToken"/> stops it.</summary>
-    internal Task RunAsync(CancellationToken cancellationToken) => host.RunAsync(cancellationToken);
+    internal Task RunAsync(CancellationToken cancellationToken) =>
+        _host.RunAsync(cancellationToken);
 
-    public void Dispose() => host.Dispose();
+    public void Dispose() => _host.Dispose();
 }
 
 /// <summary>Forwards every call to a real consumer, recording each Consume thread and Close.</summary>
 public class RecordedConsumer : DispatchProxy
 {
-    private IConsumer<byte[], byte[]> target = null!;
-    private int poolConsumes;
-    private int closes;
+    private IConsumer<byte[], byte[]> _target = null!;
+    private int _poolConsumes;
+    private int _closes;
 
     internal static RecordedConsumer Create(IConsumer<byte[], byte[]> target)
     {
         var recorded = (RecordedConsumer)
             (object)Create<IConsumer<byte[], byte[]>, RecordedConsumer>();
-        recorded.target = target;
+        recorded._target = target;
         return recorded;
     }
 
@@ -64,9 +65,9 @@ public class RecordedConsumer : DispatchProxy
 
     internal ConcurrentQueue<int> ConsumeThreads { get; } = new();
 
-    internal int PoolConsumes => Volatile.Read(ref poolConsumes);
+    internal int PoolConsumes => Volatile.Read(ref _poolConsumes);
 
-    internal bool Closed => Volatile.Read(ref closes) > 0;
+    internal bool Closed => Volatile.Read(ref _closes) > 0;
 
     protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
     {
@@ -75,16 +76,16 @@ public class RecordedConsumer : DispatchProxy
         {
             ConsumeThreads.Enqueue(Environment.CurrentManagedThreadId);
             if (Thread.CurrentThread.IsThreadPoolThread)
-                Interlocked.Increment(ref poolConsumes);
+                Interlocked.Increment(ref _poolConsumes);
         }
         else if (targetMethod.Name == nameof(IConsumer<,>.Close))
         {
-            Interlocked.Increment(ref closes);
+            Interlocked.Increment(ref _closes);
         }
 
         try
         {
-            return targetMethod.Invoke(target, args);
+            return targetMethod.Invoke(_target, args);
         }
         catch (TargetInvocationException failure) when (failure.InnerException is { } inner)
         {

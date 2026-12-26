@@ -5,7 +5,7 @@ public abstract class EventSourcedAggregate<TState, TEvent> : IEventSourcedAggre
     where TState : class
     where TEvent : class
 {
-    private readonly List<TEvent> pending = [];
+    private readonly List<TEvent> _pending = [];
 
     /// <summary>Initializes observed state without running current policy or collecting historical facts.</summary>
     protected EventSourcedAggregate(Guid id, long observedVersion, TState? observedState)
@@ -20,7 +20,7 @@ public abstract class EventSourcedAggregate<TState, TEvent> : IEventSourcedAggre
         Id = id;
         ExpectedVersion = Version = observedVersion;
         State = observedState;
-        PendingEvents = pending.AsReadOnly();
+        PendingEvents = _pending.AsReadOnly();
     }
 
     /// <summary>The consumer aggregate and stream identity.</summary>
@@ -51,7 +51,7 @@ public abstract class EventSourcedAggregate<TState, TEvent> : IEventSourcedAggre
         TState candidate = Evolve(State, batch)
             ?? throw new InvalidOperationException("Evolution must produce a candidate state.");
         ValidateCandidate(candidate);
-        pending.AddRange(batch);
+        _pending.AddRange(batch);
         State = candidate;
         Version = nextVersion;
     }

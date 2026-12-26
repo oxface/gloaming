@@ -77,7 +77,7 @@ public sealed class CancelledSqlConnection(
 
     private sealed class Command(CancelledSqlConnection connection) : DbCommand
     {
-        private readonly SqlCommand parameters = new();
+        private readonly SqlCommand _parameters = new();
 
         [AllowNull]
         public override string CommandText { get; set; } = "";
@@ -92,7 +92,7 @@ public sealed class CancelledSqlConnection(
 
         protected override DbConnection? DbConnection { get; set; } = connection;
 
-        protected override DbParameterCollection DbParameterCollection => parameters.Parameters;
+        protected override DbParameterCollection DbParameterCollection => _parameters.Parameters;
 
         protected override DbTransaction? DbTransaction { get; set; }
 
@@ -128,7 +128,7 @@ public sealed class CancelledSqlConnection(
         protected override void Dispose(bool disposing)
         {
             if (disposing)
-                parameters.Dispose();
+                _parameters.Dispose();
             base.Dispose(disposing);
         }
     }
@@ -136,14 +136,14 @@ public sealed class CancelledSqlConnection(
     // Has two result sets without rows.
     private sealed class Reader(CancelledSqlConnection connection) : DbDataReader
     {
-        private SqlClientCall read = SqlClientCall.Read;
+        private SqlClientCall _read = SqlClientCall.Read;
 
         public override Task<bool> ReadAsync(CancellationToken cancellationToken) =>
-            connection.CallAsync(read, false);
+            connection.CallAsync(_read, false);
 
         public override Task<bool> NextResultAsync(CancellationToken cancellationToken)
         {
-            read = SqlClientCall.ReadNextResult;
+            _read = SqlClientCall.ReadNextResult;
             return connection.CallAsync(SqlClientCall.NextResult, true);
         }
 

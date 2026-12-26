@@ -17,7 +17,7 @@ namespace Gloaming.Messaging.SqlServer;
 /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
 public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
 {
-    private readonly string table;
+    private readonly string _table;
 
     /// <summary>Binds processing to one inbox table without opening a connection.</summary>
     /// <param name="table">The inbox table, created from
@@ -41,7 +41,7 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
     )
         : base(retryDelay, failurePolicy, logger)
     {
-        this.table = SqlServerSql.Quote(table);
+        _table = SqlServerSql.Quote(table);
     }
 
     /// <inheritdoc />
@@ -81,14 +81,14 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
             SELECT TOP (1) claimed.*
             FROM (
                 SELECT TOP ({long.MaxValue}) producer_key, message_id, available_at, received_at, receipt_id
-                FROM {table} WITH (READCOMMITTEDLOCK, READPAST, ROWLOCK, FORCESEEK(ix_pending(subscription_key, available_at)))
+                FROM {_table} WITH (READCOMMITTEDLOCK, READPAST, ROWLOCK, FORCESEEK(ix_pending(subscription_key, available_at)))
                 WHERE subscription_key = @subscription AND processed_at IS NULL AND dead_lettered_at IS NULL
                   AND available_at <= {SqlServerSql.Now}
                 ORDER BY available_at, received_at, producer_key, message_id
             ) AS pending
             CROSS APPLY (
                 SELECT {InboxRows.RetainedColumns}
-                FROM {table} WITH (UPDLOCK, READPAST, ROWLOCK, FORCESEEK(1(received_at, receipt_id)))
+                FROM {_table} WITH (UPDLOCK, READPAST, ROWLOCK, FORCESEEK(1(received_at, receipt_id)))
                 WHERE received_at = pending.received_at AND receipt_id = pending.receipt_id
                   AND subscription_key = @subscription AND producer_key = pending.producer_key
                   AND message_id = pending.message_id
@@ -118,7 +118,7 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
         await using var command = SqlServerSql.Command(
             transaction,
             $"""
-            UPDATE {table} SET processed_at = {SqlServerSql.Now}, revision = revision + 1
+            UPDATE {_table} SET processed_at = {SqlServerSql.Now}, revision = revision + 1
             WHERE {LockedRow}
             """
         );
@@ -137,7 +137,7 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
         await using var command = SqlServerSql.Command(transaction, "");
         string available = SqlServerSql.FailureParameters(command, failure);
         command.CommandText = $"""
-            UPDATE {table}
+            UPDATE {_table}
             SET failure_count = failure_count + 1, failures_since_redrive = failures_since_redrive + 1,
                 revision = revision + 1, last_failed_at = {SqlServerSql.Now}, last_failure_code = @code,
                 dead_lettered_at = CASE WHEN @deadLetter = 1 THEN {SqlServerSql.Now} ELSE NULL END,

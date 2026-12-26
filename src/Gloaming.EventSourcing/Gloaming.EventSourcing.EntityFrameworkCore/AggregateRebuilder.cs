@@ -13,12 +13,12 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
     where TStreamRecord : class, IEventStreamRecord
     where TInlineStateRecord : class, IInlineStateRecord
 {
-    private readonly DbContext database;
-    private readonly string streamType;
-    private readonly IEventHistoryReader<TEvent, TStreamRecord> historyReader;
-    private readonly AggregateStateMapping<TAggregate, TInlineStateRecord> stateMapping;
-    private readonly InlineStateReader<TStreamRecord, TInlineStateRecord> reader;
-    private readonly InlineStateWriter<TStreamRecord, TInlineStateRecord> writer;
+    private readonly DbContext _database;
+    private readonly string _streamType;
+    private readonly IEventHistoryReader<TEvent, TStreamRecord> _historyReader;
+    private readonly AggregateStateMapping<TAggregate, TInlineStateRecord> _stateMapping;
+    private readonly InlineStateReader<TStreamRecord, TInlineStateRecord> _reader;
+    private readonly InlineStateWriter<TStreamRecord, TInlineStateRecord> _writer;
 
     /// <summary>Binds native storage, stream discriminator, consumer aggregate mapping and independent history loading; owns no transaction.</summary>
     protected AggregateRebuilder(
@@ -32,12 +32,12 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
         ArgumentNullException.ThrowIfNull(stateMapping);
         ArgumentNullException.ThrowIfNull(historyReader);
         ArgumentException.ThrowIfNullOrWhiteSpace(streamType);
-        this.database = database;
-        this.streamType = streamType;
-        this.stateMapping = stateMapping;
-        this.historyReader = historyReader;
-        reader = new(database);
-        writer = new(database, reader.StreamForeignKey);
+        _database = database;
+        _streamType = streamType;
+        _stateMapping = stateMapping;
+        _historyReader = historyReader;
+        _reader = new(database);
+        _writer = new(database, _reader.StreamForeignKey);
     }
 
     /// <summary>Reconstructs consumer aggregate state from the captured ordered events using deterministic, effect-free historical evolution.</summary>
@@ -67,20 +67,20 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
         ArgumentOutOfRangeException.ThrowIfEqual(id, Guid.Empty);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (CallerTransaction.FindOpen(database) is null)
+        if (CallerTransaction.FindOpen(_database) is null)
             throw new InvalidOperationException(
                 "A rebuild requires the caller's open transaction."
             );
-        if (database.ChangeTracker.Entries().Any())
+        if (_database.ChangeTracker.Entries().Any())
             throw new InvalidOperationException("Rebuild in a context that tracks no entities.");
-        var (observedStream, persistedStateRow) = await reader.FindWithStreamAsync(
+        var (observedStream, persistedStateRow) = await _reader.FindWithStreamAsync(
             id,
             cancellationToken
         );
         if (observedStream is null)
             return null;
 
-        EventStreamValidation.ValidateExistingStream(observedStream, streamType);
+        EventStreamValidation.ValidateExistingStream(observedStream, _streamType);
         // The reader repeated this observation of the header and the state row's metadata, so no
         // append committed between them: ahead state is corruption. Repair never decodes the old
         // body.
@@ -89,7 +89,7 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
 
         var prefix = CapturedPrefix.Capture(observedStream, observedStream.Version);
         var replayedEvents = (
-            await historyReader.ReadAsync(observedStream, cancellationToken: cancellationToken)
+            await _historyReader.ReadAsync(observedStream, cancellationToken: cancellationToken)
         ).ToArray();
         foreach (var replayedEvent in replayedEvents)
         {
@@ -122,8 +122,8 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
                 "Rebuilt aggregate must represent exactly the captured head without pending facts."
             );
 
-        var candidate = stateMapping.ToRow(rebuiltAggregate);
-        writer.PopulateMetadata(
+        var candidate = _stateMapping.ToRow(rebuiltAggregate);
+        _writer.PopulateMetadata(
             observedStream,
             persistedStateRow,
             candidate,
@@ -133,16 +133,16 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
         cancellationToken.ThrowIfCancellationRequested();
 
         // A same-version repair must invalidate writers which observed the old state.
-        database.Set<TStreamRecord>().Attach(observedStream);
+        _database.Set<TStreamRecord>().Attach(observedStream);
         observedStream.ConcurrencyStamp = Guid.NewGuid();
-        database.Entry(observedStream).DetectChanges();
-        var state = writer.AddOrUpdate(persistedStateRow, candidate);
+        _database.Entry(observedStream).DetectChanges();
+        var state = _writer.AddOrUpdate(persistedStateRow, candidate);
         await CallerCancellation.AwaitAndTranslateAsync(
-            database.SaveChangesAsync(cancellationToken),
+            _database.SaveChangesAsync(cancellationToken),
             cancellationToken
         );
-        database.Entry(observedStream).State = EntityState.Detached;
-        database.Entry(state).State = EntityState.Detached;
+        _database.Entry(observedStream).State = EntityState.Detached;
+        _database.Entry(state).State = EntityState.Detached;
         return new(observedStream.Version, observedStream.UpdatedAt);
     }
 }

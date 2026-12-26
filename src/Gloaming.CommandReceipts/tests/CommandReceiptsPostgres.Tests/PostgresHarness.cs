@@ -13,15 +13,15 @@ internal sealed class PostgresHarness(PostgreSqlFixture postgres) : ReceiptHarne
 {
     internal static readonly PostgresCommandReceipts Store = new("receipt\"proof", "results");
 
-    private string connectionString = "";
+    private string _connectionString = "";
 
     public override string ReceiptTable => "\"receipt\"\"proof\".results";
 
-    public string ConnectionString => connectionString;
+    public string ConnectionString => _connectionString;
 
     public override async Task CreateDatabaseAsync(CancellationToken cancellationToken)
     {
-        connectionString = await postgres.CreateDatabaseAsync(cancellationToken);
+        _connectionString = await postgres.CreateDatabaseAsync(cancellationToken);
         await using var connection = await OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = $"""
@@ -34,7 +34,7 @@ internal sealed class PostgresHarness(PostgreSqlFixture postgres) : ReceiptHarne
 
     public override async Task<DbConnection> OpenAsync(CancellationToken cancellationToken)
     {
-        var connection = new NpgsqlConnection(connectionString);
+        var connection = new NpgsqlConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
         return connection;
     }
@@ -111,7 +111,7 @@ internal sealed class PostgresHarness(PostgreSqlFixture postgres) : ReceiptHarne
     ) => services.AddPostgresCommandReceipts<TStore>("receipt\"proof", table, maxTextBytes);
 
     public override Task WaitForLockWaiterAsync(CancellationToken cancellationToken) =>
-        WaitForLockWaiterAsync(connectionString, cancellationToken);
+        WaitForLockWaiterAsync(_connectionString, cancellationToken);
 
     internal static async Task WaitForLockWaiterAsync(
         string connectionString,

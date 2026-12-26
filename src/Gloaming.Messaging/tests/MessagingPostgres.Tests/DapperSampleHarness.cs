@@ -12,7 +12,7 @@ internal sealed class DapperSampleHarness(string connection, Npgsql.NpgsqlConnec
 {
     // The sample's stores are bound to its own table identities, which name the tables the
     // suite reads.
-    private readonly InvoiceIssuer issuer = new(
+    private readonly InvoiceIssuer _issuer = new(
         new PostgresOutbox<DapperModule>(Billing.OutboxTable)
     );
 
@@ -23,7 +23,7 @@ internal sealed class DapperSampleHarness(string connection, Npgsql.NpgsqlConnec
     }
 
     public override Task IssueInvoiceAsync(DbTransaction transaction, OutgoingMessage message) =>
-        issuer.IssueAsync(
+        _issuer.IssueAsync(
             transaction,
             new Invoice(message.MessageId, message.Payload.GetProperty("amount").GetDecimal()),
             message,

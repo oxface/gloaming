@@ -13,8 +13,8 @@ public sealed class SingleWriterTests : IAsyncLifetime
     private static readonly SqliteInbox<SingleWriterTests> Inbox = new(SqliteBilling.Inbox);
     private static readonly SqliteOutbox<SingleWriterTests> Outbox = new(SqliteBilling.Outbox);
 
-    private readonly string connection = SqliteBilling.NewDatabase();
-    private readonly List<SqliteConnection> opened = [];
+    private readonly string _connection = SqliteBilling.NewDatabase();
+    private readonly List<SqliteConnection> _opened = [];
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -26,9 +26,9 @@ public sealed class SingleWriterTests : IAsyncLifetime
 
     public async ValueTask DisposeAsync()
     {
-        foreach (var each in opened)
+        foreach (var each in _opened)
             await each.DisposeAsync();
-        SqliteBilling.DeleteDatabase(connection);
+        SqliteBilling.DeleteDatabase(_connection);
     }
 
     // The step's first statement takes the write lock, even in a deferred transaction, so the
@@ -175,11 +175,11 @@ public sealed class SingleWriterTests : IAsyncLifetime
 
     private async Task<SqliteConnection> OpenAsync(int? timeoutSeconds = null)
     {
-        var builder = new SqliteConnectionStringBuilder(connection);
+        var builder = new SqliteConnectionStringBuilder(_connection);
         if (timeoutSeconds is { } timeout)
             builder.DefaultTimeout = timeout;
         var session = new SqliteConnection(builder.ConnectionString);
-        opened.Add(session);
+        _opened.Add(session);
         await session.OpenAsync(Token);
         return session;
     }
@@ -202,21 +202,21 @@ public sealed class SingleWriterTests : IAsyncLifetime
 
     private sealed class GatedHandler : IInboxHandler<SingleWriterTests>
     {
-        private readonly TaskCompletionSource entered = new(
+        private readonly TaskCompletionSource _entered = new(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
-        private readonly TaskCompletionSource release = new(
+        private readonly TaskCompletionSource _release = new(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
 
-        public Task Entered => entered.Task;
+        public Task Entered => _entered.Task;
 
-        public void Release() => release.TrySetResult();
+        public void Release() => _release.TrySetResult();
 
         public async Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken)
         {
-            entered.TrySetResult();
-            await release.Task.WaitAsync(cancellationToken);
+            _entered.TrySetResult();
+            await _release.Task.WaitAsync(cancellationToken);
         }
     }
 }

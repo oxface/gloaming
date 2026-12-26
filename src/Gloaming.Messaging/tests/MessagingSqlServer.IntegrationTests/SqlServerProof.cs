@@ -13,7 +13,7 @@ public abstract class SqlServerProof(SqlServerFixture sqlServer) : IAsyncLifetim
     protected const string Route = "billing.invoiced";
     protected const string Subscription = "billing";
 
-    private SqlClientHarness<Billing>? harness;
+    private SqlClientHarness<Billing>? _harness;
 
     // The store key: a plain type, since no context exists.
     public sealed class Billing;
@@ -21,10 +21,10 @@ public abstract class SqlServerProof(SqlServerFixture sqlServer) : IAsyncLifetim
     protected static CancellationToken Token => TestContext.Current.CancellationToken;
 
     protected SqlClientHarness<Billing> Harness =>
-        harness ?? throw new InvalidOperationException("The proof has not been initialized.");
+        _harness ?? throw new InvalidOperationException("The proof has not been initialized.");
 
     public async ValueTask InitializeAsync() =>
-        harness = await SqlServerBilling.SqlClientAsync<Billing>(
+        _harness = await SqlServerBilling.SqlClientAsync<Billing>(
             sqlServer,
             readCommittedSnapshot: true,
             Token
@@ -32,8 +32,8 @@ public abstract class SqlServerProof(SqlServerFixture sqlServer) : IAsyncLifetim
 
     public async ValueTask DisposeAsync()
     {
-        if (harness is not null)
-            await harness.DisposeAsync();
+        if (_harness is not null)
+            await _harness.DisposeAsync();
         GC.SuppressFinalize(this);
     }
 

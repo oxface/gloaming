@@ -20,8 +20,8 @@ namespace Gloaming.Messaging.SqlServer;
 /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
 public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
 {
-    private readonly string[]? routeKeys;
-    private readonly string table;
+    private readonly string[]? _routeKeys;
+    private readonly string _table;
 
     /// <summary>Binds dispatch to one outbox table and publisher without opening a connection.</summary>
     /// <param name="table">The outbox table, created from
@@ -49,8 +49,8 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     )
         : base(publisher, options, failurePolicy, logger, timeProvider)
     {
-        routeKeys = Options.RouteKeys?.ToArray();
-        this.table = SqlServerSql.Quote(table);
+        _routeKeys = Options.RouteKeys?.ToArray();
+        _table = SqlServerSql.Quote(table);
     }
 
     /// <inheritdoc />
@@ -95,13 +95,13 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
             Options.LeaseDuration
         );
         string routes = "";
-        if (routeKeys is not null)
+        if (_routeKeys is not null)
         {
-            for (int index = 0; index < routeKeys.Length; index++)
-                SqlServerSql.Parameter(command, "route" + index, routeKeys[index]);
+            for (int index = 0; index < _routeKeys.Length; index++)
+                SqlServerSql.Parameter(command, "route" + index, _routeKeys[index]);
             routes =
                 "AND route_key IN ("
-                + string.Join(", ", routeKeys.Select((_, index) => "@route" + index))
+                + string.Join(", ", _routeKeys.Select((_, index) => "@route" + index))
                 + ")";
         }
 
@@ -110,13 +110,13 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
                 SELECT TOP (1) claimed.*
                 FROM (
                     SELECT TOP ({long.MaxValue}) message_id, available_at, queued_at
-                    FROM {table} WITH (READCOMMITTEDLOCK, READPAST, ROWLOCK, FORCESEEK)
+                    FROM {_table} WITH (READCOMMITTEDLOCK, READPAST, ROWLOCK, FORCESEEK)
                     WHERE dispatched_at IS NULL AND dead_lettered_at IS NULL AND available_at <= {SqlServerSql.Now}
                       AND (lease_until IS NULL OR lease_until <= {SqlServerSql.Now})
                       {routes}
                     ORDER BY available_at, queued_at, message_id
                 ) AS pending
-                JOIN {table} AS claimed WITH (UPDLOCK, READPAST, ROWLOCK, FORCESEEK)
+                JOIN {_table} AS claimed WITH (UPDLOCK, READPAST, ROWLOCK, FORCESEEK)
                     ON claimed.message_id = pending.message_id
                 WHERE claimed.dispatched_at IS NULL AND claimed.dead_lettered_at IS NULL
                   AND claimed.available_at <= {SqlServerSql.Now}
@@ -170,7 +170,7 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         await using var command = SqlServerSql.Command(
             transaction,
             $"""
-            UPDATE {table}
+            UPDATE {_table}
             SET dispatched_at = {SqlServerSql.Now}, lease_token = NULL, lease_until = NULL,
                 revision = revision + 1
             WHERE message_id = @id AND lease_token = @token
@@ -193,7 +193,7 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         await using var command = SqlServerSql.Command(transaction, "");
         string available = SqlServerSql.FailureParameters(command, failure);
         command.CommandText = $"""
-            UPDATE {table}
+            UPDATE {_table}
             SET failure_count = failure_count + 1, failures_since_redrive = failures_since_redrive + 1,
                 revision = revision + 1, last_failed_at = {SqlServerSql.Now}, last_failure_code = @code,
                 dead_lettered_at = CASE WHEN @deadLetter = 1 THEN {SqlServerSql.Now} ELSE NULL END,

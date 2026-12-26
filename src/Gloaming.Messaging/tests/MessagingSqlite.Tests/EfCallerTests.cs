@@ -15,19 +15,19 @@ public sealed class EfCallerTests : IAsyncLifetime
 {
     private const string Subscription = "billing";
 
-    private readonly string connection = SqliteBilling.NewDatabase();
-    private readonly ServiceProvider services;
+    private readonly string _connection = SqliteBilling.NewDatabase();
+    private readonly ServiceProvider _services;
 
     public EfCallerTests() =>
-        services = new ServiceCollection()
-            .AddDbContext<InvoiceContext>(options => options.UseSqlite(connection))
+        _services = new ServiceCollection()
+            .AddDbContext<InvoiceContext>(options => options.UseSqlite(_connection))
             .BuildServiceProvider();
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     public async ValueTask InitializeAsync()
     {
-        await using var setup = new SqliteConnection(connection);
+        await using var setup = new SqliteConnection(_connection);
         await setup.OpenAsync(Token);
         await using var command = setup.CreateCommand();
         command.CommandText = SqliteBilling.Ddl;
@@ -36,8 +36,8 @@ public sealed class EfCallerTests : IAsyncLifetime
 
     public async ValueTask DisposeAsync()
     {
-        await services.DisposeAsync();
-        SqliteBilling.DeleteDatabase(connection);
+        await _services.DisposeAsync();
+        SqliteBilling.DeleteDatabase(_connection);
     }
 
     [Theory]
@@ -48,7 +48,7 @@ public sealed class EfCallerTests : IAsyncLifetime
     )
     {
         var outbox = new SqliteOutbox<InvoiceContext>(SqliteBilling.Outbox);
-        await using (var scope = services.CreateAsyncScope())
+        await using (var scope = _services.CreateAsyncScope())
         {
             var database = scope.ServiceProvider.GetRequiredService<InvoiceContext>();
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
@@ -78,7 +78,7 @@ public sealed class EfCallerTests : IAsyncLifetime
     public async Task EfInboxHandlerSave_InAProcessingStep_IsKeptOnlyWhenTheHandlerSucceeds()
     {
         var incoming = new IncomingMessage(Guid.NewGuid(), "orders", "orders.placed", 1, Amount());
-        await using (var scope = services.CreateAsyncScope())
+        await using (var scope = _services.CreateAsyncScope())
         {
             var database = scope.ServiceProvider.GetRequiredService<InvoiceContext>();
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
@@ -113,7 +113,7 @@ public sealed class EfCallerTests : IAsyncLifetime
 
         async Task<InboxProcessingResult> StepAsync(bool failAfterSave)
         {
-            await using var scope = services.CreateAsyncScope();
+            await using var scope = _services.CreateAsyncScope();
             var database = scope.ServiceProvider.GetRequiredService<InvoiceContext>();
             await using var transaction = await new EfInboxTransactionSource<InvoiceContext>(
                 database
@@ -133,7 +133,7 @@ public sealed class EfCallerTests : IAsyncLifetime
     [Fact]
     public async Task TransactionSource_OnAContextWithATransaction_ThrowsAndKeepsTheCallersTransaction()
     {
-        await using var scope = services.CreateAsyncScope();
+        await using var scope = _services.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<InvoiceContext>();
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
 
@@ -155,7 +155,7 @@ public sealed class EfCallerTests : IAsyncLifetime
     )
     {
         await using var session = new RecordingConnection(
-            new SqliteConnectionStringBuilder(connection) { DefaultTimeout = 77 }.ConnectionString
+            new SqliteConnectionStringBuilder(_connection) { DefaultTimeout = 77 }.ConnectionString
         );
         await using var database = new InvoiceContext(
             new DbContextOptionsBuilder<InvoiceContext>()
@@ -185,7 +185,7 @@ public sealed class EfCallerTests : IAsyncLifetime
     // Only this file's fixed table names and predicates are concatenated.
     private async Task<long> CountAsync(string table, string? where = null)
     {
-        await using var reads = new SqliteConnection(connection);
+        await using var reads = new SqliteConnection(_connection);
         await reads.OpenAsync(Token);
         await using var command = reads.CreateCommand();
         command.CommandText =

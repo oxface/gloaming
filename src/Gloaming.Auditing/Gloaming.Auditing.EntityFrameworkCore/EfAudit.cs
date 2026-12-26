@@ -8,8 +8,8 @@ namespace Gloaming.Auditing.EntityFrameworkCore;
 public sealed class EfAudit<TContext> : IAudit<TContext>
     where TContext : DbContext
 {
-    private readonly TContext database;
-    private readonly int maxDetailsBytes;
+    private readonly TContext _database;
+    private readonly int _maxDetailsBytes;
 
     /// <summary>Requires explicit model configuration; opens no connection.</summary>
     /// <param name="database">The context whose model configures the audit record.</param>
@@ -34,8 +34,8 @@ public sealed class EfAudit<TContext> : IAudit<TContext>
                 "Configure this context's audit model before staging."
             );
 
-        this.database = database;
-        this.maxDetailsBytes = maxDetailsBytes;
+        _database = database;
+        _maxDetailsBytes = maxDetailsBytes;
     }
 
     /// <inheritdoc />
@@ -44,12 +44,12 @@ public sealed class EfAudit<TContext> : IAudit<TContext>
     public void Stage(AuditEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        JsonAdmission.AdmitSize(entry.Details, "audit details value", maxDetailsBytes);
-        var transaction = CallerTransaction.FindOpen(database)
+        JsonAdmission.AdmitSize(entry.Details, "audit details value", _maxDetailsBytes);
+        var transaction = CallerTransaction.FindOpen(_database)
             ?? throw new InvalidOperationException(
                 "Audit staging requires the caller's open transaction."
             );
 
-        database.Set<AuditRecord>().Add(AuditRecord.Create(entry, transaction));
+        _database.Set<AuditRecord>().Add(AuditRecord.Create(entry, transaction));
     }
 }

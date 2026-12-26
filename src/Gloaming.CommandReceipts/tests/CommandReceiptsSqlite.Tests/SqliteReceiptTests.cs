@@ -9,31 +9,31 @@ namespace Gloaming.CommandReceipts.Sqlite.Tests;
 // writer committed since.
 public sealed class SqliteReceiptTests : IAsyncLifetime
 {
-    private readonly SqliteHarness harness = new(deferred: true);
+    private readonly SqliteHarness _harness = new(deferred: true);
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    public async ValueTask InitializeAsync() => await harness.CreateDatabaseAsync(Token);
+    public async ValueTask InitializeAsync() => await _harness.CreateDatabaseAsync(Token);
 
-    public ValueTask DisposeAsync() => harness.DisposeAsync();
+    public ValueTask DisposeAsync() => _harness.DisposeAsync();
 
     [Fact]
     public async Task DeferredTransaction_ThatReadBeforeAnotherCommit_FailsClosedOnAcquire()
     {
         var key = new CommandReceiptKey("tenant-a", "publish", Guid.NewGuid());
-        await using var stale = new SqliteConnection(harness.ConnectionString(timeoutSeconds: 1));
+        await using var stale = new SqliteConnection(_harness.ConnectionString(timeoutSeconds: 1));
         await stale.OpenAsync(Token);
         await using var transaction = stale.BeginTransaction(deferred: true);
         await using (var read = stale.CreateCommand())
         {
             read.Transaction = transaction;
-            read.CommandText = $"SELECT count(*) FROM {harness.ReceiptTable}";
+            read.CommandText = $"SELECT count(*) FROM {_harness.ReceiptTable}";
             Assert.Equal(0L, await read.ExecuteScalarAsync(Token));
         }
 
-        await using (var winner = await harness.OpenAsync(Token))
+        await using (var winner = await _harness.OpenAsync(Token))
         {
-            await using var committed = await harness.BeginAsync(winner, Token);
+            await using var committed = await _harness.BeginAsync(winner, Token);
             Assert.Null(await SqliteHarness.Store.AcquireAsync(committed, key, "input", Token));
             await SqliteHarness.Store.RetainAsync(committed, key, "input", new(1, "won"), Token);
             await committed.CommitAsync(Token);
@@ -52,12 +52,12 @@ public sealed class SqliteReceiptTests : IAsyncLifetime
     public async Task DeferredCompetitor_WhileTheHolderHasNotWritten_FailsBusyOnAcquire()
     {
         var key = new CommandReceiptKey("tenant-a", "publish", Guid.NewGuid());
-        await using var holder = await harness.OpenAsync(Token);
-        await using var held = await harness.BeginAsync(holder, Token);
+        await using var holder = await _harness.OpenAsync(Token);
+        await using var held = await _harness.BeginAsync(holder, Token);
         Assert.Null(await SqliteHarness.Store.AcquireAsync(held, key, "input", Token));
 
         await using (
-            var competitor = new SqliteConnection(harness.ConnectionString(timeoutSeconds: 1))
+            var competitor = new SqliteConnection(_harness.ConnectionString(timeoutSeconds: 1))
         )
         {
             await competitor.OpenAsync(Token);
@@ -71,8 +71,8 @@ public sealed class SqliteReceiptTests : IAsyncLifetime
         await SqliteHarness.Store.RetainAsync(held, key, "input", new(1, "held"), Token);
         await held.CommitAsync(Token);
 
-        await using var fresh = await harness.OpenAsync(Token);
-        await using var replay = await harness.BeginAsync(fresh, Token);
+        await using var fresh = await _harness.OpenAsync(Token);
+        await using var replay = await _harness.BeginAsync(fresh, Token);
         Assert.Equal(
             new CommandReceiptContent(1, "held"),
             await SqliteHarness.Store.AcquireAsync(replay, key, "input", Token)
@@ -91,7 +91,7 @@ public sealed class SqliteReceiptTests : IAsyncLifetime
     {
         var key = new CommandReceiptKey("tenant-a", "publish", Guid.NewGuid());
         await using var session = new RecordingConnection(
-            harness.ConnectionString(timeoutSeconds: 77)
+            _harness.ConnectionString(timeoutSeconds: 77)
         );
         await using var context = new DbContext(
             new DbContextOptionsBuilder()

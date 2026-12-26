@@ -7,12 +7,14 @@ public sealed class WorkflowBuilder<TStart, TState>
     where TStart : class
     where TState : class
 {
-    private readonly string workflowType;
-    private readonly int definitionVersion;
-    private readonly JsonSerializerOptions json;
-    private Func<WorkflowContext, TStart, WorkflowTurn<TState>>? start;
-    private readonly Dictionary<string, ReplyBinding<TState>> replies = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, SignalBinding<TState>> signals = new(
+    private readonly string _workflowType;
+    private readonly int _definitionVersion;
+    private readonly JsonSerializerOptions _json;
+    private Func<WorkflowContext, TStart, WorkflowTurn<TState>>? _start;
+    private readonly Dictionary<string, ReplyBinding<TState>> _replies = new(
+        StringComparer.Ordinal
+    );
+    private readonly Dictionary<string, SignalBinding<TState>> _signals = new(
         StringComparer.Ordinal
     );
 
@@ -31,10 +33,10 @@ public sealed class WorkflowBuilder<TStart, TState>
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(definitionVersion);
         ArgumentNullException.ThrowIfNull(serializerOptions);
 
-        this.workflowType = workflowType;
-        this.definitionVersion = definitionVersion;
-        json = new(serializerOptions);
-        json.MakeReadOnly(populateMissingResolver: true);
+        _workflowType = workflowType;
+        _definitionVersion = definitionVersion;
+        _json = new(serializerOptions);
+        _json.MakeReadOnly(populateMissingResolver: true);
     }
 
     /// <summary>Bind initial business state creation; repeated equal starts do not invoke this method.</summary>
@@ -43,10 +45,10 @@ public sealed class WorkflowBuilder<TStart, TState>
     )
     {
         ArgumentNullException.ThrowIfNull(start);
-        if (this.start is not null)
+        if (_start is not null)
             throw new InvalidOperationException("Start is already bound.");
 
-        this.start = start;
+        _start = start;
         return this;
     }
 
@@ -64,7 +66,7 @@ public sealed class WorkflowBuilder<TStart, TState>
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(schemaVersion);
         ArgumentNullException.ThrowIfNull(handler);
 
-        replies.Add(
+        _replies.Add(
             continuationName,
             new(messageName, schemaVersion, (context, state, payload) =>
                 handler(context, state, ReadReply<TReply>(payload))
@@ -78,7 +80,7 @@ public sealed class WorkflowBuilder<TStart, TState>
     {
         try
         {
-            if (payload.Deserialize<TReply>(json) is { } reply)
+            if (payload.Deserialize<TReply>(_json) is { } reply)
                 return reply;
         }
         catch (JsonException error)
@@ -99,7 +101,7 @@ public sealed class WorkflowBuilder<TStart, TState>
         ValidateName(continuationName);
         ArgumentNullException.ThrowIfNull(handler);
 
-        signals.Add(
+        _signals.Add(
             continuationName,
             new(typeof(TSignal), (context, state, signal) =>
                 handler(context, state, (TSignal)signal)
@@ -111,23 +113,23 @@ public sealed class WorkflowBuilder<TStart, TState>
     /// <summary>Freeze bindings; no graph traversal, method discovery or runtime code generation is performed.</summary>
     public WorkflowDefinition<TStart, TState> Build()
     {
-        if (start is null)
+        if (_start is null)
             throw new InvalidOperationException("A start method is required.");
 
         return new(
-            workflowType,
-            definitionVersion,
-            json,
-            start,
-            new(replies, StringComparer.Ordinal),
-            new(signals, StringComparer.Ordinal)
+            _workflowType,
+            _definitionVersion,
+            _json,
+            _start,
+            new(_replies, StringComparer.Ordinal),
+            new(_signals, StringComparer.Ordinal)
         );
     }
 
     private void ValidateName(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        if (replies.ContainsKey(name) || signals.ContainsKey(name))
+        if (_replies.ContainsKey(name) || _signals.ContainsKey(name))
             throw new InvalidOperationException("Continuation names must be unique.");
     }
 }

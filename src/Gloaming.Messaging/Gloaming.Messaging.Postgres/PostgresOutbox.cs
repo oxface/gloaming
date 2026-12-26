@@ -14,8 +14,8 @@ namespace Gloaming.Messaging.Postgres;
 /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
 public sealed class PostgresOutbox<TStore> : IOutbox<TStore>
 {
-    private readonly string table;
-    private readonly int maxPayloadBytes;
+    private readonly string _table;
+    private readonly int _maxPayloadBytes;
 
     /// <summary>Binds enqueue to one outbox table without opening a connection.</summary>
     /// <param name="table">The outbox table, created from
@@ -29,8 +29,8 @@ public sealed class PostgresOutbox<TStore> : IOutbox<TStore>
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPayloadBytes);
 
-        this.table = PostgresSql.Quote(table);
-        this.maxPayloadBytes = maxPayloadBytes;
+        _table = PostgresSql.Quote(table);
+        _maxPayloadBytes = maxPayloadBytes;
     }
 
     /// <inheritdoc />
@@ -42,13 +42,13 @@ public sealed class PostgresOutbox<TStore> : IOutbox<TStore>
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(message);
-        JsonAdmission.AdmitSize(message.Payload, "message payload", maxPayloadBytes);
+        JsonAdmission.AdmitSize(message.Payload, "message payload", _maxPayloadBytes);
         PostgresSql.RequireTransaction(transaction, "Enqueue", readCommitted: false);
 
         await using var insert = PostgresSql.Command(
             transaction,
             $"""
-            INSERT INTO {table}
+            INSERT INTO {_table}
               (message_id, route_key, message_name, schema_version, payload, tenant_key,
                correlation_id, causation_id, trace_parent, trace_state, attempts)
             VALUES (@id, @route, @name, @schema, CAST(@payload AS jsonb), @tenant,

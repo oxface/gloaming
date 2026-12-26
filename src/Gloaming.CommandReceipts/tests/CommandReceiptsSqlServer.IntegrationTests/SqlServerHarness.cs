@@ -12,15 +12,15 @@ internal sealed class SqlServerHarness(SqlServerFixture sqlServer, bool readComm
 {
     internal static readonly SqlServerCommandReceipts Store = new("receipt]proof", "results");
 
-    private string connectionString = "";
+    private string _connectionString = "";
 
     public override string ReceiptTable => "[receipt]]proof].[results]";
 
-    public string ConnectionString => connectionString;
+    public string ConnectionString => _connectionString;
 
     public override async Task CreateDatabaseAsync(CancellationToken cancellationToken)
     {
-        connectionString = await sqlServer.CreateDatabaseAsync(
+        _connectionString = await sqlServer.CreateDatabaseAsync(
             readCommittedSnapshot,
             cancellationToken
         );
@@ -37,7 +37,7 @@ internal sealed class SqlServerHarness(SqlServerFixture sqlServer, bool readComm
 
     public override async Task<DbConnection> OpenAsync(CancellationToken cancellationToken)
     {
-        var connection = new SqlConnection(connectionString);
+        var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
         return connection;
     }
@@ -132,7 +132,7 @@ internal sealed class SqlServerHarness(SqlServerFixture sqlServer, bool readComm
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(15));
-        await using var connection = new SqlConnection(connectionString);
+        await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync(deadline.Token);
         await using var command = connection.CreateCommand();
         command.CommandText =

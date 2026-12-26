@@ -29,7 +29,7 @@ internal static class SqliteCaller
     private sealed class Harness<TStore>(string connection, SqliteConnection reads, bool deferred)
         : SqliteBilling.Harness<TStore>(connection, reads)
     {
-        private readonly List<SqliteConnection> opened = [reads];
+        private readonly List<SqliteConnection> _opened = [reads];
 
         public override async Task<StorageTransaction> BeginAsync()
         {
@@ -41,7 +41,7 @@ internal static class SqliteCaller
 
         public override async ValueTask DisposeAsync()
         {
-            foreach (var each in opened)
+            foreach (var each in _opened)
                 await each.DisposeAsync();
             SqliteBilling.DeleteDatabase(Connection);
         }
@@ -49,7 +49,7 @@ internal static class SqliteCaller
         private async Task<SqliteConnection> OpenAsync()
         {
             var session = new SqliteConnection(Connection);
-            opened.Add(session);
+            _opened.Add(session);
             await session.OpenAsync(Token);
             return session;
         }

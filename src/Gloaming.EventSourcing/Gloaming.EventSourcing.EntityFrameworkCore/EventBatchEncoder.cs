@@ -10,14 +10,14 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
     where TStreamRecord : class, IEventStreamRecord
     where TStoredEventRecord : class, IStoredEventRecord
 {
-    private readonly DbContext database;
-    private readonly EventRecordMapping<TEvent, TStreamRecord, TStoredEventRecord> mapping;
-    private readonly TimeProvider clock;
+    private readonly DbContext _database;
+    private readonly EventRecordMapping<TEvent, TStreamRecord, TStoredEventRecord> _mapping;
+    private readonly TimeProvider _clock;
 
     // Resolved from the store's own context when the store binds it, never cached beyond that: a
     // context's model is fixed, and another context or context type brings its own.
-    private readonly IForeignKey streamForeignKey;
-    private readonly int maxPayloadBytes;
+    private readonly IForeignKey _streamForeignKey;
+    private readonly int _maxPayloadBytes;
 
     internal EventBatchEncoder(
         DbContext database,
@@ -33,15 +33,15 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
             mapping.StreamType.Length,
             EventSourcingStorageModelBuilderExtensions.MaxStreamTypeLength
         );
-        this.database = database;
-        this.mapping = mapping;
-        this.clock = clock;
-        streamForeignKey = StreamModel.StreamForeignKey(
+        _database = database;
+        _mapping = mapping;
+        _clock = clock;
+        _streamForeignKey = StreamModel.StreamForeignKey(
             database.Model,
             typeof(TStreamRecord),
             typeof(TStoredEventRecord)
         );
-        maxPayloadBytes = EventSourcingStorageModelBuilderExtensions.PayloadBudget(
+        _maxPayloadBytes = EventSourcingStorageModelBuilderExtensions.PayloadBudget(
             database.Model.FindEntityType(typeof(TStoredEventRecord))
         );
         var stream = database.Model.FindEntityType(typeof(TStreamRecord))!;
@@ -69,20 +69,20 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
             );
 
         // A loaded header must be UTC, so a clock with another offset is converted here.
-        DateTimeOffset recordedAt = clock.GetUtcNow().ToUniversalTime();
+        DateTimeOffset recordedAt = _clock.GetUtcNow().ToUniversalTime();
         // A writer whose clock trails the stream's last append records that time instead, so
         // recorded times never decrease within a stream however the writers' clocks differ.
         if (streamRecord.Version > 0 && recordedAt < streamRecord.UpdatedAt)
             recordedAt = streamRecord.UpdatedAt;
 
-        var streamKey = streamForeignKey.PrincipalKey;
+        var streamKey = _streamForeignKey.PrincipalKey;
         object?[] keyValues = streamKey
             .Properties.Select(property => property.PropertyInfo!.GetValue(streamRecord))
             .ToArray();
         if (keyValues.Any(value => value is null))
             throw new ArgumentException("Supply the complete stream primary key.");
         if (
-            database
+            _database
                 .ChangeTracker.Entries<TStreamRecord>()
                 .Any(entry =>
                     keyValues.SequenceEqual(InlineStateMetadata.Values(entry, streamKey.Properties))
@@ -108,9 +108,9 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
             token.ThrowIfCancellationRequested();
             ArgumentNullException.ThrowIfNull(events[index]);
 
-            var row = mapping.ToRow(events[index], streamRecord);
+            var row = _mapping.ToRow(events[index], streamRecord);
             ArgumentNullException.ThrowIfNull(row);
-            if (!uniqueRows.Add(row) || database.Entry(row).State != EntityState.Detached)
+            if (!uniqueRows.Add(row) || _database.Entry(row).State != EntityState.Detached)
                 throw new InvalidOperationException(
                     "Event mapping must return a fresh detached row for each fact."
                 );
@@ -131,12 +131,12 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
             // Own the JSON lifetime independently of the mapping's originating JsonDocument.
             // Admission keeps every appended payload readable by the committed feed and other
             // retained readers; a rejected fact fails the batch before anything is tracked.
-            JsonAdmission.AdmitSize(row.Payload, "event payload", maxPayloadBytes);
+            JsonAdmission.AdmitSize(row.Payload, "event payload", _maxPayloadBytes);
             row.Payload = JsonAdmission.Admit(row.Payload, "event payload");
 
             if (
                 !keyValues.SequenceEqual(
-                    streamForeignKey.Properties.Select(property =>
+                    _streamForeignKey.Properties.Select(property =>
                         property.PropertyInfo!.GetValue(row)
                     )
                 )

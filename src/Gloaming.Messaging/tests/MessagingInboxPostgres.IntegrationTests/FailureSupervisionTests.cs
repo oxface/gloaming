@@ -562,7 +562,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
 
     private sealed class DisconnectAfterFirstBegin(string database) : DbTransactionInterceptor
     {
-        private int calls;
+        private int _calls;
 
         // Intake begins its own transaction through the same context type.
         internal bool Armed { get; set; }
@@ -577,7 +577,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             CancellationToken cancellationToken = default
         )
         {
-            if (!Armed || Interlocked.Increment(ref calls) != 1)
+            if (!Armed || Interlocked.Increment(ref _calls) != 1)
                 return result;
 
             int processId = ((NpgsqlConnection)connection).ProcessID;

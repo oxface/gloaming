@@ -15,14 +15,14 @@ namespace Gloaming.Messaging.EntityFrameworkCore;
 public sealed class EfOutboxConnectionSource<TContext> : IOutboxConnectionSource<TContext>
     where TContext : DbContext
 {
-    private readonly TContext database;
+    private readonly TContext _database;
 
     /// <summary>Binds the source to the attempt scope's context.</summary>
     /// <param name="database">The context whose connection each call opens.</param>
     public EfOutboxConnectionSource(TContext database)
     {
         ArgumentNullException.ThrowIfNull(database);
-        this.database = database;
+        _database = database;
     }
 
     /// <inheritdoc />
@@ -32,5 +32,5 @@ public sealed class EfOutboxConnectionSource<TContext> : IOutboxConnectionSource
     /// open, as <see cref="EfMessagingDbContextExtensions.OpenDispatchConnectionAsync(DbContext, CancellationToken)"/>
     /// reports it.</exception>
     public Task<DbConnection> OpenAsync(CancellationToken cancellationToken) =>
-        database.OpenDispatchConnectionAsync(cancellationToken);
+        _database.OpenDispatchConnectionAsync(cancellationToken);
 }

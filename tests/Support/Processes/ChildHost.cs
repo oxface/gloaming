@@ -9,12 +9,12 @@ namespace Gloaming.Tests.Infrastructure;
 // This Linux CI harness only signals/kills processes it created itself.
 public sealed class ChildHost : IAsyncDisposable
 {
-    private readonly Process process;
-    private readonly ConcurrentQueue<string> output = new();
-    private readonly ConcurrentQueue<string> standardOutput = new();
-    private readonly ConcurrentQueue<string> standardError = new();
-    private readonly Task[] drains;
-    private readonly string[] secrets;
+    private readonly Process _process;
+    private readonly ConcurrentQueue<string> _output = new();
+    private readonly ConcurrentQueue<string> _standardOutput = new();
+    private readonly ConcurrentQueue<string> _standardError = new();
+    private readonly Task[] _drains;
+    private readonly string[] _secrets;
 
     public ChildHost(
         Assembly executable,
@@ -22,7 +22,7 @@ public sealed class ChildHost : IAsyncDisposable
         params string[] arguments
     )
     {
-        secrets = environment
+        _secrets = environment
             .Where(item =>
                 item.Value.Contains("Password=", StringComparison.OrdinalIgnoreCase)
                 || item.Value.StartsWith("amqp", StringComparison.Ordinal)
@@ -61,26 +61,26 @@ public sealed class ChildHost : IAsyncDisposable
 
         start.Environment["Logging__LogLevel__Microsoft.EntityFrameworkCore"] = "Warning";
         start.Environment["Logging__Console__FormatterOptions__ColorBehavior"] = "Disabled";
-        process = Process.Start(start)
+        _process = Process.Start(start)
             ?? throw new InvalidOperationException("Child host did not start.");
-        drains =
+        _drains =
         [
-            DrainAsync(process.StandardOutput, standardOutput),
-            DrainAsync(process.StandardError, standardError),
+            DrainAsync(_process.StandardOutput, _standardOutput),
+            DrainAsync(_process.StandardError, _standardError),
         ];
     }
 
-    public string Output => string.Join(Environment.NewLine, output);
+    public string Output => string.Join(Environment.NewLine, _output);
 
     // Finite executable assertions retain the separate streams and native line endings.
-    public string StandardOutput => Lines(standardOutput);
-    public string StandardError => Lines(standardError);
+    public string StandardOutput => Lines(_standardOutput);
+    public string StandardError => Lines(_standardError);
 
     public async Task<string> WaitForOutputAsync(string fragment, CancellationToken cancellation)
     {
         while (true)
         {
-            string? line = output.FirstOrDefault(line =>
+            string? line = _output.FirstOrDefault(line =>
                 line.Contains(fragment, StringComparison.Ordinal)
             );
             if (line is not null)
@@ -88,11 +88,11 @@ public sealed class ChildHost : IAsyncDisposable
 
             try
             {
-                if (process.HasExited)
+                if (_process.HasExited)
                 {
                     // Exit can precede the drain publishing the child's final line.
-                    await Task.WhenAll(drains).WaitAsync(cancellation);
-                    line = output.FirstOrDefault(value =>
+                    await Task.WhenAll(_drains).WaitAsync(cancellation);
+                    line = _output.FirstOrDefault(value =>
                         value.Contains(fragment, StringComparison.Ordinal)
                     );
                     Assert.True(
@@ -118,15 +118,15 @@ public sealed class ChildHost : IAsyncDisposable
     {
         try
         {
-            await process.WaitForExitAsync(cancellation);
-            await Task.WhenAll(drains).WaitAsync(cancellation);
+            await _process.WaitForExitAsync(cancellation);
+            await Task.WhenAll(_drains).WaitAsync(cancellation);
         }
         catch (OperationCanceledException failure) when (cancellation.IsCancellationRequested)
         {
             throw new TimeoutException($"Host did not exit.{Environment.NewLine}{Output}", failure);
         }
 
-        return process.ExitCode;
+        return _process.ExitCode;
     }
 
     public async Task StopAsync(CancellationToken cancellation)
@@ -137,12 +137,12 @@ public sealed class ChildHost : IAsyncDisposable
 
     public async Task SignalAsync(string name, CancellationToken cancellation)
     {
-        if (!process.HasExited)
+        if (!_process.HasExited)
         {
             var signal = new ProcessStartInfo("kill") { UseShellExecute = false };
             signal.ArgumentList.Add(name);
             signal.ArgumentList.Add(
-                process.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                _process.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)
             );
             using var sender = Process.Start(signal)!;
             await sender.WaitForExitAsync(cancellation);
@@ -152,14 +152,14 @@ public sealed class ChildHost : IAsyncDisposable
 
     public async Task KillAsync(CancellationToken cancellation)
     {
-        process.Kill(entireProcessTree: true);
+        _process.Kill(entireProcessTree: true);
         await WaitForExitAsync(cancellation);
     }
 
     public async ValueTask DisposeAsync()
     {
-        if (!process.HasExited)
-            process.Kill(entireProcessTree: true);
+        if (!_process.HasExited)
+            _process.Kill(entireProcessTree: true);
 
         // Cleanup has a separate budget even when a proof's deadline was cancelled.
         using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -169,7 +169,7 @@ public sealed class ChildHost : IAsyncDisposable
         }
         finally
         {
-            process.Dispose();
+            _process.Dispose();
         }
     }
 
@@ -248,10 +248,10 @@ public sealed class ChildHost : IAsyncDisposable
     {
         while (await reader.ReadLineAsync() is { } line)
         {
-            foreach (string secret in secrets)
+            foreach (string secret in _secrets)
                 line = line.Replace(secret, "[connection redacted]", StringComparison.Ordinal);
 
-            output.Enqueue(line);
+            _output.Enqueue(line);
             stream.Enqueue(line);
         }
     }

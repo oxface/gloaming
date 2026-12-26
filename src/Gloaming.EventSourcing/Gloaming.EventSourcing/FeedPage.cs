@@ -15,39 +15,39 @@ public sealed class FeedCursor : IEquatable<FeedCursor>
     // Two 512-byte keys can expand sixfold under JSON escaping, then base64 adds 4/3.
     private const int MaxValueLength = 16384;
 
-    private readonly CursorData data;
-    private readonly string? retained;
+    private readonly CursorData _data;
+    private readonly string? _retained;
 
     private FeedCursor(CursorData data, string? retained = null)
     {
-        this.data = data;
-        this.retained = retained;
+        _data = data;
+        _retained = retained;
     }
 
     /// <summary>Opaque versioned retained progress value.</summary>
     public string Value =>
-        retained ?? Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(data));
+        _retained ?? Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(_data));
 
     /// <summary>The identity of the feed this cursor belongs to.</summary>
-    public Guid FeedId => data.FeedId;
+    public Guid FeedId => _data.FeedId;
 
     /// <summary>The position of the last delivered event, or of the fence this cursor
     /// passed.</summary>
-    public long Position => data.Position;
+    public long Position => _data.Position;
 
     /// <summary>The last delivered event's source name, or null for a fence.</summary>
-    public string? Source => data.Source;
+    public string? Source => _data.Source;
 
     /// <summary>The last delivered event's stream key as the database's JSON array text, or null
     /// for a fence.</summary>
-    public string? StreamKey => data.Stream;
+    public string? StreamKey => _data.Stream;
 
     /// <summary>The last delivered event's stream version, or zero for a fence.</summary>
-    public long Version => data.Version;
+    public long Version => _data.Version;
 
     /// <summary>The last delivered event's event key as the database's JSON array text, or null
     /// for a fence.</summary>
-    public string? EventKey => data.Event;
+    public string? EventKey => _data.Event;
 
     /// <summary>Begins before the selected feed's synthetic baseline.</summary>
     /// <param name="feedId">The installed feed's identity.</param>
@@ -106,13 +106,13 @@ public sealed class FeedCursor : IEquatable<FeedCursor>
     }
 
     /// <inheritdoc />
-    public bool Equals(FeedCursor? other) => other is not null && data == other.data;
+    public bool Equals(FeedCursor? other) => other is not null && _data == other._data;
 
     /// <inheritdoc />
     public override bool Equals(object? obj) => obj is FeedCursor other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => data.GetHashCode();
+    public override int GetHashCode() => _data.GetHashCode();
 
     internal static FeedCursor Fence(Guid feed, long position) =>
         new(new(1, feed, position, null, null, 0, null));

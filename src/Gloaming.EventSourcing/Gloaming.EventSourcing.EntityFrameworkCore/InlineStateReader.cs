@@ -10,17 +10,17 @@ public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
     where TStreamRecord : class, IEventStreamRecord
     where TInlineStateRecord : class, IInlineStateRecord
 {
-    private readonly DbContext database;
+    private readonly DbContext _database;
 
     // EF relationship metadata maps this state row's foreign-key properties to the stream record's primary key.
-    private readonly IForeignKey streamForeignKey;
+    private readonly IForeignKey _streamForeignKey;
 
     /// <summary>Binds native expression-based inline-state lookup to the provided context.</summary>
     public InlineStateReader(DbContext database)
     {
         ArgumentNullException.ThrowIfNull(database);
-        this.database = database;
-        streamForeignKey = InlineStateMetadata.StreamForeignKey(
+        _database = database;
+        _streamForeignKey = InlineStateMetadata.StreamForeignKey(
             database.Model,
             typeof(TStreamRecord),
             typeof(TInlineStateRecord)
@@ -28,7 +28,7 @@ public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
     }
 
     // The validated relationship, for the writer of the same rows in the same context.
-    internal IForeignKey StreamForeignKey => streamForeignKey;
+    internal IForeignKey StreamForeignKey => _streamForeignKey;
 
     /// <summary>Loads the mapped inline state for the captured stream and validates matching identity/version metadata; it does not repair stale state.</summary>
     /// <exception cref="InvalidOperationException">The context's transaction was ended underneath
@@ -48,8 +48,8 @@ public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
 
         // A read may run without a transaction, but not outside the one the caller believes it is in.
         if (
-            database.Database.CurrentTransaction is not null
-            && CallerTransaction.FindOpen(database) is null
+            _database.Database.CurrentTransaction is not null
+            && CallerTransaction.FindOpen(_database) is null
         )
             throw new InvalidOperationException(
                 "An inline state read requires the caller's transaction to be open, or none."
@@ -69,19 +69,19 @@ public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
         CancellationToken cancellationToken
     )
     {
-        var keyValues = streamForeignKey
+        var keyValues = _streamForeignKey
             .PrincipalKey.Properties.Select(property =>
                 property.PropertyInfo!.GetValue(observedStream)
             )
             .ToArray();
 
         var row = await CallerCancellation.AwaitAndTranslateAsync(
-            database
+            _database
                 .Set<TInlineStateRecord>()
                 .AsNoTracking()
                 .SingleOrDefaultAsync(
                     StreamKeyPredicate.Create<TInlineStateRecord>(
-                        streamForeignKey.Properties,
+                        _streamForeignKey.Properties,
                         keyValues
                     ),
                     cancellationToken
@@ -115,7 +115,7 @@ public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
 
     private Task<StreamWithState?> ObserveAsync(Guid id, CancellationToken cancellationToken) =>
         CallerCancellation.AwaitAndTranslateAsync(
-            database
+            _database
                 .Set<TStreamRecord>()
                 .AsNoTracking()
                 .Where(stream => stream.Id == id)
@@ -141,10 +141,10 @@ public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
         var stream = Expression.Parameter(typeof(TStreamRecord), "stream");
         var state = Expression.Parameter(typeof(TInlineStateRecord), "state");
         Expression match = Expression.Constant(true);
-        for (int index = 0; index < streamForeignKey.Properties.Count; index++)
+        for (int index = 0; index < _streamForeignKey.Properties.Count; index++)
         {
-            var foreign = streamForeignKey.Properties[index].PropertyInfo!;
-            var principal = streamForeignKey.PrincipalKey.Properties[index].PropertyInfo!;
+            var foreign = _streamForeignKey.Properties[index].PropertyInfo!;
+            var principal = _streamForeignKey.PrincipalKey.Properties[index].PropertyInfo!;
             Expression principalValue = Expression.Property(stream, principal);
             if (principal.PropertyType != foreign.PropertyType)
                 principalValue = Expression.Convert(principalValue, foreign.PropertyType);
@@ -155,7 +155,7 @@ public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
         }
 
         var states = (
-            (IQueryable<TInlineStateRecord>)database.Set<TInlineStateRecord>()
+            (IQueryable<TInlineStateRecord>)_database.Set<TInlineStateRecord>()
         ).Expression;
         var filtered = Expression.Call(
             typeof(Queryable),
@@ -208,10 +208,10 @@ public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
                 "Inline state is behind an invalid or advanced stream record."
             );
         if (
-            !streamForeignKey
+            !_streamForeignKey
                 .Properties.Select(property => property.PropertyInfo!.GetValue(row))
                 .SequenceEqual(
-                    streamForeignKey.PrincipalKey.Properties.Select(property =>
+                    _streamForeignKey.PrincipalKey.Properties.Select(property =>
                         property.PropertyInfo!.GetValue(observedStream)
                     )
                 )

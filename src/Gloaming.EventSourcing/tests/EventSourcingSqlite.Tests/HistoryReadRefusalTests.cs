@@ -8,7 +8,7 @@ namespace Gloaming.EventSourcing.Sqlite.Tests;
 // History reads refused before they query.
 public sealed class HistoryReadRefusalTests(SqliteFixture sqlite)
 {
-    private readonly SqliteDatabase provider = new(sqlite);
+    private readonly SqliteDatabase _provider = new(sqlite);
 
     [Theory]
     [InlineData(-1)]
@@ -18,9 +18,9 @@ public sealed class HistoryReadRefusalTests(SqliteFixture sqlite)
         long target
     )
     {
-        var (connection, _) = await SeedAsync(provider);
+        var (connection, _) = await SeedAsync(_provider);
         var commands = new CommandTrace();
-        await using var database = Open(provider, connection, commands);
+        await using var database = Open(_provider, connection, commands);
         var stream = await database.Set<LedgerStream>().AsNoTracking().SingleAsync(Token);
         commands.Commands.Clear();
         var reader = new ObservedDecoder(database);
@@ -36,9 +36,9 @@ public sealed class HistoryReadRefusalTests(SqliteFixture sqlite)
     [Fact]
     public async Task StreamType_OtherThanTheReaders_IsRejectedBeforeQuery()
     {
-        var (connection, _) = await SeedAsync(provider);
+        var (connection, _) = await SeedAsync(_provider);
         var commands = new CommandTrace();
-        await using var database = Open(provider, connection, commands);
+        await using var database = Open(_provider, connection, commands);
         var stream = await database.Set<LedgerStream>().AsNoTracking().SingleAsync(Token);
         stream.StreamType = "other";
         commands.Commands.Clear();

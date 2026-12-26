@@ -9,7 +9,7 @@ namespace Gloaming.EventSourcing.Sqlite.Tests;
 // Container registration of the EF event store. No context opens a connection.
 public sealed class RegistrationTests(SqliteFixture sqlite)
 {
-    private readonly SqliteDatabase provider = new(sqlite);
+    private readonly SqliteDatabase _provider = new(sqlite);
 
     [Fact]
     public void AggregateRoles_ForTwoAggregates_ResolveScopedImplementationsWithTypedContexts()
@@ -151,10 +151,10 @@ public sealed class RegistrationTests(SqliteFixture sqlite)
     {
         var services = new ServiceCollection();
         services.AddDbContext<LedgerDatabase>(options =>
-            options.UseLedger(provider, provider.UnreachableConnection)
+            options.UseLedger(_provider, _provider.UnreachableConnection)
         );
         services.AddDbContext<OtherDatabase>(options =>
-            provider.Use(options, provider.UnreachableConnection)
+            _provider.Use(options, _provider.UnreachableConnection)
         );
         return services;
     }

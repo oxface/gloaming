@@ -17,10 +17,10 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
     where TStreamRecord : class, IEventStreamRecord
     where TStoredEventRecord : class, IStoredEventRecord
 {
-    private readonly DbContext database;
-    private readonly EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecord> encoder;
-    private readonly string streamType;
-    private readonly Dictionary<Guid, StreamWriteObservation> loadedStreams = [];
+    private readonly DbContext _database;
+    private readonly EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecord> _encoder;
+    private readonly string _streamType;
+    private readonly Dictionary<Guid, StreamWriteObservation> _loadedStreams = [];
 
     /// <summary>Binds the native context, event envelope mapping and application append clock; caller transaction/save/commit remain explicit.</summary>
     protected EventStore(
@@ -29,9 +29,9 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
         TimeProvider timeProvider
     )
     {
-        encoder = new(database, records, timeProvider);
-        this.database = database;
-        streamType = records.StreamType;
+        _encoder = new(database, records, timeProvider);
+        _database = database;
+        _streamType = records.StreamType;
     }
 
     /// <summary>Supplies trusted ownership and extra fields only. The store assigns stream metadata.</summary>
@@ -58,7 +58,7 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
         CancellationToken cancellationToken
     ) =>
         CallerCancellation.AwaitAndTranslateAsync(
-            database
+            _database
                 .Set<TStreamRecord>()
                 .AsNoTracking()
                 .SingleOrDefaultAsync(row => row.Id == id, cancellationToken),
@@ -94,28 +94,28 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
         if (expectedVersion is < 0)
             throw new ArgumentOutOfRangeException(nameof(expectedVersion));
         var transaction = RequireTransaction();
-        if (database.Set<TStreamRecord>().Local.Any(row => row.Id == id))
+        if (_database.Set<TStreamRecord>().Local.Any(row => row.Id == id))
             throw new InvalidOperationException(
                 "Use one terminal append per stream in a fresh context."
             );
-        loadedStreams.Remove(id);
+        _loadedStreams.Remove(id);
         var stream = await FindStreamAsync(id, cancellationToken);
         if (stream is null)
         {
             stream = CreateStream(id);
             ArgumentNullException.ThrowIfNull(stream);
             stream.Id = id;
-            stream.StreamType = streamType;
-            if (stream.Version != 0 || database.Entry(stream).State != EntityState.Detached)
+            stream.StreamType = _streamType;
+            if (stream.Version != 0 || _database.Entry(stream).State != EntityState.Detached)
                 throw new InvalidOperationException("Return a detached unstarted stream.");
-            if (!ReferenceEquals(transaction, CallerTransaction.FindOpen(database)))
+            if (!ReferenceEquals(transaction, CallerTransaction.FindOpen(_database)))
                 throw new InvalidOperationException(
                     "The native transaction changed during loading."
                 );
-            loadedStreams[id] = new(stream, null, transaction, expectedVersion);
+            _loadedStreams[id] = new(stream, null, transaction, expectedVersion);
             return null;
         }
-        EventStreamValidation.ValidateExistingStream(stream, streamType);
+        EventStreamValidation.ValidateExistingStream(stream, _streamType);
         if (expectedVersion is { } expectation && expectation != stream.Version)
             throw new StreamVersionMismatchException(id, expectation, stream.Version);
         var aggregate = await LoadAggregateAsync(stream, cancellationToken);
@@ -128,9 +128,9 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
             throw new InvalidDataException(
                 "Reconstituted aggregate does not represent the captured stream version."
             );
-        if (!ReferenceEquals(transaction, CallerTransaction.FindOpen(database)))
+        if (!ReferenceEquals(transaction, CallerTransaction.FindOpen(_database)))
             throw new InvalidOperationException("The native transaction changed during loading.");
-        loadedStreams[id] = new(stream, aggregate, transaction, expectedVersion);
+        _loadedStreams[id] = new(stream, aggregate, transaction, expectedVersion);
         return aggregate;
     }
 
@@ -152,7 +152,7 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
         ArgumentNullException.ThrowIfNull(aggregate);
         cancellationToken.ThrowIfCancellationRequested();
         if (
-            !loadedStreams.TryGetValue(aggregate.Id, out var loaded)
+            !_loadedStreams.TryGetValue(aggregate.Id, out var loaded)
             || loaded.HasAppended
             || !ReferenceEquals(loaded.Transaction, RequireTransaction())
             || (loaded.Aggregate is not null && !ReferenceEquals(loaded.Aggregate, aggregate))
@@ -180,7 +180,7 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
             throw new InvalidOperationException(
                 "Append requires accepted facts; an empty decision needs no append."
             );
-        var append = encoder.Encode(loaded.ObservedStream, aggregate, cancellationToken);
+        var append = _encoder.Encode(loaded.ObservedStream, aggregate, cancellationToken);
         var trackInlineState = EncodeInlineState(
             loaded.ObservedStream,
             aggregate,
@@ -192,16 +192,16 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
         if (loaded.ObservedStream.Version == 0)
         {
             loaded.ObservedStream.CreatedAt = append.RecordedAt;
-            database.Set<TStreamRecord>().Add(loaded.ObservedStream);
+            _database.Set<TStreamRecord>().Add(loaded.ObservedStream);
         }
         else
-            database.Set<TStreamRecord>().Attach(loaded.ObservedStream);
+            _database.Set<TStreamRecord>().Attach(loaded.ObservedStream);
         loaded.ObservedStream.Version = append.NextVersion;
         loaded.ObservedStream.UpdatedAt = append.RecordedAt;
         loaded.ObservedStream.ConcurrencyStamp = Guid.NewGuid();
         // Detect only the header this append changed; the consumer's own edits stay as they are.
-        database.Entry(loaded.ObservedStream).DetectChanges();
-        database.Set<TStoredEventRecord>().AddRange(append.Rows);
+        _database.Entry(loaded.ObservedStream).DetectChanges();
+        _database.Set<TStoredEventRecord>().AddRange(append.Rows);
         trackInlineState?.Invoke();
 
         // Pending facts remain on the aggregate; this observation must not append them twice.
@@ -210,7 +210,7 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
     }
 
     private IDbContextTransaction RequireTransaction() =>
-        CallerTransaction.FindOpen(database)
+        CallerTransaction.FindOpen(_database)
         ?? throw new InvalidOperationException(
             "Loading or appending to an event stream requires the caller's open transaction."
         );

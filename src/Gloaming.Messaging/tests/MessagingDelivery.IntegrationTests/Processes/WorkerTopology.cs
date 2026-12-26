@@ -15,8 +15,8 @@ namespace Gloaming.Messaging.Delivery.IntegrationTests.Processes;
 internal sealed class WorkerTopology(string exports, string rendering, string broker)
     : IAsyncDisposable
 {
-    private readonly List<ChildHost> children = [];
-    private readonly string queue = "worker-proof-" + Guid.NewGuid().ToString("N");
+    private readonly List<ChildHost> _children = [];
+    private readonly string _queue = "worker-proof-" + Guid.NewGuid().ToString("N");
 
     internal string Exports => exports;
     internal string Rendering => rendering;
@@ -49,7 +49,7 @@ internal sealed class WorkerTopology(string exports, string rendering, string br
         if (role is "setup" or "dispatch" or "receive")
         {
             environment["RabbitMQ__Uri"] = broker;
-            environment["RabbitMQ__Queue"] = queue;
+            environment["RabbitMQ__Queue"] = _queue;
         }
 
         environment["Worker__LeaseSeconds"] = leaseSeconds.ToString(
@@ -178,7 +178,7 @@ internal sealed class WorkerTopology(string exports, string rendering, string br
         await using var channel = await connection.CreateChannelAsync(
             cancellationToken: cancellation
         );
-        Assert.Null(await channel.BasicGetAsync(queue, autoAck: false, cancellation));
+        Assert.Null(await channel.BasicGetAsync(_queue, autoAck: false, cancellation));
     }
 
     internal static async Task EventuallyAsync(
@@ -222,7 +222,7 @@ internal sealed class WorkerTopology(string exports, string rendering, string br
 
     public async ValueTask DisposeAsync()
     {
-        foreach (var child in children.AsEnumerable().Reverse())
+        foreach (var child in _children.AsEnumerable().Reverse())
             await child.DisposeAsync();
 
         using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -234,12 +234,12 @@ internal sealed class WorkerTopology(string exports, string rendering, string br
             cancellationToken: cleanup.Token
         );
         // Only this proof's private queue; deleting a missing queue is harmless after failed setup.
-        await channel.QueueDeleteAsync(queue, cancellationToken: cleanup.Token);
+        await channel.QueueDeleteAsync(_queue, cancellationToken: cleanup.Token);
     }
 
     private ChildHost Track(ChildHost child)
     {
-        children.Add(child);
+        _children.Add(child);
         return child;
     }
 

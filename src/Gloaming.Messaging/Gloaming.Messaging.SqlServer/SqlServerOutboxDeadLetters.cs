@@ -19,16 +19,16 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
         redrive_count, last_redriven_at
         """;
 
-    private readonly string table;
-    private readonly StorageTable identity;
+    private readonly string _table;
+    private readonly StorageTable _identity;
 
     /// <summary>Binds the operations to one outbox table without opening a connection.</summary>
     /// <param name="table">The outbox table.</param>
     /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
     public SqlServerOutboxDeadLetters(StorageTable table)
     {
-        this.table = SqlServerSql.Quote(table);
-        identity = table;
+        _table = SqlServerSql.Quote(table);
+        _identity = table;
     }
 
     /// <inheritdoc />
@@ -42,11 +42,11 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
         ArgumentNullException.ThrowIfNull(transaction);
         MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
 
-        var request = DeadLetterPageRequest.Admit("outbox", identity, [routeKey], query);
+        var request = DeadLetterPageRequest.Admit("outbox", _identity, [routeKey], query);
         SqlServerSql.RequireTransaction(transaction, Operation, readCommitted: false);
 
         await using var command = Lane(transaction, routeKey);
-        command.CommandText = DeadLetterPager.Page(command, request, Columns, table, LaneFilter);
+        command.CommandText = DeadLetterPager.Page(command, request, Columns, _table, LaneFilter);
         return await DeadLetterPager.ReadAsync(command, request, Read, cancellationToken);
     }
 
@@ -65,7 +65,7 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
 
         await using var command = Lane(transaction, routeKey);
         command.CommandText =
-            $"SELECT {Columns} FROM {table} WHERE {LaneFilter} AND message_id = @id";
+            $"SELECT {Columns} FROM {_table} WHERE {LaneFilter} AND message_id = @id";
         SqlServerSql.Parameter(command, "id", messageId);
         await using var reader = await DatabaseCancellation.RunAsync(
             command.ExecuteReaderAsync,
@@ -94,7 +94,7 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
         await using var command = SqlServerSql.Command(
             transaction,
             $"""
-            UPDATE {table}
+            UPDATE {_table}
             SET dead_lettered_at = NULL, available_at = {SqlServerSql.Now}, failures_since_redrive = 0,
                 revision = revision + 1, redrive_count = redrive_count + 1, last_redriven_at = {SqlServerSql.Now}
             WHERE route_key = @route AND message_id = @id AND revision = @revision

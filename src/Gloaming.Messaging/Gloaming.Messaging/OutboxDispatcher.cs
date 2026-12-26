@@ -29,10 +29,10 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
     // The longest delay a CancellationTokenSource accepts.
     private static readonly TimeSpan TimerLimit = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
 
-    private readonly IMessagePublisher publisher;
-    private readonly IOutboxFailurePolicy<TStore>? failurePolicy;
-    private readonly ILogger logger;
-    private readonly TimeProvider timeProvider;
+    private readonly IMessagePublisher _publisher;
+    private readonly IOutboxFailurePolicy<TStore>? _failurePolicy;
+    private readonly ILogger _logger;
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>Called by a database package's dispatcher; see the class remarks.</summary>
     /// <param name="publisher">The consumer's publisher, which interprets route keys and defines
@@ -59,10 +59,10 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
         ArgumentNullException.ThrowIfNull(publisher);
 
         Options = MessagingStorageRules.AdmitDispatchOptions(options);
-        this.publisher = publisher;
-        this.failurePolicy = failurePolicy;
-        this.logger = logger ?? NullLogger.Instance;
-        this.timeProvider = timeProvider ?? TimeProvider.System;
+        _publisher = publisher;
+        _failurePolicy = failurePolicy;
+        _logger = logger ?? NullLogger.Instance;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     /// <summary>The admitted options, with the route keys copied at construction.</summary>
@@ -112,7 +112,7 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
             try
             {
                 await DatabaseCancellation.RunAsync(
-                    _ => publisher.PublishAsync(message, deadline.Token),
+                    _ => _publisher.PublishAsync(message, deadline.Token),
                     cancellationToken
                 );
             }
@@ -159,7 +159,7 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
                 // A durable outcome is known, so this is a result: the failure was recorded under
                 // the claim's fence, or the claim was lost and the row is unchanged.
                 attempt.Fail(publicationFailure);
-                AttemptFailed(logger, "dispatch", message.MessageId, publicationFailure);
+                AttemptFailed(_logger, "dispatch", message.MessageId, publicationFailure);
 
                 return recorded
                     ? OutboxDispatchResult.FailureRecorded
@@ -280,7 +280,7 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
             : budget <= TimerLimit ? budget
             : Timeout.InfiniteTimeSpan;
 
-        return new CancellationTokenSource(delay, timeProvider);
+        return new CancellationTokenSource(delay, _timeProvider);
     }
 
     private async Task<RetainedOutgoing?> ClaimNextAsync(
@@ -336,7 +336,7 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
 
         attempt.Fail(rebuildFailure);
         // Validation messages can describe retained values; log the identity only.
-        AttemptFailed(logger, "dispatch", retained.MessageId, null);
+        AttemptFailed(_logger, "dispatch", retained.MessageId, null);
 
         return recorded;
     }
@@ -396,12 +396,12 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
         if (message is null)
             return new FailureDecision.DeadLetter(MessagingFailureCodes.MaterializationFailed);
 
-        return failurePolicy is null
+        return _failurePolicy is null
             ? new FailureDecision.RetryAfter(
                 Options.RetryDelay,
                 MessagingFailureCodes.PublicationFailed
             )
-            : failurePolicy.Decide(
+            : _failurePolicy.Decide(
                 new(
                     message,
                     failure,

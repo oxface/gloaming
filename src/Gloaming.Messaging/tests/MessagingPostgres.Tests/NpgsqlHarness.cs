@@ -11,7 +11,7 @@ namespace Gloaming.Messaging.Postgres.Tests;
 internal class NpgsqlHarness<TStore>(string connection, NpgsqlConnection reads)
     : PostgresBilling.Harness<TStore>(connection)
 {
-    private readonly List<NpgsqlConnection> opened = [reads];
+    private readonly List<NpgsqlConnection> _opened = [reads];
 
     public override DbConnection Reads => reads;
 
@@ -55,14 +55,14 @@ internal class NpgsqlHarness<TStore>(string connection, NpgsqlConnection reads)
 
     public override async ValueTask DisposeAsync()
     {
-        foreach (var each in opened)
+        foreach (var each in _opened)
             await each.DisposeAsync();
     }
 
     private async Task<NpgsqlConnection> OpenAsync()
     {
         var session = new NpgsqlConnection(Connection);
-        opened.Add(session);
+        _opened.Add(session);
         await session.OpenAsync(TestContext.Current.CancellationToken);
         return session;
     }

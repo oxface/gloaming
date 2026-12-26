@@ -19,14 +19,14 @@ namespace Gloaming.Messaging.EntityFrameworkCore;
 public sealed class EfInboxTransactionSource<TContext> : IInboxTransactionSource<TContext>
     where TContext : DbContext
 {
-    private readonly TContext database;
+    private readonly TContext _database;
 
     /// <summary>Binds the source to the attempt scope's context.</summary>
     /// <param name="database">The context each call begins a transaction on.</param>
     public EfInboxTransactionSource(TContext database)
     {
         ArgumentNullException.ThrowIfNull(database);
-        this.database = database;
+        _database = database;
     }
 
     /// <inheritdoc />
@@ -40,14 +40,14 @@ public sealed class EfInboxTransactionSource<TContext> : IInboxTransactionSource
     {
         // Inside a transaction begun as SQL text, SqlClient would nest this one: its commit stores
         // nothing and its rollback ends both. EF itself refuses an enlisted context.
-        if (database.Database.GetDbConnection().State != ConnectionState.Closed)
+        if (_database.Database.GetDbConnection().State != ConnectionState.Closed)
             throw new InvalidOperationException(
                 "Inbox processing begins its transaction on the context's closed connection; use a context whose connection is closed."
             );
 
         return new ContextTransaction(
             await CallerCancellation.AwaitAndTranslateAsync(
-                database.Database.BeginTransactionAsync(
+                _database.Database.BeginTransactionAsync(
                     IsolationLevel.ReadCommitted,
                     cancellationToken
                 ),

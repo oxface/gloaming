@@ -10,22 +10,22 @@ public sealed class StoredOperationIdTests : IAsyncLifetime
     // SQLITE_CONSTRAINT_CHECK.
     private const int CheckFailed = 275;
 
-    private readonly SqliteHarness harness = new(deferred: true);
-    private readonly SqliteConnection session = new();
+    private readonly SqliteHarness _harness = new(deferred: true);
+    private readonly SqliteConnection _session = new();
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     public async ValueTask InitializeAsync()
     {
-        await harness.CreateDatabaseAsync(Token);
-        session.ConnectionString = harness.ConnectionString();
-        await session.OpenAsync(Token);
+        await _harness.CreateDatabaseAsync(Token);
+        _session.ConnectionString = _harness.ConnectionString();
+        await _session.OpenAsync(Token);
     }
 
     public async ValueTask DisposeAsync()
     {
-        await session.DisposeAsync();
-        await harness.DisposeAsync();
+        await _session.DisposeAsync();
+        await _harness.DisposeAsync();
     }
 
     // Microsoft.Data.Sqlite writes a Guid parameter in upper case, so another writer needs no
@@ -37,16 +37,16 @@ public sealed class StoredOperationIdTests : IAsyncLifetime
         var key = new CommandReceiptKey("tenant-a", "publish", Guid.NewGuid());
         var refusal = await Record.ExceptionAsync(() => InsertAsync(key.OperationId));
 
-        await using (var transaction = session.BeginTransaction())
+        await using (var transaction = _session.BeginTransaction())
         {
             Assert.Null(await SqliteHarness.Store.AcquireAsync(transaction, key, "other", Token));
             await SqliteHarness.Store.RetainAsync(transaction, key, "other", new(1, "two"), Token);
             await transaction.CommitAsync(Token);
         }
 
-        await using var count = session.CreateCommand();
+        await using var count = _session.CreateCommand();
         count.CommandText =
-            $"SELECT count(*) FROM {harness.ReceiptTable} WHERE lower(operation_id) = @id";
+            $"SELECT count(*) FROM {_harness.ReceiptTable} WHERE lower(operation_id) = @id";
         count.Parameters.AddWithValue("id", key.OperationId.ToString());
         Assert.Equal(1L, await count.ExecuteScalarAsync(Token));
         Assert.Equal(CheckFailed, Assert.IsType<SqliteException>(refusal).SqliteExtendedErrorCode);
@@ -80,9 +80,9 @@ public sealed class StoredOperationIdTests : IAsyncLifetime
 
     private async Task InsertAsync(object operationId)
     {
-        await using var insert = session.CreateCommand();
+        await using var insert = _session.CreateCommand();
         insert.CommandText = $"""
-            INSERT INTO {harness.ReceiptTable}
+            INSERT INTO {_harness.ReceiptTable}
               (scope_key, operation, operation_id, format_version, input, result)
             VALUES ('tenant-a', 'publish', @id, 1, 'one', 'one')
             """;

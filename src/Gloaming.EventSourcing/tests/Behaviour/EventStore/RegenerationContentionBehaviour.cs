@@ -349,14 +349,14 @@ public abstract class RegenerationContentionBehaviour(TestDatabase provider)
     private sealed class TimerSignallingTimeProvider : FakeTimeProvider
     {
         // Runs one piece of work at a time, in the order queued.
-        private readonly TaskScheduler turns =
+        private readonly TaskScheduler _turns =
             new ConcurrentExclusiveSchedulerPair().ExclusiveScheduler;
-        private readonly TaskCompletionSource<TimeSpan> started = new(
+        private readonly TaskCompletionSource<TimeSpan> _started = new(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
 
         // The due time of the first timer.
-        public Task<TimeSpan> TimerStarted => started.Task;
+        public Task<TimeSpan> TimerStarted => _started.Task;
 
         // Each stretch of the operation between two awaits that wait is then one turn.
         public Task<T> Run<T>(Func<Task<T>> operation) => Queue(operation).Unwrap();
@@ -372,12 +372,12 @@ public abstract class RegenerationContentionBehaviour(TestDatabase provider)
             // Queued behind the turn that created the timer, so the test goes on only after the
             // operation yields. An attempt that turn starts without waiting has resolved its
             // context by then.
-            _ = Queue(() => started.TrySetResult(dueTime));
+            _ = Queue(() => _started.TrySetResult(dueTime));
             return timer;
         }
 
         private Task<T> Queue<T>(Func<T> work) =>
-            Task.Factory.StartNew(work, Token, TaskCreationOptions.DenyChildAttach, turns);
+            Task.Factory.StartNew(work, Token, TaskCreationOptions.DenyChildAttach, _turns);
     }
 
     private async Task MoveAsync(string connection, Guid id)

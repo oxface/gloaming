@@ -9,8 +9,8 @@ public sealed class SqliteStatementTests : IAsyncLifetime
 {
     private static readonly StorageTable OutboxTable = SqliteBilling.Outbox;
 
-    private readonly string connection = SqliteBilling.NewDatabase();
-    private readonly List<SqliteConnection> opened = [];
+    private readonly string _connection = SqliteBilling.NewDatabase();
+    private readonly List<SqliteConnection> _opened = [];
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -22,9 +22,9 @@ public sealed class SqliteStatementTests : IAsyncLifetime
 
     public async ValueTask DisposeAsync()
     {
-        foreach (var each in opened)
+        foreach (var each in _opened)
             await each.DisposeAsync();
-        SqliteBilling.DeleteDatabase(connection);
+        SqliteBilling.DeleteDatabase(_connection);
     }
 
     // Retention keeps dispatched rows, so a backlog read that scanned them would cost the
@@ -195,8 +195,8 @@ public sealed class SqliteStatementTests : IAsyncLifetime
 
     private async Task<SqliteConnection> OpenAsync()
     {
-        var session = new SqliteConnection(connection);
-        opened.Add(session);
+        var session = new SqliteConnection(_connection);
+        _opened.Add(session);
         await session.OpenAsync(Token);
         return session;
     }

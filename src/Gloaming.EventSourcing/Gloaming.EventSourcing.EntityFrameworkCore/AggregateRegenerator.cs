@@ -12,8 +12,8 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
     where TAggregate : class
     where TContext : DbContext
 {
-    private readonly IServiceScopeFactory scopes;
-    private readonly TimeProvider timeProvider;
+    private readonly IServiceScopeFactory _scopes;
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>Uses native scope creation for independent regeneration attempts with consumer-established context.</summary>
     /// <param name="scopes">Creates one scope for each attempt.</param>
@@ -22,8 +22,8 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
     {
         ArgumentNullException.ThrowIfNull(scopes);
 
-        this.scopes = scopes;
-        this.timeProvider = timeProvider ?? TimeProvider.System;
+        _scopes = scopes;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     /// <summary>Executes bounded fresh-scope replay/save/commit attempts and returns completion, absence or exhausted conflicts.</summary>
@@ -76,7 +76,7 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
             if (result.Status != AggregateRegenerationStatus.Conflict || attempt == maxAttempts)
                 return result;
 
-            await Task.Delay(retryDelay, timeProvider, cancellationToken);
+            await Task.Delay(retryDelay, _timeProvider, cancellationToken);
         }
     }
 
@@ -89,7 +89,7 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
     {
         IAggregateRebuilder<TAggregate> rebuilder = null!;
         var outcome = await OwnedTransaction.RunAsync<TContext, AggregateRegenerationResult>(
-            scopes,
+            _scopes,
             "Regeneration owns its transaction; ambient transactions are unsupported.",
             "Regeneration requires a fresh context that tracks nothing and has no transaction; use one whose connection is closed.",
             resolve: services =>

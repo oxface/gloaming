@@ -17,7 +17,7 @@ namespace Gloaming.Messaging.Sqlite;
 /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
 public sealed class SqliteInboxProcessor<TStore> : InboxProcessor<TStore>
 {
-    private readonly string table;
+    private readonly string _table;
 
     /// <summary>Binds processing to one inbox table without opening a connection.</summary>
     /// <param name="table">The inbox table, created from
@@ -40,7 +40,7 @@ public sealed class SqliteInboxProcessor<TStore> : InboxProcessor<TStore>
     )
         : base(retryDelay, failurePolicy, logger)
     {
-        this.table = SqliteSql.Quote(table);
+        _table = SqliteSql.Quote(table);
     }
 
     /// <inheritdoc />
@@ -56,12 +56,12 @@ public sealed class SqliteInboxProcessor<TStore> : InboxProcessor<TStore>
     {
         // Takes the write lock first: the step then holds the delivery, as the only writer, until
         // the caller's commit or rollback.
-        await SqliteSql.TakeWriteLockAsync(transaction, table, "revision", cancellationToken);
+        await SqliteSql.TakeWriteLockAsync(transaction, _table, "revision", cancellationToken);
         await using var command = SqliteSql.Command(
             transaction,
             $"""
             SELECT {SqliteInboxRows.RetainedColumns}
-            FROM {table}
+            FROM {_table}
             WHERE subscription_key = @subscription AND processed_at IS NULL AND dead_lettered_at IS NULL
                 AND available_at <= {SqliteSql.Now}
             ORDER BY available_at, received_at, producer_key, message_id
@@ -71,7 +71,7 @@ public sealed class SqliteInboxProcessor<TStore> : InboxProcessor<TStore>
         SqliteSql.Parameter(command, "subscription", subscriptionKey);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         return await reader.ReadAsync(cancellationToken)
-            ? SqliteInboxRows.Retained(reader, table)
+            ? SqliteInboxRows.Retained(reader, _table)
             : null;
     }
 
@@ -85,7 +85,7 @@ public sealed class SqliteInboxProcessor<TStore> : InboxProcessor<TStore>
         await using var command = SqliteSql.Command(
             transaction,
             $"""
-            UPDATE {table} SET processed_at = {SqliteSql.Now}, revision = revision + 1
+            UPDATE {_table} SET processed_at = {SqliteSql.Now}, revision = revision + 1
             WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id
                 AND processed_at IS NULL AND dead_lettered_at IS NULL
             """
@@ -110,7 +110,7 @@ public sealed class SqliteInboxProcessor<TStore> : InboxProcessor<TStore>
         await using var command = SqliteSql.Command(
             transaction,
             $"""
-            UPDATE {table}
+            UPDATE {_table}
             SET failure_count = failure_count + 1, failures_since_redrive = failures_since_redrive + 1,
                 revision = revision + 1, last_failed_at = {SqliteSql.Now}, last_failure_code = @code,
                 dead_lettered_at = CASE WHEN @deadLetter THEN {SqliteSql.Now} ELSE NULL END,

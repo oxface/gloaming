@@ -13,7 +13,7 @@ public sealed class BrokerOutages;
 [Collection(typeof(BrokerOutages))]
 public sealed class BrokerRecoveryTests(PostgreSqlFixture postgres, RabbitMqFixture broker)
 {
-    private readonly BrokerControl rabbit = new(broker);
+    private readonly BrokerControl _rabbit = new(broker);
 
     [Fact]
     public async Task DispatcherAndReceiveWorker_WhenTheBrokerStops_ExitWithOneAndReplacementsDeliverTheRetainedWork()
@@ -22,7 +22,7 @@ public sealed class BrokerRecoveryTests(PostgreSqlFixture postgres, RabbitMqFixt
         var token = deadline.Token;
         await using var topology = await WorkerTopology.CreateAsync(
             postgres,
-            rabbit.ConnectionString,
+            _rabbit.ConnectionString,
             token
         );
         await topology.SetupAsync(token);
@@ -49,7 +49,7 @@ public sealed class BrokerRecoveryTests(PostgreSqlFixture postgres, RabbitMqFixt
         Guid secondExport;
         try
         {
-            await rabbit.StopApplicationAsync(token);
+            await _rabbit.StopApplicationAsync(token);
             // No wall-clock stop bound is documented; the test deadline bounds these waits.
             Assert.Equal(1, await dispatch.WaitForExitAsync(token));
             Assert.Equal(1, await intake.WaitForExitAsync(token));
@@ -78,7 +78,7 @@ public sealed class BrokerRecoveryTests(PostgreSqlFixture postgres, RabbitMqFixt
         finally
         {
             using var restore = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            await rabbit.StartApplicationAsync(restore.Token);
+            await _rabbit.StartApplicationAsync(restore.Token);
             await barrier.ReleaseAsync(restore.Token);
         }
 

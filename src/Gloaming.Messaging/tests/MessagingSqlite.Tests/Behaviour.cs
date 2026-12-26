@@ -48,7 +48,7 @@ public sealed class EfContextStorageTests : StorageBehaviour<EfContextStorageTes
     private sealed class Harness(string connection, SqliteConnection reads)
         : SqliteBilling.Harness<BillingContext>(connection, reads)
     {
-        private readonly List<BillingContext> contexts = [];
+        private readonly List<BillingContext> _contexts = [];
 
         public override async Task<StorageTransaction> BeginAsync() =>
             new ContextTransaction(await Context().Database.BeginTransactionAsync(Token));
@@ -58,7 +58,7 @@ public sealed class EfContextStorageTests : StorageBehaviour<EfContextStorageTes
 
         public override async ValueTask DisposeAsync()
         {
-            foreach (var context in contexts)
+            foreach (var context in _contexts)
                 await context.DisposeAsync();
             await reads.DisposeAsync();
             SqliteBilling.DeleteDatabase(Connection);
@@ -69,7 +69,7 @@ public sealed class EfContextStorageTests : StorageBehaviour<EfContextStorageTes
             var context = new BillingContext(
                 new DbContextOptionsBuilder<BillingContext>().UseSqlite(Connection).Options
             );
-            contexts.Add(context);
+            _contexts.Add(context);
             return context;
         }
     }

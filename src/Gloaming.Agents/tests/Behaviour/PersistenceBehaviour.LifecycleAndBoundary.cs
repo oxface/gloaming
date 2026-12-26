@@ -245,15 +245,15 @@ public abstract partial class PersistenceBehaviour
     [YieldsOutput(typeof(string))]
     private sealed class Answer : Executor<ReviewResponse>
     {
-        private readonly string label;
+        private readonly string _label;
 
         public Answer(string label)
-            : base(label) => this.label = label;
+            : base(label) => _label = label;
 
         public override ValueTask HandleAsync(
             ReviewResponse response,
             IWorkflowContext context,
             CancellationToken cancellationToken = default
-        ) => context.YieldOutputAsync(label + ":" + response.Feedback, cancellationToken);
+        ) => context.YieldOutputAsync(_label + ":" + response.Feedback, cancellationToken);
     }
 }

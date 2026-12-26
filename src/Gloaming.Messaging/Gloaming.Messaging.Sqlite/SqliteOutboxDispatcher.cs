@@ -17,8 +17,8 @@ namespace Gloaming.Messaging.Sqlite;
 /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
 public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
 {
-    private readonly string? routeKeys;
-    private readonly string table;
+    private readonly string? _routeKeys;
+    private readonly string _table;
 
     /// <summary>Binds dispatch to one outbox table and publisher without opening a connection.</summary>
     /// <param name="table">The outbox table, created from
@@ -46,8 +46,8 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     )
         : base(publisher, options, failurePolicy, logger, timeProvider)
     {
-        routeKeys = Options.RouteKeys is { } routes ? JsonSerializer.Serialize(routes) : null;
-        this.table = SqliteSql.Quote(table);
+        _routeKeys = Options.RouteKeys is { } routes ? JsonSerializer.Serialize(routes) : null;
+        _table = SqliteSql.Quote(table);
     }
 
     // Microsoft.Data.Sqlite begins every transaction IMMEDIATE unless it is asked to defer, so each
@@ -71,15 +71,15 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         await using var command = SqliteSql.Command(
             transaction,
             $"""
-            UPDATE {table}
+            UPDATE {_table}
             SET lease_token = @token, lease_until = {SqliteSql.Now} + @duration,
                 attempts = attempts + 1, revision = revision + 1
             WHERE message_id = (
-                SELECT message_id FROM {table}
+                SELECT message_id FROM {_table}
                 WHERE dispatched_at IS NULL AND dead_lettered_at IS NULL AND available_at <= {SqliteSql.Now}
                   AND (lease_until IS NULL OR lease_until <= {SqliteSql.Now})
                   {(
-                routeKeys is null
+                _routeKeys is null
                     ? ""
                     : "AND route_key IN (SELECT value FROM json_each(@routeKeys))"
             )}
@@ -93,15 +93,15 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         );
         SqliteSql.Parameter(command, "token", leaseToken);
         SqliteSql.Parameter(command, "duration", Options.LeaseDuration);
-        if (routeKeys is not null)
-            SqliteSql.Parameter(command, "routeKeys", routeKeys);
+        if (_routeKeys is not null)
+            SqliteSql.Parameter(command, "routeKeys", _routeKeys);
 
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         if (!await reader.ReadAsync(cancellationToken))
             return null;
 
         return new(
-            SqliteSql.Id(reader, 0, table),
+            SqliteSql.Id(reader, 0, _table),
             reader.GetString(1),
             reader.GetString(2),
             reader.GetInt32(3),
@@ -129,7 +129,7 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         await using var command = SqliteSql.Command(
             transaction,
             $"""
-            UPDATE {table}
+            UPDATE {_table}
             SET dispatched_at = {SqliteSql.Now}, lease_token = NULL, lease_until = NULL,
                 revision = revision + 1
             WHERE message_id = @id AND lease_token = @token
@@ -151,7 +151,7 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         await using var command = SqliteSql.Command(
             transaction,
             $"""
-            UPDATE {table}
+            UPDATE {_table}
             SET failure_count = failure_count + 1, failures_since_redrive = failures_since_redrive + 1,
                 revision = revision + 1, last_failed_at = {SqliteSql.Now}, last_failure_code = @code,
                 dead_lettered_at = CASE WHEN @deadLetter THEN {SqliteSql.Now} ELSE NULL END,
