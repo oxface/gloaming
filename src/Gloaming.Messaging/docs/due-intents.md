@@ -104,16 +104,23 @@ A release says only that the time was reached. The receiver checks whether the w
 its own lock, for example in the delivery's transaction:
 
 ```csharp
-var due = message.Payload.Deserialize<ReminderDue>(json)!; // the staged source and generation
-var row = await LockCaseAsync(transaction, message.TenantKey!, due.CaseId, cancellationToken);
-if (row is null || !row.IsActive || row.OccurrenceId != due.OccurrenceId)
-    return Acceptance.Stale; // suppressed, replaced or finished since staging
-if (row.DueAt > now)
-    return Acceptance.NotDue; // retry the same delivery later
+async Task<Acceptance> AcceptAsync(
+    DbTransaction transaction, IncomingMessage message, DateTimeOffset now, CancellationToken cancellationToken)
+{
+    var due = message.Payload.Deserialize<ReminderDue>(json)!; // the staged source and generation
+    var row = await LockCaseAsync(transaction, message.TenantKey!, due.CaseId, cancellationToken);
+    if (row is null || !row.IsActive || row.OccurrenceId != due.OccurrenceId)
+        return Acceptance.Stale; // suppressed, replaced or finished since staging
+    if (row.DueAt > now)
+        return Acceptance.NotDue; // retry the same delivery later
+
+    await RemindAsync(transaction, row, cancellationToken); // your work, on the same transaction
+    return Acceptance.Accepted;
+}
 ```
 
 `LockCaseAsync` takes your own row lock, so a change to the same case waits for the receiver, or the
-receiver sees the new occurrence. None of these types is Gloaming's.
+receiver sees the new occurrence. The methods, `Acceptance` and `ReminderDue` are yours.
 
 ## Transactions and failures
 

@@ -143,13 +143,18 @@ checks only its table names and options. It opens no connection, creates no tabl
 missing table shows at the first operation.
 
 Each registration method of a storage package adds one scoped role, so a module with only an inbox needs no
-outbox table and no publisher. Two of them resolve more:
+outbox table and no publisher. These roles resolve other services with them:
 
-- the dispatcher resolves the publisher type you name, which it registers as scoped if it is missing, the
-  store's `IOutboxFailurePolicy<TStore>` if there is one, a logger, and the `TimeProvider` that times the
-  publication if there is one. It doesn't register the publisher as `IMessagePublisher`;
-- the processor resolves the store's `IInboxFailurePolicy<TStore>` if there is one, for every subscription
-  of the store, and a logger.
+| Role | Needs | Uses, if registered |
+| --- | --- | --- |
+| Dispatcher | The publisher type you name. The method registers it as scoped if it is missing, but not as `IMessagePublisher` | `IOutboxFailurePolicy<TStore>`, a logger, and the `TimeProvider` that times the publication |
+| Inbox processor | | `IInboxFailurePolicy<TStore>`, for every subscription of the store, and a logger |
+| Contribution sets | `IOutbox<TStore>` and `IDueIntents<TStore>` | |
+| Recurring intents | `IDueIntents<TStore>` | |
+| Workflow | `IOutbox<TStore>` | |
+
+Register what a role needs as well. A missing service shows only when the role is resolved, which then
+throws `InvalidOperationException`.
 
 A role is registered once per store, and a workflow once per start input and state. A second call throws
 `InvalidOperationException`, whether or not its arguments differ.

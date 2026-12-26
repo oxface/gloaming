@@ -66,10 +66,12 @@ those of the EF adapter:
   nor the dispatcher closes it, so the disposal of the scope must, for example through a scoped context or a
   scoped connection.
 - `IInboxTransactionSource<TStore>` begins one transaction on a connection that the scope owns, at an
-  isolation level that [the storage package](../Gloaming.Messaging/README.md#role-contracts) accepts for
-  processing. The worker runs the step once on it, commits with `CommitAsync` when the step returns, and
-  disposes it either way, which must roll back a transaction that is not committed. It never runs the step
-  or the commit a second time in an attempt.
+  isolation level that the storage package accepts for processing
+  ([PostgreSQL](../Gloaming.Messaging.Postgres/README.md#transactions-and-isolation), [SQL
+  Server](../Gloaming.Messaging.SqlServer/README.md#transactions-and-isolation),
+  [SQLite](../Gloaming.Messaging.Sqlite/README.md#transactions)). The worker runs the step once on it,
+  commits with `CommitAsync` when the step returns, and disposes it either way, which must roll back a
+  transaction that is not committed. It never runs the step or the commit a second time in an attempt.
 
 An EF context with `EnableRetryOnFailure` fails every attempt of an EF inbox handler ([retrying execution
 strategies](../Gloaming.Messaging.EntityFrameworkCore/README.md#retrying-execution-strategies)).

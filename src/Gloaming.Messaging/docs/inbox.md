@@ -48,8 +48,9 @@ await transaction.CommitAsync(cancellationToken);
 // Only now acknowledge the broker, or return a successful HTTP response.
 ```
 
-`ReceiveAsync` inserts at once, with SQL on your transaction, and never commits. When the process stops
-between the commit and the acknowledgement, the transport delivers again and intake recognizes it.
+`ReceiveAsync` inserts at once, with SQL on your transaction, and never commits. It saves nothing else: when
+the same transaction carries tracked changes of your context, save them before the commit. When the process
+stops between the commit and the acknowledgement, the transport delivers again and intake recognizes it.
 
 A delivery is identified by its subscription, producer and message ID, so two subscriptions can each store
 the same message. Renaming a subscription or a producer makes old deliveries look new.

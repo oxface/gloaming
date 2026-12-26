@@ -1,7 +1,10 @@
 # Workflow deployments
 
 This guide is for releasing a module that has [workflows](workflows.md) in progress. A new release reads the
-rows that the old one wrote: their input, state, pending request and stored outcomes.
+rows that the old one wrote: their input, state, pending request and stored outcomes. This is about releases
+of your application. A new version of Gloaming is another matter: before 1.0 it isn't guaranteed to read
+workflow rows that an earlier one stored ([pre-1.0
+versions](../../../docs/compatibility.md#pre-10-versions)).
 
 The `DefinitionVersion` is not the version of your application. A release can keep version 1 as long as it
 can continue every stored workflow. **A definition with another version refuses the stored rows**, also to

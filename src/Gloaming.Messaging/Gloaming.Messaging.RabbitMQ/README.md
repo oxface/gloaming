@@ -180,6 +180,8 @@ same outcome.
 - Stop your publishers and consumers first. No timeout here bounds your own code. The factory's
   `ContinuationTimeout` also covers the last step of closing the connection, which can take longer than the
   close timeout.
+- Don't change the client's lifetime settings, such as a channel's `ContinuationTimeout`, while you rely on
+  the session to clean up.
 - Don't dispose the session from an event handler of the client: the close then waits for a timeout. Dispose
   it outside the handler, on a session without automatic recovery after `WaitForTerminalShutdownAsync`.
 

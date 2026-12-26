@@ -35,7 +35,8 @@ person.
   for another activity; a `traceState` without a `traceParent` is ignored.
 - The envelopes' constructors read no activity. Construct an `OutgoingMessage` directly for a message
   without trace context. A receiving adapter passes what the transport delivered, which can be the send span
-  and not the producer's.
+  and not the producer's. An adapter of your own should ignore a trace header of the wrong type and limit
+  the size of what it reads.
 - **An invalid context is dropped, and the message is accepted.** A trace parent is kept only in the
   55-character form `version-traceid-spanid-flags` in lowercase hex, with a version other than `ff` and IDs
   that aren't zero. A trace state is kept only beside a kept parent, up to 512 characters of printable ASCII

@@ -1,8 +1,9 @@
 # Gloaming.Messaging
 
 Durable messages between modules and services: a transactional outbox, an inbox that drops duplicates,
-messages for a later time, and workflows that continue on a reply. Every store writes in the transaction of
-your own business change.
+messages for a later time, and workflows that continue on a reply. The outbox, the inbox, the schedules and
+the workflows store their rows in the transaction of your own business change. Dispatch publishes later,
+outside it.
 
 | Package | What it holds |
 | --- | --- |

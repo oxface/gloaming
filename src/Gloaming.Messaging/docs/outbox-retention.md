@@ -55,4 +55,5 @@ database has them.
 On PostgreSQL the login needs `USAGE` on the schema, `DELETE` on the table, and `SELECT` on `message_id`,
 `route_key`, `dispatched_at`, `dead_lettered_at`, `lease_token` and `lease_until`. Use a login of its own: a
 dispatcher needs no `DELETE`. That grant covers the whole table, so the login could delete waiting messages
-with SQL of its own; row security can prevent that.
+with SQL of its own; row security can prevent that. Enabling it affects every role that uses the table, so
+review what it does to each producer, dispatcher and operator first.
