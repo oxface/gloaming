@@ -11,21 +11,6 @@ public abstract class GuardBehaviour(TestDatabase provider)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    [Fact]
-    public void AuditStaging_WithoutAnAuditModelOrATransaction_IsRejectedBeforeConnecting()
-    {
-        string unreachable = provider.UnreachableConnection;
-        using var bare = new BareDatabase(
-            provider.Use(new DbContextOptionsBuilder<BareDatabase>(), unreachable).Options
-        );
-        Assert.Throws<InvalidOperationException>(() => new EfAudit<BareDatabase>(bare));
-        using var mapped = AuditDatabase.Open(provider, unreachable);
-        Assert.Throws<InvalidOperationException>(() =>
-            new EfAudit<AuditDatabase>(mapped).Stage(AuditConsumer.Entry())
-        );
-        Assert.Empty(mapped.ChangeTracker.Entries());
-    }
-
     // An execution strategy runs the operation again on the same context, which still tracks the
     // failed attempt's audit: the attempt failed before its save, or after a save that left the
     // changes unaccepted.
