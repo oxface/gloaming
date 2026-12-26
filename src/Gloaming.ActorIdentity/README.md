@@ -1,26 +1,13 @@
 # ActorIdentity family
 
-Executing actor identity and optional initiator attribution, with an independently selectable ASP.NET Core adapter.
+Who performs an operation, and optionally who caused it: one value for each operation, which the host sets
+once and business code reads.
 
-This directory groups source, documentation and library tests. Each package retains its own
-public contract and dependencies; the family is not an umbrella runtime package.
-
-| Package | Responsibility and dependencies |
+| Package | Use it for |
 | --- | --- |
-| [Gloaming.ActorIdentity](Gloaming.ActorIdentity/README.md) | Package-free identity values, single-assignment operation accessor with its DI registration, and explicit identified-actor check. |
-| [Gloaming.ActorIdentity.AspNetCore](Gloaming.ActorIdentity.AspNetCore/README.md) | References only the core and native ASP.NET Core; establishes identity after policy authentication and before consumer authorization handlers. |
+| [Gloaming.ActorIdentity](Gloaming.ActorIdentity/README.md) | The actor values, the holder of an operation's actor with its registration, and the check that an actor is identified. It references no other package. |
+| [Gloaming.ActorIdentity.AspNetCore](Gloaming.ActorIdentity.AspNetCore/README.md) | ASP.NET Core: sets the actor of a request after the endpoint's policy authenticated the user and before authorization handlers run. It references the package above. |
 
-Each package README states its setup, errors, consumer obligations and what it does not support.
-The [executable consumer](../../samples/Wholesale/Api/README.md) demonstrates adoption.
-
-See the [native operation recipe](../Gloaming.Tenancy/docs/composition.md) and the
-[test that runs it](../../tests/ContextComposition.Tests/CompositionTests.cs).
-
-Library tests:
-
-- [ActorIdentity.Tests](tests/ActorIdentity.Tests/ActorIdentity.Tests.csproj)
-- [ActorIdentityAspNetCore.Tests](tests/ActorIdentityAspNetCore.Tests/ActorIdentityAspNetCore.Tests.csproj)
-
-Run a selected project from the repository root using `dotnet test --project <path>`.
-The [test guide](../../tests/README.md) lists suite ownership, selection and infrastructure needs;
-[development commands](../../docs/development.md) cover native/container setup.
+[Actor and tenant in one operation](../Gloaming.Tenancy/README.md#actor-and-tenant-in-one-operation) shows
+both families together, and the [Wholesale Api](../../samples/Wholesale/Api/README.md) uses both packages.
+The [test guide](../../tests/README.md#maintained-suites) lists the suites.

@@ -1,35 +1,28 @@
-# Actor identity
+# Gloaming.ActorIdentity
 
-A package-free, independently adoptable library for the identity performing an operation
-and optional initiator attribution. It has no dependency on tenancy, ASP.NET Core, EF,
-transports, Aspire or sample Access types; its one registration method uses the dependency
-injection abstractions in the .NET shared framework. Actor denotes attribution, not the actor
-concurrency model. Consumers authenticate identities and authorize work.
+Who performs an operation, and optionally who caused it: one value for each dependency injection scope,
+which the host sets once and business code reads.
 
-## Public interface
+An actor here is whoever does the work. It has nothing to do with the actor model of concurrency.
 
-- `ActorId`: a validated opaque string, preserved and compared exactly.
-- `Actor`: explicitly anonymous, human or system. Human/system kind distinguishes identical
-  key text. `ActorKind` has explicit values Anonymous=1, Human=2, System=3; 0 is invalid.
-- `ActorContext`: immutable actor and optional initiator. Construct with
-  `new ActorContext(actor, initiator)`; `new ActorContext(Actor.Anonymous)` deliberately
-  establishes anonymity. No tenant choice is required.
-- `IActorContextAccessor.Current`: read-only access to the established context.
-- `IActorContextInitializer.Initialize`: host-facing, single-assignment establishment.
-- `ActorContextAccessor`: scope-owned holder implementing both interfaces and `IDisposable`.
-- `AddActorContext()`: registers one scoped holder and resolves both interfaces to it.
-- `RequireIdentifiedActor()`: returns the executing actor as an `IdentifiedActor`, whose `Kind`
-  is human or system and whose `Id` is never null, and throws `IdentifiedActorRequiredException`
-  for anonymity. It does not check trust or permission.
+## When to use it
 
-The host owns the scope and finishes establishment before business work begins. Early reads,
-repeat initialization and access after disposal fail. Concurrent reads after initialization
-are supported; disposal is idempotent. Scope disposal does not revoke captured values,
-cancel work, save or commit. Different operations establish different scopes.
+- The same business code runs in HTTP requests, workers and console commands, and needs to know who acts.
+- You want a forgotten actor to fail, not to pass for an anonymous one.
 
-## Consumer setup
+It authenticates nobody and grants no permission; your application does both.
 
-Register the holder and initialize each operation scope:
+## Install
+
+```bash
+dotnet add package Gloaming.ActorIdentity
+```
+
+It references no other package. In ASP.NET Core, install
+[`Gloaming.ActorIdentity.AspNetCore`](../Gloaming.ActorIdentity.AspNetCore/README.md), which brings this
+one and sets the actor of each request.
+
+## Example
 
 ```csharp
 services.AddActorContext();
@@ -39,32 +32,59 @@ scope.ServiceProvider.GetRequiredService<IActorContextInitializer>()
     .Initialize(new ActorContext(
         Actor.System(new ActorId("sample.maintenance")),
         initiator: knownInitiator));
+
+// Business code injects the reader.
+public sealed class CloseMonth(IActorContextAccessor actors)
+{
+    public void Run()
+    {
+        IdentifiedActor actor = actors.Current.RequireIdentifiedActor();
+        // actor.Kind is Human or System, and actor.Id is never null.
+    }
+}
 ```
 
-`AddActorContext()` resolves the reader and the initializer to the scope's one holder, so the
-context a host initializes is the one business code reads. It registers no actor resolution. A
-worker, console command or test host calls it; an HTTP host calls
-[`AddHttpActorContext`](../Gloaming.ActorIdentity.AspNetCore/README.md) instead, which includes
-it.
+## Guides
 
-Calling `AddActorContext()` again changes nothing a scope resolves. A host whose scopes must start
-initialized, such as a worker that runs every operation as one system actor, registers its own
-scoped `ActorContextAccessor` after this call. A later call replaces that registration.
+- [Actor and tenant in one operation](../../Gloaming.Tenancy/README.md#actor-and-tenant-in-one-operation):
+  this package together with `Gloaming.Tenancy`.
+- [The sample's actor resolver](../../../samples/Wholesale/Api/HttpIntegration/ApplicationActorResolver.cs):
+  the issuer and subject of an OIDC login mapped to a user of the application.
 
-Business code injects the read accessor. The consumer supplies trusted canonical keys,
-optional attribution and authorization. For OIDC, the sample's
-[actor resolver](../../../samples/Wholesale/Api/HttpIntegration/ApplicationActorResolver.cs)
-maps validated issuer/subject to a globally unique application user in consumer-owned Access
-code.
+## Values
 
-See [native operation composition](../../Gloaming.Tenancy/docs/composition.md) and optional
-[ASP.NET Core integration](../Gloaming.ActorIdentity.AspNetCore/README.md).
+- **`ActorId`** is your key for one actor: any string that is not blank, kept as given and compared
+  ordinally. Choose keys that stay the same and mean one actor.
+- **`Actor`** is `Actor.Human(id)`, `Actor.System(id)` or `Actor.Anonymous`. A human and a system actor
+  with the same key are different actors. `ActorKind` starts at 1, so 0 is no kind.
+- **`ActorContext`** holds the actor and, if you know it, the initiator: the identity that caused the
+  work. An initiator grants no authority, and nothing fills it in for you.
+
+`RequireIdentifiedActor()` returns the executing actor and throws `IdentifiedActorRequiredException` when
+it is anonymous. It looks neither at the initiator nor at trust or permission.
+
+## The holder of a scope
+
+`AddActorContext()` registers one `ActorContextAccessor` for each scope and resolves both the reader,
+`IActorContextAccessor`, and the initializer, `IActorContextInitializer`, to it. It registers nothing that
+finds the actor: a worker, a console command or a test host initializes each scope itself.
+
+- **Initialize once,** before business work starts. A second call throws `InvalidOperationException` and
+  keeps the first value.
+- **Reading too early fails.** `Current` throws `InvalidOperationException` until the scope is initialized.
+  Anonymous work needs an explicit `new ActorContext(Actor.Anonymous)`.
+- **Reading is safe from parallel branches.** The host disposes the scope after all of them finished;
+  `Current` and `Initialize` then throw `ObjectDisposedException`. A value that code read before stays
+  usable, and disposal cancels, saves and commits nothing.
+- **A new scope starts empty,** also a child scope.
+
+Calling `AddActorContext()` again changes nothing that a scope resolves. A host whose scopes must start
+initialized, such as a worker that runs every operation as one system actor, registers its own scoped
+`ActorContextAccessor` after this call. A later `AddActorContext()` replaces that registration.
 
 ## Not supported
 
-- A stable wire or persistence format for the context, and cross-process or automatic message
-  propagation. A worker or message handler initializes its own scope; a captured operation
-  scope is never transferred.
-- Identity-provider or email lookup, claims mapping, authentication-scheme registration and
-  authorization. These are consumer policy.
-- Implicit initiator population or propagation.
+- A stored or wire format for the context, and passing it to another process or message. A worker or
+  message handler initializes its own scope.
+- Finding the actor: authentication, claims mapping, and a lookup by email or at an identity provider.
+- Authorization.
