@@ -1,104 +1,125 @@
-# Ordered visible entries
+# Gloaming.Conversations.EntityFrameworkCore
 
-`EfConversationTranscript<TContext>` retains append-only envelopes in the consumer's native
-EF context. This .NET 11 EF Relational package has no agent framework or model vendor;
-its Gloaming dependencies are the [save coordinator](../../Gloaming.EntityFrameworkCore/README.md)
-and [Gloaming.Json](../../Gloaming.Json/README.md#size-budget) for the payload's size budget.
+Stores the visible entries of a conversation in order, through your EF Core context. Entries are added and read, never
+changed.
+
+## When to use it
+
+- Users see a timeline of messages, proposals or activities, which must stay as it was.
+- An agent takes part, and its own history may be shortened without changing what users saw.
+
+It stores no history for a model. For that, use
+[`Gloaming.Agents.EntityFrameworkCore`](../../Gloaming.Agents/Gloaming.Agents.EntityFrameworkCore/README.md); nothing is
+copied between the two.
+
+## Install
+
+```bash
+dotnet add package Gloaming.Conversations.EntityFrameworkCore
+```
+
+It brings EF Core Relational ([version](../../../docs/compatibility.md#dependency-baseline)),
+[`Gloaming.EntityFrameworkCore`](../../Gloaming.EntityFrameworkCore/README.md) and
+[`Gloaming.Json`](../../Gloaming.Json/README.md), and no database provider.
+
+## Example
 
 ```csharp
+// In the context:
 modelBuilder.ConfigureConversationTranscript("documents");
 
-// Registers the context and its factory. Scoped: the factory's contexts then get the same
-// operation's services, and so the same partition, as the injected context.
+// In the registration:
 services.AddDbContextFactory<DocumentsDbContext>(
     options => options.UseNpgsql(connection), ServiceLifetime.Scoped);
-// Registers the partitioned-records guard once for this context and installs the save coordinator:
 services.AddPartitionedRecordsSaveGuard<DocumentsDbContext>(db => db.AdmittedPartitionKey);
 
-// db is the injected DocumentsDbContext, contexts the injected IDbContextFactory<DocumentsDbContext>.
+// In the operation, with the injected DocumentsDbContext and IDbContextFactory<DocumentsDbContext>:
 var transcript = new EfConversationTranscript<DocumentsDbContext>(
-    db, contexts, partition, conversation);
-// Existing caller transaction and serialized conversation write already established.
-var entry = await transcript.AppendAsync(entryId, "document.proposed", 2,
-    JsonSerializer.SerializeToElement(typedProposal, consumerJson), occurredAt, token);
-var page = await transcript.ReadAsync(afterSequence: 0, maxCount: 100, cancellationToken: token);
+    db, contexts, partitionKey, conversationKey);
+
+await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+// Lock the conversation here, for example with a row lock on it.
+var entry = await transcript.AppendAsync(
+    entryId, "document.proposed", schemaVersion: 2,
+    JsonSerializer.SerializeToElement(proposal), occurredAt, cancellationToken);
+await transaction.CommitAsync(cancellationToken);
+
+var page = await transcript.ReadAsync(
+    afterSequence: 0, maxCount: 100, cancellationToken: cancellationToken);
 ```
 
-`db` and `contexts` must admit the same partition. With the default singleton lifetime, a
-context that takes a scoped service fails to be created from the factory when scope validation is on;
-otherwise it can admit another partition, and the guard then rejects the write with "The record
-belongs to another partition." The transcript refuses a pooled factory
-(`AddPooledDbContextFactory`), because a pool would hand the caller's connection to the context's
-next user.
+Register the guard once for each context: agent history and agent checkpoints share it. Without it,
+[a save may run no guard](../../Gloaming.EntityFrameworkCore/README.md#saves-that-no-guard-checks). Keep the factory
+[scoped and without a pool](../../Gloaming.EntityFrameworkCore/README.md#the-context-factory-of-a-store). The table
+comes with your own migrations.
 
-The caller supplies a nonempty stable entry ID, nonblank type up to 100 characters, positive
-schema version, defined JSON payload and occurrence time. The transcript stores and returns the
-occurrence time converted to UTC (offset zero), so any offset is accepted. Serialization and
-projection use native consumer adapters; the library imposes no DTO family, renderer,
-action/version whitelist or localization. Payload text preserves the supplied JSON, of at most
-1 MiB (1,048,576 bytes) of UTF-8 unless the store is given another budget:
+## Guides
 
-```csharp
-var transcript = new EfConversationTranscript<DocumentsDbContext>(
-    db, contexts, partition, conversation, maxPayloadBytes: 256 * 1024);
-```
+- [Adding an entry](#adding-an-entry), [reading](#reading) and [keys](#keys).
+- [Document editor](../../Gloaming.Agents/samples/AgentPersistenceDemo/README.md): a transcript beside an agent's history
+  and checkpoints, in one transaction.
 
-`AppendAsync` refuses a larger payload with `JsonException`, from `JsonAdmission.AdmitSize`, before it
-queries or saves anything. The budget is the only `Gloaming.Json` check it calls. The store itself
-refuses invalid UTF-8, also with `JsonException`; other limits of the admission rule, such as nesting,
-are the consumer's to check with `JsonAdmission.Admit`. Reads don't measure, so lowering the budget
-leaves retained entries readable.
+## Adding an entry
 
-The module owns disclosure, authorship, accepted-business audit selection, schema/migrations and
-SELECT/INSERT-only runtime grants.
-Model/tool context is not automatically copied to visible entries.
+An entry has an ID of yours, a type of at most 100 characters, the version of its payload's shape from 1, the payload as
+JSON, and the time when it happened, which is stored and returned in UTC. An empty ID, a blank or longer type, a version
+below 1 and an undefined payload are refused with an `ArgumentException`. What types and versions mean, who wrote an
+entry and who may read it is yours to define.
 
-Reads are oldest-first by sequence, after an exclusive nonnegative cursor, bounded to 1–1000
-entries. Occurrence time does not determine append order and may differ from commit time. A read
-needs no transaction, but on a context whose transaction was ended underneath EF it throws
-`InvalidOperationException` before any query.
-Scope keys are trusted opaque strings: non-blank and at most 200 characters; they grant no
-authorization. The mapping names every column in `snake_case`. Under a PostgreSQL row-level
-security policy on the partition column, `partition_key`, write exactly the tenant setting's value
-([policy-only tables](../../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#policy-only-tables)).
-The transcript rejects a blank or longer key with an `ArgumentException` naming
-the parameter.
-Consumer filters can be composed through the returned native entity builder. PostgreSQL, SQL
-Server and SQLite are verified at the
-[provider-proof versions](../../../docs/compatibility.md#dependency-baseline) under their default
-collations; SQL Server's ignores case, and its `=` ignores trailing spaces, in keys
-([database support](../../../docs/compatibility.md#database-support)), and identity comparison
-under custom collations needs its own proof.
+- **An append needs your open transaction.** Without one, or when it was ended underneath EF, the append throws
+  `InvalidOperationException`. It commits nothing.
+- **It saves its one entry and nothing else,** through a context of its own on the connection and in the transaction of
+  `db`. You save your own changes on `db` yourself. `db` doesn't track the returned entry; attach it before you relate an
+  entity of yours to it. Settings that you make on the `db` instance, such as `SetCommandTimeout`, don't apply to the
+  append; set them in the options of the factory.
+- **You let one append to a conversation run at a time.** An append takes the highest stored sequence and adds one. A
+  unique index refuses the second of two equal ones with `DbUpdateException`; it doesn't make writers wait.
+- **An ID that the conversation already has is refused** by the database, with `DbUpdateException`. The transcript doesn't
+  treat it as a repeated call that succeeded.
+- **The payload is stored as given, and only its size and encoding are checked.** More than 1 MiB of UTF-8 text, or your
+  own `maxPayloadBytes`, and invalid UTF-8 throw `JsonException` before a query runs. The other limits of the
+  [admission rule](../../Gloaming.Json/README.md#admission-rule), such as nesting, are not applied. Call
+  `JsonAdmission.Admit` first if you need them.
+- **Event reactions run in your own save, not in an append.** When the context also uses
+  [`Gloaming.EventReactions`](../../Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md) and
+  comes from the registration above, an append throws `InvalidOperationException` and stores nothing while an event waits
+  that was raised through `IEventSink` or in a `CollectSources` source. Save `db` first, which handles the event.
+  Events of entities that `db` tracks don't stop an append; they wait for your save.
 
-Writes require the caller's open transaction and serialize per conversation. Sequence
-allocation uses retained max+1 plus a unique database index; the index does not itself serialize
-writers. An append saves its one entry through a short-lived context from `contexts`, on the
-connection of `db` and in its transaction, without commit. It saves nothing else: the consumer saves
-its own changes on `db` itself. Duplicate entry IDs fail with native database key errors; they are
-not treated as successful idempotent writes. Consumers own logical-command
-deduplication/reconciliation when required. After failure, discard failed state and recover from
-committed rows. No automatic retry is performed.
+A cancelled append or read throws `OperationCanceledException` with your token
+([the caller's cancellation](../../Gloaming.EntityFrameworkCore/README.md#the-callers-cancellation-for-capability-authors)).
+After a failure, throw the context away and continue from what is committed. Nothing is retried.
 
-A cancelled read or append throws `OperationCanceledException` with the caller's token on every
-database. EF on SQL Server can report the cancelled statement as `SqlException`, `DbUpdateException` or
-`InvalidOperationException`; that exception is then the inner one. A save guard's refusal after the
-cancellation is reported in the same way, and nothing is saved. SQLite doesn't interrupt a wait for a
-lock: there the call ends only when the lock is released or the command timeout passes. The
-consumer's own save on `db` reports a cancellation as EF does.
+## Reading
 
-The returned entry is not tracked by `db`: attach it before relating an entity of your own to it.
-Settings made on the `db` instance at run time, such as `SetCommandTimeout`, do not apply to the
-transcript's write; set them in the options the factory uses. When the context also uses
-[`Gloaming.EventReactions`](../../Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md),
-an append also dispatches the events waiting in the operation sink or in a `CollectSources` source.
-Events of entities that `db` tracks (`CollectFrom`) wait for the caller's own save.
+`ReadAsync` returns the entries after `afterSequence`, oldest first, 100 unless you ask for another number from 1 to 1000.
+The order is that of the appends; the time of an entry plays no part in it.
 
-The save guard rejects retained modifications/deletions and foreign-partition inserts.
-The mapping declares the `partitioned-records` save capability, which agent history and agent
-checkpoints share. Register the capability once per context; without it
-[a save may run no guard](../../Gloaming.EntityFrameworkCore/README.md#saves-that-no-guard-checks). The guard resolves the partition key
-only when a save inserts a partitioned record.
-Raw SQL, bulk writes, privileged writers and schema changes require database permissions and
-consumer controls. There is no retention/pruning or latest-message/model-context API. Reducing
-working history does not alter this timeline; inspect the
-[independent native agent composition](../../Gloaming.Agents/samples/AgentPersistenceDemo/README.md).
+A read needs no transaction. When the transaction of `db` was ended underneath EF, it throws `InvalidOperationException`
+before a query runs. A read doesn't measure payloads, so a lower size limit leaves stored entries readable.
+
+## Keys
+
+The partition and conversation keys are your strings, not blank and at most 200 characters; another key throws an
+`ArgumentException` that names the parameter. **They grant no access:** check first that the caller may use the partition
+and the conversation.
+
+- The database compares them. SQL Server's default collation ignores case, and its `=` ignores trailing spaces, so two
+  keys that differ only there read each other's entries
+  ([database support](../../../docs/compatibility.md#database-support)). Collations other than the databases' defaults are
+  untested.
+- Under a PostgreSQL row security policy on `partition_key`, the partition key must be exactly the value of the tenant
+  setting
+  ([policy-only tables](../../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#policy-only-tables)).
+
+## Changes outside the guard
+
+The [save guard](../../Gloaming.EntityFrameworkCore/README.md#partitioned-records-for-capability-authors) refuses to change
+or delete an entry through the change tracker, and to insert one for another partition. SQL, bulk writes and privileged
+logins go around it, so give the application's login only `SELECT` and `INSERT` on the table.
+
+## Not supported
+
+- Deleting old entries, reading only the latest, and building the input of a model from a transcript.
+- Recognizing a repeated call. Look the ID up first, or use
+  [command receipts](../../Gloaming.CommandReceipts/README.md).
