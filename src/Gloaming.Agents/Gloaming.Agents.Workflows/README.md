@@ -114,6 +114,8 @@ camelCase names, names read in any case, no null values, and numbers also read f
   `$type` property is no longer first, for example because a store changed the order.
 - **Without options of your own,** the method passes `JsonSerializerDefaults.Web` with reflection and with
   out-of-order metadata allowed.
+- **Metadata for your own types is yours to supply** where reflection is off, and so is making an application work that
+  is compiled ahead of time (AOT).
 
 Read stored checkpoints with options that fit those they were written with. What else a stored checkpoint depends on is
 in [compatibility](../../../docs/compatibility.md#four-separate-obligations).

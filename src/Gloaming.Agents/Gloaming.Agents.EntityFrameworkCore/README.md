@@ -47,10 +47,28 @@ comes with your own migrations.
 
 ## Guides
 
-- [What both stores share](../README.md#what-both-stores-share): transactions, one turn at a time, cancellation,
-  [keys](../README.md#keys) and what to do after a failure. Read it before you go live.
+- [The rules of a write](#the-rules-of-a-write), [snapshots and sessions](#snapshots-and-sessions) and the
+  [size of a snapshot](#size-of-a-snapshot).
+- [What both stores share](../README.md#what-both-stores-share): the reasons and details behind those rules.
 - [Document editor](../samples/AgentPersistenceDemo/README.md): history, checkpoints and a transcript in one
   transaction.
+
+## The rules of a write
+
+- **One turn of a conversation at a time.** The provider doesn't enforce it. Hold a lock or a lease of your own for the
+  whole turn.
+- **In your open transaction on `db`, a snapshot commits or rolls back with it.** Without a transaction it commits at
+  once, by itself.
+- **A pooled factory is refused:** the write throws `InvalidOperationException` and stores nothing.
+- **A cancelled call throws `OperationCanceledException` with your token.** Without a transaction, the snapshot can have
+  been stored all the same.
+- **After a failure or a commit whose outcome you don't know,** throw away the session and the context, and rebuild them
+  from what you committed last.
+- **While an event reaction is pending** in the operation's sink or in a `CollectSources` source, a write throws
+  `InvalidOperationException` and stores nothing
+  ([what to do](../README.md#what-both-stores-share)).
+- **The partition, conversation and agent keys** are not blank and have at most 200 characters. Another key throws an
+  `ArgumentException`. They grant no access.
 
 ## Snapshots and sessions
 
@@ -69,7 +87,8 @@ never share a `DbContext` between runs.
 
 The messages are stored as JSON text with MAF's serializer options, so tool calls and results keep their types and
 order. You can pass options of your own as `serializerOptions`; the provider copies them, but not the converters and
-resolvers in them. Don't rewrite the stored text or change the order of its properties.
+resolvers in them. If those can change or are shared, keeping them safe to use is yours. Don't rewrite the stored text
+or change the order of its properties.
 
 An `IChatReducer` passed as `reducer` shortens each new snapshot before it is stored. It doesn't touch a transcript.
 

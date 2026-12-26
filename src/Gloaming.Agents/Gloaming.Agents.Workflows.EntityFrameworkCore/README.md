@@ -43,25 +43,42 @@ comes with your own migrations.
 
 ## Guides
 
-- [What both stores share](../README.md#what-both-stores-share): transactions, one turn at a time, cancellation,
-  [keys](../README.md#keys) and what to do after a failure. Read it before you go live.
+- [The rules of a write](#the-rules-of-a-write), [ordering and reading](#ordering-and-reading) and
+  [what is stored](#what-is-stored).
+- [What both stores share](../README.md#what-both-stores-share): the reasons and details behind those rules.
 - [Document editor](../samples/AgentPersistenceDemo/README.md): history, checkpoints and a transcript in one
   transaction, behind a PostgreSQL advisory lock.
 
-## Ordering, writes and recovery
+## The rules of a write
 
-Create a store for each operation. MAF's interface has no cancellation token, so the store uses the one from its
-constructor for every call.
+- **One turn of a conversation at a time.** Hold a lock or a lease of your own for the whole turn. The store takes the
+  highest stored sequence of the session and adds one, and a unique index refuses the second of two equal ones with
+  `DbUpdateException`. That detects two turns at once and doesn't run them one after the other: on PostgreSQL, the
+  second write waits until the transaction of the first has ended, so code that waits for both writes before it commits
+  can hang.
+- **In your open transaction on `db`, a checkpoint commits or rolls back with it.** Without a transaction it commits at
+  once, by itself.
+- **A pooled factory is refused:** the write throws `InvalidOperationException` and stores nothing.
+- **A cancelled call throws `OperationCanceledException` with the store's token.** MAF's interface has none, so the store
+  uses the one from its constructor for every call. Create a store for each operation. Without a transaction, the
+  checkpoint can have been stored all the same.
+- **After a failure or a commit whose outcome you don't know,** throw away the workflow run and the context, and rebuild
+  them from the checkpoint that you committed last.
+- **While an event reaction is pending** in the operation's sink or in a `CollectSources` source, a write throws
+  `InvalidOperationException` and stores nothing
+  ([what to do](../README.md#what-both-stores-share)).
+- **The partition, conversation and session keys** are not blank and have at most 200 characters. Another key throws an
+  `ArgumentException`. They grant no access.
+
+## Ordering and reading
 
 - **The store never decides which checkpoint is current.** Keep that in a row of your own, and update it in the
   transaction that commits the turn, or in a short one after it.
-- **The order is the order of appending.** `RetrieveIndexAsync` returns the checkpoints of a session, oldest first, or
-  only those that follow a given parent.
-- **Two turns of one session at a time are not safe.** The store takes the highest stored sequence and adds one. A
-  unique index refuses the second of two equal ones with `DbUpdateException`; it doesn't make writers wait.
-- **A checkpoint is found only in its own partition, conversation and session.** Another one, a missing one and a parent
-  that isn't there throw `KeyNotFoundException`. For the index, a parent of another session throws
-  `ArgumentException`.
+- **The order is the order of appending.** `RetrieveIndexAsync` returns the checkpoints of a session, oldest first. With
+  a parent, it returns only that parent's direct children. A parent that isn't stored gives an empty result, and one of
+  another session throws `ArgumentException`.
+- **A checkpoint is found only in its own partition, conversation and session.** Reading another one or a missing one
+  throws `KeyNotFoundException`, and so does creating one under a parent that isn't there.
 - **A stored checkpoint that isn't JSON any more** throws `InvalidDataException`, which names the checkpoint ID.
 
 ## What is stored
