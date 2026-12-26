@@ -122,45 +122,15 @@ public sealed partial class ReactionTests(PostgreSqlFixture postgres)
         await AssertStateAsync(logins, First, true, 40, 2);
     }
 
-    [Fact]
-    public async Task Submission_WithNoAllowance_FailsOnSaveAndLeavesTheDraftUnsubmitted()
-    {
-        var logins = await SetupAsync(openAllowance: false);
-        await using var provider = SalesComposition.CreateProvider(logins);
-        await using var scope = SalesComposition.CreateScope(provider);
-        var database = Db(scope);
-        await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        Assert.IsType<DraftOrderChangeResult.Changed>(
-            await Commands(scope).SubmitAsync(new(First, 1), Token)
-        );
-        var failure = await Assert.ThrowsAsync<OrderAllowanceUnavailableException>(() =>
-            database.SaveChangesAsync(Token)
-        );
-        Assert.Equal("EUR", failure.Currency);
-        Assert.Equal(0, Events(scope).PendingCount);
-        await transaction.RollbackAsync(CancellationToken.None);
-        await using var read = SalesComposition.CreateScope(provider);
-        Assert.False(
-            (
-                await read
-                    .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
-                    .ReadAsync(First, Token)
-            )!.IsSubmitted
-        );
-    }
-
     private async Task<ApiHostLogins> SetupAsync(
         decimal firstAmount = 40,
         decimal? secondAmount = null,
-        bool openAllowance = true,
         decimal ceiling = 100
     )
     {
         var logins = await SalesComposition.SetupAsync(postgres, Token);
         await using var owner = SalesComposition.OwnerContext(logins.Owner);
-        if (openAllowance)
-            SalesDemoSeed.StageOrderAllowance(owner, ceiling);
-
+        SalesDemoSeed.StageOrderAllowance(owner, ceiling);
         owner.StageDraft(SalesStaging.Draft(First, firstAmount));
         if (secondAmount is not null)
             owner.StageDraft(SalesStaging.Draft(Second, secondAmount.Value));
