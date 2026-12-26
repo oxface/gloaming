@@ -3,7 +3,8 @@
 Gloaming is a library, not a framework: it provides utilities, some of them vendor-specific,
 and the consuming system owns the infrastructure. There is no required root runtime,
 automatic module discovery, mediator, generic repository or workflow language. Use these
-criteria when introducing or changing a library capability.
+criteria when introducing or changing a library capability. An exception that a rule names is no
+precedent for another one.
 
 ## Library test
 
@@ -62,7 +63,7 @@ Document supported limitations beside the owning package.
 ## Packages
 
 These rules have names; cite them by name. **Check** says what enforces each one: a named test, or
-review. Some older code predates a rule; new and changed code follows it.
+review.
 
 ### Package layers
 
@@ -110,8 +111,8 @@ A new type that only capability or storage authors use lives in an `*Authoring` 
 the package's own, such as `Gloaming.EntityFrameworkCore.CapabilityAuthoring`. Consumers then
 don't meet it in IntelliSense. The existing types for storage authors stay where they are, in
 the `Gloaming.Messaging` namespace (such as `RetainedIncoming`, `AccountedFailure` and
-`MessagingStorageRules`) and the `Gloaming.EventSourcing` namespace (such as `RetainedFeedPage`).
-**Check:** review.
+`MessagingStorageRules`) and the `Gloaming.EventSourcing` namespace (such as `RetainedFeedPage`);
+a new type does not join them. **Check:** review.
 
 ### Declared dependencies
 
@@ -131,10 +132,11 @@ rest.
 
 ### Repeated registration
 
-A registration that takes arguments throws `InvalidOperationException` when it is called again for
-the same service, because a silently dropped second call hides a mistake such as a wrong table
-name. The message names the service with its type arguments. `AddSaveCapability` is the exception: it
-ignores an equal repeat and throws when the lifetime differs. A registration without arguments can be
+A registration that takes arguments, or whose type argument chooses the implementation, throws
+`InvalidOperationException` when it is called again for the same service, because a silently
+dropped second call hides a mistake such as a wrong table name or another failure policy. The
+message names the service with its type arguments. `AddSaveCapability` is the exception: it
+ignores an equal repeat and throws when the lifetime differs. Any other registration can be
 repeated without effect. A hosted worker is a polling loop and not a bound service: a second
 `Add…Worker` call adds a worker beside the first. **Check:** review, and one test per registration
 family.
@@ -170,8 +172,7 @@ gives the reasons and the details per database. **Check:** review.
 ## Transactions and connections
 
 Write every operation that uses a database, with SQL or through EF, to these rules.
-[ADR 0051](../adr/0051-persistence-model.md) has the model behind them. Some older code predates a
-rule; new and changed code follows it. **Check:** review.
+[ADR 0051](../adr/0051-persistence-model.md) has the model behind them. **Check:** review.
 
 - **The caller owns both.** Work in the caller's transaction and on its connection. Never end that
   transaction, and never open or close a connection that was passed in.
@@ -190,7 +191,9 @@ rule; new and changed code follows it. **Check:** review.
   `InvalidOperationException`, and name the operation and what it needs.
 - **One check for EF.** Use one shared check in every EF package to decide whether the context's
   transaction is open. A `CurrentTransaction` that is not null does not prove it, because EF keeps its
-  object when the native transaction ends underneath it.
+  object when the native transaction ends underneath it. The row security package doesn't use it: its
+  interceptor compares the native transaction of each statement itself, and in `TenantRls.ApplyAsync`
+  Npgsql refuses an ended one.
 - **Consumer code.** When an operation that writes with SQL runs consumer code inside the caller's
   transaction, detect that the code ended or replaced that transaction. On PostgreSQL, guard the call
   with a savepoint, because Npgsql can return the same transaction object for the next transaction.
@@ -221,9 +224,10 @@ PostgreSQL-only, and the SQL Server packages need SQL Server 2022 or later. The
 
 ### Due and recurring work comes to three databases
 
-Due intents, contribution sets and recurrence run on PostgreSQL and on SQLite, the second
-implementation that proves their contracts. SQL Server follows after 0.4.0 ([ADR
-0050](../adr/0050-messaging-storage-seam.md#scope)).
+Due intents, contribution sets and recurrence are meant for all three databases. PostgreSQL and SQLite
+have them, and SQLite is the second implementation that proves their contracts
+([ADR 0050](../adr/0050-messaging-storage-seam.md#scope)). SQL Server does not have them
+([#690](https://github.com/oxface/gloaming/issues/690)).
 
 ### A capability may await its first consumer
 
