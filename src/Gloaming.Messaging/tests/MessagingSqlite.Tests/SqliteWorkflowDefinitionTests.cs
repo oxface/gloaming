@@ -1,0 +1,100 @@
+using System.Text.Json;
+using Gloaming.Messaging.WorkflowBehaviour;
+using Gloaming.Tests.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
+
+namespace Gloaming.Messaging.Sqlite.Tests;
+
+// What the runner decides from the definition or the turn, the same on every database, so it is
+// proven here once and without a server.
+public sealed class SqliteWorkflowDefinitionTests(SqliteFixture sqlite)
+    : WorkflowSuite(new SqliteWorkflowHarness(sqlite))
+{
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Request_WithAnotherCommandIdOrAnUnboundContinuation_IsRejectedAndNotStored(
+        bool keepsCommandId
+    )
+    {
+        var connection = await Database();
+        var definition = new WorkflowBuilder<SetupWorkspace, WorkspaceState>(
+            "workspace",
+            1,
+            JsonSerializerOptions.Web
+        )
+            .StartWith(
+                (context, input) =>
+                    WorkflowTurn.Request(
+                        new WorkspaceState(Guid.NewGuid(), true, "create"),
+                        Command(
+                            keepsCommandId ? context : context with { CommandId = Guid.NewGuid() },
+                            input
+                        ),
+                        keepsCommandId ? "unbound" : "bound"
+                    )
+            )
+            .OnReply<ResourceReply>("bound", "ready", 1, (_, state, _) =>
+                WorkflowTurn.Complete(state)
+            )
+            .Build();
+        await using var db = Context(connection);
+        await using var tx = await db.Database.BeginTransactionAsync(Token);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Runner(definition)
+                .StartAsync(tx.GetDbTransaction(), new(Guid.NewGuid()), new("workspace"), Token)
+        );
+        Assert.Equal(0, await Outgoing(db));
+    }
+
+    [Fact]
+    public async Task DefinitionBindingsAndBuilderOptions_AfterTheirSourcesChange_KeepTheirOwnCopies()
+    {
+        var connection = await Database();
+        var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var builder = new WorkflowBuilder<SetupWorkspace, WorkspaceState>(
+            "frozen",
+            1,
+            json
+        ).StartWith(
+            (context, input) =>
+                WorkflowTurn.Request(
+                    new WorkspaceState(Guid.NewGuid(), true, "pending"),
+                    Command(context, input),
+                    "late"
+                )
+        );
+        var frozen = builder.Build();
+        // Changes to the builder or original options cannot change a definition already used for persistence.
+        builder.OnReply<ResourceReply>("late", "ready", 1, (context, state, reply) =>
+            WorkflowTurn.Complete(state)
+        );
+        json.PropertyNamingPolicy = null;
+        await using (var db = Context(connection))
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(Token);
+            var frozenRunner = Runner(frozen);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                frozenRunner.StartAsync(
+                    tx.GetDbTransaction(),
+                    new(Guid.NewGuid()),
+                    new("workspace"),
+                    Token
+                )
+            );
+        }
+
+        await using var fresh = Context(connection);
+        await using var write = await fresh.Database.BeginTransactionAsync(Token);
+        var laterRunner = Runner(builder.Build());
+        await laterRunner.StartAsync(
+            write.GetDbTransaction(),
+            new(Guid.NewGuid()),
+            new("workspace"),
+            Token
+        );
+        await write.CommitAsync(Token);
+        Assert.Equal(1, await Stored(fresh, "initial_input ->> '$.name' = 'workspace'"));
+        Assert.Equal(1, await Stored(fresh, "initial_input ->> '$.Name' IS NULL"));
+    }
+}

@@ -1,0 +1,57 @@
+using Gloaming.Messaging.StorageBehaviour;
+using Gloaming.Tests.Infrastructure;
+
+namespace Gloaming.Messaging.Postgres.Tests;
+
+// Beside the shared cases, a column whose type is a domain.
+public sealed class ColumnVerificationTests(PostgreSqlFixture postgres)
+    : ColumnVerificationBehaviour
+{
+    private static readonly StorageTable Outbox = new("public", "outbox");
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    protected override async Task<TableVerificationHarness> HarnessAsync() =>
+        await PostgresTableVerificationHarness.CreateAsync(postgres);
+
+    // The column's type fills it, so an insert that leaves it out succeeds.
+    [Fact]
+    public async Task OwnColumn_RequiredWithItsDomainsDefault_PassesVerification()
+    {
+        await using var harness = await PostgresTableVerificationHarness.CreateAsync(postgres);
+        await harness.ExecuteAsync(
+            PostgresMessagingSchema.CreateOutboxTableSql(Outbox)
+                + """
+
+                CREATE DOMAIN region AS text DEFAULT 'eu';
+                ALTER TABLE outbox ADD COLUMN region region NOT NULL;
+                """
+        );
+
+        await PostgresMessagingSchema.VerifyOutboxTableAsync(harness.Connection, Outbox, Token);
+    }
+
+    // In this session the DDL text's own type name would find the application's type.
+    [Fact]
+    public async Task ColumnOfAnotherSchemasType_WithTheSameName_FailsVerificationByItsName()
+    {
+        await using var harness = await PostgresTableVerificationHarness.CreateAsync(postgres);
+        await harness.ExecuteAsync(
+            "CREATE DOMAIN public.jsonb AS pg_catalog.jsonb;"
+                + PostgresMessagingSchema
+                    .CreateOutboxTableSql(Outbox)
+                    .Replace("payload jsonb", "payload public.jsonb", StringComparison.Ordinal)
+                + "SET search_path = public, pg_catalog;"
+        );
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            PostgresMessagingSchema.VerifyOutboxTableAsync(harness.Connection, Outbox, Token)
+        );
+
+        Assert.Contains(
+            "column payload ",
+            Assert.Single(failure.Message.Split('\n')[1..]),
+            StringComparison.Ordinal
+        );
+    }
+}

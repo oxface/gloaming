@@ -97,24 +97,26 @@ public sealed class NpgsqlCancellationTests(PostgreSqlFixture postgres)
         $"LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE";
 }
 
-// The scheduling behaviour suite on PostgreSQL through plain Npgsql, as a consumer without EF calls
-// it.
-public sealed class NpgsqlSchedulingTests(PostgreSqlFixture postgres)
-    : CompetingSchedulingBehaviour<NpgsqlSchedulingTests.Billing>
+// The shared due-intent and contribution-set classes, through plain Npgsql as well.
+public sealed class NpgsqlDueIntentTests(PostgreSqlFixture postgres)
+    : DueIntentBehaviour<BillingStore>
 {
-    // The store key: a plain type, since no context exists.
-    public sealed class Billing;
+    protected override async Task<SchedulingHarness<BillingStore>> HarnessAsync() =>
+        await PostgresScheduling.CreateAsync<BillingStore>(postgres);
+}
 
-    protected override async Task<ServerSchedulingHarness<Billing>> ServerHarnessAsync()
-    {
-        var (connection, reads) = await NpgsqlHarness<Billing>.CreateDatabaseAsync(
-            postgres,
-            PostgresScheduling.Ddl
-        );
-        return new PostgresScheduling.Harness<Billing>(
-            new NpgsqlHarness<Billing>(connection, reads)
-        );
-    }
+public sealed class NpgsqlContributionTests(PostgreSqlFixture postgres)
+    : ContributionBehaviour<BillingStore>
+{
+    protected override async Task<SchedulingHarness<BillingStore>> HarnessAsync() =>
+        await PostgresScheduling.CreateAsync<BillingStore>(postgres);
+}
+
+public sealed class NpgsqlSchedulingCompetitionTests(PostgreSqlFixture postgres)
+    : ServerSchedulingCompetitionBehaviour<BillingStore>
+{
+    protected override async Task<ServerSchedulingHarness<BillingStore>> ServerHarnessAsync() =>
+        await PostgresScheduling.CreateAsync<BillingStore>(postgres);
 }
 
 // The recurrence behaviour suite on PostgreSQL through plain Npgsql, as a consumer without EF calls
@@ -125,16 +127,8 @@ public sealed class NpgsqlRecurrenceTests(PostgreSqlFixture postgres)
     // The store key: a plain type, since no context exists.
     public sealed class Billing;
 
-    protected override async Task<RecurrenceHarness<Billing>> HarnessAsync()
-    {
-        var (connection, reads) = await NpgsqlHarness<Billing>.CreateDatabaseAsync(
-            postgres,
-            PostgresScheduling.Ddl
-        );
-        return new PostgresScheduling.Harness<Billing>(
-            new NpgsqlHarness<Billing>(connection, reads)
-        );
-    }
+    protected override async Task<RecurrenceHarness<Billing>> HarnessAsync() =>
+        await PostgresScheduling.CreateAsync<Billing>(postgres);
 }
 
 // The second run through an EF context (EfContextHarness). What it is there for: EF begins, commits and
@@ -281,3 +275,26 @@ public sealed class OpenCancellationTests(PostgreSqlFixture postgres)
     protected override string LocalServer(int port) =>
         $"Host=127.0.0.1;Port={port};Database=unused;Username=unused;Password=unused;Pooling=false;Timeout=1";
 }
+
+// The shared workflow classes. PostgresWorkflowTransactionTests and
+// PostgresWorkflowCompetitionTests have cases of their own and are in their own files.
+public sealed class PostgresWorkflowTurnTests(PostgreSqlFixture postgres)
+    : WorkflowTurnBehaviour(new PostgresWorkflowHarness(postgres));
+
+public sealed class PostgresWorkflowInboxTests(PostgreSqlFixture postgres)
+    : WorkflowInboxBehaviour(new PostgresWorkflowHarness(postgres));
+
+public sealed class PostgresWorkflowKeyTests(PostgreSqlFixture postgres)
+    : WorkflowKeyBehaviour(new PostgresWorkflowHarness(postgres));
+
+public sealed class PostgresWorkflowSerializationTests(PostgreSqlFixture postgres)
+    : WorkflowSerializationBehaviour(new PostgresWorkflowHarness(postgres));
+
+public sealed class PostgresWorkflowUnreadableRowTests(PostgreSqlFixture postgres)
+    : WorkflowUnreadableRowBehaviour(new PostgresWorkflowHarness(postgres));
+
+public sealed class PostgresWorkflowIsolationTests(PostgreSqlFixture postgres)
+    : ServerWorkflowBehaviour(new PostgresWorkflowHarness(postgres));
+
+public sealed class PostgresWorkflowCancellationTests(PostgreSqlFixture postgres)
+    : ServerWorkflowCancellationBehaviour(new PostgresWorkflowHarness(postgres));

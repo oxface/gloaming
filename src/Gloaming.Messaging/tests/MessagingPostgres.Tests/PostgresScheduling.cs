@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Gloaming.Messaging.StorageAuthoring;
 using Gloaming.Messaging.StorageBehaviour;
+using Gloaming.Tests.Infrastructure;
 
 namespace Gloaming.Messaging.Postgres.Tests;
 
@@ -21,6 +22,13 @@ public static class PostgresScheduling
         PostgresMessagingSchema.CreateContributionTablesSql(Sets, Contributions),
         PostgresMessagingSchema.CreateRecurringIntentTableSql(Generations),
     ];
+
+    // A fresh database with these tables.
+    internal static async Task<Harness<TStore>> CreateAsync<TStore>(PostgreSqlFixture postgres)
+    {
+        var (connection, reads) = await NpgsqlHarness<TStore>.CreateDatabaseAsync(postgres, Ddl);
+        return new(new NpgsqlHarness<TStore>(connection, reads));
+    }
 
     public sealed class Harness<TStore>(ServerStorageHarness<TStore> storage)
         : ServerSchedulingHarness<TStore>(storage)

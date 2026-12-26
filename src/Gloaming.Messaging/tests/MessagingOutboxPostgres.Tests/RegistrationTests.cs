@@ -51,30 +51,6 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task PayloadBudget_GivenAtRegistration_IsAppliedToEnqueue()
-    {
-        var services = new ServiceCollection();
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
-            services.AddPostgresOutbox<OutboxConsumer>(Table, 0)
-        );
-        services.AddPostgresOutbox<OutboxConsumer>(Table, 8);
-        await using var provider = services.BuildServiceProvider();
-        await using var scope = provider.CreateAsyncScope();
-        using var payload = System.Text.Json.JsonDocument.Parse("[\"12345\"]");
-
-        // The budget is checked before the transaction is used.
-        await Assert.ThrowsAsync<System.Text.Json.JsonException>(() =>
-            scope
-                .ServiceProvider.GetRequiredService<IOutbox<OutboxConsumer>>()
-                .EnqueueAsync(
-                    new UntouchableTransaction(),
-                    new(Guid.NewGuid(), "route", "name", 1, payload.RootElement),
-                    TestContext.Current.CancellationToken
-                )
-        );
-    }
-
-    [Fact]
     public void Outbox_WithoutARegisteredContext_ResolvesAsScoped()
     {
         var services = new ServiceCollection();
@@ -91,36 +67,6 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
             outbox,
             second.ServiceProvider.GetRequiredService<IOutbox<OutboxConsumer>>()
         );
-    }
-
-    [Fact]
-    public void SecondDispatcher_ForOneContext_IsRejectedOnRegistration()
-    {
-        var services = new ServiceCollection();
-        services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
-            Table,
-            new()
-            {
-                LeaseDuration = TimeSpan.FromSeconds(30),
-                RetryDelay = TimeSpan.Zero,
-                RouteKeys = ["first"],
-            }
-        );
-        Assert.Throws<InvalidOperationException>(() =>
-            services.AddPostgresOutboxDispatcher<OutboxConsumer, OtherPublisher>(
-                Table,
-                new()
-                {
-                    LeaseDuration = TimeSpan.FromSeconds(30),
-                    RetryDelay = TimeSpan.Zero,
-                    RouteKeys = ["second"],
-                }
-            )
-        );
-        Assert.Single(services, item =>
-            item.ServiceType == typeof(IOutboxDispatcher<OutboxConsumer>)
-        );
-        Assert.DoesNotContain(services, item => item.ServiceType == typeof(OtherPublisher));
     }
 
     public sealed class RegisteredPolicy : IOutboxFailurePolicy<OutboxConsumer>

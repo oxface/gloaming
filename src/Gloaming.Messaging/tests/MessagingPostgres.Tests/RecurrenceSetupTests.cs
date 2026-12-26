@@ -32,21 +32,18 @@ public sealed class RecurrenceSetupTests(PostgreSqlFixture postgres) : Recurrenc
     }
 
     [Fact]
-    public void Registration_RepeatedForOneStore_IsRejected()
+    public void Registration_OfRecurrence_ResolvesItsStore()
     {
-        var services = new ServiceCollection()
+        using var provider = new ServiceCollection()
             .AddScoped<IDueIntents<RecurrenceDatabase>>(_ => RecurrenceDatabase.DueIntents)
-            .AddPostgresRecurrence<RecurrenceDatabase>(RecurrenceDatabase.GenerationTable);
-        using var provider = services.BuildServiceProvider(
-            new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
-        );
+            .AddPostgresRecurrence<RecurrenceDatabase>(RecurrenceDatabase.GenerationTable)
+            .BuildServiceProvider(
+                new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
+            );
         using var scope = provider.CreateScope();
+
         Assert.NotNull(
             scope.ServiceProvider.GetRequiredService<PostgresRecurringIntents<RecurrenceDatabase>>()
-        );
-
-        Assert.Throws<InvalidOperationException>(() =>
-            services.AddPostgresRecurrence<RecurrenceDatabase>(new("other", "recurring_intents"))
         );
     }
 

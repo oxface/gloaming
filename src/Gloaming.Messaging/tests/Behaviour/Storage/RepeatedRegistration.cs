@@ -10,21 +10,28 @@ public static class RepeatedRegistration
         params Action<IServiceCollection, StorageTable>[] registrations
     )
     {
-        var first = new StorageTable("billing", "first");
         foreach (var register in registrations)
-        {
-            var services = new ServiceCollection();
-            register(services, first);
-            var registered = services.ToArray();
+            OtherIsRefusedNaming<TNamed>(register, register);
+    }
 
-            foreach (var repeated in new[] { new StorageTable("billing", "second"), first })
-            {
-                var refusal = Assert.Throws<InvalidOperationException>(() =>
-                    register(services, repeated)
-                );
-                Assert.Contains(typeof(TNamed).FullName!, refusal.Message);
-                Assert.Equal(registered, services);
-            }
+    // For a method whose type arguments can differ too.
+    public static void OtherIsRefusedNaming<TNamed>(
+        Action<IServiceCollection, StorageTable> register,
+        Action<IServiceCollection, StorageTable> registerOther
+    )
+    {
+        var first = new StorageTable("billing", "first");
+        var services = new ServiceCollection();
+        register(services, first);
+        var registered = services.ToArray();
+
+        foreach (var repeated in new[] { new StorageTable("billing", "second"), first })
+        {
+            var refusal = Assert.Throws<InvalidOperationException>(() =>
+                registerOther(services, repeated)
+            );
+            Assert.Contains(typeof(TNamed).FullName!, refusal.Message);
+            Assert.Equal(registered, services);
         }
     }
 }

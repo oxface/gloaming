@@ -162,7 +162,9 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(upgraded));
         await using var fresh = RenderDbContext.Create(connection);
         await using var rows = DeliveryRows.Create(connection);
-        Assert.Equal(3, (await fresh.Set<RenderJob>().SingleAsync(Token)).Pages);
+        var job = await fresh.Set<RenderJob>().SingleAsync(Token);
+        Assert.Equal(Guid.Parse("5fb412d3-828b-42ca-8f43-ed760517d213"), job.ExportRequestId);
+        Assert.Equal(3, job.Pages);
         var retained = await rows.Set<InboxRow>().SingleAsync(Token);
         Assert.Equal(incoming.MessageId, retained.MessageId);
         Assert.Equal(schema, retained.SchemaVersion);
@@ -214,31 +216,15 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         Assert.True(JsonElement.DeepEquals(expectedV2.RootElement, rows[1].Payload));
     }
 
-    [Fact]
-    public async Task SchemaTwoDelivery_OnProcessing_IsAppliedWithoutChangingTheRetainedEnvelope()
-    {
-        string connection = await postgres.CreateDatabaseAsync(Token);
-        await using (var setup = RenderDbContext.Create(connection))
-            await setup.Database.MigrateAsync(Token);
-
-        await using var reader = Reader(connection, legacy: false);
-        Guid id = Guid.NewGuid();
-        Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(reader, Incoming(id, 2, V2)));
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(reader));
-        await using var read = RenderDbContext.Create(connection);
-        await using var rows = DeliveryRows.Create(connection);
-        var job = await read.Set<RenderJob>().SingleAsync(Token);
-        Assert.Equal(Guid.Parse("5fb412d3-828b-42ca-8f43-ed760517d213"), job.ExportRequestId);
-        Assert.Equal(3, job.Pages);
-        var retained = await rows.Set<InboxRow>().SingleAsync(Token);
-        Assert.Equal(id, retained.MessageId);
-        Assert.Equal(2, retained.SchemaVersion);
-        Assert.Equal("compatibility", retained.CorrelationId);
-        Assert.Equal("original-command", retained.CausationId);
-        using var expected = JsonDocument.Parse(V2);
-        Assert.True(JsonElement.DeepEquals(expected.RootElement, retained.Payload));
-        Assert.NotNull(retained.ProcessedAt);
-    }
+    // What each broker's receiver asks before intake; BrokerTests proves that its refusal rejects
+    // the delivery.
+    [Theory]
+    [InlineData("{}")]
+    [InlineData(V1)]
+    public void RenderCommand_WithoutTheFieldsOfItsSchemaVersion_IsRejected(string payload) =>
+        Assert.Throws<InvalidDataException>(() =>
+            RenderExportHandler.Validate(Incoming(Guid.NewGuid(), 2, payload))
+        );
 
     private static IncomingMessage Incoming(Guid id, int schema, string json)
     {

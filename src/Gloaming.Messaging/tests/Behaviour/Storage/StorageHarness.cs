@@ -137,7 +137,8 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
     public abstract Task<int> DeleteCompletedAsync(
         DbTransaction transaction,
         string routeKey,
-        DateTimeOffset completedBefore
+        DateTimeOffset completedBefore,
+        int batchSize = 10
     );
 
     public abstract Task<int> DeleteProcessedAsync(
@@ -145,7 +146,8 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
         string subscriptionKey,
         string producerKey,
         DateTimeOffset processedBefore,
-        CancellationToken? token = null
+        CancellationToken? token = null,
+        int batchSize = 10
     );
 
     // The database's current time.
@@ -222,6 +224,9 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
 
     // Whether the driver reports that refusal, by the code of the check that raises it.
     public abstract bool IsRefusedWrite(DbException failure);
+
+    // Whether the driver reports a row that a key or a unique index already has.
+    public abstract bool IsUniqueViolation(DbException failure);
 
     // What refuses the dispatcher's own transaction inside one that the caller began with SQL text.
     public virtual Type TextualTransactionRefusal => typeof(InvalidOperationException);

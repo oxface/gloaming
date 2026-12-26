@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Reflection;
+using Gloaming.Messaging.MappingBehaviour;
 using Gloaming.Messaging.StorageBehaviour;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Messaging.WorkflowBehaviour;
@@ -271,4 +272,40 @@ public sealed class OpenCancellationTests(SqlServerFixture sqlServer)
 {
     protected override string LocalServer(int port) =>
         $"Server=127.0.0.1,{port};Database=unused;User Id=unused;Password=unused;Pooling=false";
+}
+
+// The mapping of the tables of SqlServerMessagingSchema.
+public sealed class MappedTableTests(SqlServerFixture sqlServer)
+    : MappedTableBehaviour(new SqlServerMappedTableHarness(sqlServer));
+
+// The shared workflow classes. SqlServerWorkflowCompetitionTests and
+// SqlServerWorkflowUnreadableRowTests have cases of their own and are in their own files.
+public sealed class SqlServerWorkflowTurnTests(SqlServerFixture sqlServer)
+    : WorkflowTurnBehaviour(new SqlServerWorkflowHarness(sqlServer));
+
+public sealed class SqlServerWorkflowTransactionTests(SqlServerFixture sqlServer)
+    : WorkflowTransactionBehaviour(new SqlServerWorkflowHarness(sqlServer));
+
+public sealed class SqlServerWorkflowInboxTests(SqlServerFixture sqlServer)
+    : WorkflowInboxBehaviour(new SqlServerWorkflowHarness(sqlServer));
+
+public sealed class SqlServerWorkflowKeyTests(SqlServerFixture sqlServer)
+    : WorkflowKeyBehaviour(new SqlServerWorkflowHarness(sqlServer));
+
+public sealed class SqlServerWorkflowSerializationTests(SqlServerFixture sqlServer)
+    : WorkflowSerializationBehaviour(new SqlServerWorkflowHarness(sqlServer));
+
+public sealed class SqlServerWorkflowIsolationTests(SqlServerFixture sqlServer)
+    : ServerWorkflowBehaviour(new SqlServerWorkflowHarness(sqlServer));
+
+public sealed class SqlServerWorkflowCancellationTests(SqlServerFixture sqlServer)
+    : ServerWorkflowCancellationBehaviour(new SqlServerWorkflowHarness(sqlServer));
+
+// The shared verification of a table's columns. The other verification classes have cases of their
+// own and are in their own files.
+public sealed class ColumnVerificationTests(SqlServerFixture sqlServer)
+    : ColumnVerificationBehaviour
+{
+    protected override async Task<TableVerificationHarness> HarnessAsync() =>
+        await SqlServerTableVerificationHarness.CreateAsync(sqlServer);
 }

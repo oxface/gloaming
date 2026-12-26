@@ -40,6 +40,9 @@ public static class PostgresBilling
                     ConstraintName: "refused_writes"
                 };
 
+        public override bool IsUniqueViolation(DbException failure) =>
+            failure is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
+
         public override string OutboxTable => "billing.outbox";
         public override string InboxTable => "billing.inbox";
         public override string InvoiceTable => "billing.invoices";
@@ -96,14 +99,15 @@ public static class PostgresBilling
         public override Task<int> DeleteCompletedAsync(
             DbTransaction transaction,
             string routeKey,
-            DateTimeOffset completedBefore
+            DateTimeOffset completedBefore,
+            int batchSize = 10
         ) =>
             PostgresOutboxRetention.DeleteCompletedBatchAsync(
                 transaction,
                 PostgresBilling.Outbox,
                 routeKey,
                 completedBefore,
-                10,
+                batchSize,
                 TestContext.Current.CancellationToken
             );
 
@@ -112,7 +116,8 @@ public static class PostgresBilling
             string subscriptionKey,
             string producerKey,
             DateTimeOffset processedBefore,
-            CancellationToken? token = null
+            CancellationToken? token = null,
+            int batchSize = 10
         ) =>
             PostgresInboxRetention.DeleteProcessedBatchAsync(
                 transaction,
@@ -120,7 +125,7 @@ public static class PostgresBilling
                 subscriptionKey,
                 producerKey,
                 processedBefore,
-                10,
+                batchSize,
                 token ?? TestContext.Current.CancellationToken
             );
 

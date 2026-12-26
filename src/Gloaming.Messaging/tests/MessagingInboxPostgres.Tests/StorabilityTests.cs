@@ -172,57 +172,6 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
                 characters[index] = (char)(0x4E00 + (index * 7919 % 20000));
         });
 
-    [Theory]
-    [InlineData("00-0af7651916cd43dd8448eb211c80319c\0b7ad6b7169203331-01", "vendor=value")]
-    [InlineData(Parent, "vendor=\0")]
-    public async Task UnusableTraceContext_OnIntake_IsOmittedAndTheDeliveryIsProcessed(
-        string parent,
-        string state
-    )
-    {
-        string connection = await DatabaseAsync(fixture);
-        var handled = new List<IncomingMessage>();
-        await using var provider = Provider(connection, Recording(handled));
-        var message = Envelope(parent: parent, state: state);
-
-        Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(provider, message));
-        await using (var read = Context(connection))
-        {
-            var row = await read.Set<InboxRow>().SingleAsync(Token);
-            Assert.Equal(message.MessageId, row.MessageId);
-            Assert.Equal(parent == Parent ? Parent : null, row.TraceParent);
-            Assert.Null(row.TraceState);
-        }
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
-        await using (var read = Context(connection))
-            Assert.Single(await read.Set<HandledItem>().ToArrayAsync(Token));
-        Assert.Equal(message.MessageId, Assert.Single(handled).MessageId);
-    }
-
-    [Fact]
-    public async Task TraceContext_WhenValid_RoundTripsThroughIntakeAndProcessing()
-    {
-        string connection = await DatabaseAsync(fixture);
-        const string state = "congo=t61rcWkgMzE,\trojo=00f067aa0ba902b7";
-        var handled = new List<IncomingMessage>();
-        await using var provider = Provider(connection, Recording(handled));
-
-        Assert.Equal(
-            InboxReceiveResult.Queued,
-            await ReceiveAsync(provider, Envelope(parent: Parent, state: state))
-        );
-        await using (var read = Context(connection))
-        {
-            var row = await read.Set<InboxRow>().SingleAsync(Token);
-            Assert.Equal(Parent, row.TraceParent);
-            Assert.Equal(state, row.TraceState);
-        }
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
-        var processed = Assert.Single(handled);
-        Assert.Equal(Parent, processed.TraceParent);
-        Assert.Equal(state, processed.TraceState);
-    }
-
     [Fact]
     public async Task Intake_WhenTheDatabaseFailsOnTraceState_PropagatesTheErrorAndRetainsNothing()
     {

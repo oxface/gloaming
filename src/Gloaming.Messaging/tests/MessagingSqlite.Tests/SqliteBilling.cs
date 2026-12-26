@@ -85,6 +85,10 @@ public static class SqliteBilling
         public override bool IsRefusedWrite(DbException failure) =>
             failure is SqliteException { SqliteExtendedErrorCode: 1811 };
 
+        // SQLITE_CONSTRAINT_PRIMARYKEY (1555) and SQLITE_CONSTRAINT_UNIQUE (2067).
+        public override bool IsUniqueViolation(DbException failure) =>
+            failure is SqliteException { SqliteExtendedErrorCode: 1555 or 2067 };
+
         // SQLite itself refuses the second BEGIN.
         public override Type TextualTransactionRefusal => typeof(SqliteException);
 
@@ -140,14 +144,15 @@ public static class SqliteBilling
         public override Task<int> DeleteCompletedAsync(
             DbTransaction transaction,
             string routeKey,
-            DateTimeOffset completedBefore
+            DateTimeOffset completedBefore,
+            int batchSize = 10
         ) =>
             SqliteOutboxRetention.DeleteCompletedBatchAsync(
                 transaction,
                 SqliteBilling.Outbox,
                 routeKey,
                 completedBefore,
-                10,
+                batchSize,
                 TestContext.Current.CancellationToken
             );
 
@@ -156,7 +161,8 @@ public static class SqliteBilling
             string subscriptionKey,
             string producerKey,
             DateTimeOffset processedBefore,
-            CancellationToken? token = null
+            CancellationToken? token = null,
+            int batchSize = 10
         ) =>
             SqliteInboxRetention.DeleteProcessedBatchAsync(
                 transaction,
@@ -164,7 +170,7 @@ public static class SqliteBilling
                 subscriptionKey,
                 producerKey,
                 processedBefore,
-                10,
+                batchSize,
                 token ?? TestContext.Current.CancellationToken
             );
 

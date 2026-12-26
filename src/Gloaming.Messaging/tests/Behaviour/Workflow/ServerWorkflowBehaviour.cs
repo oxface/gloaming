@@ -1,16 +1,13 @@
 using System.Data;
-using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Messaging.WorkflowBehaviour;
 
-// The workflow behaviours plus the isolation a turn requires and the race of two starts that both
-// found no row. Only a database with concurrent writers depends on them, so PostgreSQL's and SQL
-// Server's suites derive this class; SQLite's derives WorkflowBehaviour, because SQLite accepts
-// every level and its second writer waits before it reads.
-public abstract partial class ServerWorkflowBehaviour(TestDatabase provider)
-    : WorkflowBehaviour(provider)
+// The isolation a turn requires, and the race of two starts that both found no row. Only a database
+// with concurrent writers depends on them, so PostgreSQL's and SQL Server's suites derive this
+// class. SQLite accepts every level, and its second writer waits before it reads.
+public abstract class ServerWorkflowBehaviour(WorkflowHarness harness) : WorkflowSuite(harness)
 {
     [Theory]
     [InlineData(IsolationLevel.ReadUncommitted)]

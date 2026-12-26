@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using Gloaming.Json;
 
@@ -107,6 +108,64 @@ public abstract class IdentityBehaviour<TStore> : StorageSuite<TStore>
             );
             await transaction.CommitAsync();
         }
+    }
+
+    // The database's own key refuses a second message under one ID: the store reports the driver's
+    // error, and the business write beside it is still the caller's to roll back.
+    [Fact]
+    public async Task DuplicateMessageId_OnEnqueue_FailsAtTheDatabaseAndTheCallerCanRollBack()
+    {
+        await using var harness = await HarnessAsync();
+        var original = Message();
+        await EnqueueCommittedAsync(harness, original);
+
+        await using (var transaction = await harness.BeginAsync())
+        {
+            var failure = await Assert.ThrowsAnyAsync<DbException>(() =>
+                harness.IssueInvoiceAsync(
+                    transaction.Transaction,
+                    new(original.MessageId, "billing.replaced", Route, 1, Json("8"))
+                )
+            );
+            Assert.True(harness.IsUniqueViolation(failure));
+            await transaction.RollbackAsync();
+        }
+
+        Assert.Equal(0L, await CountAsync(harness, harness.InvoiceTable));
+        Assert.Equal(1L, await CountAsync(harness, harness.OutboxTable));
+        Assert.Equal(
+            1L,
+            await ReadAsync(harness, transaction => harness.PendingAsync(transaction, Route))
+        );
+    }
+
+    // The receiver continues the sender's trace, so the handler gets both headers as they arrived.
+    [Fact]
+    public async Task TraceContext_OfADelivery_ReachesTheHandlerUnchanged()
+    {
+        const string parent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+        const string state = "congo=t61rcWkgMzE,\trojo=00f067aa0ba902b7";
+        await using var harness = await HarnessAsync();
+        await ReceiveCommittedAsync(
+            harness,
+            new(
+                Guid.NewGuid(),
+                Producer,
+                "orders.placed",
+                1,
+                Amount(),
+                traceParent: parent,
+                traceState: state
+            )
+        );
+
+        var handler = new RecordingHandler<TStore>();
+        Assert.Equal(
+            InboxProcessingResult.Processed,
+            await StepAsync(harness, harness.Processor(), handler)
+        );
+        var delivered = Assert.Single(handler.Handled);
+        Assert.Equal((parent, state), (delivered.TraceParent, delivered.TraceState));
     }
 
     [Fact]

@@ -84,6 +84,10 @@ public static class SqlServerBilling
         public override bool IsRefusedWrite(DbException failure) =>
             failure is SqlException { Number: 547 };
 
+        // 2627: PRIMARY KEY or UNIQUE constraint; 2601: unique index.
+        public override bool IsUniqueViolation(DbException failure) =>
+            failure is SqlException { Number: 2627 or 2601 };
+
         public override string OutboxTable => "billing.[outbox]]messages]";
         public override string InboxTable => "billing.inbox";
         public override string InvoiceTable => "billing.invoices";
@@ -140,14 +144,15 @@ public static class SqlServerBilling
         public override Task<int> DeleteCompletedAsync(
             DbTransaction transaction,
             string routeKey,
-            DateTimeOffset completedBefore
+            DateTimeOffset completedBefore,
+            int batchSize = 10
         ) =>
             SqlServerOutboxRetention.DeleteCompletedBatchAsync(
                 transaction,
                 SqlServerBilling.Outbox,
                 routeKey,
                 completedBefore,
-                10,
+                batchSize,
                 TestContext.Current.CancellationToken
             );
 
@@ -156,7 +161,8 @@ public static class SqlServerBilling
             string subscriptionKey,
             string producerKey,
             DateTimeOffset processedBefore,
-            CancellationToken? token = null
+            CancellationToken? token = null,
+            int batchSize = 10
         ) =>
             SqlServerInboxRetention.DeleteProcessedBatchAsync(
                 transaction,
@@ -164,7 +170,7 @@ public static class SqlServerBilling
                 subscriptionKey,
                 producerKey,
                 processedBefore,
-                10,
+                batchSize,
                 token ?? TestContext.Current.CancellationToken
             );
 

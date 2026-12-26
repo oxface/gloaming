@@ -52,24 +52,6 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public void OutboxDeadLetter_PublicProperties_OmitPayloadTenantTraceCorrelationAndLeaseToken()
-    {
-        var names = typeof(OutboxDeadLetter).GetProperties().Select(property => property.Name);
-        Assert.Empty(
-            names.Intersect([
-                "Payload",
-                "TenantKey",
-                "TraceParent",
-                "TraceState",
-                "CorrelationId",
-                "CausationId",
-                "LeaseToken",
-                "Exception",
-            ])
-        );
-    }
-
-    [Fact]
     public async Task OutboxDeadLetterPageContinuation_FromAnotherTableWithIdenticalRows_IsRejected()
     {
         string connection = await DatabaseAsync(postgres);
