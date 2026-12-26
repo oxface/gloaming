@@ -1,52 +1,39 @@
 # Gloaming.Auditing.EntityFrameworkCore
 
-`IAudit<TContext>.Stage(AuditEntry)` tracks an explicitly selected audit entry in the same
-typed EF context and active native transaction as its business change, so the entry commits or
-rolls back with that change. It performs no I/O, save, commit, retry or publication;
-`EfAudit<TContext>` implements it. A save guard rejects a save that edits or deletes a tracked
-audit, or writes one outside the transaction that staged it.
+Stages an audit entry in your EF Core context, so that it is saved and committed together with the change that it
+describes, or not at all.
 
-Dependencies are `Gloaming.ActorIdentity`, `Gloaming.EntityFrameworkCore`, `Gloaming.Json` and EF
-Core Relational. The library resolves no actor, clock, tenant, codec, provider, host or bus.
-[ADR 0011](../../../docs/adr/0011-explicit-transactional-audit.md) records the decision.
+## When to use it
 
-## Setup
+- Some accepted changes need a lasting record of the actor, the action, the subject and a few details.
+- The record must not exist without the change, nor the change without the record.
 
-Register per owning context, in native scoped DI:
+Your code decides what is audited; nothing is derived from the change tracker. An entry that must stay when the change
+doesn't, such as a refused attempt, is [not supported](#not-supported).
+
+## Install
+
+```bash
+dotnet add package Gloaming.Auditing.EntityFrameworkCore
+```
+
+It brings EF Core Relational, [`Gloaming.ActorIdentity`](../../Gloaming.ActorIdentity/Gloaming.ActorIdentity/README.md),
+[`Gloaming.EntityFrameworkCore`](../../Gloaming.EntityFrameworkCore/README.md) and
+[`Gloaming.Json`](../../Gloaming.Json/README.md), and no database provider.
+
+## Example
 
 ```csharp
+// In the context:
+var audit = modelBuilder.ConfigureAudit("operations", "accepted_log");
+audit.Property(row => row.Details).HasColumnType("jsonb"); // PostgreSQL
+
+// In the registration:
 services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connection));
 services.AddScoped<IAudit<AppDbContext>, EfAudit<AppDbContext>>();
 services.AddAuditSaveGuard<AppDbContext>();
-```
 
-`AddAuditSaveGuard` registers the save guard and installs the
-[save coordinator](../../Gloaming.EntityFrameworkCore/README.md), which runs the guard on every
-save. Options you build by hand need `UseGloamingSaveCoordinator` too, and
-[some mistakes report nothing](../../Gloaming.EntityFrameworkCore/README.md#saves-that-no-guard-checks).
-Map the record in the context's `OnModelCreating` with explicit schema and table names and
-the provider's JSON mapping:
-
-```csharp
-var audit = modelBuilder.ConfigureAudit("operations", "accepted_log");
-audit.Property(row => row.Details).HasColumnType("jsonb"); // PostgreSQL.
-audit.Property(row => row.Id).HasColumnName("audit_id"); // Optional native customization.
-```
-
-`ConfigureAudit` maps one `AuditRecord` per context: an ID key without generated values,
-snake_case columns, required and optional fields and the
-[subject timeline index](#subject-timeline-index). It returns the editable native builder and
-selects no query filter, database-time default, ownership policy or retention. EF's SQL Server and
-SQLite providers have no `JsonElement` mapping: map `Details` as text with a value converter, as
-[database support](../../../docs/compatibility.md#database-support) shows. Context construction,
-connection, migrations, save and commit stay yours.
-
-## Usage
-
-The caller chooses the accepted business change, clock, ID and safe details, then stages the
-entry in the transaction that owns the change:
-
-```csharp
+// In the operation, with the injected AppDbContext and IAudit<AppDbContext>:
 await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 db.Add(changedBusinessRow);
 
@@ -54,7 +41,7 @@ var now = timeProvider.GetUtcNow();
 audit.Stage(new AuditEntry(
     id: Guid.CreateVersion7(now),
     occurredAt: now,
-    attribution: operationActor, // ActorContext already established by the consumer.
+    attribution: actorContext, // The ActorContext of the operation.
     source: "documents",
     action: "document.changed",
     subjectType: "document",
@@ -67,79 +54,124 @@ await db.SaveChangesAsync(cancellationToken);
 await transaction.CommitAsync(cancellationToken);
 ```
 
-You can save several times in that transaction; disposal never commits. After a failed save,
-failed participant or cancellation, roll back and continue with a fresh context. Consumer code
-owns retry and the reconciliation of an ambiguous commit response. Inside a transactional inbox
-handler, stage only: the processing step's caller begins the transaction (for example with
-`EfInboxTransactionSource<TContext>`), the `EfInboxHandler` base saves, and the caller commits
-with completion. Don't use a context concurrently, rebind actor or tenant within an operation, or nest
-or replace the transaction around staged entries.
+## Guides
 
-## Audit envelope
+- [Setup](#setup), [staging and saving](#staging-and-saving) and [what the guard refuses](#what-the-guard-refuses).
+- [What an entry holds](#what-an-entry-holds), with [details](#details-admission) and their
+  [versions](#payload-schema-versions).
+- [Your own wrapper](#your-own-wrapper) and the [timeline of a subject](#timeline-of-a-subject).
+- [ADR 0011](../../../docs/adr/0011-explicit-transactional-audit.md): the reasons for the design.
 
-`AuditEntry` checks its values when it is constructed, before anything is staged:
+## Setup
+
+`ConfigureAudit` maps one `AuditRecord` table for each context, with column names in `snake_case` and the index for the
+[timeline](#timeline-of-a-subject). It returns EF's entity builder, so you can change names and add indexes. It adds no
+query filter and no tenant ownership.
+
+- **Give `Details` a column type.** EF's SQL Server and SQLite providers have no mapping for `JsonElement`: map it as text
+  with a value converter there, as [database support](../../../docs/compatibility.md#database-support) shows.
+- **Register the guard for each context.** `AddAuditSaveGuard` also installs the
+  [save coordinator](../../Gloaming.EntityFrameworkCore/README.md#registration) that runs it. For options that you build
+  yourself, call `UseGloamingSaveCoordinator` too. Some mistakes
+  [report nothing](../../Gloaming.EntityFrameworkCore/README.md#saves-that-no-guard-checks), and then no guard runs.
+- **The table comes with your own migrations.** Give the application's login only `SELECT` and `INSERT` on it.
+
+## Staging and saving
+
+`Stage` adds the entry to the context's tracked changes. It sends no command, saves nothing and commits nothing.
+
+- **It needs your open transaction,** the same one until the save. You can save several times in it, and one context can
+  run several operations one after the other.
+- **After a failed save, a rollback or a cancellation, go on with a new context.** The guard refuses to save a staged
+  entry in another transaction, so a retry on the same context fails. Run each attempt of an execution strategy on a
+  context of its own.
+- **In a transactional inbox handler, only stage.** The base class `EfInboxHandler` saves, and the caller of the
+  processing step commits.
+- **Staging twice stores two entries,** unless they have the same ID: the context refuses a second entry with an ID that
+  it tracks, and the database one that is stored. When a message or a request is repeated, recognizing that is yours to
+  do.
+
+Don't use a context for two things at once, and don't replace its transaction while an entry is staged.
+
+## What an entry holds
+
+The constructor of `AuditEntry` checks the values, before anything is staged:
 
 | Parameter | Rule |
 | --- | --- |
-| `id` | Nonempty. Unique per table; `Stage` is not idempotent, so deduplicating redelivered or repeated business operations stays the consumer's job. |
-| `occurredAt` | Normalized to UTC. The caller's observation time, not commit time or a total order. PostgreSQL stores whole microseconds. |
-| `attribution` | Required `ActorContext`: the executing actor and an optional initiator. |
-| `source`, `action`, `subjectType` | Required and nonblank. |
-| `subjectKey` | Optional item or aggregate ID, nonblank when supplied; `null` records a subject-wide or global event. |
-| `schemaVersion` | Positive; see [payload schema versions](#payload-schema-versions). |
-| `details` | Required JSON value, not `null` or undefined; see [details admission](#details-admission). |
-| `outcome` | Optional, `"accepted"` unless set, and nonblank. Free text: set it when you also record rejected or failed actions. |
-| `reasonCode`, `tenantKey` | Optional, the last two parameters; nonblank when supplied. |
+| `id` | Not empty, and unique in the table. |
+| `occurredAt` | When it happened by your clock, converted to UTC. It is not the commit time and gives no total order. PostgreSQL keeps whole microseconds. |
+| `attribution` | An `ActorContext`: the actor who acted and, if any, the initiator. |
+| `source`, `action`, `subjectType` | Your names for them. Required, not blank. |
+| `subjectKey` | The key of one subject, or null when the action concerns none in particular. |
+| `schemaVersion` | The [version of the details' shape](#payload-schema-versions), from 1. |
+| `details` | A JSON value other than `null`; see [details admission](#details-admission). |
+| `outcome` | `"accepted"` unless you set it. Free text, not blank. |
+| `reasonCode` | Your code for the reason, or null. It can be shown or filtered without reading the details. |
+| `tenantKey` | The tenant's key, or null for none. Null doesn't mean every tenant. |
 
-Source, action, subject type, subject key, outcome, reason code and tenant key must also pass the
-[`Gloaming.Json` text rule](../../Gloaming.Json/README.md#text-admission), which keeps a
-[subject timeline index](#subject-timeline-index) entry within PostgreSQL's B-tree limit. Actor
-and initiator keys come from `ActorId` values and are not checked by that rule. Accepted text is
-kept exactly, with no parsing, trimming or case conversion.
+A key or code that you give must not be blank. All texts except the actor's and the initiator's keys also follow the
+[text rule](../../Gloaming.Json/README.md#text-admission) of `Gloaming.Json`, at most 256 UTF-16 code units, which keeps
+an index entry within PostgreSQL's limit. Text is kept exactly.
 
-The reason code is an optional business explanation, distinct from the outcome: an accepted
-`stock.adjusted` action could use `physical-count` or `damaged-stock`, which can be displayed or
-filtered without reading the details. The tenant key is an opaque exact string, and `null` does not
-mean every tenant. Under a PostgreSQL row-level security policy on `tenant_key`, a null tenant key
-can be neither inserted nor read from a tenant context
-([policy-only tables](../../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#policy-only-tables)).
-
-Attribution keeps Human and System kinds distinct even with equal keys, and an explicit Anonymous
-actor differs from an absent initiator. The library accepts any representable attribution,
-including anonymous and tenantless entries; consumer policy decides what is acceptable. It never
-invents an initiator, reads `HttpContext` or treats message metadata as authority. The envelope
-has no correlation, causation or trace fields: diagnostic telemetry is host-owned and messaging
-metadata stays in the inbox and outbox envelopes.
+- **The library doesn't judge the attribution.** It accepts an anonymous actor and an entry without a tenant, and invents
+  no initiator. An anonymous initiator and no initiator are stored differently, and so are a person and a system with
+  the same key. Initiators don't arrive with messages; you supply them.
+- **There is no field for correlation or tracing.** Keep that in your telemetry.
+- **Under a PostgreSQL row security policy on `tenant_key`,** an entry with a null key can neither be inserted nor read in
+  a tenant's context
+  ([policy-only tables](../../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#policy-only-tables)).
 
 ### Details admission
 
-The constructor admits `details` with the
-[`Gloaming.Json` admission rule](../../Gloaming.Json/README.md#admission-rule) that message
-envelopes and event store appends also apply. A rejected value throws `JsonException` before the
-entry exists, so nothing is staged and the owning transaction is unaffected. Unlike that rule,
-audit also rejects JSON `null`. The entry keeps its own copy of the original JSON text, so the
-caller's `JsonDocument` can be disposed.
+The constructor applies the [admission rule](../../Gloaming.Json/README.md#admission-rule) of `Gloaming.Json` and also
+refuses JSON `null`. A value that fails the rule throws `JsonException`. The entry keeps its own copy of the text, so you
+can dispose the `JsonDocument`.
 
-`EfAudit` checks the details' size when it stages the entry: JSON text longer than its budget in
-UTF-8 bytes, counted as given ([size budget](../../Gloaming.Json/README.md#size-budget)), throws
-`JsonException` before anything is tracked. The budget is the `maxDetailsBytes` constructor
-argument, 1 MiB (1,048,576 bytes) unless set; register a factory to set it:
+`Stage` checks the size, and throws `JsonException` for details over the
+[size budget](../../Gloaming.Json/README.md#size-budget): 1 MiB unless you pass `maxDetailsBytes` to `EfAudit`:
 
 ```csharp
-services.AddScoped<IAudit<SalesDbContext>>(provider =>
-    new EfAudit<SalesDbContext>(provider.GetRequiredService<SalesDbContext>(), 64 * 1024));
+services.AddScoped<IAudit<AppDbContext>>(provider =>
+    new EfAudit<AppDbContext>(provider.GetRequiredService<AppDbContext>(), 64 * 1024));
 ```
 
-The budget bounds the text written, not what a later read materializes: on PostgreSQL, JSONB
-renders a space after every `,` and `:`, up to about one and a half times the text, and numbers
-written with an exponent in full, up to 320 characters longer each. Admission doesn't decide which
-fields are safe to keep, so classify and minimize details.
+PostgreSQL's `jsonb` [can return a longer text](../../Gloaming.Json/README.md#a-value-can-read-back-longer) than the budget
+let in. Nothing checks whether a field is safe to keep, so store as little as you need.
 
-## Subject timeline index
+### Payload schema versions
 
-`ConfigureAudit` includes the index `ix_audit_subject_timeline` on `TenantKey`, `SubjectType`,
-`SubjectKey`, `OccurredAt` and `Id`; no other setup call is needed. Rename or replace it, or add
-indexes, through native EF model configuration. Query an item's timeline with native EF:
+`schemaVersion` is the version of the JSON that one source and action writes, not of your database or of the changed item.
+Keep it beside the type:
+
+```csharp
+private sealed record StockIssuedDetailsV1(long Version, decimal Quantity)
+{
+    internal const int SchemaVersion = 1;
+}
+```
+
+For an incompatible shape or another meaning, add a V2 with its own version, and keep V1 for reading old entries. A
+reader chooses the type by source, action and version. Whether an added field needs a new version is your decision; the
+library detects no change of shape, and it converts and rewrites nothing.
+
+## Your own wrapper
+
+A module can put the source, the names, the version and the details behind one method, which also supplies the actor, the
+tenant, the clock and the ID. Its business code then passes only the change:
+
+```csharp
+audit.ProfileChanged(customer.Id, address.Id, change.ExpectedVersion, customer.Version);
+```
+
+[SalesAudit](../../../samples/Wholesale/modules/Sales/Sales/SalesAudit.cs) and
+[MembershipAudit](../../../samples/Wholesale/modules/Access/Access/MembershipAudit.cs) in the Wholesale sample are two
+such wrappers.
+
+## Timeline of a subject
+
+`ConfigureAudit` adds the index `ix_audit_subject_timeline` on tenant, subject type, subject key, time and ID, for a query
+such as this:
 
 ```csharp
 var timeline = await db.Set<AuditRecord>()
@@ -148,137 +180,57 @@ var timeline = await db.Set<AuditRecord>()
     .ToArrayAsync(cancellationToken);
 ```
 
-This relies on your tenant query filter and read authorization. Query global entries with
-`SubjectKey == null`. Time and ID give a deterministic display order, not commit order. EF's
-SQLite provider cannot translate the ordering by `OccurredAt`; order in memory there
-([database support](../../../docs/compatibility.md#database-support)).
+- **The query sees every tenant's entries** unless you add a filter on `TenantKey` or a tenant query filter. Who may read
+  them is yours to check too.
+- **The order is for display.** It is not the order of the commits.
+- **On SQLite, EF can't translate the order by `OccurredAt`.** Order in memory there.
 
-## Consumer wrappers
+## What the guard refuses
 
-Instead of building the envelope in each business handler, a module can own a scoped wrapper that
-fixes its source, classification, schema version and safe payload and supplies the actor, tenant,
-clock and generated ID. Its callers pass only the accepted change:
+On every save, synchronous or not, the guard throws before EF writes anything, for two reasons:
 
-```csharp
-// Sales, after its accepted versioned update; the owning transaction is already active.
-audit.ProfileChanged(customer.Id, address.Id, change.ExpectedVersion, customer.Version);
-```
+- A tracked audit record is modified or deleted, whether you staged it or read it.
+- A staged entry isn't saved yet, and its transaction is no longer the open one of the context.
 
-The Wholesale sample has two such wrappers, internal to their modules and not library API:
-[SalesAudit](../../../samples/Wholesale/modules/Sales/Sales/SalesAudit.cs) for accepted customer
-profile changes and
-[MembershipAudit](../../../samples/Wholesale/modules/Access/Access/MembershipAudit.cs) for
-membership suspension and reactivation. Each reads the actor from the established actor accessor.
-Sales reads the tenant from the established tenant accessor; Access takes it from the
-membership's organization. Neither reads `Activity` or incoming message metadata, and neither sets
-a reason code.
+It reads only what the context tracks, so it needs no right in the database and runs no query. A saved entry that nobody
+changes never blocks a later save.
 
-## Payload schema versions
+These throw `InvalidOperationException`:
 
-`SchemaVersion` describes the JSON details contract for a consumer's source and action. It is not
-the database migration version or the item's business version. Keep the payload type and its
-version together inside the consumer wrapper:
-
-```csharp
-private sealed record StockIssuedDetailsV1(long Version, decimal Quantity)
-{
-    internal const int SchemaVersion = 1;
-}
-
-// The wrapper supplies both; its business caller supplies neither a schema nor JSON.
-var schema = StockIssuedDetailsV1.SchemaVersion;
-var details = JsonSerializer.SerializeToElement(new StockIssuedDetailsV1(version, quantity));
-```
-
-Both sample wrappers use this pattern. For an incompatible shape or changed meaning,
-introduce V2 with its own version and keep the V1 definition for readers of historical entries. A
-renderer can dispatch by source, action and schema version with consumer-owned JSON
-deserialization. Whether an additive change keeps the version is the consumer's decision: the
-library cannot infer a breaking change from property names, CLR type names or a JSON hash, and it
-has no audit codec, upcasting registry or payload rewrite.
-
-## Errors and supported contract
-
-The guard runs on each synchronous or asynchronous save and throws before EF writes anything, for
-two reasons:
-
-- A tracked `AuditRecord` is modified or deleted, whether it was staged or queried.
-- An unsaved audit's staging transaction is not the active one. A save that failed, or that ran with
-  `acceptAllChangesOnSuccess: false`, leaves its audit unsaved in the context, so this covers a retry
-  by an execution strategy on the same context and any later save after a rollback. The context can't
-  save again while it tracks the audit: run each attempt, and whatever follows a failure, on a fresh
-  context. A transaction that was committed, rolled back or disposed underneath EF, or whose
-  connection closed, is not active. The guard learns this from the driver, without a command: a driver
-  that keeps returning the connection and isolation level of an ended transaction passes the check, and
-  its first command fails instead. Npgsql reuses its transaction object for the next transaction begun
-  natively on the same connection, so an ended one then passes as the original; EF itself begins no
-  transaction while its wrapper is current.
-
-The guard reads tracked state only: it needs no grant and runs no query. A saved audit that is not
-edited or deleted never blocks a later save, so a context can run several operations in sequence.
-
-| Exception and message | Meaning |
+| Message | Meaning |
 | --- | --- |
-| `InvalidOperationException`: `Configure this context's audit model before staging.` | `EfAudit` was created for a context whose model doesn't call `ConfigureAudit`. |
-| `InvalidOperationException`: `Audit staging requires the caller's open transaction.` | `Stage` ran with no current EF transaction, or its native transaction had ended. |
-| `InvalidOperationException`: `Register the 'audit' capability for <Context> with services.AddAuditSaveGuard.` | The model calls `ConfigureAudit` but the context has no `AddAuditSaveGuard` registration. The save coordinator throws it before any capability runs, where another capability's registration or an explicit call installed it. |
-| `InvalidOperationException`: `Tracked audit records cannot be edited or deleted.` | A tracked audit is modified or deleted. |
-| `InvalidOperationException`: `Save audits in the active native transaction that staged them.` | An unsaved audit is saved outside its staging transaction: in a retry or a later operation on the same context, without a transaction, through another context, or after the native transaction ended. |
-| `ArgumentOutOfRangeException` from the `EfAudit` constructor | `maxDetailsBytes` is not positive. |
-| `ArgumentException` or a subclass | An `AuditEntry` value is missing, blank, out of range or JSON `null`, or text fails the text rule; the exception names the parameter. |
-| `JsonException` | `details` fails [details admission](#details-admission), or `Stage` finds its JSON text longer than the budget: `The audit details value exceeds <n> bytes of JSON text.` |
+| `Configure this context's audit model before staging.` | The model of the context that `EfAudit` got doesn't call `ConfigureAudit`. |
+| `Audit staging requires the caller's open transaction.` | `Stage` ran without a transaction, or after it had ended. |
+| `Register the 'audit' capability for <Context> with services.AddAuditSaveGuard.` | The model calls `ConfigureAudit`, and the guard isn't registered. Only an installed save coordinator reports it. |
+| `Tracked audit records cannot be edited or deleted.` | A save would change or delete an entry. |
+| `Save audits in the active native transaction that staged them.` | A save would store an entry outside the transaction that staged it: in a retry or a later operation on the same context, without a transaction, through another context, or after the transaction ended. |
 
-EF, provider and concurrency failures propagate unchanged; no business fault classification is
-installed.
+`EfAudit` refuses a `maxDetailsBytes` that isn't positive with `ArgumentOutOfRangeException`. Exceptions of EF and the
+database reach you unchanged.
 
-## Limits
+## What the guard doesn't see
 
-- The guard sees only tracked audits. It cannot detect a business change that omitted `Stage`,
-  check raw or bulk SQL, prove that details are true, prevent privileged SQL, grant permissions or
-  make records tamper-evident.
-- The guard doesn't compare a staged audit with its entry: a change your code makes to it through EF
-  before the save is stored.
-- An audit your code adds to the context without `Stage`, such as a copy of a queried one, is stored
-  without any of these checks unless its ID is already in the table.
-- Rolling back to a savepoint undoes saved changes but leaves an audit that is not saved yet in the
-  context. The next save in that transaction stores it, although the change it describes may be
-  undone.
-- The guard doesn't check that a saved audit is still stored: a tracked unchanged audit is not
-  evidence that it persisted, or that a rolled-back operation can reuse its context. After a
-  rollback, a rollback to a savepoint before the audit's save, or a premature `AcceptAllChanges`,
-  later saves succeed without the audit. If an attempt fails after a successful save and is retried
-  on the same context, EF takes the change as already saved, and the retry stores its new audit
-  without the change.
-- An entry commits or rolls back with its owning transaction, so an audit that must persist when
-  the business change doesn't, such as a durable denial record, is not supported.
-- One owning context and transaction: atomic audit across modules or over a shared connection is
-  not supported.
-- Initiators are not propagated from messages; the consumer supplies them.
-- There is no retention job, query service, exporter or read authorization. Tracked deletes are
-  rejected, so privileged retention needs an explicitly authorized native path.
-- Reads neither admit nor validate stored rows, and rows written through native SQL or another
-  writer were not admitted. Check enum and key consistency before using persisted rows as
-  application state.
-- PostgreSQL, SQL Server and SQLite are the proven providers; another provider needs its own proof.
+- **A change without `Stage`,** SQL and bulk writes. Privileged logins can change entries too: the records are not
+  tamper-evident, and nothing proves that the details are true.
+- **A change to a staged entry before it is saved.** It is stored as changed.
+- **A record that your code adds to the context itself,** such as a copy of one that it read. It is stored without a check
+  unless its ID is already in the table.
+- **A rollback to a savepoint.** It undoes saved changes, but an entry that isn't saved yet stays in the context. The next
+  save in that transaction stores it, although the change that it describes may be undone.
+- **Whether a saved entry is still stored.** After a rollback, a rollback to a savepoint before the save, or an early
+  `AcceptAllChanges`, later saves succeed without the entry. When an attempt fails after a save that succeeded and you
+  repeat it on the same context, EF takes the change as saved, and the retry stores its new entry without the change.
+  This is why each attempt needs a new context.
+- **Some transactions that ended without EF.** The guard asks the driver whether the transaction is open, and sends no
+  command. A driver that still answers for an ended transaction passes, and its first command fails instead. Npgsql
+  uses one transaction object again for the next transaction that is begun without EF on the same connection, so an
+  ended transaction can pass for the new one.
+- **Rows on reading.** Rows that SQL or another program wrote were never checked. Check them before your application acts
+  on them.
 
-Consumers decide which changes must be audited, which actors are permitted, the source, action,
-outcome and reason vocabulary, sensitive fields and disclosure, details evolution, read access and
-tenant visibility, indexes, database grants and retention.
+## Not supported
 
-## Tests
-
-One [behavior suite](../tests/Behaviour) adopts the package in a plain tenantless EF context with
-a custom table, ID column and consumer-mapped columns, and runs on each provider from the
-repository root:
-
-```bash
-dotnet test --project src/Gloaming.Auditing/tests/AuditingPostgres.Tests/AuditingPostgres.Tests.csproj
-dotnet test --project src/Gloaming.Auditing/tests/AuditingSqlite.Tests/AuditingSqlite.Tests.csproj
-dotnet test --project src/Gloaming.Auditing/tests/AuditingSqlServer.IntegrationTests/AuditingSqlServer.IntegrationTests.csproj
-```
-
-The [database support table](../../../docs/compatibility.md#database-support) states what it proves
-on each database. The Wholesale integration tests check the audit of each sample change, and that a
-change whose audit fails is rolled back:
-[profile changes](../../../samples/Wholesale/Tests/Api/ProfileAuditTests.cs) and
-[membership changes](../../../samples/Wholesale/Tests/Api/MembershipTests.Transactions.cs).
+- An entry that stays when its change is rolled back, and one entry for changes in several contexts or modules.
+- Deleting old entries, exporting them, and rights to read them. The guard refuses a delete through the change tracker,
+  so a cleanup needs a path of its own with its own login.
+- Databases other than PostgreSQL, SQL Server and SQLite are untested.
