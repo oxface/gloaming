@@ -12,5 +12,5 @@ public sealed class PostgresJsonOwnershipTests(PostgreSqlFixture postgres)
 public sealed class PostgresRelationalOwnershipTests(PostgreSqlFixture postgres)
     : RelationalOwnershipBehaviour(new PostgreSqlDatabase(postgres));
 
-public sealed class PostgresTextOwnerCollationTests(PostgreSqlFixture postgres)
-    : TextOwnerCollationBehaviour(new PostgreSqlDatabase(postgres));
+public sealed class PostgresExactTextOwnerTests(PostgreSqlFixture postgres)
+    : ExactTextOwnerBehaviour(new PostgreSqlDatabase(postgres));
