@@ -5,7 +5,10 @@ using Microsoft.Extensions.AI;
 
 namespace Gloaming.Evaluations;
 
-/// <summary>One attempt's evidence and access to the run's shared actual-call budget.</summary>
+/// <summary>
+/// The state of one attempt: its recorded evidence and its access to the run's budget of chat
+/// calls.
+/// </summary>
 public sealed class EvaluationExecution
 {
     private readonly EvaluationCallBudget _budget;
@@ -22,14 +25,22 @@ public sealed class EvaluationExecution
         _cancellationToken = cancellationToken;
     }
 
-    /// <summary>Physical calls admitted for this attempt, including its judges.</summary>
+    /// <summary>
+    /// The number of wrapped chat calls the budget allowed this attempt, including its judges.
+    /// </summary>
     public int ModelCalls => Volatile.Read(ref _modelCalls);
 
     internal bool LimitReached => Volatile.Read(ref _limitReached) != 0;
     internal IReadOnlyDictionary<string, JsonElement> Artifacts =>
         new Dictionary<string, JsonElement>(_artifacts);
 
-    /// <summary>Records caller-selected JSON evidence; it is cloned and duplicate names are rejected.</summary>
+    /// <summary>Records a named piece of JSON evidence for the report.</summary>
+    /// <remarks>The value is copied.</remarks>
+    /// <param name="name">The evidence's name, unique within the attempt.</param>
+    /// <param name="value">The evidence.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="name"/> is blank or already used in this
+    /// attempt, or <paramref name="value"/> is undefined.</exception>
     public void RecordArtifact(string name, JsonElement value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -43,7 +54,24 @@ public sealed class EvaluationExecution
             );
     }
 
-    /// <summary>Wrap the physical chat transport, below tool loops/retries. Disposing the wrapper disposes its client.</summary>
+    /// <summary>
+    /// Wraps a chat client so that each of its calls spends from the run's budget.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Wrap the client that reaches the model, below tool loops and retries, so that every call is
+    /// counted. Disposing the wrapper disposes <paramref name="client"/>.
+    /// </para>
+    /// <para>
+    /// A call of the wrapper throws <see cref="EvaluationCallLimitException"/> when the budget is
+    /// spent, and <see cref="OperationCanceledException"/> when the call's token or the attempt's
+    /// is
+    /// cancelled, in both cases without calling <paramref name="client"/>.
+    /// </para>
+    /// </remarks>
+    /// <param name="client">The chat client to wrap.</param>
+    /// <returns>The wrapping chat client.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="client"/> is null.</exception>
     public IChatClient WrapChatClient(IChatClient client)
     {
         ArgumentNullException.ThrowIfNull(client);
