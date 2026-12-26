@@ -466,7 +466,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
     }
 
     // A read or turn on a transaction that inserted a source row would return that row's
-    // uncommitted capture, so both refuse it (ES-02). A transaction with a transaction ID but no
+    // uncommitted capture, so both refuse it. A transaction with a transaction ID but no
     // capture, here from an output write, reads and turns normally.
     [Fact]
     public async Task ReadAndTurn_OnATransactionThatWrote_AreRejectedOnlyIfItCapturedRows()
