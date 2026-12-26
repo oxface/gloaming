@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The EF mappings of the Messaging tables against the DDL text of the same tables, as an
+       abstract xUnit class that each database suite derives. It brings no server database's
+       driver. -->
+  <ItemGroup>
+    <ProjectReference Include="../../../Gloaming.Messaging/Gloaming.Messaging.csproj" />
+    <ProjectReference Include="../../../../../tests/Support/EntityFrameworkCoreSqlite/TestSupport.EntityFrameworkCoreSqlite.csproj" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+    <PackageReference Include="xunit.v3.assert" />
+    <PackageReference Include="xunit.v3.extensibility.core" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

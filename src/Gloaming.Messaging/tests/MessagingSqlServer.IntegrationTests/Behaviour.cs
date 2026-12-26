@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Reflection;
+using Gloaming.Messaging.MappingBehaviour;
 using Gloaming.Messaging.StorageBehaviour;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Messaging.WorkflowBehaviour;
@@ -272,3 +273,7 @@ public sealed class OpenCancellationTests(SqlServerFixture sqlServer)
     protected override string LocalServer(int port) =>
         $"Server=127.0.0.1,{port};Database=unused;User Id=unused;Password=unused;Pooling=false";
 }
+
+// The mapping of the tables of SqlServerMessagingSchema.
+public sealed class MappedTableTests(SqlServerFixture sqlServer)
+    : MappedTableBehaviour(new SqlServerMappedTableHarness(sqlServer));

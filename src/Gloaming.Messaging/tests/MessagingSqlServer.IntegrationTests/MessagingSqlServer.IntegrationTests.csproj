@@ -9,6 +9,7 @@
     <ProjectReference Include="../../Gloaming.Messaging.SqlServer/Gloaming.Messaging.SqlServer.csproj" />
     <ProjectReference Include="../../Gloaming.Messaging.EntityFrameworkCore/Gloaming.Messaging.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../Gloaming.Messaging.EntityFrameworkCore.SqlServer/Gloaming.Messaging.EntityFrameworkCore.SqlServer.csproj" />
+    <ProjectReference Include="../Behaviour/Mapping/Messaging.MappingBehaviour.csproj" />
     <ProjectReference Include="../Behaviour/Storage/Messaging.StorageBehaviour.csproj" />
     <ProjectReference Include="../../../../tests/Support/SqlServer/TestSupport.SqlServer.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
