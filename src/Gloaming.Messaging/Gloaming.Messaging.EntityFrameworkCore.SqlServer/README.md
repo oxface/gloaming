@@ -57,9 +57,10 @@ names.
 - **Names that clash.** A constraint's name holds the table's name, first without any `]`, then cut where the
   whole would be longer than 128 UTF-16 code units, and never inside a surrogate pair. In one schema, the
   migration fails with error 2714 when the constraint names of two tables are equal. Compare the two table
-  names without any `]`. They clash if they are equal, if both name an outbox or inbox and share their first
-  102 UTF-16 code units, or if both name a workflow table and share their first 106. With a surrogate pair at
-  the cut, one unit less is enough. Choose other names.
+  names without any `]`, as the database compares names. They clash if they are equal, if both name an outbox
+  or inbox and share their first 102 UTF-16 code units, or if both name a workflow table and share their
+  first 106. If the cut splits a surrogate pair in both names, one fewer common unit is enough. Choose other
+  names.
 - **Your conventions.** A precision, length, collation or converter that your `ConfigureConventions`
   gives every property of a type doesn't change these tables, and neither does
   `UseNamedDefaultConstraints`. `HaveAnnotation` does, so set such an annotation per entity instead. A

@@ -81,10 +81,10 @@ use `migrationBuilder.EnsureSchema(...)`. Grants stay yours.
   a later migration can drop one by name. Every `]` is taken out of the table's name first. What remains is
   cut where the whole would be longer than 128 UTF-16 code units, and never inside a surrogate pair.
 - **Two names can clash.** SQL Server allows a constraint name once per schema, so the second `CREATE TABLE`
-  fails with error 2714 when the constraint names are equal. Compare the two table names without any `]`.
-  They clash if they are equal, if both name an outbox or inbox and share their first 102 UTF-16 code units,
-  or if both name a workflow table and share their first 106. With a surrogate pair at the cut, one unit
-  less is enough.
+  fails with error 2714 when the constraint names are equal. Compare the two table names without any `]`,
+  as the database compares names. They clash if they are equal, if both name an outbox or inbox and share
+  their first 102 UTF-16 code units, or if both name a workflow table and share their first 106. If the cut
+  splits a surrogate pair in both names, one fewer common unit is enough.
 - **Indexes have the same names in every table:** `ix_pending`, `ix_dead_letters`, `ix_dispatched`,
   `ix_received` and `ix_processed`. SQL Server needs them unique only within a table.
 
@@ -130,7 +130,7 @@ work at every database compatibility level. Only the verification needs level 11
 ## Verifying the tables
 
 Each DDL method has a `Verify…TableAsync` method beside it, which compares the live table with this version's
-DDL text and throws when it lacks something:
+DDL text and throws when something is missing or different:
 
 ```csharp
 await using var connection = new SqlConnection(connectionString);
@@ -199,10 +199,10 @@ outcome isn't recorded, and the dispatcher throws `OutboxCompletionException` or
   a pooled session kept it or the server's `user options` set it, and statements inside triggers
   therefore don't change them.
 - **Parameters.** A text parameter is declared `nvarchar(4000)`, or `nvarchar(max)` for a value longer than
-  4,000 UTF-16 code units, never with the value's own length, so values of different lengths reuse a
-  statement's cached plan. A statement has one plan for each combination. An outbox or inbox insert has at
-  most two, because only its payload can be that long. A workflow insert can have more, because its input,
-  state and operations can each be that long.
+  4,000 UTF-16 code units, never with the value's own length, so a new length alone doesn't need a
+  new plan while it stays on the same side of that limit. For an outbox or inbox insert the package generates
+  at most two combinations of text parameter declarations, because only the payload can be that long. For a
+  workflow insert it generates more, because the input, state and operations can each be that long.
 
 ## Locking
 
