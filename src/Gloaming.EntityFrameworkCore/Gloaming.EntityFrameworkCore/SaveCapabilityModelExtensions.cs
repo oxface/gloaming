@@ -3,20 +3,23 @@ using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace Gloaming.EntityFrameworkCore;
 
-/// <summary>Declares and reads the save capabilities a model requires, on the model itself.</summary>
+/// <summary>Declares and reads the save capabilities that a model requires, on the model
+/// itself.</summary>
 public static class SaveCapabilityModelExtensions
 {
     private const string Prefix = "Gloaming:Requires:";
     private const string RequiredAnnotation = "Gloaming:RequiredCapabilities";
 
-    /// <summary>Declares a save capability the model requires.</summary>
+    /// <summary>Declares a save capability that the model requires.</summary>
     /// <param name="model">The model being built.</param>
     /// <param name="key">The capability's stable, feature-owned key.</param>
     /// <param name="registration">
-    /// The service-collection call that registers the capability, such as
-    /// <c>AddAuditSaveGuard</c>. A save without that registration names it in its failure.
+    /// The service-collection call that registers the capability, such as <c>AddAuditSaveGuard</c>.
+    /// A save through the save coordinator without that registration names it in its failure.
     /// </param>
     /// <returns>The same model.</returns>
+    /// <exception cref="ArgumentException"><paramref name="key"/> or
+    /// <paramref name="registration"/> is blank.</exception>
     public static IMutableModel HasSaveCapability(
         this IMutableModel model,
         string key,
@@ -34,7 +37,9 @@ public static class SaveCapabilityModelExtensions
     /// <summary>Returns whether the model declares the save capability.</summary>
     /// <param name="model">The context's model.</param>
     /// <param name="key">The capability's key.</param>
-    /// <returns><see langword="true"/> when <see cref="HasSaveCapability(IMutableModel, string, string)"/> declared it.</returns>
+    /// <returns><see langword="true"/> when
+    /// <see cref="HasSaveCapability(IMutableModel, string, string)"/> declared it.</returns>
+    /// <exception cref="ArgumentException"><paramref name="key"/> is blank.</exception>
     public static bool IsSaveCapabilityRequired(this IReadOnlyModel model, string key)
     {
         ArgumentNullException.ThrowIfNull(model);

@@ -109,11 +109,9 @@ internal sealed class CapabilityInterceptor<TContext>(IServiceProvider provider)
             $"Call {nameof(SaveCoordinatorDbContextOptionsBuilderExtensions.UseGloamingSaveCoordinator)}<{eventData.Context!.GetType().Name}> on the options of {eventData.Context.GetType().Name}, not {nameof(SaveCoordinatorDbContextOptionsBuilderExtensions.UseGloamingSaveCoordinator)}<{typeof(TContext).Name}>."
         );
 
-    // With automatic detection on, the validators' one full scan: they then read the detected
-    // proposal with detection suspended, so Entries() adds none, and EF's own pass runs after
-    // the interceptor as usual. With it off, nothing is detected, as in native EF: validators
-    // and the save see only the states already in the tracker, which the consumer or a
-    // staging operation detected or set.
+    // With automatic detection on, detect once here and suspend it for the validators, so that
+    // their Entries() calls scan no further; EF's own pass follows the interceptor. With it off,
+    // detect nothing, as EF does: validators and save see the states already tracked.
     private static bool Detect(ChangeTracker tracker)
     {
         if (!tracker.AutoDetectChangesEnabled)
@@ -186,7 +184,7 @@ internal sealed class CapabilityInterceptor<TContext>(IServiceProvider provider)
     // A pooled instance starts each lease with a new operation. A save that enters while the
     // save coordinator runs for the same lease is nested: it fails, and so do the outer save
     // and every later save of the lease, even when a capability swallowed the nested failure.
-    // Any other failure leaves the operation reusable, as in native EF; a capability that
+    // Any other failure leaves the operation reusable, as in EF; a capability that
     // keeps state guards it itself.
     private Operation Enter(DbContext context)
     {

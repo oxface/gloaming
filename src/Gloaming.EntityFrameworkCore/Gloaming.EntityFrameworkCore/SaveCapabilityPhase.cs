@@ -1,17 +1,15 @@
 namespace Gloaming.EntityFrameworkCore;
 
-/// <summary>Selects preparation before change detection or validation before native saving.</summary>
+/// <summary>When a save capability runs in a save.</summary>
 public enum SaveCapabilityPhase
 {
-    /// <summary>
-    /// Runs selected preparation before the save coordinator's change-detection pass, which runs
-    /// only when a Validate binding is selected and automatic detection is on.
-    /// </summary>
+    /// <summary>Runs before the save coordinator detects changes.</summary>
+    /// <remarks>The coordinator detects changes only when the model declares a
+    /// <see cref="Validate"/> capability and automatic detection is on.</remarks>
     Prepare = 1,
 
-    /// <summary>
-    /// Checks the native proposal before EF executes the save: the detected one with automatic
-    /// detection on, otherwise the states the tracker holds.
-    /// </summary>
+    /// <summary>Checks the changes before EF executes the save.</summary>
+    /// <remarks>With automatic detection on, the capability sees the detected changes, otherwise
+    /// the states that the tracker holds.</remarks>
     Validate = 2,
 }

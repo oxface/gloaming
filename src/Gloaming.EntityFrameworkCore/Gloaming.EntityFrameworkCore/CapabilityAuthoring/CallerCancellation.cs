@@ -3,12 +3,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 
-/// <summary>
-/// The caller's cancellation of an EF call, for a capability that reports it alike on every database.
-/// </summary>
+/// <summary>Reports the caller's cancellation of an EF call alike on every database.</summary>
 /// <remarks>
-/// A driver, or EF around it, can report a statement that the caller cancelled as a failure. SqlClient
-/// does so for a statement that waits on the server, and the moment decides which exception it throws.
+/// A capability uses it: a driver, or EF around it, can report a statement that the caller
+/// cancelled as a failure. SqlClient does so for a statement that waits on the server, and the
+/// moment decides which exception it throws.
 /// </remarks>
 public static class CallerCancellation
 {
