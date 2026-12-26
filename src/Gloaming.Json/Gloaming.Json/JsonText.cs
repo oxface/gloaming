@@ -8,7 +8,9 @@ public static class JsonText
     /// <summary>Returns JSON text without the whitespace outside its strings.</summary>
     /// <param name="json">JSON text, such as a JSON column read as text.</param>
     /// <returns>The same JSON value with no whitespace between its tokens.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="json"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="json"/> is <see langword="null"/>.
+    /// </exception>
     /// <remarks>
     /// Some databases render a stored value with a space after every <c>,</c> and <c>:</c>, so a
     /// value that one store accepted can read back longer than the next store's budget. Strings,
