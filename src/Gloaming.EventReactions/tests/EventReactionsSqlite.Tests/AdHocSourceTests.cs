@@ -4,11 +4,12 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.EventReactions.Behaviour;
+namespace Gloaming.EventReactions.Sqlite.Tests;
 
 // Ad hoc event sources.
-public abstract class AdHocSourceBehaviour(TestDatabase provider)
+public sealed class AdHocSourceTests(SqliteFixture sqlite)
 {
+    private readonly SqliteDatabase _database = new(sqlite);
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Theory]
@@ -18,7 +19,7 @@ public abstract class AdHocSourceBehaviour(TestDatabase provider)
         bool synchronous
     )
     {
-        string connection = await provider.CreateDatabaseAsync(Token);
+        string connection = await _database.CreateDatabaseAsync(Token);
         var services = new ServiceCollection();
         services.AddScoped<ImportRun>();
         services.AddEventReactions<ImportContext, ImportModule>(reactions =>
@@ -26,7 +27,7 @@ public abstract class AdHocSourceBehaviour(TestDatabase provider)
                 .CollectSources<ImportRunEvents>()
                 .AddReaction<ImportNoteWritten, RecordImportNote>()
         );
-        services.AddDbContext<ImportContext>(options => provider.Use(options, connection));
+        services.AddDbContext<ImportContext>(options => _database.Use(options, connection));
         await using var built = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
         );

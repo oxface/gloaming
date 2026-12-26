@@ -1,7 +1,7 @@
 using Gloaming.EventReactions.ReactionFacts;
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.EventReactions.Behaviour;
+namespace Gloaming.EventReactions.Sqlite.Tests;
 
 internal sealed class ReserveOrderAllowance(DirectOrdersContext database)
     : IEventReaction<OrderSubmitted>,

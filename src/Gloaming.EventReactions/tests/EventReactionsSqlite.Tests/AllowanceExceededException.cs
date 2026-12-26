@@ -1,4 +1,4 @@
-namespace Gloaming.EventReactions.Behaviour;
+namespace Gloaming.EventReactions.Sqlite.Tests;
 
 public sealed class AllowanceExceededException(decimal ceiling, decimal requested)
     : Exception("The accepted orders would exceed this consumer's allowance.")

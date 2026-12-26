@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.EventReactions.Behaviour;
+namespace Gloaming.EventReactions.Sqlite.Tests;
 
 // A test harness over one independently composed native EF consumer.
 internal sealed class Scenario : IAsyncDisposable

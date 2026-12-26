@@ -4,11 +4,12 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.EventReactions.Behaviour;
+namespace Gloaming.EventReactions.Sqlite.Tests;
 
 // Event ordering across tracked roots.
-public abstract class EventOrderingBehaviour(TestDatabase provider)
+public sealed class EventOrderingTests(SqliteFixture sqlite)
 {
+    private readonly SqliteDatabase _database = new(sqlite);
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Theory]
@@ -18,14 +19,14 @@ public abstract class EventOrderingBehaviour(TestDatabase provider)
         bool synchronous
     )
     {
-        string connection = await provider.CreateDatabaseAsync(Token);
+        string connection = await _database.CreateDatabaseAsync(Token);
         var services = new ServiceCollection();
         services.AddEventReactions<ReservationsContext, Module>(events =>
             events
                 .CollectFrom<ReservationBatch>(batch => batch.Events)
                 .AddReaction<ReservationChanged, UpdateBudget>()
         );
-        services.AddDbContext<ReservationsContext>(options => provider.Use(options, connection));
+        services.AddDbContext<ReservationsContext>(options => _database.Use(options, connection));
         await using var built = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
         );

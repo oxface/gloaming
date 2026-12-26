@@ -7,11 +7,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.EventReactions.Behaviour;
+namespace Gloaming.EventReactions.Sqlite.Tests;
 
 // Native EF save integration. The package runs no SQL, so one database is enough. Wholesale adds
 // the consumer composition with CommandReceipts and Tenancy ownership validation.
-public abstract class SaveBehaviour(TestDatabase provider) : SaveProof(provider)
+public sealed class SaveTests(SqliteFixture sqlite) : SaveProof(sqlite)
 {
     [Theory]
     [InlineData("sync")]

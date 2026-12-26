@@ -3,7 +3,7 @@ using Gloaming.EventReactions.ReactionFacts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.EventReactions.Behaviour;
+namespace Gloaming.EventReactions.Sqlite.Tests;
 
 public static class DirectOrdersRegistration
 {

@@ -1,7 +1,7 @@
 using Gloaming.EventReactions.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.EventReactions.Behaviour;
+namespace Gloaming.EventReactions.Sqlite.Tests;
 
 // A small native EF consumer: tracked roots raise the dependency-free ReactionFacts and required
 // reactions edit other rows.

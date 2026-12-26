@@ -1,6 +1,6 @@
 using Gloaming.EventReactions.ReactionFacts;
 
-namespace Gloaming.EventReactions.Behaviour;
+namespace Gloaming.EventReactions.Sqlite.Tests;
 
 internal sealed class RecordOrderAllocation(DirectOrdersContext database)
     : IEventReaction<AllowanceAllocated>,

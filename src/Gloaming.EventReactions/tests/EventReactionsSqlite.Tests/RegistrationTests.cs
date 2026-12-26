@@ -4,11 +4,13 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.EventReactions.Behaviour;
+namespace Gloaming.EventReactions.Sqlite.Tests;
 
 // Registration; no database is opened.
-public abstract class RegistrationBehaviour(TestDatabase database)
+public sealed class RegistrationTests(SqliteFixture sqlite)
 {
+    private readonly SqliteDatabase _database = new(sqlite);
+
     private sealed class FirstModule { }
 
     private sealed class SecondModule { }
@@ -32,7 +34,7 @@ public abstract class RegistrationBehaviour(TestDatabase database)
     private void AddContext<TContext>(IServiceCollection services)
         where TContext : DbContext =>
         services.AddDbContext<TContext>(options =>
-            database.Use(options, database.UnreachableConnection)
+            _database.Use(options, _database.UnreachableConnection)
         );
 
     private sealed record RaisedFact;
