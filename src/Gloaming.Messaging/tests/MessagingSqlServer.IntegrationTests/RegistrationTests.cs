@@ -25,17 +25,26 @@ public sealed class RegistrationTests
         );
     }
 
+    // A refused dispatcher leaves out its publisher too.
     [Fact]
-    public void Outbox_RegisteredTwiceForOneStore_IsRefusedNamingTheStore() =>
+    public void Outbox_RegisteredTwiceForOneStore_IsRefusedNamingTheStore()
+    {
         RepeatedRegistration.IsRefusedNaming<Billing>(
             (services, table) => services.AddSqlServerOutbox<Billing>(table),
-            (services, table) => services.AddSqlServerOutboxDeadLetters<Billing>(table),
-            (services, table) =>
-                services.AddSqlServerOutboxDispatcher<Billing, IMessagePublisher>(
-                    table,
-                    new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero }
-                )
+            (services, table) => services.AddSqlServerOutboxDeadLetters<Billing>(table)
         );
+        RepeatedRegistration.OtherIsRefusedNaming<Billing>(
+            AddDispatcher<IMessagePublisher>,
+            AddDispatcher<RecordingPublisher>
+        );
+
+        static void AddDispatcher<TPublisher>(IServiceCollection services, StorageTable table)
+            where TPublisher : class, IMessagePublisher =>
+            services.AddSqlServerOutboxDispatcher<Billing, TPublisher>(
+                table,
+                new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero }
+            );
+    }
 
     [Fact]
     public Task RouteSelection_ChangedAfterTheRegistration_DoesNotChangeTheDispatcher() =>

@@ -1,4 +1,5 @@
 using Gloaming.Messaging.StorageBehaviour;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Postgres.Tests;
 
@@ -13,17 +14,26 @@ public sealed class RegistrationTests
             (services, table) => services.AddPostgresInboxProcessor<Billing>(table, TimeSpan.Zero)
         );
 
+    // A refused dispatcher leaves out its publisher too.
     [Fact]
-    public void Outbox_RegisteredTwiceForOneStore_IsRefusedNamingTheStore() =>
+    public void Outbox_RegisteredTwiceForOneStore_IsRefusedNamingTheStore()
+    {
         RepeatedRegistration.IsRefusedNaming<Billing>(
             (services, table) => services.AddPostgresOutbox<Billing>(table),
-            (services, table) => services.AddPostgresOutboxDeadLetters<Billing>(table),
-            (services, table) =>
-                services.AddPostgresOutboxDispatcher<Billing, IMessagePublisher>(
-                    table,
-                    new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero }
-                )
+            (services, table) => services.AddPostgresOutboxDeadLetters<Billing>(table)
         );
+        RepeatedRegistration.OtherIsRefusedNaming<Billing>(
+            AddDispatcher<IMessagePublisher>,
+            AddDispatcher<RecordingPublisher>
+        );
+
+        static void AddDispatcher<TPublisher>(IServiceCollection services, StorageTable table)
+            where TPublisher : class, IMessagePublisher =>
+            services.AddPostgresOutboxDispatcher<Billing, TPublisher>(
+                table,
+                new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero }
+            );
+    }
 
     [Fact]
     public Task RouteSelection_ChangedAfterTheRegistration_DoesNotChangeTheDispatcher() =>
