@@ -8,25 +8,37 @@ using Npgsql;
 
 namespace Gloaming.CommandReceipts.Postgres;
 
-/// <summary>Logical-command receipts in one PostgreSQL table, on the caller's transaction. A
-/// transaction advisory lock on the table and full key serializes attempts on one key. Acquire
-/// requires an active ReadCommitted transaction.</summary>
+/// <summary>
+/// Stores the receipts of logical commands in one PostgreSQL table, on the caller's transaction.
+/// </summary>
+/// <remarks>
+/// A transaction advisory lock on the table and full key serializes attempts on one key.
+/// Acquire requires an active ReadCommitted transaction.
+/// </remarks>
 public sealed class PostgresCommandReceipts : CommandReceiptStore
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private readonly string _schema;
     private readonly string _table;
 
-    /// <summary>Binds the store to one table. Each name must be nonblank, contain no NUL and
-    /// have at most 63 UTF-8 bytes, because PostgreSQL truncates a longer identifier and would
-    /// alias differently locked names.</summary>
+    /// <summary>Binds the store to one table.</summary>
+    /// <remarks>
+    /// Each name must be nonblank, contain no NUL and have at most 63 UTF-8 bytes, because
+    /// PostgreSQL truncates a longer identifier and would alias differently locked names.
+    /// </remarks>
     /// <param name="schema">The table's schema.</param>
     /// <param name="table">The table's name.</param>
-    /// <param name="maxTextBytes">The most UTF-8 bytes the store accepts of the comparison input
-    /// and, separately, of the result payload.</param>
-    /// <exception cref="ArgumentException">A name breaks the rule above.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxTextBytes"/> is not
-    /// positive.</exception>
+    /// <param name="maxTextBytes">
+    /// The most UTF-8 bytes the store accepts of the comparison input and, separately, of the
+    /// result payload.
+    /// </param>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="schema"/> or <paramref name="table"/> is null.
+    /// </exception>
+    /// <exception cref="ArgumentException">A name breaks the rule in the remarks.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="maxTextBytes"/> is not positive.
+    /// </exception>
     public PostgresCommandReceipts(
         string schema,
         string table = "command_receipts",
@@ -38,8 +50,11 @@ public sealed class PostgresCommandReceipts : CommandReceiptStore
         _table = table;
     }
 
-    /// <summary>The table's DDL, for the consumer to copy into a migration it owns. The schema
-    /// must already exist.</summary>
+    /// <summary>Gives the table's DDL, for the consumer to copy into a migration it owns.</summary>
+    /// <remarks>
+    /// The schema must already exist.
+    /// </remarks>
+    /// <returns>The <c>CREATE TABLE</c> statement.</returns>
     public override string CreateTableSql() => $"""
         CREATE TABLE {QuotedTable} (
             scope_key character varying(256) COLLATE "C" NOT NULL,
@@ -58,6 +73,7 @@ public sealed class PostgresCommandReceipts : CommandReceiptStore
     /// through the driver nor one begun with SQL text.</param>
     /// <param name="cancellationToken">Cancels the comparison.</param>
     /// <returns>A task that completes when the table lacks nothing.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="connection"/> is null.</exception>
     /// <exception cref="InvalidOperationException">The table differs, and the message lists every
     /// difference; or the connection has a transaction, is not open, is read-only or lacks
     /// <c>TEMPORARY</c> on the database; or an ambient transaction is current.</exception>

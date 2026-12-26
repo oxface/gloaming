@@ -4,10 +4,14 @@ using Gloaming.StorageVerification.StorageAuthoring;
 
 namespace Gloaming.CommandReceipts.Sqlite;
 
-/// <summary>Logical-command receipts in one SQLite table, on the caller's transaction. The
-/// database write lock, taken by the first statement, serializes every attempt. The transaction
-/// passed to acquire must be active and must not have read before the call unless it already
-/// holds the write lock.</summary>
+/// <summary>
+/// Stores the receipts of logical commands in one SQLite table, on the caller's transaction.
+/// </summary>
+/// <remarks>
+/// The database write lock, taken by the first statement, serializes every attempt. The
+/// transaction passed to acquire must be active and must not have read before the call unless
+/// it already holds the write lock.
+/// </remarks>
 public sealed class SqliteCommandReceipts : CommandReceiptStore
 {
     // The GLOB pattern of the text that SetParameterValue binds. The store finds a receipt by that
@@ -18,15 +22,24 @@ public sealed class SqliteCommandReceipts : CommandReceiptStore
     private readonly string _schema;
     private readonly string _table;
 
-    /// <summary>Binds the store to one table of a database (<c>main</c> or an attached
-    /// database). Each name must be nonblank and contain no NUL.</summary>
+    /// <summary>Binds the store to one table of a database.</summary>
+    /// <remarks>
+    /// The database is <c>main</c> or an attached one. Each name must be nonblank and contain no
+    /// NUL.
+    /// </remarks>
     /// <param name="schema">The database's name.</param>
     /// <param name="table">The table's name.</param>
-    /// <param name="maxTextBytes">The most UTF-8 bytes the store accepts of the comparison input
-    /// and, separately, of the result payload.</param>
-    /// <exception cref="ArgumentException">A name breaks the rule above.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxTextBytes"/> is not
-    /// positive.</exception>
+    /// <param name="maxTextBytes">
+    /// The most UTF-8 bytes the store accepts of the comparison input and, separately, of the
+    /// result payload.
+    /// </param>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="schema"/> or <paramref name="table"/> is null.
+    /// </exception>
+    /// <exception cref="ArgumentException">A name breaks the rule in the remarks.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="maxTextBytes"/> is not positive.
+    /// </exception>
     public SqliteCommandReceipts(
         string schema,
         string table = "command_receipts",
@@ -38,9 +51,12 @@ public sealed class SqliteCommandReceipts : CommandReceiptStore
         _table = table;
     }
 
-    /// <summary>The table's DDL, for the consumer to copy into a migration it owns. The
-    /// operation ID is lowercase <c>D</c> text, and a check refuses every other form that has no
-    /// NUL.</summary>
+    /// <summary>Gives the table's DDL, for the consumer to copy into a migration it owns.</summary>
+    /// <remarks>
+    /// The operation ID is lowercase <c>D</c> text, and a check refuses every other form that has
+    /// no NUL.
+    /// </remarks>
+    /// <returns>The <c>CREATE TABLE</c> statement.</returns>
     public override string CreateTableSql() => $"""
         CREATE TABLE {QuotedTable} (
             scope_key TEXT NOT NULL,
@@ -61,6 +77,7 @@ public sealed class SqliteCommandReceipts : CommandReceiptStore
     /// through the driver nor one begun with SQL text.</param>
     /// <param name="cancellationToken">Cancels the comparison.</param>
     /// <returns>A task that completes when the table lacks nothing.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="connection"/> is null.</exception>
     /// <exception cref="InvalidOperationException">The table differs, and the message lists every
     /// difference; or the connection has a transaction or is not open; or an ambient transaction
     /// is current.</exception>

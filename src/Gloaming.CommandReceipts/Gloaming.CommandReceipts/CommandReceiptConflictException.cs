@@ -1,10 +1,10 @@
 namespace Gloaming.CommandReceipts;
 
-/// <summary>The retained logical key belongs to different comparison input.</summary>
+/// <summary>A receipt key already holds a receipt for different comparison input.</summary>
 public sealed class CommandReceiptConflictException : InvalidOperationException
 {
-    /// <summary>Reports an input conflict; the message holds neither the key nor either
-    /// input.</summary>
+    /// <summary>Creates the refusal of a key that was used again with different input.</summary>
+    /// <remarks>The message holds neither the key nor either input.</remarks>
     /// <param name="key">The key that was used again with different input.</param>
     public CommandReceiptConflictException(CommandReceiptKey key)
         : base("The receipt key already belongs to different input.") => Key = key;

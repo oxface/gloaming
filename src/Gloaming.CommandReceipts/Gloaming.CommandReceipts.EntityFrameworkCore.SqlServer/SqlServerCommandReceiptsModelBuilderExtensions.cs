@@ -15,7 +15,8 @@ namespace Gloaming.CommandReceipts.EntityFrameworkCore.SqlServer;
 /// </para>
 /// <para>
 /// To add another setting to the table, take its entity from the model by name, as in
-/// <c>model.Entity("Gloaming.CommandReceipt:app.command_receipts")</c>. A property is named like its
+/// <c>model.Entity("Gloaming.CommandReceipt:app.command_receipts")</c>. A property is named like
+/// its
 /// column, in PascalCase, as in <c>ScopeKey</c> for <c>scope_key</c>, and keeps that name when a
 /// later version renames the column.
 /// </para>
@@ -36,6 +37,9 @@ public static class SqlServerCommandReceiptsModelBuilderExtensions
     /// <param name="schema">The table's schema, as passed to the store.</param>
     /// <param name="table">The table's name, as passed to the store.</param>
     /// <returns>The same model builder.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="model"/>, <paramref name="schema"/> or <paramref name="table"/> is null.
+    /// </exception>
     /// <exception cref="ArgumentException">A name is blank, contains NUL or is longer than 128
     /// characters.</exception>
     public static ModelBuilder ConfigureSqlServerCommandReceiptTable(

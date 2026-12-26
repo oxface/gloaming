@@ -2,13 +2,20 @@ using System.Data.Common;
 
 namespace Gloaming.CommandReceipts;
 
-/// <summary>Logical-command receipts in one table, on the caller's transaction. The acquire and
-/// retain sequence and its read and insert statements are the same on every database and live
-/// here; each database package derives a sealed store that supplies what differs: the quoted
-/// table, its DDL, the lock and how a parameter value is bound.</summary>
-/// <remarks>Gloaming's database packages derive this class; it is not a supported extension
-/// point, and its protected members may change in any release together with those
-/// packages.</remarks>
+/// <summary>
+/// Stores and reads the receipts of logical commands in one table, on the caller's transaction.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The acquire and retain sequence and its read and insert statements are the same on every
+/// database and live here. Each database package derives a sealed store that supplies what
+/// differs: the quoted table, its DDL, the lock and how a parameter value is bound.
+/// </para>
+/// <para>
+/// Gloaming's database packages derive this class. It is not a supported extension point, and its
+/// protected members may change in any release together with those packages.
+/// </para>
+/// </remarks>
 public abstract class CommandReceiptStore
 {
     private const string TransactionRefusal =
@@ -16,14 +23,19 @@ public abstract class CommandReceiptStore
 
     private readonly int _maxTextBytes;
 
-    /// <summary>Called by a database package's store; see the class remarks.</summary>
-    /// <param name="quotedTable">The store's table, schema-qualified and quoted for its
-    /// database. It is written into the statements as given, so the store validates and quotes
-    /// the names. The table has the columns <c>scope_key</c>, <c>operation</c>,
-    /// <c>operation_id</c>, <c>format_version</c>, <c>input</c> and <c>result</c>.</param>
-    /// <param name="maxTextBytes">The store's budget; see <see cref="DefaultMaxTextBytes"/>.</param>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxTextBytes"/> is not
-    /// positive.</exception>
+    /// <summary>Creates a database package's store; see the class remarks.</summary>
+    /// <param name="quotedTable">
+    /// The store's table, schema-qualified and quoted for its database. It is written into the
+    /// statements as given, so the store validates and quotes the names. The table has the columns
+    /// <c>scope_key</c>, <c>operation</c>, <c>operation_id</c>, <c>format_version</c>, <c>input</c>
+    /// and <c>result</c>.
+    /// </param>
+    /// <param name="maxTextBytes">
+    /// The store's budget; see <see cref="DefaultMaxTextBytes"/>.
+    /// </param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="maxTextBytes"/> is not positive.
+    /// </exception>
     protected CommandReceiptStore(string quotedTable, int maxTextBytes)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxTextBytes);
@@ -33,35 +45,60 @@ public abstract class CommandReceiptStore
     }
 
     /// <summary>The budget of a store that is not given another: 1 MiB (1,048,576 bytes).</summary>
-    /// <remarks>A store's budget is the most UTF-8 bytes it accepts of the comparison input and,
-    /// separately, of the result payload. Larger text is refused before the lock or the insert;
-    /// pass a digest or a reference instead.</remarks>
+    /// <remarks>
+    /// A store's budget is the most UTF-8 bytes it accepts of the comparison input and, separately,
+    /// of the result payload. Larger text is refused before the lock or the insert; pass a digest
+    /// or a reference instead.
+    /// </remarks>
     public const int DefaultMaxTextBytes = 1024 * 1024;
 
-    /// <summary>The table as the store's statements name it, as the constructor received
-    /// it.</summary>
+    /// <summary>
+    /// The table as the store's statements name it, as the constructor received it.
+    /// </summary>
     protected string QuotedTable { get; }
 
-    /// <summary>The table's DDL, for the consumer to copy into a migration it owns.</summary>
+    /// <summary>Gives the table's DDL, for the consumer to copy into a migration it owns.</summary>
+    /// <returns>The <c>CREATE TABLE</c> statement.</returns>
     public abstract string CreateTableSql();
 
-    /// <summary>Takes the store's lock for the key, waiting for any other attempt that holds it,
-    /// then compares retained input ordinally and returns the original result, or null when the
-    /// caller may decide and retain. The transaction must be active and meet its store's
-    /// requirement; the caller owns authorization and commit. Unless the token was cancelled, a
-    /// driver exception propagates unchanged.</summary>
-    /// <exception cref="ArgumentNullException"><paramref name="transaction"/>,
-    /// <paramref name="key"/> or <paramref name="input"/> is null.</exception>
-    /// <exception cref="ArgumentException"><paramref name="input"/> contains NUL, is not
-    /// well-formed UTF-16 or exceeds the store's budget; refused before the lock.</exception>
-    /// <exception cref="InvalidOperationException">An ambient <c>System.Transactions</c>
-    /// transaction is current, the transaction has ended, or the store refused the transaction or
-    /// did not get its lock.</exception>
-    /// <exception cref="CommandReceiptConflictException">The key's retained input
-    /// differs.</exception>
-    /// <exception cref="OperationCanceledException">The token was cancelled before the operation
-    /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
-    /// exception instead.</exception>
+    /// <summary>
+    /// Takes the lock of a key and returns the result already stored under it, or null when the
+    /// caller may decide and retain.
+    /// </summary>
+    /// <remarks>
+    /// The call waits for any other attempt that holds the key's lock, then compares the stored
+    /// comparison input with <paramref name="input"/> ordinally. The transaction must be active and
+    /// meet its store's requirement; the caller owns authorization and commit. Unless the token was
+    /// cancelled, a driver exception propagates unchanged.
+    /// </remarks>
+    /// <param name="transaction">The caller's open transaction, which then holds the lock.</param>
+    /// <param name="key">The action's key.</param>
+    /// <param name="input">
+    /// The consumer's text that an equal retry repeats exactly, such as the command's content or a
+    /// digest of it.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>The stored result of the action, or null when the key has no receipt.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="transaction"/>, <paramref name="key"/> or <paramref name="input"/> is null.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="input"/> contains NUL, is not well-formed UTF-16 or exceeds the store's
+    /// budget; refused before the lock.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// An ambient <c>System.Transactions</c> transaction is current, the transaction has ended, or
+    /// the store refused the transaction or did not get its lock.
+    /// </exception>
+    /// <exception cref="CommandReceiptConflictException">
+    /// The key's stored input differs.
+    /// </exception>
+    /// <exception cref="DbException">The database or its driver failed.</exception>
+    /// <exception cref="OperationCanceledException">
+    /// The token was cancelled before the operation completed. SQLite can't interrupt a wait for
+    /// its write lock: when such a wait then times out, the call ends with the driver's exception
+    /// instead.
+    /// </exception>
     public async Task<CommandReceiptContent?> AcquireAsync(
         DbTransaction transaction,
         CommandReceiptKey key,
@@ -91,20 +128,34 @@ public abstract class CommandReceiptStore
         return new(reader.GetInt32(0), reader.GetString(2));
     }
 
-    /// <summary>Inserts the completed receipt on the transaction that acquired the key. It
-    /// commits with the caller's business writes; commit only when every write in the
+    /// <summary>Inserts the receipt of a key on the transaction that acquired it.</summary>
+    /// <remarks>
+    /// The receipt commits with the caller's business writes; commit only when every write in the
     /// transaction succeeded. Unless the token was cancelled, a driver exception, such as a
-    /// primary-key violation, propagates unchanged.</summary>
-    /// <exception cref="ArgumentNullException"><paramref name="transaction"/>,
-    /// <paramref name="key"/>, <paramref name="input"/> or <paramref name="result"/> is
-    /// null.</exception>
-    /// <exception cref="ArgumentException"><paramref name="input"/> contains NUL or is not
-    /// well-formed UTF-16, or it or the payload of <paramref name="result"/> exceeds the store's
-    /// budget; refused before the insert.</exception>
-    /// <exception cref="InvalidOperationException">An ambient <c>System.Transactions</c>
-    /// transaction is current, or the transaction has ended.</exception>
-    /// <exception cref="OperationCanceledException">The token was cancelled before the operation
-    /// completed; the driver's exception, if it threw one, is the inner exception.</exception>
+    /// primary-key violation, propagates unchanged.
+    /// </remarks>
+    /// <param name="transaction">The transaction passed to <see cref="AcquireAsync"/>.</param>
+    /// <param name="key">The action's key.</param>
+    /// <param name="input">The comparison input passed to <see cref="AcquireAsync"/>.</param>
+    /// <param name="result">The result that a later equal attempt receives.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>A task that completes when the receipt is inserted, not yet committed.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="transaction"/>, <paramref name="key"/>, <paramref name="input"/> or
+    /// <paramref name="result"/> is null.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="input"/> contains NUL or is not well-formed UTF-16, or it or the payload of
+    /// <paramref name="result"/> exceeds the store's budget; refused before the insert.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// An ambient <c>System.Transactions</c> transaction is current, or the transaction has ended.
+    /// </exception>
+    /// <exception cref="DbException">The database refused the insert.</exception>
+    /// <exception cref="OperationCanceledException">
+    /// The token was cancelled before the operation completed; the driver's exception, if it threw
+    /// one, is the inner exception.
+    /// </exception>
     public async Task RetainAsync(
         DbTransaction transaction,
         CommandReceiptKey key,
@@ -124,26 +175,40 @@ public abstract class CommandReceiptStore
         await DatabaseCancellation.RunAsync(insert.ExecuteNonQueryAsync, cancellationToken);
     }
 
-    /// <summary>Takes the database's lock for <paramref name="key"/>, owned by
-    /// <paramref name="transaction"/> and waiting for any other holder, so that the following
-    /// read sees that holder's commit. Where the database can tell that the transaction would
-    /// read from before that commit, refuses it first with an
-    /// <see cref="InvalidOperationException"/>. Returns once the lock is held.</summary>
+    /// <summary>
+    /// Takes the database's lock for a key, owned by the caller's transaction.
+    /// </summary>
+    /// <remarks>
+    /// The call waits for any other holder, so that the following read sees that holder's commit.
+    /// Where the database can tell that the transaction would read from before that commit, the
+    /// implementation refuses the transaction first.
+    /// </remarks>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="key">The key whose attempts the lock serializes.</param>
     /// <param name="cancellationToken">The caller's token.</param>
+    /// <returns>A task that completes once the lock is held.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The transaction is refused, or the database did not grant the lock.
+    /// </exception>
+    /// <exception cref="DbException">The database or its driver failed.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     protected abstract Task LockAsync(
         DbTransaction transaction,
         CommandReceiptKey key,
         CancellationToken cancellationToken
     );
 
-    /// <summary>Sets the value of a parameter of the read or the insert. A store overrides it
-    /// where its database takes a value in another form or needs the parameter typed.</summary>
+    /// <summary>Sets the value of a parameter of the read or the insert.</summary>
+    /// <remarks>
+    /// A store overrides it where its database takes a value in another form or needs the parameter
+    /// typed.
+    /// </remarks>
     /// <param name="parameter">A new, named parameter of the command.</param>
-    /// <param name="value">A key's scope or operation (<see cref="string"/>) or operation ID
-    /// (<see cref="Guid"/>), a format version (<see cref="int"/>), or comparison input or a
-    /// result payload (<see cref="string"/>).</param>
+    /// <param name="value">
+    /// A key's scope or operation (<see cref="string"/>) or operation ID (<see cref="Guid"/>), a
+    /// format version (<see cref="int"/>), or comparison input or a result payload
+    /// (<see cref="string"/>).
+    /// </param>
     protected virtual void SetParameterValue(DbParameter parameter, object value) =>
         parameter.Value = value;
 
