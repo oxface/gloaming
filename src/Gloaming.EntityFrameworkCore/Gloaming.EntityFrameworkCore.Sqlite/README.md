@@ -1,8 +1,34 @@
-# STRICT tables in EF migrations on SQLite
+# Gloaming.EntityFrameworkCore.Sqlite
 
-One call on a context's options, with which EF Core migrations create the SQLite tables of
-Gloaming's mapping packages as [`STRICT`](https://www.sqlite.org/stricttables.html) tables. In such
-a table SQLite refuses a value of a wrong type. EF has no setting for it.
+One call on a context's options, `UseSqliteStrictTables()`, with which EF Core migrations create the
+SQLite tables of Gloaming's mapping packages as [`STRICT`](https://www.sqlite.org/stricttables.html)
+tables.
+
+## When to use it
+
+Your context maps tables of Gloaming on SQLite, with one of the packages below. In a `STRICT` table SQLite
+refuses a value of a wrong type, and EF has no setting for it. One call serves all of these tables in a
+context.
+
+## Install
+
+The mapping packages bring it:
+
+- [Gloaming.CommandReceipts.EntityFrameworkCore.Sqlite](../../Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Sqlite/README.md)
+- [Gloaming.Messaging.EntityFrameworkCore.Sqlite](../../Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Sqlite/README.md)
+
+To reference it directly:
+
+```bash
+dotnet add package Gloaming.EntityFrameworkCore.Sqlite
+```
+
+It references EF's SQLite provider, because it extends the provider's SQL generator, and no other
+Gloaming package. The reference is to `Microsoft.EntityFrameworkCore.Sqlite.Core`, which comes without
+SQLite itself, the compiled library, so that you choose it. An application that references
+`Microsoft.EntityFrameworkCore.Sqlite` has one.
+
+## Example
 
 ```csharp
 using Gloaming.EntityFrameworkCore.Sqlite;
@@ -11,16 +37,13 @@ protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
     optionsBuilder.UseSqlite(connectionString).UseSqliteStrictTables();
 ```
 
-You don't install this package yourself. These mapping packages bring it, and one call serves all of
-their tables in a context:
+## Guides
 
-- [Gloaming.CommandReceipts.EntityFrameworkCore.Sqlite](../../Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Sqlite/README.md)
-- [Gloaming.Messaging.EntityFrameworkCore.Sqlite](../../Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Sqlite/README.md)
-
-The package references EF's SQLite provider, because it extends the provider's SQL generator, and no
-other Gloaming package. It references the provider as `Microsoft.EntityFrameworkCore.Sqlite.Core`,
-which has no native SQLite library, so that you choose the library. An application that references
-`Microsoft.EntityFrameworkCore.Sqlite` has one.
+- [Gloaming's tables in your EF migrations](../docs/mapped-tables.md): what to do after a Gloaming
+  update, for a table you already have and for one you rename.
+- [Where to make the call](#where-to-make-the-call),
+  [a table that is not `STRICT`](#a-table-that-is-not-strict) and
+  [when a migration rebuilds a table](#when-a-migration-rebuilds-a-table), below.
 
 ## Where to make the call
 
@@ -128,7 +151,3 @@ the next migration.
 `HasSqliteStrictTable()` in the namespace `Gloaming.EntityFrameworkCore.Sqlite.CapabilityAuthoring`
 marks an entity's table as a `STRICT` one, and throws in a context without the call. Applications
 don't need it.
-
-The
-[suite](../tests/EntityFrameworkCoreStrictTablesSqlite.Tests/EntityFrameworkCoreStrictTablesSqlite.Tests.csproj)
-runs the call and the mark on SQLite in memory, with a table of no Gloaming family.
