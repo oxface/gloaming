@@ -5,6 +5,9 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Gloaming.EventSourcing.CounterStorage;
 
+// A test-owned mapping of one counter stream, with table names of its own, for the storage tests of
+// the shared behaviour suite. The tests create its tables with EnsureCreatedAsync and append with
+// their own stores, so it has no migrations and no command path.
 // The options select the database; the payload mapping is the consumer's JSON column for that
 // database, such as jsonb on PostgreSQL or text through a value converter elsewhere.
 public sealed class StorageDbContext(

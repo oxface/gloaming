@@ -8,7 +8,8 @@ namespace Gloaming.EventSourcing.FeedProof;
 // generation-qualified output tables and their reducers. The ledger reducer sums signed amounts;
 // the review reducer counts named facts with complete case-sensitive ownership keys. Both read
 // only the canonical envelope, so the same reducers run on every database. Migrations and
-// business readers stay consumer-owned; this is a disposable library proof.
+// business readers stay consumer-owned; this is a disposable library proof. The tests also write
+// to the journals from plain ADO.NET sessions, because capture needs nothing from a writer.
 public static class FeedConsumer
 {
     public static readonly Guid FeedId = Guid.Parse("00000000-0000-0000-0000-000000000081");
