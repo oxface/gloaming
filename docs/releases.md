@@ -2,8 +2,9 @@
 
 Gloaming publishes its .NET libraries together on NuGet, with one changelog, tag and GitHub
 Release per version. The [modular monolith patterns](../modular-monolith-patterns/README.md)
-are not published; consumers install them from a release tag. Read [compatibility](compatibility.md)
-and the changelog's breaking changes before upgrading, and retain exact versions and locks.
+are not published; consumers install them from a release tag. Before upgrading, read
+[upgrading](upgrading.md), [compatibility](compatibility.md) and the changelog's breaking changes, and
+retain exact versions and locks.
 
 ## From PR to publish
 
@@ -13,8 +14,7 @@ included, once before merge ([CI](development.md#ci)).
 Squash-merging a green release PR is the decision to release. Publication does not wait for
 the merge's `main`-push validation; the release run checks only the archives it packs from
 the tag, with the package smoke. Each release then needs the maintainer's approval before anything
-is published.
-[Configure publishing](#configure-publishing) before merging the first release PR.
+is published. Publishing needs the settings under [Configure publishing](#configure-publishing).
 
 1. Merge ordinary PRs after their CI passes. On each `main` push,
    [Release](../.github/workflows/release.yml) runs Release Please, which opens or refreshes
@@ -147,8 +147,7 @@ overrides; the release PR's `CHANGELOG.md` is regenerated on every run.
    - **NuGet.org → account menu → Trusted Publishing**: add the policy under the owner of the
      Gloaming packages with environment `nuget`, covering the released packages. Before merging
      a release PR that adds a new package ID, verify the policy allows first-time publishing
-     for that ID. The first release containing [`Gloaming.Json`](../src/Gloaming.Json/README.md)
-     needs this scope because Messaging, EF event storage and EF auditing depend on it.
+     for that ID.
 
    The workflow does not use registry tokens or repository secrets for publishing.
 3. In **Settings → Rules → Rulesets**, keep an active tag ruleset that targets
@@ -160,12 +159,9 @@ overrides; the release PR's `CHANGELOG.md` is regenerated on every run.
 
 ## Package smoke
 
-Two SDK commands ([package candidates and smoke](development.md#package-candidates-and-smoke))
-pack the libraries and symbols once and build the
-[PackageSmoke consumer](../tests/PackageSmoke/README.md) from those archives: on every validated
-head, through `npm run package`, and in the release run on the archives packed from the tag, before
-any of them is published.
-The release run asks for the version its tag names, so a tag whose committed version differs fails
+The release run packs the libraries from the tag and runs the
+[package smoke](development.md#package-candidates-and-smoke) on those archives before any of them is
+published. It asks for the version its tag names, so a tag whose committed version differs fails
 the smoke. A failed smoke pushes no NuGet package and leaves the tag and
 its draft GitHub Release. Release runs retain the package artifacts for 30 days.
 
