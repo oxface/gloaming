@@ -1,6 +1,8 @@
 namespace Gloaming.ActorIdentity;
 
-/// <summary>Execution identity or explicit anonymity; it conveys no permission.</summary>
+/// <summary>The identity that performs an operation, or its explicit anonymous
+/// designation.</summary>
+/// <remarks>Naming an actor grants no permission.</remarks>
 public sealed record Actor
 {
     private Actor(ActorKind kind, ActorId? id)
@@ -9,16 +11,20 @@ public sealed record Actor
         Id = id;
     }
 
-    /// <summary>Whether this actor is anonymous, a human application identity or a system identity.</summary>
+    /// <summary>Whether the actor is anonymous, a human or a system.</summary>
     public ActorKind Kind { get; }
 
-    /// <summary>Opaque canonical identity for human/system actors; null for the anonymous actor.</summary>
+    /// <summary>The identity of a human or system actor; null for the anonymous actor.</summary>
     public ActorId? Id { get; }
 
-    /// <summary>The explicitly anonymous actor; this is distinct from missing operation context.</summary>
+    /// <summary>The anonymous actor, a deliberate designation and not a missing actor.</summary>
     public static Actor Anonymous { get; } = new(ActorKind.Anonymous, null);
 
-    /// <summary>Creates a human actor from an already authenticated and mapped application identity.</summary>
+    /// <summary>Creates a human actor.</summary>
+    /// <remarks>Pass the application's identity of a person that it has already authenticated; this
+    /// method authenticates nothing.</remarks>
+    /// <param name="id">The application's key for the person.</param>
+    /// <returns>The human actor.</returns>
     public static Actor Human(ActorId id)
     {
         ArgumentNullException.ThrowIfNull(id);
@@ -26,7 +32,10 @@ public sealed record Actor
         return new Actor(ActorKind.Human, id);
     }
 
-    /// <summary>Creates a named system actor; construction does not authorize its work.</summary>
+    /// <summary>Creates a system actor.</summary>
+    /// <remarks>Creating it authorizes no work.</remarks>
+    /// <param name="id">The application's name for the system identity.</param>
+    /// <returns>The system actor.</returns>
     public static Actor System(ActorId id)
     {
         ArgumentNullException.ThrowIfNull(id);

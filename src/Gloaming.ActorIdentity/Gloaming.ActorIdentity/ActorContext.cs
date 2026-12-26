@@ -1,9 +1,13 @@
 namespace Gloaming.ActorIdentity;
 
-/// <summary>The immutable executing actor and optional origin attribution for an operation.</summary>
+/// <summary>The actor that performs an operation and, optionally, the identity that caused
+/// it.</summary>
 public sealed record ActorContext
 {
-    /// <summary>Captures the executing actor and optional trusted initiator for one immutable operation.</summary>
+    /// <summary>Creates the actor context of one operation.</summary>
+    /// <param name="actor">The identity that performs the operation.</param>
+    /// <param name="initiator">The identity that originally caused the work, when the application
+    /// knows it; it grants no authority.</param>
     public ActorContext(Actor actor, Actor? initiator = null)
     {
         ArgumentNullException.ThrowIfNull(actor);
@@ -11,9 +15,11 @@ public sealed record ActorContext
         Initiator = initiator;
     }
 
-    /// <summary>The identity actually executing this operation, independently of its initiator.</summary>
+    /// <summary>The identity that performs the operation, whoever initiated it.</summary>
     public Actor Actor { get; }
 
-    /// <summary>Optional attribution supplied by the consumer; it grants no authority.</summary>
+    /// <summary>The identity that originally caused the work, or null when none was
+    /// given.</summary>
+    /// <remarks>It grants no authority.</remarks>
     public Actor? Initiator { get; }
 }
