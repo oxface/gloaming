@@ -15,7 +15,7 @@ public static class HttpTenantContextServiceCollectionExtensions
     /// <see cref="HttpTenantContextOptions.DefaultRequirement"/> fails host startup.</remarks>
     /// <param name="services">The service collection.</param>
     /// <param name="configure">Changes the options, or null to keep their defaults.</param>
-    /// <returns>The same service collection.</returns>
+    /// <returns>The same service collection, for chaining.</returns>
     /// <exception cref="InvalidOperationException"><paramref name="configure"/> is given and the
     /// HTTP tenant context is already registered.</exception>
     public static IServiceCollection AddHttpTenantContext(
@@ -59,7 +59,7 @@ public static class HttpTenantContextServiceCollectionExtensions
     /// <typeparam name="TResolver">Resolves the tenant context of a request.</typeparam>
     /// <param name="services">The service collection.</param>
     /// <param name="configure">Changes the options, or null to keep their defaults.</param>
-    /// <returns>The same service collection.</returns>
+    /// <returns>The same service collection, for chaining.</returns>
     /// <exception cref="InvalidOperationException">A resolver is already registered, or
     /// <paramref name="configure"/> is given and the HTTP tenant context is already
     /// registered.</exception>
@@ -86,7 +86,7 @@ public static class HttpTenantContextServiceCollectionExtensions
     /// <param name="services">The service collection.</param>
     /// <param name="routeValueName">The name of the route value.</param>
     /// <param name="configure">Changes the options, or null to keep their defaults.</param>
-    /// <returns>The same service collection.</returns>
+    /// <returns>The same service collection, for chaining.</returns>
     /// <exception cref="ArgumentException"><paramref name="routeValueName"/> is blank.</exception>
     /// <exception cref="InvalidOperationException">A resolver is already registered, or
     /// <paramref name="configure"/> is given and the HTTP tenant context is already
@@ -118,7 +118,7 @@ public static class HttpTenantContextServiceCollectionExtensions
     /// <param name="services">The service collection.</param>
     /// <param name="baseDomain">The base domain, as an ASCII DNS name.</param>
     /// <param name="configure">Changes the options, or null to keep their defaults.</param>
-    /// <returns>The same service collection.</returns>
+    /// <returns>The same service collection, for chaining.</returns>
     /// <exception cref="ArgumentException"><paramref name="baseDomain"/> is blank, is an IP address
     /// or is not an ASCII DNS name.</exception>
     /// <exception cref="InvalidOperationException">A resolver is already registered, or

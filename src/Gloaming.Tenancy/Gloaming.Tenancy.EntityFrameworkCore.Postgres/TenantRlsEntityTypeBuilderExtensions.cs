@@ -27,7 +27,7 @@ public static class TenantRlsEntityTypeBuilderExtensions
     /// each listed once. <c>public</c>, <c>none</c> and <c>pg_</c> roles are refused. The
     /// deployed-policy verifier then expects that policy and fails when the runtime login is a
     /// member of any of these roles. Null or empty declares no exempt policy.</param>
-    /// <returns><paramref name="entity"/>.</returns>
+    /// <returns><paramref name="entity"/>, for chaining.</returns>
     /// <exception cref="ArgumentException">An exempt role is not such a name or is listed
     /// twice.</exception>
     /// <exception cref="InvalidOperationException">The entity declares no supported tenant
@@ -65,7 +65,7 @@ public static class TenantRlsEntityTypeBuilderExtensions
     /// <param name="propertyName">The mapped policy property.</param>
     /// <param name="exemptRoles">Optional roles of a tenantless lane, as for
     /// <see cref="HasRls{TEntity}(EntityTypeBuilder{TEntity}, IReadOnlyCollection{string})"/>.</param>
-    /// <returns><paramref name="entity"/>.</returns>
+    /// <returns><paramref name="entity"/>, for chaining.</returns>
     /// <exception cref="ArgumentException"><paramref name="propertyName"/> is blank, or an exempt
     /// role is not a valid name or is listed twice.</exception>
     /// <exception cref="InvalidOperationException">The property or the entity's mapping is not

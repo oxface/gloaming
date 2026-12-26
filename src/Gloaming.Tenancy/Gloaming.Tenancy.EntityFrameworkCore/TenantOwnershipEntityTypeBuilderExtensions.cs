@@ -39,7 +39,7 @@ public static class TenantOwnershipEntityTypeBuilderExtensions
     /// <param name="tenantProperty">Selects the directly mapped ownership property.</param>
     /// <param name="requiredTenant">Reads the required tenant from a member of the context.</param>
     /// <param name="filterName">The name of the ownership query filter, unique on the entity.</param>
-    /// <returns><paramref name="entity"/>.</returns>
+    /// <returns><paramref name="entity"/>, for chaining.</returns>
     /// <exception cref="ArgumentException"><paramref name="filterName"/> is blank.</exception>
     /// <exception cref="TenantOwnershipException">The property is not a directly mapped CLR
     /// property, the entity's mapping is not one that
@@ -139,7 +139,7 @@ public static class TenantOwnershipEntityTypeBuilderExtensions
     /// <param name="context">The context instance the model is being built for.</param>
     /// <param name="requiredTenant">Reads the required tenant from a member of the context.</param>
     /// <param name="filterName">The name of the ownership query filter, unique on the entity.</param>
-    /// <returns><paramref name="entity"/>.</returns>
+    /// <returns><paramref name="entity"/>, for chaining.</returns>
     /// <exception cref="ArgumentException"><paramref name="filterName"/> is blank.</exception>
     /// <exception cref="TenantOwnershipException">The declaration breaks a rule of the other
     /// overload.</exception>

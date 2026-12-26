@@ -16,7 +16,7 @@ public static class HttpActorContextServiceCollectionExtensions
     /// <typeparam name="TResolver">Maps an authenticated principal to its actor
     /// context.</typeparam>
     /// <param name="services">The service collection.</param>
-    /// <returns>The same service collection.</returns>
+    /// <returns>The same service collection, for chaining.</returns>
     /// <exception cref="InvalidOperationException">An <see cref="IHttpActorContextResolver"/> is
     /// already registered.</exception>
     public static IServiceCollection AddHttpActorContext<TResolver>(

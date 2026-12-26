@@ -14,7 +14,7 @@ public static class SqliteStrictTableEntityTypeBuilderExtensions
     /// <see cref="SqliteStrictTablesDbContextOptionsBuilderExtensions.UseSqliteStrictTables(DbContextOptionsBuilder)"/>
     /// brings the SQL generator that reads it.</remarks>
     /// <param name="row">The entity, while the application configures its model.</param>
-    /// <returns>The same entity builder.</returns>
+    /// <returns>The same entity builder, for chaining.</returns>
     /// <exception cref="InvalidOperationException">The options of the context lack
     /// <c>UseSqliteStrictTables</c>.</exception>
     public static EntityTypeBuilder HasSqliteStrictTable(this EntityTypeBuilder row)

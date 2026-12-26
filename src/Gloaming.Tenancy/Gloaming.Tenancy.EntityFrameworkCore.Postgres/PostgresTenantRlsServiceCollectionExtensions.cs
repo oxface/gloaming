@@ -31,7 +31,7 @@ public static class PostgresTenantRlsServiceCollectionExtensions
     /// <param name="services">The application's services.</param>
     /// <param name="scope">Whether commands outside a transaction may use a connection EF opened
     /// for a <typeparamref name="TContext"/>. It applies to every context of that type.</param>
-    /// <returns>The same service collection.</returns>
+    /// <returns>The same service collection, for chaining.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="scope"/> is not a defined
     /// value.</exception>
     /// <exception cref="InvalidOperationException">Row security is already registered for

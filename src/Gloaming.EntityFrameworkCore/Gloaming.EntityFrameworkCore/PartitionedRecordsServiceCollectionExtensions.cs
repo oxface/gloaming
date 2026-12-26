@@ -26,7 +26,7 @@ public static class PartitionedRecordsServiceCollectionExtensions
     /// Returns the key of the partition that the saving context may write to. It is called once per
     /// save, and only when the save inserts a partitioned record.
     /// </param>
-    /// <returns><paramref name="services"/>.</returns>
+    /// <returns><paramref name="services"/>, for chaining.</returns>
     /// <exception cref="InvalidOperationException">The save guard is already registered for
     /// <typeparamref name="TContext"/>.</exception>
     public static IServiceCollection AddPartitionedRecordsSaveGuard<TContext>(
