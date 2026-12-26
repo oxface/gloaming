@@ -1,6 +1,7 @@
 # Repository tooling
 
-Requires Node.js 24.21 or newer within the 24.x line; CI uses the exact version in
+This directory holds the commands that CI and the Git hooks call and the checks of the repository
+itself. It requires Node.js 24.21 or newer within the 24.x line; CI uses the exact version in
 [`.node-version`](../../.node-version). Install the committed lockfiles with `npm ci`.
 Install the locked tools, the root Nx install that the suite test needs, and run the
 lightweight integrity checks from any checkout with Docker running:
@@ -20,8 +21,7 @@ that a Fast suite declares each xUnit fixture type once, that Release Please's
 [changelog exclusions](../../docs/releases.md#changelog-selection) list every family directory
 that holds no package, and that every container image is [pinned](#container-images). The root
 `npm run verify` runs `check` after
-the C# formatting check; CI runs it in the `checks` job of every validated run
-([CI](../../docs/development.md#ci)). Code style and analyzers are enforced by the build.
+the C# formatting check, and [CI](../../docs/development.md#ci) runs it in the `checks` job.
 
 Commands with a script in this directory:
 
@@ -35,7 +35,7 @@ Commands with a script in this directory:
 - [`links.ts`](links.ts) (`npm --prefix eng/repository run links`) is the
   [local link check](#local-links).
 
-`npm run package` has no script: it runs the SDK's commands
+`npm run package` has no script here
 ([package candidates and smoke](../../docs/development.md#package-candidates-and-smoke)).
 
 ## Local commit checks
@@ -55,13 +55,10 @@ path matches its pattern:
 
 Both read the working tree, so a partially staged file is judged by its working-tree
 contents, and a commit that only deletes files runs neither check. The commit-msg hook runs
-commitlint with the root [`commitlint.config.mjs`](../../commitlint.config.mjs), as CI does. CI
-runs the exact checks on every ready PR.
+commitlint with the root [`commitlint.config.mjs`](../../commitlint.config.mjs), as CI does.
 
-Native tests, full-solution style/analyzer verification and package adoption run in CI.
-Run relevant checks before review using the
-[development commands](../../docs/development.md#repository-checks) and
-[test map](../../tests/README.md); committing does not execute those suites.
+Committing runs no build and no test. Run the relevant ones before review, with the
+[development commands](../../docs/development.md#build) and the [test map](../../tests/README.md).
 
 ## Dependency updates
 
@@ -75,10 +72,10 @@ Dashboard issue. Security fixes come from the repository's Dependabot alerts, wh
 Renovate opens them at once. Dependabot opens no version updates.
 
 The .NET release train moves in one `dotnet` group: EF Core, `dotnet-ef`, the Npgsql driver,
-provider and telemetry, Microsoft.Data.Sqlite, Microsoft.Extensions, ASP.NET Core and
-Microsoft.Bcl. EF patch releases raise their minimum Microsoft.Extensions versions, so any of them
-updated alone would fail restore. The Microsoft Agent Framework and AI Evaluation packages have the
-preset's `agent-framework` group.
+provider and telemetry, Microsoft.Data.Sqlite, Microsoft.Extensions, ASP.NET Core, Microsoft.Bcl
+and System.Security.Cryptography. EF patch releases raise their minimum Microsoft.Extensions
+versions, so any of them updated alone would fail restore. The Microsoft Agent Framework and AI
+Evaluation packages have the preset's `agent-framework` group.
 
 A group's majors arrive in a second pull request of their own (branch `renovate/major-<group>`),
 so minor and patch updates never wait for them; `agent-framework` is the exception. A new .NET
@@ -104,8 +101,7 @@ pinned to full commit SHAs. The shared CI workflow of `oxface/workflows` moves i
 (`@<sha> # vX.Y.Z`), because Renovate does not update a bare SHA.
 
 Renovate does not update CSharpier. A formatter version bump reformats sources, so upgrade it
-deliberately with the reformat in the same PR. CI checks
-C# formatting once, from the repository root, on every run.
+deliberately with the reformat in the same PR.
 
 ### Security advisories
 
@@ -174,14 +170,9 @@ dependency bots receive no validation bypass.
 Which type to use and what a breaking entry says are review rules in the
 [repository workflow](../../docs/conventions/repository.md#commit-messages).
 
-The CI `checks` job lints a pull request's commits, or the commits of a push to `main`, with
-[`commitlint-github-action`](https://github.com/wagoid/commitlint-github-action), and a pull
-request's title with
-[`action-semantic-pull-request`](https://github.com/amannn/action-semantic-pull-request), which
-reads the current title, so rerunning the job after a retitle checks the new one. The title
-becomes the subject on `main` when a multi-commit PR is squash-merged. Changing a title starts no
-run, so rerun `checks` after changing one that had passed. A `main` push lints its commits again,
-which is the only check of a subject edited in the merge dialog.
+The CI `checks` job lints a pull request's commits and its title, which becomes the subject on
+`main` when a multi-commit PR is squash-merged; [CI](../../docs/development.md#ci) says when to rerun
+it.
 
 ## Nx task graph and test selection
 
@@ -201,10 +192,9 @@ npm run graph
 npm run nx -- run repository-tools:check
 ```
 
-Suites are selected by project name: Fast `*.Tests`, Library `*.IntegrationTests` and Wholesale
-`*.SystemTests` (see the [test strategy](../../tests/STRATEGY.md#suite-suffixes)). On an ordinary
-pull request CI runs the projects that Nx finds affected ([CI](../../docs/development.md#ci)); the
-strategy says [which runs test them all](../../tests/STRATEGY.md#when-they-run). Nx builds a test
+Suites are selected by project name ([suite suffixes](../../tests/STRATEGY.md#suite-suffixes)), and
+on an ordinary pull request CI runs only the projects that Nx finds affected
+([CI](../../docs/development.md#ci)). Nx builds a test
 project and the projects it references before running it, except in CI, where the `build` job built
 everything once. Architecture.Tests
 references every shipping package and reads every project file in place from the checkout, so
