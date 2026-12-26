@@ -128,6 +128,6 @@ These are limits:
 - A later version can record more. An application that passed can then fail after an upgrade, and the
   release notes say so.
 - The registration methods add keyed services, which a container that replaces the platform's
-  [must support](../upgrading.md#registrations-record-storage-for-the-one-verification).
+  [must support](../upgrading.md#storage-verification).
 - A verification [owns its transactions](0051-persistence-model.md#operations-that-own-a-transaction)
   and always rolls them back.
