@@ -50,7 +50,7 @@ them.
 | `Journeys` | Tests | One main path per module, as listed above. |
 | `Api` | Tests | ActorIdentity and Tenancy in the HTTP pipeline, with Auditing, CommandReceipts, EventReactions and tenant RLS for Sales. |
 | `Api` | IntegrationTests | The Api's finite setup command, as a process. |
-| `Domain` | Tests | EventSourcing inline state with Events serialization, for the replay of a stock position. The other classes compose nothing: Sales profile and reservation-state rules. All run in memory. |
+| `Domain` | Tests | EventSourcing inline state with Events serialization, for the replay of a stock position and the refusal of an invalid old receipt. The other classes compose nothing: Sales profile and reservation-state rules. All run in memory. |
 | `DraftOrders`, `Queries` | Tests | ActorIdentity, Tenancy with RLS and the EntityFrameworkCore save coordinator around draft-order policy. |
 | `Reactions` | Both | EventReactions with the EntityFrameworkCore save coordinator, CommandReceipts, Tenancy ownership validation and RLS. Tests holds the domain rules, IntegrationTests the saves and the crash cuts. |
 | `EventPersistence` | Both | EventSourcing with Events serialization, Tenancy and the Messaging outbox. IntegrationTests holds stock regeneration. |
