@@ -267,13 +267,13 @@ lease_token, lease_until, attempts, available_at,
 dispatched_at, revision, failure_count, failures_since_redrive, last_failed_at,
 last_failure_code and dead_lettered_at. It does not need operator-only redrive_count or
 last_redriven_at UPDATE. The
-[dispatch tests](../tests/MessagingOutboxPostgres.IntegrationTests/DispatchTests.cs) publish, retry
+[dispatch tests](../tests/MessagingOutboxPostgres.Tests/DispatchTests.cs) publish, retry
 and dead-letter on a login with exactly these grants. Checking a login's effective privileges,
 including PUBLIC and inherited ones, is consumer policy: the library checks no grants.
 
 Restricted producers need INSERT on the outbox and no SELECT: enqueue inserts with SQL and
 reads nothing back, so it needs no payload SELECT or outbox lifecycle UPDATE either. The
-[producer tests](../tests/MessagingOutboxPostgres.IntegrationTests/ProducerTests.cs) enqueue with
+[producer tests](../tests/MessagingOutboxPostgres.Tests/ProducerTests.cs) enqueue with
 that grant alone under a tenant policy, which refuses another tenant's message.
 
 SELECT-only credentials can inspect. A redrive additionally needs UPDATE on dead_lettered_at,
