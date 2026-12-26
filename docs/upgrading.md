@@ -19,7 +19,8 @@ reading can miss:
    every one after a retarget, not only those that list Gloaming. An ID that the release no longer
    has gets no new version, so a version update doesn't find it: look for each of your IDs in the
    release's package table. An old ID left behind restores and builds beside the new packages and
-   then fails at run time, for example with `TypeLoadException` when it registers its services.
+   fails at run time, with `TypeLoadException` or `MissingMethodException`: when it registers its
+   services, when the host starts, or only at the first call. So a clean start proves nothing.
 3. **Rebuild every project,** tests included. An optional parameter added to a public method changes
    its compiled signature, so an assembly built against the old version fails to find it.
 4. **Bring the database to the release's tables.** Run
@@ -51,12 +52,13 @@ family](#what-reaches-every-family) first, then the section of each family that 
 
 **This page doesn't carry over rows that 0.3.0 stored,** and Gloaming doesn't promise to read them
 ([pre-1.0 versions](compatibility.md#pre-10-versions)). Several tables have other columns; the sections
-say which. Start with empty Gloaming tables, and finish pending messages, schedules and workflows on
-0.3.0 before you switch.
+say which. Start with empty Gloaming tables, and finish pending messages, schedules, contribution sets
+and workflows on 0.3.0 before you switch.
 
 In the tables below, a name with `…` stands for every name of that form. Where a table gives only a
 new name, the arguments are the same. A `transaction` argument is a `DbTransaction`; with EF, pass
-`database.Database.CurrentTransaction!.GetDbTransaction()`.
+`database.Database.CurrentTransaction!.GetDbTransaction()`. Where a line says that something throws,
+fails or is refused and names no type, the exception is `InvalidOperationException`.
 
 ### Packages
 
@@ -86,19 +88,21 @@ Namespaces follow the package IDs. An ID that isn't listed here stays, with its 
 ### What reaches every family
 
 **Classes of extension methods** are named for the type that they extend, for example
-`AgentHistoryModelExtensions` is now `AgentHistoryModelBuilderExtensions`. Only code that names the
-class, instead of calling the method on its first argument, has to change.
+`AgentHistoryModelExtensions` is now `AgentHistoryModelBuilderExtensions`. A class that extended several
+types is now several classes. Only code that names the class, instead of calling the method on its first
+argument, has to change.
 
 These compile as before and behave differently:
 
-- **A second registration throws.** Registering the same Messaging role, workflow, event store,
-  rebuilder, HTTP tenant or actor resolver, or row security twice throws `InvalidOperationException`.
-  0.3.0 ignored or replaced one of the two.
+- **A second registration throws.** Registering the same Messaging role, workflow, command receipt
+  store, event store, rebuilder, HTTP tenant or actor resolver, or row security twice throws
+  `InvalidOperationException`. 0.3.0 ignored or replaced one of the two.
 - **A cancelled call throws `OperationCanceledException`.** The store operations of agents,
   conversations and event sourcing report your cancellation with your token. 0.3.0 let the exception
   of EF or the driver through, such as `DbUpdateException` or `SqlException`. When another failure
-  arrives after you cancelled, it is the inner exception, so a `catch` for it no longer matches. Your
-  own `SaveChangesAsync` still reports as EF does.
+  arrives after you cancelled, it is the inner exception, so a `catch` for it no longer matches. The
+  cancellation doesn't tell whether a save took effect. Your own `SaveChangesAsync` still reports as EF
+  does.
 - **A transaction that ended underneath EF is refused,** also by reads. When it was committed, rolled
   back or disposed through ADO.NET, these throw `InvalidOperationException` before any command:
   `EventHistoryReader.ReadAsync`, `InlineStateReader.ReadAsync`, and the reads of
@@ -111,7 +115,8 @@ These compile as before and behave differently:
   contribution values throw `JsonException` for more than 64 nested containers, a repeated property
   name, a NUL or unpaired surrogate, invalid UTF-8, or a number that grows by more than 320 characters
   without its exponent, such as `1e400`. A payload over the store's budget, 1 MiB of UTF-8 unless you
-  set it, throws `JsonException` too ([the rule](../src/Gloaming.Json/README.md#admission-rule)).
+  set it, throws `JsonException` from the call that stores it
+  ([the rule](../src/Gloaming.Json/README.md#admission-rule)).
 - **A `TimeProvider` in the container now also times** the Messaging workers and their publications.
   Register it as a singleton. With a test clock, a worker polls again only when the test advances it.
 - **Npgsql 11** reports a serialization failure (40001) or a deadlock (40P01) during `SaveChanges` as
@@ -124,22 +129,28 @@ A `catch` of the old type still compiles and no longer matches, so search for th
 
 | What failed | 0.3.0 | 0.4.0 |
 | --- | --- | --- |
-| A stored agent checkpoint, agent history or workflow row can't be read | `JsonException`, `ArgumentException` or `NullReferenceException` | `InvalidDataException` |
+| A stored agent checkpoint, agent history, workflow, contribution set or recurrence row can't be read | `JsonException`, `ArgumentException` or `NullReferenceException` | `InvalidDataException` |
 | A retained event of the committed feed can't be parsed | `JsonException` | `InvalidDataException` |
 | A projection checkpoint's stored cursor is not a cursor | `FormatException`, `JsonException` or `ArgumentException` | `InvalidDataException` |
 | A workflow reply's payload doesn't fit its bound type | `JsonException` | `InvalidDataException` |
 | A reply or signal names a workflow that isn't stored | `InvalidDataException` | `InvalidOperationException` |
 | The snapshot that an agent session refers to is missing | `KeyNotFoundException` | `InvalidOperationException` |
-| A stream isn't at your `expectedVersion`, or `InlineStateReader` finds a state row ahead of the header | `DbUpdateConcurrencyException` | `StreamVersionMismatchException`, an `InvalidOperationException` |
+| A stream isn't at your `expectedVersion`, or `InlineStateReader` finds a state row ahead of the header | `DbUpdateConcurrencyException` | `StreamVersionMismatchException`, an `InvalidOperationException`. A race lost at the save [stays a `DbUpdateException`](#event-sourcing) |
 | An upcasting step of `JsonEventCodec` throws | The step's own exception | `EventDecodingException` with `InvalidPayload` |
 | A stored event row, header or time doesn't fit the others | `ArgumentException` in some cases | `InvalidDataException` or `EventHistoryException` |
+| Your own `IEventHistoryReader` returns a history with a gap or a wrong order to `RebuildAsync` | `InvalidDataException` | `EventHistoryException` |
+| A message, contribution, transcript entry or agent checkpoint that you pass holds invalid UTF-8 | `InvalidOperationException` | `JsonException` |
+| The payload of a due intent or a contribution repeats a property name | `ArgumentException` | `JsonException` |
 | An inbox intake finds no stored delivery three times | `DbUpdateConcurrencyException` | `System.Data.DBConcurrencyException` |
 | A due intent, contribution set or outgoing message reuses an ID | `DbUpdateException` from the save | The driver's exception from the call |
 | Resolving the tenant replaced the request's principal | `HttpTenantResolutionException` | `InvalidOperationException` |
-| An agent workflow or one of its executors fails | The original exception | `WorkflowTurnFailedException` with it as `InnerException` |
+| An agent workflow or one of its executors fails, or a checkpoint can't be stored during the turn | The original exception | `WorkflowTurnFailedException` with it as `InnerException` |
 
 A missing agent checkpoint is still `KeyNotFoundException`, and `FeedCursor.Parse` still throws
 `FormatException` for text that you pass to it.
+
+`InboxMessageConflictException` is now an `InvalidOperationException`, so an earlier `catch` or policy
+branch for that type takes it.
 
 ### Save guards
 
@@ -161,7 +172,7 @@ guard's registration installs on the context's options. For each context:
 | `ValidateEventStreamChanges`, `AddEventStreamValidation` | Remove. No guard replaces them ([event sourcing](#event-sourcing)) |
 | `ConfigureGloamingCapabilities<TContext>(provider)` | Remove it from `AddDbContext`: a guard's registration does it. For options that you build by hand, `UseGloamingSaveCoordinator<TContext>(provider)` |
 | `RequireGloamingCapability(key)` | `HasSaveCapability(key, registration)`, with the name of your registration method for the error message |
-| `TryAddGloamingCapability<TContext>(key, phase, execute, executeAsync)` | `AddSaveCapability<TContext, TCapability>(lifetime)`, with a class that implements `ISaveCapability<TContext>` |
+| `TryAddGloamingCapability<TContext>(key, phase, execute, executeAsync)` | `AddSaveCapability<TContext, TCapability>(lifetime)`, with a class that implements `ISaveCapability<TContext>`. A second class with the same key is no longer ignored: the save fails |
 | `CapabilityPhase` | `SaveCapabilityPhase` |
 
 ```csharp
@@ -183,7 +194,8 @@ What the compiler doesn't tell you:
   connection. So check every context and every place that builds options.
 - **A save from inside a capability or a reaction handler fails,** on the context being saved, and so
   does every later save of it. Continue with a fresh context. After any other failure of a guard the
-  same context can save again.
+  same context can save again. With event reactions, take a fresh scope after any failure: the events
+  are gone, and after a failed write nothing tells you.
 
 The database doesn't change. The next migration rewrites some `Gloaming:` annotations in the model
 snapshot, without an operation.
@@ -196,12 +208,14 @@ snapshot, without an operation.
 | `AddPostgresTenantRowSecurity<TContext>()` | `AddPostgresTenantRls<TContext>()` |
 | `UseRls<TContext>(provider)` in `AddDbContext` | Remove it: the registration does it. It stays for options that you build by hand |
 | `WithRls(settingName)` on each entity | `HasRls()` on each entity, and `modelBuilder.HasRlsSetting(settingName)` once |
+| `HasTenantOwnership` and `WithRls` on the entity that a mapping call of command receipts or Messaging returned | These calls return the `ModelBuilder` now. Take the entity by its name and call `HasRlsPolicy(property)` instead of `HasRls()` ([receipts](../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md#row-security), [Messaging](../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#row-security)) |
 | `EnableTenantRowSecurity`, `DisableTenantRowSecurity` in a migration | Remove the calls, also from migrations that were applied; `TenantRls.ApplyAsync` deploys the policies |
 | `EstablishTenantDatabaseContextAsync` | Remove it where row security covers the context: beginning the transaction sets the tenant. Elsewhere run `SELECT pg_catalog.set_config(setting, tenant, true)` with parameters on your own transaction |
 
 **Database.** Policies no longer come from migrations. After every migration, run these two calls on
 the login that owns the tables. Build the options by hand, without `UseRls`: a context from the
-container fails with `Tenant context has not been initialized.`
+container fails with `Tenant context has not been initialized.` `runtimeConnection` is the connection
+string of the login that the application runs with.
 
 ```csharp
 await migrations.Database.MigrateAsync(cancellationToken);
@@ -214,7 +228,7 @@ await TenantRls.VerifyAsync(migrations, runtimeConnection, cancellationToken);
 - `VerifyAsync` is new. It refuses a runtime login that holds `TRUNCATE`, `REFERENCES` or `TRIGGER`, for
   example through `GRANT ALL`, and tables that are partitioned or inherit
   ([verify the deployment](../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)).
-- A schema, table or policy column whose name is longer than 63 bytes is refused.
+- A schema, table or policy column whose name is longer than 63 bytes throws `ArgumentException`.
 
 ### HTTP tenancy
 
@@ -252,8 +266,8 @@ A missing resolver now fails the first request that needs it, not every request.
 - `source`, `action`, `subjectType`, `subjectKey`, `outcome`, `reasonCode` and `tenantKey` are at most
   256 UTF-16 code units, without NUL or an unpaired surrogate. The constructor throws
   `ArgumentException` for others.
-- Details over 1 MiB are refused when you stage the entry; `new EfAudit<TContext>(db, maxDetailsBytes)`
-  sets another budget.
+- Details over 1 MiB throw `JsonException` when you stage the entry;
+  `new EfAudit<TContext>(db, maxDetailsBytes)` sets another budget.
 
 ### Agents and conversations
 
@@ -282,8 +296,11 @@ services.AddDbContextFactory<DocumentsDbContext>(
 - **An input type that the workflow doesn't accept throws `ArgumentException`** before a handler runs.
 - **Sizes are bounded.** A history snapshot or a checkpoint over 8 MiB throws
   `AgentHistorySnapshotTooLargeException` or `AgentCheckpointTooLargeException`, and a transcript entry
-  over 1 MiB is refused. Each constructor has a parameter for its limit.
-- **Partition, conversation, agent and session keys** have at most 200 characters.
+  over 1 MiB throws `JsonException`. Each constructor has a parameter for its limit. Invalid UTF-8 in an
+  entry or a checkpoint throws `JsonException` too. When a workflow's turn writes the checkpoint, these
+  are the `InnerException` of a `WorkflowTurnFailedException`.
+- **Partition, conversation, agent and session keys** have at most 200 characters; longer ones throw
+  `ArgumentException`.
 
 **Database.** The three tables have column names in `snake_case`, and every ID and key that is text is
 bounded to 200 characters. Add a migration for each context that maps one, and update raw SQL, grants and
@@ -294,7 +311,7 @@ policies that name a column.
 | 0.3.0 | 0.4.0 |
 | --- | --- |
 | `new EvaluationTarget<TInput, TOutput>(…, execute)` | A class that implements `IEvaluationTarget<TInput, TOutput>`. `Metadata` is not null |
-| `new EvaluationCheck<TInput, TOutput>(metricNames, evaluate, …)` | A class that implements `IEvaluationCheck<TInput, TOutput>`. `MetricNames` is `EvaluationMetricNames` |
+| `new EvaluationCheck<TInput, TOutput>(metricNames, evaluate, …)` | A class that implements `IEvaluationCheck<TInput, TOutput>`. `MetricNames` is renamed `EvaluationMetricNames` |
 | `RunAsync(suite, targets, options, token)` | `RunAsync(suite, targets, options, cancellationToken: token)` |
 
 `EvaluationCase.Tags` is empty instead of null when you pass none.
@@ -328,6 +345,9 @@ policies that name a column.
 | `AggregateRegenerationResult.Error` | `CleanupFailure`, a failure after the outcome was decided |
 | `EventHistoryException.Failure`, `EventDecodingException.Failure` | `Reason` |
 
+- **Add a `catch` for `StreamVersionMismatchException`, don't replace yours.** A race for a stream that
+  is lost at the save is still a `DbUpdateException` ([classifying a lost
+  race](../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#classifying-a-lost-race)).
 - **Nothing checks what your own code does to these rows.** Gloaming no longer refuses a save in which
   you changed a header, an event or a state row through EF.
 - **`RebuildAsync` saves the repair itself.** Drop your `SaveChangesAsync`, call it in a transaction and
@@ -350,14 +370,14 @@ The feed types are in `Gloaming.EventSourcing`, `PostgresEventFeed` is in
 | 0.3.0 | 0.4.0 |
 | --- | --- |
 | `EventFeedInstallation.Create(location, sources)` | `PostgresEventFeedSchema.Create(location, sources)` |
-| `new EventFeedSource(name, schema, table, streamKeyColumns, versionColumn, eventKeyColumns)` | `new EventFeedSource(name, schema, table, columns, streamKeyColumns, versionColumn, eventKeyColumns)`. `columns` lists every column to copy, as `EventFeedColumn(name, type)` |
+| `new EventFeedSource(name, schema, table, streamKeyColumns, versionColumn, eventKeyColumns)` | `new EventFeedSource(name, schema, table, columns, streamKeyColumns, versionColumn, eventKeyColumns)`. `columns` lists every column to copy, as `EventFeedColumn(name, type)` with an `EventFeedColumnType` |
 | `new PostgresEventFeed<TContext>(scopes, location)` | `new PostgresEventFeed(location)` |
 | `feed.ReadAsync(after, limits, token)` | `feed.ReadAsync(connection, transaction, after, limits, token)` on your open connection; `transaction` can be null |
 | `feed.ProjectNextAsync(generation, limits, token)` | `new ProjectionRunner<TContext>(scopes, feed).ProjectNextAsync(generation, projection, limits, token)` |
 | `feed.ActivateAsync(name, generation, expected, token)` | `ActivateAsync` of the runner, with the same arguments |
 | `new ProjectionGeneration<TContext>(name, generation, definitionId, apply)` | `new ProjectionGeneration(name, generation, definitionId)`, and a class that implements `IProjection<TContext>` in place of `apply` |
 | `ProjectionResult`, `ProjectionStatus` | `ProjectionTurnResult` with `ProjectionTurnStatus`, and `ActivationResult` with `ActivationStatus` |
-| `ProjectionStatus.Failed` with `Error` | The failure is thrown. `CleanupFailure` holds one that came after the outcome |
+| `ProjectionStatus.Failed` with `Error`, `.Cancelled`, `.Indeterminate` | Thrown: the failure itself, `OperationCanceledException` or `CommitNotConfirmedException`. `CleanupFailure` holds a failure that came after the outcome |
 
 - **An event holds only the columns that you declare,** in one form on every database. 0.3.0 copied the
   whole row, so declare each column that a projection reads.
@@ -385,11 +405,12 @@ the namespace `Gloaming.CommandReceipts`.
 | `new CommandReceiptConflictException()` | It takes the `CommandReceiptKey`, and has a `Key` |
 
 - **`RetainAsync` inserts at once,** not at the next save. Commit only when every write succeeded.
-- **No EF query filter applies.** Grants and row security do.
+- **No EF query filter applies.** Grants and row security do; a mapped table takes its policy
+  [another way](#tenant-ownership-and-row-security).
 - **Commands take the connection string's `Command Timeout`,** not the EF context's.
 - **Input and result** are well-formed text without NUL and at most 1 MiB of UTF-8, unless you set
-  `maxTextBytes`. Pass a digest of a larger input and a reference to a larger result. A scope or
-  operation can't end with a space.
+  `maxTextBytes`; others throw `ArgumentException`. Pass a digest of a larger input and a reference to a
+  larger result. A scope or operation that ends with a space throws it too.
 
 **Database.** If you remove `ConfigureCommandReceipts` and map nothing in its place, the next migration
 drops the table. With the new mapping, a migration renames the primary key and the check. The column
@@ -418,7 +439,7 @@ var inbox = new StorageTable("orders", "inbox_messages");
 | `outbox.Enqueue(message)` | `await outbox.EnqueueAsync(transaction, message, token)` |
 | `inbox.ReceiveAsync(subscription, message, token)` | `inbox.ReceiveAsync(transaction, subscription, message, token)` |
 | `dispatcher.DispatchNextAsync(token)` | `dispatcher.DispatchNextAsync(connection, token)`, with `connection = await db.OpenDispatchConnectionAsync(token)` |
-| `processor.ProcessNextAsync(subscription, token)` | `processor.ProcessNextAsync(transaction, subscription, handler, token)`, which you commit |
+| `processor.ProcessNextAsync(subscription, token)` | `processor.ProcessNextAsync(transaction, subscription, handler, token)`, which you commit, also after `FailureRecorded` |
 | `IInboxHandler<TContext>.HandleAsync(message, token)` that saved the context | Derive from `EfInboxHandler<TContext>` and override `HandleAsync(message, transaction, token)`. The base class saves |
 | `IInboxHandler<TContext>` without EF | `HandleAsync(delivery, token)`, with `delivery.Message` and `delivery.Transaction` |
 | `InboxFailureDecision`, `OutboxFailureDecision`, which `Decide` of a failure policy returns | `FailureDecision`, with the same `RetryAfter` and `DeadLetter` |
@@ -428,7 +449,7 @@ var inbox = new StorageTable("orders", "inbox_messages");
 | `InboxDeadLetterQuery`, `OutboxDeadLetterQuery` | `DeadLetterQuery` |
 | `InboxDeadLetterPage`, `OutboxDeadLetterPage` | `DeadLetterPage<InboxDeadLetter>`, `DeadLetterPage<OutboxDeadLetter>` |
 | `ListAsync(…)`, `GetAsync(…)` of the dead letters | The same methods with the transaction first |
-| `RetryAsync(…)` of the dead letters | `RedriveAsync(transaction, …)` |
+| `RetryAsync(…)` of the dead letters | `RedriveAsync(transaction, …)`, which you commit |
 | `InboxRetryResult`, `OutboxRetryResult` with `Retried` | `DeadLetterRedriveResult` with `Redriven` |
 | `db.ReadPostgresOutboxBacklogAsync(route)` | `PostgresOutboxDiagnostics.ReadBacklogAsync(transaction, outbox, route)` |
 | `db.DeleteCompletedPostgresOutboxBatchAsync(…)` | `PostgresOutboxRetention.DeleteCompletedBatchAsync(transaction, outbox, …)` |
@@ -461,17 +482,22 @@ What the compiler doesn't tell you:
   ([what each means](../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/README.md#a-failed-attempt-doesnt-stop-the-host)).
   When a hosted service of your own stops the host, .NET 11 throws its fault from `RunAsync`.
 - **`OutgoingMessage.FromPayload` takes the trace context of the current activity** unless you pass one.
-  For a message without trace context, use the constructor.
+  For a message without trace context, use the constructor. Malformed trace context is dropped without
+  an exception.
 - **A stored row that can't be read is dead-lettered** with the code `materialization-failed`, without
   asking your failure policy. Include that code in your monitoring.
 - **The accounting exceptions are no `AggregateException` any more.** Read `InnerException` and
   `AccountingFailure`.
 - **Text is bounded.** Message names, tenant keys and correlation and causation IDs have at most 256
-  UTF-16 code units, route, producer, subscription and scope keys also no trailing space, and failure
-  codes at most 128 units ([key rule](../src/Gloaming.Messaging/Gloaming.Messaging/README.md#shared-storage-rules)).
-- **A backlog read sees the writes of its own transaction,** and a retention batch counts only once you
-  commit.
-- **A retention cutoff in the future is no longer refused,** so check the one that you compute.
+  UTF-16 code units, route, producer, subscription and scope keys also no trailing space. Others throw
+  `ArgumentException` ([key rule](../src/Gloaming.Messaging/Gloaming.Messaging/README.md#shared-storage-rules)).
+- **A failure code** still has at most 128 units, and now no trailing space or NUL either. When your
+  policy returns another one, the call throws the accounting exception
+  ([failure codes](../src/Gloaming.Messaging/Gloaming.Messaging/README.md#failure-codes)).
+- **Commit after a redrive and after a retention batch.** 0.3.0 committed them itself.
+- **A backlog read sees the writes of its own transaction.**
+- **A retention cutoff in the future is no longer refused** and deletes all completed work of the route
+  or subscription, so check the one that you compute.
 
 **Telemetry** has other names. Update dashboards, alerts and samplers
 ([observability](../src/Gloaming.Messaging/docs/observability.md)):
@@ -537,7 +563,7 @@ abandon every running workflow on 0.3.0 first.
 - **Competing operations on one workflow wait for each other.** 0.3.0 let the later one fail at its
   save. A reply that arrives while the start is uncommitted waits too, and is refused when the start
   rolls back.
-- **A turn needs a `ReadCommitted` transaction;** `ReadAsync` takes any.
+- **A turn throws in a transaction that isn't `ReadCommitted`;** `ReadAsync` takes any.
 - **A failure of the database is the driver's exception,** not `DbUpdateException`.
 - **A method that returns null throws `InvalidOperationException`.** An inbox failure policy that
   classifies by exception type sees this one and those of the [exception table](#exception-types).
@@ -572,19 +598,19 @@ scaffolds a `DropTable` for each. Put the text of `PostgresMessagingSchema.Creat
   `destination` to `route_key` in the outbox and the due intents, `quarantined_at` to `dead_lettered_at`
   in the inbox, and every workflow column to `snake_case`. Update raw SQL, grants and policies that name
   one.
-- **Tenant ownership or a query filter on these tables has no effect** on Gloaming's SQL. Use row
-  security.
+- **Tenant ownership or a query filter on these tables has no effect** on Gloaming's SQL. Use
+  [row security](#tenant-ownership-and-row-security).
 - **An inbox intake login with column grants needs more columns.** Without `SELECT` on `failure_count`,
   `failures_since_redrive`, `trace_parent` and `trace_state`, the first repeated delivery fails with
   42501 ([all grants](../src/Gloaming.Messaging/docs/inbox-recovery.md#schema-and-grants)).
-- A table name longer than 63 UTF-8 bytes is refused.
+- A table name longer than 63 UTF-8 bytes throws `ArgumentException`.
 
 ### Messaging: RabbitMQ
 
 | 0.3.0 | 0.4.0 |
 | --- | --- |
 | `RabbitMqSession.OpenAsync(factory => …, new RabbitMqSessionOptions(protocolTimeout, closeTimeout), token)` | `RabbitMqSession.OpenAsync(connectionFactory, closeTimeout, logger, token)`, with a `ConnectionFactory` of your own. Set its `ContinuationTimeout` to the protocol timeout |
-| `session.ObserveTerminalShutdown(stop, onLost)` | `await session.WaitForTerminalShutdownAsync(stop)`, which returns when the session is lost. Do then what `onLost` did |
+| `session.ObserveTerminalShutdown(stop, onLost)` | `session.WaitForTerminalShutdownAsync(stop)`, awaited beside the running host and not before `RunAsync`. It returns when the session is lost: do then what `onLost` did. Cancelling `stop` or disposing the session ends it with `OperationCanceledException`, which is no loss ([example](../src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/README.md#example)) |
 
 `WaitForTerminalShutdownAsync` throws `InvalidOperationException` on a session with automatic recovery,
 which is the client's default. Set `AutomaticRecoveryEnabled = false` on the factory to be told of a
