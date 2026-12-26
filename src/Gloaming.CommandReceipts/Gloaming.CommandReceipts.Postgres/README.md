@@ -1,33 +1,47 @@
 # Gloaming.CommandReceipts.Postgres
 
-Logical-command receipts on PostgreSQL over the caller's Npgsql transaction. The
-[family contract](../README.md) states the operation, identity, retention, authorization and
-deployment obligations; this page adds what is specific to PostgreSQL. The package references
-`Gloaming.CommandReceipts`, `Gloaming.StorageVerification.Postgres` and Npgsql, and no EF.
+The PostgreSQL store for command receipts, on the caller's Npgsql transaction: a retried command
+returns its first result instead of running again.
 
-## Setup
+## When to use it
+
+Your command does its work in a PostgreSQL transaction, through Npgsql, Dapper or EF Core, and a retry
+must not run it twice. [When a receipt fits](../README.md#when-to-use-it) is the same on every database.
+
+## Install
+
+```bash
+dotnet add package Gloaming.CommandReceipts.Postgres
+```
+
+It brings `Gloaming.CommandReceipts`, `Gloaming.StorageVerification.Postgres` and Npgsql, and not EF
+Core.
+
+## Example
 
 ```csharp
 var receipts = new PostgresCommandReceipts("orders", "command_results");
 string ddl = receipts.CreateTableSql(); // copy into a migration you own
-await receipts.VerifyTableAsync(connection, cancellationToken); // after the migration
+
+var stored = await receipts.AcquireAsync(transaction, key, input, cancellationToken);
 ```
 
-Or [register the store](../README.md#registration) under a store key, and [verify its
-table](../README.md#verifying-the-table) together with everything else registered there:
+Or [register the store](../README.md#registration) under a store key:
 
 ```csharp
 services.AddPostgresCommandReceipts<OrdersDbContext>("orders", "command_results");
-
-await app.Services.VerifyGloamingStorageAsync<OrdersDbContext>(connection, cancellationToken);
 ```
 
-Both verifications need the `TEMPORARY` privilege on the database, which PostgreSQL grants to
-every role by default, and no right on the table.
+## Guides
 
-Instead of copying the DDL, an EF application can map the table with the optional
-[Gloaming.CommandReceipts.EntityFrameworkCore.Postgres](../Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md),
-and EF writes the migrations.
+- [Gloaming.CommandReceipts](../README.md): the contract for every database, with a whole command, keys,
+  failures, retention and deployment. This page adds what is specific to PostgreSQL.
+- [Gloaming.CommandReceipts.EntityFrameworkCore.Postgres](../Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md):
+  an EF application can map the table instead of copying the DDL, and EF writes the migrations.
+- [Storage verification](../../Gloaming.StorageVerification/README.md): what the check of the table
+  reports.
+
+## The table
 
 The schema and table names are quoted identifiers. Each must be nonblank, contain no NUL and
 have at most 63 UTF-8 bytes, because PostgreSQL truncates a longer identifier and would alias
@@ -46,11 +60,16 @@ CREATE TABLE "orders"."command_results" (
 );
 ```
 
+[Verify the table](../README.md#verifying-the-table) after your migrations. The login needs the
+`TEMPORARY` privilege on the database, which PostgreSQL grants to every role by default, and a
+connection that can write. It needs no right on the table.
+
+## The transaction
+
 Pass a transaction that is active and `ReadCommitted`, which is Npgsql's and EF's default:
-`AcquireAsync` rejects any other isolation level, because a `RepeatableRead` or `Serializable`
-snapshot could predate the previous holder's commit. The input and result follow the family's
-[text rule](../README.md#identity-concurrency-and-atomicity), which also keeps out the NUL that
-PostgreSQL text cannot hold.
+`AcquireAsync` rejects any other isolation level with `InvalidOperationException`, because a
+`RepeatableRead` or `Serializable` snapshot could predate the previous holder's commit. A cancelled or
+failed statement aborts the transaction in PostgreSQL, so roll it back.
 
 ## V1 lock frame
 
@@ -58,16 +77,7 @@ PostgreSQL text cannot hold.
 `Gloaming.CommandReceipts/PostgreSQL/v1` followed by one NUL byte, then five strings in order:
 schema, table, scope, operation and the lowercase `D` GUID. Each string has a signed 32-bit
 big-endian UTF-8 byte length followed by its bytes. The first eight digest bytes are read as a
-signed big-endian Int64. Current V1 vector: `deployment`, `logical_actions`, `admitted-tenant`,
+signed big-endian Int64. The V1 vector: `deployment`, `logical_actions`, `admitted-tenant`,
 `publish`, `1d700000-0000-0000-0000-000000000001` gives `-2187035804754743166`. Writers that
 use different frames do not coordinate: drain old writers before deploying a release that
 changes it.
-
-## Proofs
-
-The [PostgreSQL
-suite](../tests/CommandReceiptsPostgres.Tests/CommandReceiptsPostgres.Tests.csproj) runs the
-shared behaviour, verification and registration suites and checks the V1 vector by holding the
-literal lock and observing that an acquisition waits for it. It also checks that cancelling a
-waiting attempt faults only that attempt while the holder still commits, the isolation and
-identifier rules, and an EF caller that saves business changes on the context's transaction.
