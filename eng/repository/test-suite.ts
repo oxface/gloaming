@@ -9,7 +9,6 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "../..");
-const nx = resolve(root, "node_modules/.bin/nx");
 
 // Suites are selected by project name (tests/STRATEGY.md#suite-suffixes).
 const suites = {
@@ -27,8 +26,6 @@ if (name === undefined || !Object.hasOwn(suites, name)) {
 }
 const suite = suites[name as keyof typeof suites];
 const ci = Boolean(process.env.CI);
-const base = process.env.NX_BASE ?? "";
-const head = process.env.NX_HEAD || "HEAD";
 const reports = process.env.CI_REPORTS_DIR
   ? resolve(process.env.CI_REPORTS_DIR, name)
   : undefined;
@@ -45,42 +42,23 @@ const read = (command: string, args: string[]) =>
     maxBuffer: 16 * 1024 * 1024,
   }).trim();
 
-const selected = JSON.parse(
-  read(nx, [
-    "show",
-    "projects",
-    "--json",
-    `--with-target=${suite.target}`,
-    `--projects=${suite.projects}`,
-    ...(base ? ["--affected", `--base=${base}`, `--head=${head}`] : []),
-  ]),
-) as string[];
-if (selected.length === 0) {
-  console.log(
-    base
-      ? `No ${name} project is affected between ${base} and ${head}; nothing to run.`
-      : `No ${name} project exists; nothing to run.`,
-  );
-  process.exit(0);
-}
-console.log(
-  `${base ? `Affected between ${base} and ${head}` : "All"} ${name} projects: ${selected.join(", ")}`,
-);
-
 const env = { ...process.env };
 if (name === "system" && ci) prepareBrowserJourneys(env);
 
 const args = [
-  "run-many",
-  `-t=${suite.target}`,
-  `--projects=${selected.join(",")}`,
-  "--outputStyle=static",
-  ...(ci ? ["--excludeTaskDependencies"] : []),
-  ...(ci ? ["--parallel=3"] : []),
+  "test",
+  `--test-modules=**/bin/Debug/net11.0/${suite.projects}.dll`,
+  "--no-progress",
+  "--no-ansi",
+  "--output=Normal",
+  "--show-stdout=Failed",
+  "--show-stderr=Failed",
+  "--report-xunit-trx",
+  "--report-xunit-markdown",
+  "--results-directory-layout=per-module",
 ];
 if (reports) {
   mkdirSync(reports, { recursive: true });
-  // nx.json names each project's reports after it, so suites can share the folder.
   args.push(`--results-directory=${reports}`);
   // The Wholesale host keeps AppHost state and recent logs here as well.
   if (name === "system") env.WHOLESALE_RUNTIME_RESULTS = reports;
@@ -88,8 +66,12 @@ if (reports) {
 
 if (name === "system")
   // A hung AppHost must not hold the job until its timeout; SIGINT lets the host clean up.
-  run("timeout", ["--signal=INT", "--kill-after=20s", "20m", nx, ...args], env);
-else run(nx, args, env);
+  run(
+    "timeout",
+    ["--signal=INT", "--kill-after=20s", "20m", "dotnet", ...args],
+    env,
+  );
+else run("dotnet", args, env);
 
 // The Wholesale journeys need the Aspire CLI bundle of the AppHost's SDK, a trusted development
 // HTTPS certificate and Playwright's Chromium. Developers set these up once
