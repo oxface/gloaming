@@ -655,13 +655,10 @@ Gloaming.Messaging.WorkflowDefinition<TStart, TState>.DefinitionVersion.get -> i
 Gloaming.Messaging.WorkflowDefinition<TStart, TState>.WorkflowType.get -> string!
 Gloaming.Messaging.WorkflowKey
 Gloaming.Messaging.WorkflowKey.<Clone>$() -> Gloaming.Messaging.WorkflowKey!
-Gloaming.Messaging.WorkflowKey.Deconstruct(out System.Guid Id, out string? TenantKey) -> void
 Gloaming.Messaging.WorkflowKey.Equals(Gloaming.Messaging.WorkflowKey? other) -> bool
 Gloaming.Messaging.WorkflowKey.Id.get -> System.Guid
-Gloaming.Messaging.WorkflowKey.Id.init -> void
 Gloaming.Messaging.WorkflowKey.TenantKey.get -> string?
-Gloaming.Messaging.WorkflowKey.TenantKey.init -> void
-Gloaming.Messaging.WorkflowKey.WorkflowKey(System.Guid Id, string? TenantKey = null) -> void
+Gloaming.Messaging.WorkflowKey.WorkflowKey(System.Guid id, string? tenantKey = null) -> void
 Gloaming.Messaging.WorkflowSnapshot<TState>
 Gloaming.Messaging.WorkflowSnapshot<TState>.ContinuationName.get -> string?
 Gloaming.Messaging.WorkflowSnapshot<TState>.ContinuationName.init -> void

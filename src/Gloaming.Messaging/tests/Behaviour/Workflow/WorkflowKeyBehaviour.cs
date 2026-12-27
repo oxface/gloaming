@@ -19,7 +19,7 @@ public abstract class WorkflowKeyBehaviour(WorkflowHarness harness) : WorkflowSu
         await using var db = Context(connection);
         var variant = Runner(methods.Define(type: type));
 
-        Assert.Null(await Read(db, variant, started.Key with { TenantKey = tenant }));
+        Assert.Null(await Read(db, variant, new(started.Key.Id, tenant)));
         Assert.Equal(started, await Read(db, Runner(methods), started.Key));
     }
 
@@ -44,7 +44,7 @@ public abstract class WorkflowKeyBehaviour(WorkflowHarness harness) : WorkflowSu
         var connection = await Database();
         var methods = new WorkspaceMethods();
         var started = await Start(connection, methods, new(Guid.NewGuid(), "alpha"));
-        var variant = started with { Key = started.Key with { TenantKey = tenant } };
+        var variant = started with { Key = new(started.Key.Id, tenant) };
         var runner = Runner(methods.Define(type: type));
         await using (var db = Context(connection))
         {

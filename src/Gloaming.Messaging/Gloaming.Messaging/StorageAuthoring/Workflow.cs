@@ -303,10 +303,6 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(key);
-        ArgumentOutOfRangeException.ThrowIfEqual(key.Id, Guid.Empty);
-        if (key.TenantKey is not null)
-            MessagingStorageRules.AdmitKey(key.TenantKey, nameof(key));
-
         cancellationToken.ThrowIfCancellationRequested();
     }
 
