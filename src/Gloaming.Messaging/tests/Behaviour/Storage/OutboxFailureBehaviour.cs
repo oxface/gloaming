@@ -136,6 +136,7 @@ public abstract class OutboxFailureBehaviour<TStore> : StorageSuite<TStore>
             );
             await transaction.CommitAsync();
         }
+
         Assert.Equal(
             OutboxDispatchResult.FailureRecorded,
             await dispatcher.DispatchNextAsync(connection, Token)

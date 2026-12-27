@@ -51,6 +51,7 @@ public sealed partial class BrowserTests(BrowserAppHost host)
             Assert.Equal(401, denied.Status);
             Assert.False(denied.Redirected);
         }
+
         await LoginAsync(page, endpoint, "alpha");
         Assert.Equal(
             new IdentityResponse(ActorKind.Human, "application-alpha"),
@@ -188,6 +189,7 @@ public sealed partial class BrowserTests(BrowserAppHost host)
             )
                 callbacks.Add(response.Status);
         }
+
         page.Response += ObserveCallback;
         try
         {

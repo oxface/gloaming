@@ -50,6 +50,7 @@ public static class EventHistory
             observedVersion = current.StreamVersion;
             previousRecordedAt = current.RecordedAt;
         }
+
         if (observedVersion != throughVersion)
             throw new EventHistoryException(
                 EventHistoryFailure.RangeMismatch,

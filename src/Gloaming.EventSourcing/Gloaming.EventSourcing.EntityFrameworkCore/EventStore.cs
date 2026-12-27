@@ -141,6 +141,7 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
             _loadedStreams[id] = new(stream, null, transaction, expectedVersion);
             return null;
         }
+
         EventStreamValidation.ValidateExistingStream(stream, _streamType);
         if (expectedVersion is { } expectation && expectation != stream.Version)
             throw new StreamVersionMismatchException(id, expectation, stream.Version);

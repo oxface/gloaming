@@ -137,6 +137,7 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
                 await first.SaveChangesAsync(Token);
                 await transaction.CommitAsync(Token);
             }
+
             var second = scope.ServiceProvider.GetRequiredService<OtherModule>();
             await using var otherTransaction = await second.Database.BeginTransactionAsync(Token);
             await scope
@@ -145,6 +146,7 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
             await second.SaveChangesAsync(Token);
             await otherTransaction.CommitAsync(Token);
         }
+
         await using (var scope = provider.CreateAsyncScope())
         {
             Assert.Equal(
@@ -180,6 +182,7 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
             await second.SaveChangesAsync(Token);
             await secondTransaction.CommitAsync(Token);
         }
+
         var workers = provider.GetServices<IHostedService>().ToArray();
         Assert.Equal(2, workers.Length);
         try
@@ -209,6 +212,7 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
             foreach (var worker in workers)
                 await worker.StopAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
         }
+
         Assert.Equal(2, firstPublisher.Messages.Count);
         Assert.Equal(2, secondPublisher.Messages.Count);
     }

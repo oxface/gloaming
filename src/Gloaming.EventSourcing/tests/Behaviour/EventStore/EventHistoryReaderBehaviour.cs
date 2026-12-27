@@ -323,6 +323,7 @@ public abstract class EventHistoryReaderBehaviour(TestDatabase provider)
                     }
                 );
         }
+
         await database.SaveChangesAsync(Token);
         return (connection, id);
     }

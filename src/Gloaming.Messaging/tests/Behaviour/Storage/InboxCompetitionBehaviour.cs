@@ -105,6 +105,7 @@ public abstract class InboxCompetitionBehaviour<TStore> : StorageSuite<TStore>
                 );
                 await other.CommitAsync();
             }
+
             Assert.Equal(next.MessageId, Assert.Single(handler.Handled).MessageId);
 
             await using (var idle = await harness.BeginAsync())

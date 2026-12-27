@@ -144,6 +144,7 @@ public sealed class ProfileTests(PostgreSqlFixture postgres)
                     + (fault == "cookie-invalid" ? "; wholesale.csrf=invalid" : "")
             );
         }
+
         using var response = await client.SendAsync(request, Token);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         await app.ExecuteAsync(
@@ -244,6 +245,7 @@ public sealed class ProfileTests(PostgreSqlFixture postgres)
             );
             address = Guid.Parse("20000000-0000-0000-0000-000000000003");
         }
+
         var session = await app.IssueTokenAsync(client);
         using var request = EditRequest(
             session,
@@ -300,6 +302,7 @@ public sealed class ProfileTests(PostgreSqlFixture postgres)
             );
             request.Headers.Add("Cookie", Assert.Single(auth.Headers.GetValues("Cookie")));
         }
+
         using var response = await client.SendAsync(request, Token);
         Assert.Equal(status, (int)response.StatusCode);
         await app.ExecuteAsync(
@@ -342,6 +345,7 @@ public sealed class ProfileTests(PostgreSqlFixture postgres)
             );
             await command.ExecuteNonQueryAsync(Token);
         }
+
         Task<HttpResponseMessage> firstTask = client.SendAsync(first, Token);
         if (!concurrent)
             await firstTask;
@@ -360,6 +364,7 @@ public sealed class ProfileTests(PostgreSqlFixture postgres)
         {
             await barrier.RollbackAsync(CancellationToken.None);
         }
+
         using var secondResponse = await secondTask;
         using var firstResponse = await firstTask;
         Assert.Equal(

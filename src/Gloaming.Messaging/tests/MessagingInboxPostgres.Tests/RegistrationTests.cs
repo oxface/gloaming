@@ -38,6 +38,7 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
             Assert.Null(setup.ServiceProvider.GetService<IMessagePublisher>());
             Assert.Null(setup.ServiceProvider.GetService<DbContext>());
         }
+
         var message = Message();
         await ReceiveAsync(provider, message);
         await using (var intake = provider.CreateAsyncScope())
@@ -52,6 +53,7 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
             );
             await transaction.CommitAsync(Token);
         }
+
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
         await using (var processing = provider.CreateAsyncScope())
             Assert.Equal(

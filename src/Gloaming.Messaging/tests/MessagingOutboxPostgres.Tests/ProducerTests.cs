@@ -49,6 +49,7 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
             Assert.Equal(isolation, transaction.GetDbTransaction().IsolationLevel);
             await transaction.CommitAsync(Token);
         }
+
         await using (var writer = Context(connection))
         {
             await using var transaction = await writer.Database.BeginTransactionAsync(
@@ -71,6 +72,7 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
             await writer.SaveChangesAsync(Token);
             await transaction.RollbackAsync(Token);
         }
+
         await using var fresh = Context(connection);
         Assert.Equal(id, Assert.Single(await fresh.Set<BusinessState>().ToArrayAsync(Token)).Id);
         var outgoing = Assert.Single(await fresh.Set<OutboxRow>().ToArrayAsync(Token));

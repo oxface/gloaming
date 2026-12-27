@@ -42,6 +42,7 @@ internal sealed class QueryObservation(string schema) : DbCommandInterceptor
             BeforeInlineRead = null;
             await inlineAction(cancellationToken);
         }
+
         return result;
     }
 }

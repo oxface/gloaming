@@ -23,6 +23,7 @@ internal sealed class FixtureResolver(RequestObservations observations) : IHttpA
             observations.ResolverEntered.TrySetResult();
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
         }
+
         return httpContext.User.FindFirst("sub")?.Value switch
         {
             "external-alpha" => new ActorContext(Actor.Human(new ActorId("application-alpha"))),

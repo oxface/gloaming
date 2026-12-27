@@ -44,6 +44,7 @@ public sealed class RlsContextDispatchTests(PostgreSqlFixture postgres)
             setting.CommandText = $"SELECT current_setting('{LaneOutbox.Setting}', true)";
             Assert.Equal(DBNull.Value, await setting.ExecuteScalarAsync(Token));
         }
+
         Assert.All(await outbox.RowsAsync(Token), row =>
             Assert.Equal((0L, false, false), (row.Attempts, row.Leased, row.Dispatched))
         );

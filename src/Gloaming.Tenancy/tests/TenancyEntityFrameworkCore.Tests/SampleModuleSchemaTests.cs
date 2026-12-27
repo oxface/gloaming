@@ -46,6 +46,7 @@ public sealed class SampleModuleSchemaTests
                 filter.Key == TenantOwnershipEntityTypeBuilderExtensions.DefaultFilterName
             );
         }
+
         if (module == "inventory")
             Assert.Empty(
                 context.Model.FindEntityType(typeof(ReferenceCategory))!.GetDeclaredQueryFilters()

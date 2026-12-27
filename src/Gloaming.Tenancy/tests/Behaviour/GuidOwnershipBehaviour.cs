@@ -107,6 +107,7 @@ public abstract class GuidOwnershipBehaviour(TestDatabase provider)
                 alpha.SaveChangesAsync(Token)
             );
         }
+
         await using var beta = new GuidConsumerContext(options, Beta);
         Assert.Equal("beta", (await beta.Accounts.SingleAsync(Token)).Label);
     }
@@ -131,6 +132,7 @@ public abstract class GuidOwnershipBehaviour(TestDatabase provider)
                 alpha.Update(detached);
             await alpha.SaveChangesAsync(Token);
         }
+
         await using var fresh = new GuidConsumerContext(options, Alpha);
         AccountReference? result = await fresh.Accounts.SingleOrDefaultAsync(
             row => row.Id == AlphaRow,
@@ -152,6 +154,7 @@ public abstract class GuidOwnershipBehaviour(TestDatabase provider)
             await global.SaveChangesAsync(Token);
             Assert.Equal(0, global.KeyReads);
         }
+
         await using var fresh = new GuidConsumerContext(options, null);
         Assert.Equal("global", (await fresh.Lookups.SingleAsync(Token)).Label);
         await Assert.ThrowsAnyAsync<InvalidOperationException>(() =>
@@ -197,6 +200,7 @@ public abstract class GuidOwnershipBehaviour(TestDatabase provider)
             );
             await alpha.SaveChangesAsync(Token);
         }
+
         await using (var beta = new GuidConsumerContext(options, Beta))
         {
             beta.Accounts.Add(
@@ -209,6 +213,7 @@ public abstract class GuidOwnershipBehaviour(TestDatabase provider)
             );
             await beta.SaveChangesAsync(Token);
         }
+
         return options;
     }
 

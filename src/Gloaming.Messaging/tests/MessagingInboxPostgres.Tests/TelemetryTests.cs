@@ -55,6 +55,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
                     cancellation.Cancel();
                     token.ThrowIfCancellationRequested();
                 }
+
                 throw new InvalidOperationException("handler failed after save");
             },
         };

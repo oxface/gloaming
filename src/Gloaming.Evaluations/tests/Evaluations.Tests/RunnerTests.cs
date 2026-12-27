@@ -145,6 +145,7 @@ public sealed partial class RunnerTests
             input.Add(2);
             return new(input.Count);
         }
+
         var report = await EvaluationRunner.RunAsync(
             suite,
             [

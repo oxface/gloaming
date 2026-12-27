@@ -114,6 +114,7 @@ public sealed class AggregateTests
                     throw new InvalidDataException("The later fact cannot evolve.");
                 value = checked(value + fact.Amount);
             }
+
             return new(value);
         }
 

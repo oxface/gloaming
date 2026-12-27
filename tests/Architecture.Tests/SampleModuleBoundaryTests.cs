@@ -309,6 +309,7 @@ public sealed class SampleModuleBoundaryTests
             if (cycle is not null)
                 return cycle;
         }
+
         return null;
     }
 

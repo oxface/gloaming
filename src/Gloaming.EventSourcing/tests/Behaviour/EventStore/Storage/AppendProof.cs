@@ -99,6 +99,7 @@ public abstract class AppendProof(TestDatabase provider)
                 if (fault == "name")
                     row.EventName = " ";
             }
+
             return row;
         }
     }

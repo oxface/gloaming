@@ -37,6 +37,7 @@ public sealed class CatalogTests(PostgreSqlFixture postgres)
             Assert.Equal(tenant, result.Context.TenantId);
             Assert.Equal(new StockAvailability("DEMO-NOTEBOOK", quantity), result.Stock);
         }
+
         await app.ExecuteAsync(
             "UPDATE inventory.stock_availability SET available_quantity = 31 WHERE organization_key = 'wholesale-alpha'"
         );
@@ -72,6 +73,7 @@ public sealed class CatalogTests(PostgreSqlFixture postgres)
             Assert.Equal(HttpStatusCode.NotFound, absent.StatusCode);
             Assert.Contains("Stock item not found.", await absent.Content.ReadAsStringAsync(Token));
         }
+
         using var publicRead = await client.GetAsync(
             "/organizations/south-supply/catalog?sku=BETA-ONLY",
             Token

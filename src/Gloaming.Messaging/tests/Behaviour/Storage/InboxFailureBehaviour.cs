@@ -144,6 +144,7 @@ public abstract class InboxFailureBehaviour<TStore> : StorageSuite<TStore>
                 );
                 Assert.Equal($"{subscription}.failed", letter.LastFailureCode);
             }
+
             await transaction.RollbackAsync();
         }
     }
