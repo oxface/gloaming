@@ -100,6 +100,9 @@ internal sealed class SqliteHarness(bool deferred) : ReceiptHarness
             new(") STRICT;", ") STRICT, WITHOUT ROWID;", "ROWID"),
         ];
 
+    public override string UnreadableReceiptSql =>
+        $"UPDATE {ReceiptTable} SET result = result || char(0)";
+
     public override Task VerifyTableAsync(
         DbConnection connection,
         CancellationToken cancellationToken

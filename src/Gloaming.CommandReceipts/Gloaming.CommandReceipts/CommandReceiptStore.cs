@@ -93,6 +93,11 @@ public abstract class CommandReceiptStore
     /// <exception cref="CommandReceiptConflictException">
     /// The key's stored input differs.
     /// </exception>
+    /// <exception cref="InvalidDataException">
+    /// The key's stored format version is below 1 or too large for an <c>int</c>, or its result, as
+    /// the driver reads it, holds NUL or an unpaired surrogate. Only SQL from elsewhere stores such
+    /// a value. The inner exception can quote the stored format version, never the result.
+    /// </exception>
     /// <exception cref="DbException">The database or its driver failed.</exception>
     /// <exception cref="OperationCanceledException">
     /// The token was cancelled before the operation completed. SQLite can't interrupt a wait for
@@ -125,7 +130,16 @@ public abstract class CommandReceiptStore
         if (!string.Equals(reader.GetString(1), input, StringComparison.Ordinal))
             throw new CommandReceiptConflictException(key);
 
-        return new(reader.GetInt32(0), reader.GetString(2));
+        // A version too large for an int, or a value the constructor refuses, is a bad stored row and
+        // not a bad argument of this call.
+        try
+        {
+            return new(reader.GetInt32(0), reader.GetString(2));
+        }
+        catch (Exception error) when (error is ArgumentException or OverflowException)
+        {
+            throw new InvalidDataException("The retained command receipt is invalid.", error);
+        }
     }
 
     /// <summary>Inserts the receipt of a key on the transaction that acquired it.</summary>
