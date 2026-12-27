@@ -210,6 +210,23 @@ public sealed class SqliteWorkflowTurnTests(SqliteFixture sqlite)
 public sealed class SqliteWorkflowTransactionTests(SqliteFixture sqlite)
     : WorkflowTransactionBehaviour(new SqliteWorkflowHarness(sqlite));
 
+// A turn takes the lock, reads the row, writes it and enqueues its request.
+public sealed class SqliteWorkflowStatementTests(SqliteFixture sqlite)
+    : WorkflowStatementBehaviour(
+        new SqliteWorkflowHarness(sqlite),
+        new Dictionary<string, int>
+        {
+            ["start"] = 4,
+            ["reply"] = 4,
+            ["reply to an unknown workflow"] = 2,
+            ["read"] = 1,
+        }
+    )
+{
+    protected override async Task<FailingSession> OpenFailingAsync(string connection) =>
+        await FailingSqliteSession.OpenAsync(connection, Token);
+}
+
 public sealed class SqliteWorkflowInboxTests(SqliteFixture sqlite)
     : WorkflowInboxBehaviour(new SqliteWorkflowHarness(sqlite));
 

@@ -132,20 +132,22 @@ public static class SqlServerBilling
 
         public override Task<OutboxBacklogSnapshot> BacklogAsync(
             DbTransaction transaction,
-            string routeKey
+            string routeKey,
+            CancellationToken? token = null
         ) =>
             SqlServerOutboxDiagnostics.ReadBacklogAsync(
                 transaction,
                 SqlServerBilling.Outbox,
                 routeKey,
-                TestContext.Current.CancellationToken
+                token ?? TestContext.Current.CancellationToken
             );
 
         public override Task<int> DeleteCompletedAsync(
             DbTransaction transaction,
             string routeKey,
             DateTimeOffset completedBefore,
-            int batchSize = 10
+            int batchSize = 10,
+            CancellationToken? token = null
         ) =>
             SqlServerOutboxRetention.DeleteCompletedBatchAsync(
                 transaction,
@@ -153,7 +155,7 @@ public static class SqlServerBilling
                 routeKey,
                 completedBefore,
                 batchSize,
-                TestContext.Current.CancellationToken
+                token ?? TestContext.Current.CancellationToken
             );
 
         public override Task<int> DeleteProcessedAsync(

@@ -3,6 +3,7 @@
     <ProjectReference Include="../../Gloaming.StorageVerification.Postgres/Gloaming.StorageVerification.Postgres.csproj" />
     <ProjectReference Include="../../Gloaming.StorageVerification.SqlServer/Gloaming.StorageVerification.SqlServer.csproj" />
     <ProjectReference Include="../../Gloaming.StorageVerification.Sqlite/Gloaming.StorageVerification.Sqlite.csproj" />
+    <ProjectReference Include="../../../../tests/Support/EntityFrameworkCoreSqlite/TestSupport.EntityFrameworkCoreSqlite.csproj" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
   </ItemGroup>

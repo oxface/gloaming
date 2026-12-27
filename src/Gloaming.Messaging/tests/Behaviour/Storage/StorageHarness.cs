@@ -128,7 +128,8 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
 
     public abstract Task<OutboxBacklogSnapshot> BacklogAsync(
         DbTransaction transaction,
-        string routeKey
+        string routeKey,
+        CancellationToken? token = null
     );
 
     public async Task<long> PendingAsync(DbTransaction transaction, string routeKey) =>
@@ -138,7 +139,8 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
         DbTransaction transaction,
         string routeKey,
         DateTimeOffset completedBefore,
-        int batchSize = 10
+        int batchSize = 10,
+        CancellationToken? token = null
     );
 
     public abstract Task<int> DeleteProcessedAsync(

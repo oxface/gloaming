@@ -49,7 +49,7 @@ public static class SqliteBilling
     public abstract class Harness<TStore>(string connection, DbConnection reads)
         : StorageHarness<TStore>
     {
-        protected string Connection { get; } = connection;
+        public string Connection { get; } = connection;
 
         public override DbConnection Reads => reads;
 
@@ -132,20 +132,22 @@ public static class SqliteBilling
 
         public override Task<OutboxBacklogSnapshot> BacklogAsync(
             DbTransaction transaction,
-            string routeKey
+            string routeKey,
+            CancellationToken? token = null
         ) =>
             SqliteOutboxDiagnostics.ReadBacklogAsync(
                 transaction,
                 SqliteBilling.Outbox,
                 routeKey,
-                TestContext.Current.CancellationToken
+                token ?? TestContext.Current.CancellationToken
             );
 
         public override Task<int> DeleteCompletedAsync(
             DbTransaction transaction,
             string routeKey,
             DateTimeOffset completedBefore,
-            int batchSize = 10
+            int batchSize = 10,
+            CancellationToken? token = null
         ) =>
             SqliteOutboxRetention.DeleteCompletedBatchAsync(
                 transaction,
@@ -153,7 +155,7 @@ public static class SqliteBilling
                 routeKey,
                 completedBefore,
                 batchSize,
-                TestContext.Current.CancellationToken
+                token ?? TestContext.Current.CancellationToken
             );
 
         public override Task<int> DeleteProcessedAsync(

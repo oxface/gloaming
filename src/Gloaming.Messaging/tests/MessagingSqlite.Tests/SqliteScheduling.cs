@@ -54,7 +54,8 @@ public static class SqliteScheduling
             DbTransaction transaction,
             string scopeKey,
             DateTimeOffset closedBefore,
-            int batchSize
+            int batchSize,
+            CancellationToken? token = null
         ) =>
             SqliteDueIntentRetention.DeleteClosedBatchAsync(
                 transaction,
@@ -62,7 +63,7 @@ public static class SqliteScheduling
                 scopeKey,
                 closedBefore,
                 batchSize,
-                TestContext.Current.CancellationToken
+                token ?? TestContext.Current.CancellationToken
             );
 
         public override IContributionSets<TStore> ContributionSets(

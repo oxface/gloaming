@@ -21,7 +21,8 @@ public abstract class SchedulingHarness<TStore>(StorageHarness<TStore> storage)
         DbTransaction transaction,
         string scopeKey,
         DateTimeOffset closedBefore,
-        int batchSize
+        int batchSize,
+        CancellationToken? token = null
     );
 
     public abstract IContributionSets<TStore> ContributionSets(

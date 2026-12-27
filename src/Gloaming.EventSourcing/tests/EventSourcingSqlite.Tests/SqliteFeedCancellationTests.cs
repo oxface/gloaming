@@ -6,7 +6,8 @@ using static Gloaming.EventSourcing.FeedProof.FeedConsumer;
 
 namespace Gloaming.EventSourcing.Sqlite.Tests;
 
-// The shared cancellations, and each statement of a feed call by itself.
+// The shared cancellations, and those that only Microsoft.Data.Sqlite has: it steps through the rows
+// itself, and refuses a cancelled token with a cancellation that doesn't carry it.
 public sealed class SqliteFeedCancellationTests(SqliteFixture sqlite)
     : FeedCancellationBehaviour(new SqliteFeedHarness(sqlite))
 {
@@ -16,42 +17,19 @@ public sealed class SqliteFeedCancellationTests(SqliteFixture sqlite)
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    // A turn takes the lock, starts and reads the checkpoint, reads the page and advances the
-    // checkpoint. An activation takes the lock, reads the checkpoint, the head, the active
-    // generation and whether entries follow, and writes the generation. The last value: whether the
-    // statement fails after its first row instead of its execution.
-    public static TheoryData<string, int, bool> Statements
-    {
-        get
-        {
-            var statements = new TheoryData<string, int, bool>
-            {
-                { "read", 1, false },
-                { "read", 1, true },
-            };
-            for (int statement = 1; statement <= 5; statement++)
-                statements.Add("project", statement, false);
-
-            for (int statement = 1; statement <= 6; statement++)
-                statements.Add("activate", statement, false);
-
-            return statements;
-        }
-    }
-
-    [Theory]
-    [MemberData(nameof(Statements))]
-    public async Task Operation_CancelledAsAStatementFails_ThrowsTheCallersCancellation(
-        string operation,
-        int statement,
-        bool afterFirstRow
-    )
+    [Fact]
+    public async Task Read_CancelledAsItsSecondRowFails_ThrowsTheCallersCancellation()
     {
         await using var connection = await FailingAsync();
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
 
-        var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            FailAtAsync(connection, operation, statement, afterFirstRow, caller)
+        var cancelled = await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            RunAsync(
+                connection,
+                "read",
+                () => connection.FailAt(1, caller, afterFirstRow: true),
+                caller.Token
+            )
         );
 
         Assert.Equal(caller.Token, cancelled.CancellationToken);
@@ -59,18 +37,18 @@ public sealed class SqliteFeedCancellationTests(SqliteFixture sqlite)
     }
 
     // A lock timeout is a SqliteException too, and a caller who did not cancel must see it.
-    [Theory]
-    [MemberData(nameof(Statements))]
-    public async Task Operation_FailingAtAStatementWithoutCancellation_ThrowsTheDriversException(
-        string operation,
-        int statement,
-        bool afterFirstRow
-    )
+    [Fact]
+    public async Task Read_FailingAtItsSecondRowWithoutCancellation_ThrowsTheDriversException()
     {
         await using var connection = await FailingAsync();
 
         var failure = await Assert.ThrowsAsync<SqliteException>(() =>
-            FailAtAsync(connection, operation, statement, afterFirstRow, caller: null)
+            RunAsync(
+                connection,
+                "read",
+                () => connection.FailAt(1, caller: null, afterFirstRow: true),
+                Token
+            )
         );
 
         Assert.True(FailingSqliteConnection.Caused(failure));
@@ -122,20 +100,6 @@ public sealed class SqliteFeedCancellationTests(SqliteFixture sqlite)
         await connection.OpenAsync(Token);
         return connection;
     }
-
-    private Task FailAtAsync(
-        FailingSqliteConnection connection,
-        string operation,
-        int statement,
-        bool afterFirstRow,
-        CancellationTokenSource? caller
-    ) =>
-        RunAsync(
-            connection,
-            operation,
-            () => connection.FailAt(statement, caller, afterFirstRow),
-            caller?.Token ?? Token
-        );
 
     // Arms the connection when the next statement is the operation's first.
     private async Task RunAsync(

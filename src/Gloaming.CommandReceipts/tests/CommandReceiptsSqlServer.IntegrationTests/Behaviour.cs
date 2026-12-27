@@ -29,3 +29,13 @@ public sealed class SqlServerReceiptTableBehaviour(SqlServerFixture sqlServer)
 
 public sealed class SqlServerMappedTableTests(SqlServerFixture sqlServer)
     : MappedTableBehaviour(new SqlServerMappedTableHarness(sqlServer));
+
+public sealed class SqlServerReceiptDriverCallTests()
+    : CancelledDriverCallBehaviour(SqlServerHarness.Store, new CancelledSqlClient());
+
+public sealed class SqlServerReceiptLockCallTests()
+    : CancelledLockCallBehaviour(
+        SqlServerHarness.Store,
+        new CancelledSqlClient(),
+        lockCall: DriverCall.Scalar
+    );

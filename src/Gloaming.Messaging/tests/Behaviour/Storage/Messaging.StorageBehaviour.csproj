@@ -6,6 +6,7 @@
   <ItemGroup>
     <ProjectReference Include="../../../Gloaming.Messaging/Gloaming.Messaging.csproj" />
     <ProjectReference Include="../../../../Gloaming.StorageVerification/Gloaming.StorageVerification/Gloaming.StorageVerification.csproj" />
+    <ProjectReference Include="../../../../../tests/Support/AdoNet/TestSupport.AdoNet.csproj" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="xunit.v3.assert" />

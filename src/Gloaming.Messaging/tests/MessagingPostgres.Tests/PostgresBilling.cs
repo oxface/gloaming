@@ -24,7 +24,7 @@ public static class PostgresBilling
 
     public abstract class Harness<TStore>(string connection) : ServerStorageHarness<TStore>
     {
-        protected string Connection { get; } = connection;
+        public string Connection { get; } = connection;
 
         public override Task WaitForBlockedSessionAsync() =>
             PostgreSqlSessions.WaitForBlockedAsync(
@@ -87,20 +87,22 @@ public static class PostgresBilling
 
         public override Task<OutboxBacklogSnapshot> BacklogAsync(
             DbTransaction transaction,
-            string routeKey
+            string routeKey,
+            CancellationToken? token = null
         ) =>
             PostgresOutboxDiagnostics.ReadBacklogAsync(
                 transaction,
                 PostgresBilling.Outbox,
                 routeKey,
-                TestContext.Current.CancellationToken
+                token ?? TestContext.Current.CancellationToken
             );
 
         public override Task<int> DeleteCompletedAsync(
             DbTransaction transaction,
             string routeKey,
             DateTimeOffset completedBefore,
-            int batchSize = 10
+            int batchSize = 10,
+            CancellationToken? token = null
         ) =>
             PostgresOutboxRetention.DeleteCompletedBatchAsync(
                 transaction,
@@ -108,7 +110,7 @@ public static class PostgresBilling
                 routeKey,
                 completedBefore,
                 batchSize,
-                TestContext.Current.CancellationToken
+                token ?? TestContext.Current.CancellationToken
             );
 
         public override Task<int> DeleteProcessedAsync(
