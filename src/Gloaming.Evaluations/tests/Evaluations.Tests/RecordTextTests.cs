@@ -49,5 +49,32 @@ public sealed class RecordTextTests
         );
     }
 
+    [Fact]
+    public void EvaluationFailure_AsText_NamesItsAttemptAndOnlyTheExceptionType()
+    {
+        var failure = new EvaluationFailure("case-1", "target-1", 2, ThrownWithCargo());
+
+        string text = failure.ToString();
+
+        Assert.Equal(
+            "EvaluationFailure { CaseId = case-1, TargetId = target-1, Repetition = 2, Exception = System.InvalidOperationException }",
+            text
+        );
+        Assert.DoesNotContain("cargo", text, StringComparison.Ordinal);
+        Assert.DoesNotContain(nameof(ThrowCargo), text, StringComparison.Ordinal);
+    }
+
+    // Thrown, so that it carries a stack frame beside its message and inner exception.
+    private static InvalidOperationException ThrownWithCargo()
+    {
+        var failure = Assert.Throws<InvalidOperationException>(ThrowCargo);
+        Assert.Contains(nameof(ThrowCargo), failure.StackTrace, StringComparison.Ordinal);
+
+        return failure;
+    }
+
+    private static void ThrowCargo() =>
+        throw new InvalidOperationException("cargo-message", new ArgumentException("cargo-inner"));
+
     private sealed record CargoOutput(string Secret);
 }

@@ -12,4 +12,10 @@ public sealed record EvaluationFailure(
     string TargetId,
     int Repetition,
     Exception Exception
-);
+)
+{
+    /// <summary>Names the stopped attempt without the exception's message or stack trace.</summary>
+    /// <returns>The case and target IDs, repetition and the exception's type name.</returns>
+    public override string ToString() =>
+        $"{nameof(EvaluationFailure)} {{ {nameof(CaseId)} = {CaseId}, {nameof(TargetId)} = {TargetId}, {nameof(Repetition)} = {Repetition}, {nameof(Exception)} = {Exception.GetType().FullName} }}";
+}
