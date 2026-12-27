@@ -60,7 +60,7 @@ internal static class LocalHost
         builder.Services.AddSalesDatabase(salesSetup);
         builder.Services.AddLocalReservationDemo(inventorySetup, admitted, lease);
         using var setup = builder.Build();
-        await LocalWorkflowSetup.MigrateAsync(setup.Services, cancellationToken);
+        await WorkflowSetup.MigrateAsync(setup.Services, cancellationToken);
         await WorkerLogins.CreateSalesAsync(salesSetup, sales, cancellationToken);
         await WorkerLogins.CreateInventoryAsync(inventorySetup, inventory, cancellationToken);
         Console.WriteLine("Local workflow schemas and logins ready.");
