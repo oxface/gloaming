@@ -34,4 +34,23 @@ public static class RepeatedRegistration
             Assert.Equal(registered, services);
         }
     }
+
+    // The other way round for a method that constructs its object first: a repeat whose table is
+    // invalid too is refused for the table.
+    public static void WithAnInvalidTableIsRefusedForTheTable(
+        Action<IServiceCollection, StorageTable> register,
+        params StorageTable?[] invalid
+    )
+    {
+        var services = new ServiceCollection();
+        register(services, new StorageTable("billing", "first"));
+        var registered = services.ToArray();
+
+        foreach (var table in invalid)
+        {
+            var refusal = Assert.ThrowsAny<ArgumentException>(() => register(services, table!));
+            Assert.Equal("table", refusal.ParamName);
+            Assert.Equal(registered, services);
+        }
+    }
 }
