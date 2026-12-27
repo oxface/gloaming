@@ -161,6 +161,15 @@ Commands set no `CommandTimeout`, so each inherits the connection string's `Comm
 the connection string too. Lock waits, `statement_timeout` and `lock_timeout` follow the database's own
 settings.
 
+**Cancellation.** Npgsql reports a command that is cancelled while it runs as `OperationCanceledException`,
+but as a `PostgresException` when the statement ended with another error first: of a trigger that caught
+the cancellation, or of a session that was ended. This package's operations throw
+`OperationCanceledException` with your token in both cases and keep Npgsql's exception as the inner one.
+They can't tell whether your cancellation caused that error, so read the inner exception, and don't take
+the cancellation to mean that nothing happened. PostgreSQL aborts the transaction of such a statement: roll
+it back. Statements of your own report as Npgsql does; for those of a handler, see
+[what a failure records](../docs/inbox-recovery.md#what-commits-after-a-failure).
+
 ## Without EF
 
 These examples go on from the [first one](#example), with the same `dataSource`. The migration has run, and
@@ -330,7 +339,8 @@ savepoint before it records the failure, so the next worker's reply waits only t
 Just before the workflow's handler runs, a turn sets the savepoint `gloaming_workflow_method`; its
 first write releases it. If the handler ended the transaction and began another, released this
 savepoint or an earlier one, or rolled back to an earlier one, the turn throws
-`InvalidOperationException` and writes nothing. A handler that rolls back to
+`InvalidOperationException` and writes nothing. When you cancelled before that write ended, the
+`InvalidOperationException` is inside the `OperationCanceledException` that you get. A handler that rolls back to
 `gloaming_workflow_method` itself only discards its own writes, and the turn doesn't notice that. A
 turn that throws before that write, as when its handler throws, leaves the savepoint open: roll back,
 as after every operation that throws.

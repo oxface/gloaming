@@ -70,7 +70,10 @@ public sealed class PostgresInbox<TStore> : IInbox<TStore>
                 """
             );
             PostgresInboxRows.EnvelopeParameters(insert, subscriptionKey, message);
-            if (await insert.ExecuteScalarAsync(cancellationToken) is not null)
+            if (
+                await DriverCallCancellation.RunAsync(insert.ExecuteScalarAsync, cancellationToken)
+                is not null
+            )
                 return InboxReceiveResult.Queued;
 
             // Compare business content only (RetainedIncoming.HasSameContent): a retry may carry
@@ -93,11 +96,15 @@ public sealed class PostgresInbox<TStore> : IInbox<TStore>
                 message.ProducerKey,
                 message.MessageId
             );
-            await using var reader = await compare.ExecuteReaderAsync(cancellationToken);
-            if (!await reader.ReadAsync(cancellationToken))
+            var retained = await DriverRows.ReadAsync(
+                compare,
+                PostgresInboxRows.Retained,
+                cancellationToken
+            );
+            if (retained.Count == 0)
                 continue; // Retention removed the conflicting receipt; attempt a new intake.
 
-            if (PostgresInboxRows.Retained(reader).HasSameContent(message))
+            if (retained[0].HasSameContent(message))
                 return InboxReceiveResult.AlreadyReceived;
 
             throw new InboxMessageConflictException(

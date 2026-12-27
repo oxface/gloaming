@@ -41,6 +41,44 @@ public sealed class PostgresWorkflowTransactionTests(PostgreSqlFixture postgres)
         await AssertStored(connection, methods, first.Key, first, 1);
     }
 
+    // The caller cancels as the turn's write finds the savepoint gone. The refusal then arrives inside
+    // the cancellation.
+    [Theory]
+    [InlineData("start")]
+    [InlineData("reply")]
+    public async Task Turn_WhoseMethodEndsTheSavepointBeforeTheCallerCancels_ThrowsTheCancellationWithTheRefusalInside(
+        string operation
+    )
+    {
+        string connection = await Database();
+        var methods = new WorkspaceMethods();
+        var first = await Start(connection, methods, new(Guid.NewGuid()));
+        await using var session = await FailingNpgsqlSession.OpenAsync(connection, Token);
+        await using var transaction = await session.BeginAsync(Token);
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        methods.DuringStart = methods.DuringCreated = () =>
+        {
+            using var ending = session.Connection.CreateCommand();
+            ending.CommandText = "COMMIT; BEGIN";
+            ending.ExecuteNonQuery();
+            session.CancelAt(1, caller);
+        };
+
+        var cancelled = await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            operation == "start"
+                ? Runner(methods)
+                    .StartAsync(transaction, new(Guid.NewGuid()), new("workspace"), caller.Token)
+                : Runner(methods)
+                    .HandleReplyAsync(transaction, first.Key, Reply(first, true), caller.Token)
+        );
+
+        Assert.Equal(caller.Token, cancelled.CancellationToken);
+        var refusal = Assert.IsType<InvalidOperationException>(cancelled.InnerException);
+        var missing = Assert.IsType<PostgresException>(refusal.InnerException);
+        Assert.Equal(PostgresErrorCodes.InvalidSavepointSpecification, missing.SqlState);
+        await AssertStored(connection, methods, first.Key, first, 1);
+    }
+
     // PostgreSQL refuses to release a savepoint that is not there, so one release at the end finds
     // what any of the calls left.
     [Fact]

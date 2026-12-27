@@ -56,6 +56,6 @@ public sealed class PostgresOutbox<TStore> : IOutbox<TStore>
             """
         );
         PostgresSql.EnvelopeParameters(insert, message);
-        await insert.ExecuteNonQueryAsync(cancellationToken);
+        await DriverCallCancellation.RunAsync(insert.ExecuteNonQueryAsync, cancellationToken);
     }
 }

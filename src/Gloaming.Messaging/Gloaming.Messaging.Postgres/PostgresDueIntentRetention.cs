@@ -71,6 +71,9 @@ public static class PostgresDueIntentRetention
         PostgresSql.Parameter(command, "scope", scopeKey);
         PostgresSql.Parameter(command, "cutoff", closedBefore);
         PostgresSql.Parameter(command, "batch", batchSize);
-        return await command.ExecuteNonQueryAsync(cancellationToken);
+        return await DriverCallCancellation.RunAsync(
+            command.ExecuteNonQueryAsync,
+            cancellationToken
+        );
     }
 }
