@@ -118,7 +118,7 @@ services.AddPostgresInboxDeadLetters<RenderDbContext>(RenderDbContext.Inbox);
 // Authorize the operator, and choose the subscription and producer they may see, first.
 await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
 var page = await deadLetters.ListAsync(transaction.GetDbTransaction(),
-    "rendering.jobs", "exports", new(PageSize: 25), cancellationToken);
+    "rendering.jobs", "exports", new() { PageSize = 25 }, cancellationToken);
 var item = await deadLetters.GetAsync(transaction.GetDbTransaction(),
     "rendering.jobs", "exports", messageId, cancellationToken);
 if (item is not null)

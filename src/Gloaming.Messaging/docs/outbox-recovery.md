@@ -135,7 +135,7 @@ services.AddPostgresOutboxDeadLetters<ExportDbContext>(ExportDbContext.Outbox);
 // Authorize the operator, and choose the route they may see, first.
 await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
 var page = await deadLetters.ListAsync(transaction.GetDbTransaction(),
-    "exports.render", new(PageSize: 25), cancellationToken);
+    "exports.render", new() { PageSize = 25 }, cancellationToken);
 var item = await deadLetters.GetAsync(transaction.GetDbTransaction(),
     "exports.render", messageId, cancellationToken);
 var result = await deadLetters.RedriveAsync(transaction.GetDbTransaction(),

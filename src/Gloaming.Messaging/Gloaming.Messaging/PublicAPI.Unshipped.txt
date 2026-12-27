@@ -119,8 +119,7 @@ Gloaming.Messaging.DeadLetterQuery
 Gloaming.Messaging.DeadLetterQuery.<Clone>$() -> Gloaming.Messaging.DeadLetterQuery!
 Gloaming.Messaging.DeadLetterQuery.After.get -> string?
 Gloaming.Messaging.DeadLetterQuery.After.init -> void
-Gloaming.Messaging.DeadLetterQuery.DeadLetterQuery(int PageSize = 50, string? FailureCode = null, string? After = null) -> void
-Gloaming.Messaging.DeadLetterQuery.Deconstruct(out int PageSize, out string? FailureCode, out string? After) -> void
+Gloaming.Messaging.DeadLetterQuery.DeadLetterQuery() -> void
 Gloaming.Messaging.DeadLetterQuery.Equals(Gloaming.Messaging.DeadLetterQuery? other) -> bool
 Gloaming.Messaging.DeadLetterQuery.FailureCode.get -> string?
 Gloaming.Messaging.DeadLetterQuery.FailureCode.init -> void

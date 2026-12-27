@@ -56,7 +56,12 @@ public sealed class DeadLetterPageRequestTests
                     _ => Outbox,
                 },
                 [change == "lane" ? "billing.refunded" : "billing.invoiced"],
-                new(2, change == "code" ? "other" : "review", continuation)
+                new()
+                {
+                    PageSize = 2,
+                    FailureCode = change == "code" ? "other" : "review",
+                    After = continuation,
+                }
             )
         );
         Assert.Equal("after", rejection.ParamName);
@@ -110,7 +115,12 @@ public sealed class DeadLetterPageRequestTests
     public void PageSize_BelowOneOrOverOneHundred_IsRejected(int pageSize)
     {
         Assert.Throws<ArgumentOutOfRangeException>(() =>
-            DeadLetterPageRequest.Admit("outbox", Outbox, ["billing.invoiced"], new(pageSize))
+            DeadLetterPageRequest.Admit(
+                "outbox",
+                Outbox,
+                ["billing.invoiced"],
+                new() { PageSize = pageSize }
+            )
         );
     }
 
@@ -122,7 +132,12 @@ public sealed class DeadLetterPageRequestTests
     public void PageFailureCode_BlankOrTooLong_IsRejected(string code)
     {
         var rejection = Assert.Throws<ArgumentException>(() =>
-            DeadLetterPageRequest.Admit("outbox", Outbox, ["billing.invoiced"], new(2, code))
+            DeadLetterPageRequest.Admit(
+                "outbox",
+                Outbox,
+                ["billing.invoiced"],
+                new() { PageSize = 2, FailureCode = code }
+            )
         );
         Assert.Equal("failureCode", rejection.ParamName);
     }
@@ -146,7 +161,12 @@ public sealed class DeadLetterPageRequestTests
             "outbox",
             Outbox,
             ["billing.invoiced"],
-            new(2, "review", after)
+            new()
+            {
+                PageSize = 2,
+                FailureCode = "review",
+                After = after,
+            }
         );
 
     private sealed record Row(DateTimeOffset DeadLetteredAt, Guid MessageId) : IDeadLetter;

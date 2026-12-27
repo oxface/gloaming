@@ -79,7 +79,7 @@ public abstract class UnreadableRowBehaviour<TStore> : StorageSuite<TStore>
                     await harness.OutboxDeadLetters.ListAsync(
                         transaction.Transaction,
                         Route,
-                        new(FailureCode: MessagingFailureCodes.MaterializationFailed),
+                        new() { FailureCode = MessagingFailureCodes.MaterializationFailed },
                         Token
                     )
                 ).Items
@@ -170,7 +170,7 @@ public abstract class UnreadableRowBehaviour<TStore> : StorageSuite<TStore>
                         transaction.Transaction,
                         Subscription,
                         Producer,
-                        new(FailureCode: MessagingFailureCodes.MaterializationFailed),
+                        new() { FailureCode = MessagingFailureCodes.MaterializationFailed },
                         Token
                     )
                 ).Items

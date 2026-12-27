@@ -46,7 +46,7 @@ public abstract class ArgumentBehaviour<TStore>(
             ("routeKey", () => outgoing.GetAsync(untouchable, key, id, Token)),
             ("routeKey", () => outgoing.RedriveAsync(untouchable, key, id, 1, Token)),
             ("failureCode", () =>
-                outgoing.ListAsync(untouchable, Route, new(FailureCode: code), Token)
+                outgoing.ListAsync(untouchable, Route, new() { FailureCode = code }, Token)
             ),
             ("subscriptionKey", () =>
                 unopened.Inbox.ReceiveAsync(untouchable, key, Incoming(), Token)
@@ -72,7 +72,7 @@ public abstract class ArgumentBehaviour<TStore>(
                     untouchable,
                     Subscription,
                     Producer,
-                    new(FailureCode: code),
+                    new() { FailureCode = code },
                     Token
                 )
             ),
