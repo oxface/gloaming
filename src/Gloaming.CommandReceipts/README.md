@@ -199,14 +199,16 @@ same across a rolling deployment.
 - A transaction that has ended: Npgsql throws when the store uses it, and SqlClient and
   Microsoft.Data.Sqlite clear the transaction's connection, which the store rejects.
 
-**Failures.** A driver exception, such as a primary-key violation, a command timeout or
-`SQLITE_BUSY`, propagates unchanged; only a lock that `sp_getapplock` refuses by status becomes an
-`InvalidOperationException`. A stored format version below 1 or too large for an `int`, or a stored
+**Failures.** Unless you cancelled, a driver exception, such as a primary-key violation, a command
+timeout or `SQLITE_BUSY`, propagates unchanged; only a lock that `sp_getapplock` refuses by status
+becomes an `InvalidOperationException`. A stored format version below 1 or too large for an `int`, or a stored
 result that the driver reads with NUL or an unpaired surrogate, makes `AcquireAsync` throw
 `InvalidDataException`; only SQL from elsewhere stores one. A cancelled call throws
-`OperationCanceledException` with your token. On SQLite a wait for the write lock doesn't see the
-token, and one that times out ends with `SQLITE_BUSY`. Cancelling a waiting caller does not cancel the
-holder or prove that its work failed.
+`OperationCanceledException` with your token, and with the driver's exception inside if there was one.
+On SQLite a wait for the write lock doesn't see the token: the call throws only when the lock is
+released or the command timeout passes, and has then written nothing. A `RetainAsync` that gets the
+lock can also complete normally. Cancelling a waiting caller does not cancel the holder or prove that
+its work failed.
 
 After an error, a cancellation or an uncertain commit, dispose the transaction, then reconcile from
 fresh state with the original operation ID. The end of the connection or process releases the lock and

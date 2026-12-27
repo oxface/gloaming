@@ -55,8 +55,9 @@ public abstract class EventFeed
     /// differs from this one, the cursor is past the feed's head, or, on PostgreSQL, the
     /// transaction has captured rows it has not committed.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled before the read
-    /// completed. SQLite doesn't interrupt a wait for a lock: a wait that times out ends with the
-    /// driver's exception.</exception>
+    /// completed; the driver's exception, if it threw one, is the inner exception. SQLite doesn't
+    /// interrupt a wait for a lock: there the call ends only when the lock is released or the
+    /// command timeout passes.</exception>
     public Task<FeedPage> ReadAsync(
         DbConnection connection,
         DbTransaction? transaction,
@@ -121,8 +122,11 @@ public abstract class EventFeed
     /// identity or a stored event can no longer be read; the inner exception can quote a fragment
     /// of it.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled before the turn
-    /// completed. SQLite doesn't interrupt a wait for a lock: a wait that times out ends with the
-    /// driver's exception.</exception>
+    /// completed. When the driver or the reducer then threw a cancellation with another token, or an
+    /// exception that has a <see cref="DbException"/> in it, that is the inner exception. Roll the
+    /// transaction back: the generation's first checkpoint and the reducer's output can already be
+    /// written in it. SQLite doesn't interrupt a wait for a lock: there the call ends only when the
+    /// lock is released or the command timeout passes.</exception>
     public async Task<ProjectionTurnResult> ProjectNextAsync(
         DbTransaction transaction,
         ProjectionGeneration generation,
@@ -235,8 +239,9 @@ public abstract class EventFeed
     /// feed's identity can no longer be read; the inner exception can quote a fragment of
     /// it.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled before the activation
-    /// completed. SQLite doesn't interrupt a wait for a lock: a wait that times out ends with the
-    /// driver's exception.</exception>
+    /// completed; the driver's exception, if it threw one, is the inner exception. SQLite doesn't
+    /// interrupt a wait for a lock: there this exception comes only when the lock is released or
+    /// the command timeout passes, and the call has then written nothing.</exception>
     public async Task<ActivationResult> ActivateAsync(
         DbTransaction transaction,
         string name,

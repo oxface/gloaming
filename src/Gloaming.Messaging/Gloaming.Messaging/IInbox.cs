@@ -27,8 +27,10 @@ public interface IInbox<TStore>
     /// <param name="cancellationToken">Cancels intake.</param>
     /// <returns>The provisional intake outcome.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
-    /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
-    /// exception instead.</exception>
+    /// completed; the driver's exception, if it threw one, is the inner exception. SQLite doesn't
+    /// interrupt a wait for a lock: there this exception comes only when the lock is released or
+    /// the command timeout passes, and the call has then written nothing. A call that gets the lock
+    /// can also complete normally.</exception>
     /// <exception cref="ArgumentException">The subscription key is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses; nothing is read or written.</exception>
     /// <exception cref="System.Text.Json.JsonException">The payload's JSON text is longer than the
