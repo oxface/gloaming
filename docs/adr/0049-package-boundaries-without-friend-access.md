@@ -41,7 +41,7 @@ packages share takes one of three forms:
 3. **Merged packages,** when two packages can't change independently.
 
 Packages share no source and keep no copies, because two copies of one rule drift and a fix must find every
-copy. The exception is a helper of a few lines that needs no shared concept, because it deals only with the
+copy. The exception is a helper of one short file that needs no shared concept, because it deals only with the
 database, broker or driver, such as quoting an identifier or reporting a statement that the caller cancelled
 as a cancellation. Any package that needs one may repeat it as non-public code.
 
@@ -69,7 +69,7 @@ A package is a core, a utility, an adapter or a vendor package. The
   namespace `Gloaming.EntityFrameworkCore.CapabilityAuthoring`: the check of the caller's transaction, the
   report of a cancelled EF call and the partition rule.
 - **The `STRICT` tables of SQLite mappings** are in `Gloaming.EntityFrameworkCore.Sqlite`. That is a
-  mechanism and no helper of a few lines, so no family keeps a copy.
+  mechanism and no such helper, so no family keeps a copy.
 - **Which mappings tenant ownership supports** is a public extension on the EF model, in
   `Gloaming.Tenancy.EntityFrameworkCore`.
 - **The comparison of live storage** is in the `Gloaming.StorageVerification` packages
