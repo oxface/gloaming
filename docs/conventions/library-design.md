@@ -55,9 +55,9 @@ allowed: any package that needs it may repeat, as non-public code, a helper of o
 needs no shared concept, because it deals only with the database, broker or driver, such as quoting
 an identifier or reporting a statement that the caller cancelled as a cancellation.
 
-Expose a member only for a use the package supports. Applications do not derive from the storage
-bases, including `TableVerification`, or implement `IStorageVerification`. These extension points
-are public so that Gloaming's packages can share them
+Expose a member only for a use the package supports. Applications do not derive from the base
+classes that Gloaming's database packages implement, including `TableVerification`, or implement
+`IStorageVerification`. These types are public so that Gloaming's packages can share them
 ([ADR 0050](../adr/0050-messaging-storage-seam.md#shared-sequences-and-no-provider-interface),
 [ADR 0052](../adr/0052-storage-verification.md#four-packages-and-an-interface-between-them)).
 **Check:** review the public API diff against the package documentation.
@@ -270,8 +270,8 @@ base class with protected steps that the database packages implement. There is n
 interface and no SQL dialect layer, because either would make every storage step a supported
 public operation ([ADR 0050](../adr/0050-messaging-storage-seam.md#shared-sequences-and-no-provider-interface)).
 
-In Messaging, a sequence that the consumer, a worker or another store calls whole also has a role
-interface, such as `IOutboxDispatcher<TStore>`, so that the calling code names no database. The
+In Messaging, such a sequence also has a role interface when the consumer, a worker or another store
+calls it whole, such as `IOutboxDispatcher<TStore>`, so that the calling code names no database. The
 command receipts and the event feed have none, because their callers take the neutral base class
 itself.
 

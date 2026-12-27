@@ -43,10 +43,10 @@ and static readonly fields are `PascalCase`. **Check:** IDE1006, a build failure
 
 In library code, use a primary constructor for a record, and for a type that only stores its
 parameters. Any other type has an explicit constructor that assigns readonly fields, because a
-primary constructor's parameters are mutable and cannot carry the field prefix. A record that is an
-identity, such as `TenantId` or `DueIntentKey`, also has an explicit constructor, which refuses an
-invalid value, and its properties have no `init`, so that neither `new` nor `with` makes an invalid
-one. **Check:** review.
+primary constructor's parameters are mutable and cannot carry the field prefix. A record that is a
+key or an ID, such as `DueIntentKey` or `TenantId`, also has an explicit constructor, which refuses
+an invalid value, and its properties have no `init`, so that neither `new` nor `with` makes an
+invalid one. **Check:** review.
 
 ## Types and members
 
