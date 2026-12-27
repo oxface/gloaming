@@ -111,9 +111,6 @@ identifying members only, because the generated one writes every member to a log
 `PublicRecordTests` for a record class with a member named `Payload`, `Envelope`, `State` or
 `Event`; review for a record struct and for cargo under another name.
 
-Because evaluations expose their evidence, `EvaluationCase`, `EvaluationObservation` and
-`EvaluationAttempt` keep the generated `ToString`, which can include consumer data.
-
 ### Limits
 
 Name a limit `Max*`. For a fixed limit use a constant where its type allows one and a static
