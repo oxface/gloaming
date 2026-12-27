@@ -15,12 +15,11 @@ public sealed class SqlServerReceiptContentionBehaviour(SqlServerFixture sqlServ
 public sealed class SqlServerSnapshotReceiptContentionBehaviour(SqlServerFixture sqlServer)
     : ReceiptContentionBehaviour(new SqlServerHarness(sqlServer, readCommittedSnapshot: true));
 
+// SQL Server refuses a statement at the snapshot level itself until the database allows the level.
 public sealed class SqlServerReceiptIsolationBehaviour(SqlServerFixture sqlServer)
-    : ReceiptIsolationBehaviour(new SqlServerHarness(sqlServer, readCommittedSnapshot: false))
-{
-    protected override string AllowSnapshotSql =>
-        "ALTER DATABASE CURRENT SET ALLOW_SNAPSHOT_ISOLATION ON";
-}
+    : ReceiptIsolationBehaviour(
+        new SqlServerHarness(sqlServer, readCommittedSnapshot: false, allowSnapshotIsolation: true)
+    );
 
 public sealed class SqlServerReceiptRegistrationBehaviour(SqlServerFixture sqlServer)
     : ReceiptRegistrationBehaviour(new SqlServerHarness(sqlServer, readCommittedSnapshot: false));

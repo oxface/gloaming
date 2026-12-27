@@ -21,6 +21,7 @@ internal sealed class SqlServerMappedTableHarness(SqlServerFixture sqlServer)
             "Results [in] progress",
             "w" + string.Concat(Enumerable.Repeat("😀", 63)) + "w",
             string.Concat(Enumerable.Repeat("😀", 64)),
+            new('a', 128),
         ];
 
     // SQL Server refuses a name of 129 characters.

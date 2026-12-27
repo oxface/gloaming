@@ -96,16 +96,18 @@ public abstract class ReceiptTableBehaviour(ReceiptHarness harness) : IAsyncLife
         foreach (bool named in new[] { true, false })
         {
             int constraints = 0;
+            string Name() => named ? $"CONSTRAINT another_{constraints} " : "";
             string sql = Regex.Replace(
                 harness.Receipts.CreateTableSql(),
                 @"(?:CONSTRAINT \S+ )?(PRIMARY KEY|CHECK) ",
                 match =>
                 {
                     constraints++;
-                    return $"{(named ? $"CONSTRAINT another_{constraints} " : "")}{match.Groups[1]} ";
+                    return $"{Name()}{match.Groups[1]} ";
                 }
             );
             Assert.True(constraints > 1, sql);
+            Assert.Equal(named ? constraints : 0, Regex.Count(sql, @"\bCONSTRAINT\b"));
             await RecreateAsync(connection, sql);
 
             await harness.VerifyTableAsync(connection, Token);
