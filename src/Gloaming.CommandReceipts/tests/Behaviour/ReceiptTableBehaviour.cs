@@ -87,6 +87,31 @@ public abstract class ReceiptTableBehaviour(ReceiptHarness harness) : IAsyncLife
         }
     }
 
+    // The verification compares no names: a migration can name a constraint as it likes, and the
+    // database names one that has none.
+    [Fact]
+    public async Task LiveTable_WhoseConstraintsHaveOtherNamesOrNone_PassesVerification()
+    {
+        await using var connection = await harness.OpenAsync(Token);
+        foreach (bool named in new[] { true, false })
+        {
+            int constraints = 0;
+            string sql = Regex.Replace(
+                harness.Receipts.CreateTableSql(),
+                @"(?:CONSTRAINT \S+ )?(PRIMARY KEY|CHECK) ",
+                match =>
+                {
+                    constraints++;
+                    return $"{(named ? $"CONSTRAINT another_{constraints} " : "")}{match.Groups[1]} ";
+                }
+            );
+            Assert.True(constraints > 1, sql);
+            await RecreateAsync(connection, sql);
+
+            await harness.VerifyTableAsync(connection, Token);
+        }
+    }
+
     // The reported differences, each of which names the table; none when the verification passes.
     private async Task<string[]> DifferencesAsync(DbConnection connection)
     {

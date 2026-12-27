@@ -19,8 +19,8 @@ internal sealed class PostgresMappedTableHarness(PostgreSqlFixture postgres)
     public override IReadOnlyList<string> TableNames =>
         ["Results \"in\" progress", "w" + new string('é', 31)];
 
-    // PostgreSQL would cut a name of 64 bytes.
-    public override IReadOnlyList<string> RejectedNames => [" ", "a\0b", new('é', 32)];
+    // PostgreSQL would cut a name of 64 UTF-8 bytes, whatever its characters.
+    public override IReadOnlyList<string> NamesOverTheLimit => [new('a', 64), new('é', 32)];
 
     public override ModelBuilder Map(ModelBuilder model, string schema, string table) =>
         model.ConfigurePostgresCommandReceiptTable(schema, table);

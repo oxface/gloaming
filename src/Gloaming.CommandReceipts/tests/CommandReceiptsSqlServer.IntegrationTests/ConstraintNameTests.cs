@@ -64,23 +64,6 @@ public sealed class ConstraintNameTests(SqlServerFixture sqlServer)
         );
     }
 
-    // The verification accepts other names, such as those that SQL Server makes up.
-    [Fact]
-    public async Task LiveTable_WithConstraintsThatTheServerNamed_PassesVerification()
-    {
-        await using var connection = await DatabaseAsync();
-        var store = new SqlServerCommandReceipts("dbo", "work");
-        string sql = store
-            .CreateTableSql()
-            .Replace("CONSTRAINT [pk_work] ", "", StringComparison.Ordinal)
-            .Replace("CONSTRAINT [ck_work_format_version] ", "", StringComparison.Ordinal);
-
-        await ExecuteAsync(connection, sql);
-
-        Assert.Empty(await NamesAsync(connection));
-        await store.VerifyTableAsync(connection, Token);
-    }
-
     // The verification creates a temporary table from the text, and a contained database refuses a
     // named constraint there.
     [Fact]

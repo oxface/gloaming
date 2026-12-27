@@ -1,5 +1,3 @@
-using System.Data;
-using System.Text;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -7,17 +5,11 @@ using Npgsql;
 
 namespace Gloaming.CommandReceipts.Postgres.Tests;
 
-// What only the PostgreSQL store does: the advisory-lock frame, its isolation and text rules,
-// its identifier limit, and an EF caller passing the context's transaction.
+// What only the PostgreSQL store does: the advisory-lock frame and the transaction that PostgreSQL
+// aborts under a cancelled waiter; and an EF caller passing the context's transaction.
 public sealed class PostgresReceiptTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
-
-    public static TheoryData<string> AcceptedNames =>
-        [new string('a', 63), new string('é', 31) + "a"];
-
-    public static TheoryData<string> RejectedNames =>
-        [new string('a', 64), new string('é', 32), "receipts\0shadow", "", "   ", "\t\u00A0"];
 
     [Fact]
     public async Task V1LockValue_HeldByAnotherTransaction_BlocksAcquireUntilCommit()
@@ -60,8 +52,10 @@ public sealed class PostgresReceiptTests(PostgreSqlFixture postgres)
         Assert.Null(await acquiring);
     }
 
+    // What a waiter that was cancelled receives is shared behaviour. PostgreSQL also aborts its
+    // transaction, so the waiter can't retain a result for a key that it never acquired.
     [Fact]
-    public async Task WaitingAttempt_WhenCancelled_IsAbortedWhileTheHolderStillCommits()
+    public async Task Transaction_AfterItsWaitForTheKeysLockWasCancelled_IsAbortedByPostgreSql()
     {
         var harness = new PostgresHarness(postgres);
         await harness.CreateDatabaseAsync(Token);
@@ -70,80 +64,19 @@ public sealed class PostgresReceiptTests(PostgreSqlFixture postgres)
         await using var holder = await harness.OpenAsync(Token);
         await using var held = await holder.BeginTransactionAsync(Token);
         Assert.Null(await store.AcquireAsync(held, key, "input", Token));
+        await using var waiter = await harness.OpenAsync(Token);
+        await using var waiting = await waiter.BeginTransactionAsync(Token);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var acquiring = store.AcquireAsync(waiting, key, "input", cancel.Token);
+        await PostgresHarness.WaitForLockWaiterAsync(harness.ConnectionString, Token);
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => acquiring);
 
-        await using (var waiter = await harness.OpenAsync(Token))
-        {
-            await using var waiting = await waiter.BeginTransactionAsync(Token);
-            using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
-            var acquiring = store.AcquireAsync(waiting, key, "input", cancel.Token);
-            await PostgresHarness.WaitForLockWaiterAsync(harness.ConnectionString, Token);
-            await cancel.CancelAsync();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => acquiring);
-
-            // PostgreSQL aborted the waiter's transaction, so it cannot retain either.
-            var aborted = await Assert.ThrowsAsync<PostgresException>(() =>
-                store.RetainAsync(waiting, key, "input", new(1, "waiter"), Token)
-            );
-            Assert.Equal(PostgresErrorCodes.InFailedSqlTransaction, aborted.SqlState);
-        }
-
-        await store.RetainAsync(held, key, "input", new(1, "held"), Token);
-        await held.CommitAsync(Token);
-
-        await using var connection = await harness.OpenAsync(Token);
-        await using var replay = await connection.BeginTransactionAsync(Token);
-        Assert.Equal(
-            new CommandReceiptContent(1, "held"),
-            await store.AcquireAsync(replay, key, "input", Token)
-        );
-    }
-
-    [Theory]
-    [InlineData(IsolationLevel.RepeatableRead)]
-    [InlineData(IsolationLevel.Serializable)]
-    public async Task Transaction_AtRepeatableReadOrSerializable_IsRejectedOnAcquire(
-        IsolationLevel isolation
-    )
-    {
-        var harness = new PostgresHarness(postgres);
-        await harness.CreateDatabaseAsync(Token);
-        await using var connection = await harness.OpenAsync(Token);
-        await using var transaction = await connection.BeginTransactionAsync(isolation, Token);
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            PostgresHarness.Store.AcquireAsync(transaction, Key(), "input", Token)
+        var aborted = await Assert.ThrowsAsync<PostgresException>(() =>
+            store.RetainAsync(waiting, key, "input", new(1, "waiter"), Token)
         );
 
-        // On the same connection, only the isolation level differs.
-        await transaction.RollbackAsync(Token);
-        await using var accepted = await connection.BeginTransactionAsync(
-            IsolationLevel.ReadCommitted,
-            Token
-        );
-        Assert.Null(await PostgresHarness.Store.AcquireAsync(accepted, Key(), "input", Token));
-    }
-
-    [Theory]
-    [MemberData(nameof(AcceptedNames))]
-    public void Identifier_Of63Utf8Bytes_IsAccepted(string name)
-    {
-        Assert.Equal(63, Encoding.UTF8.GetByteCount(name));
-
-        Assert.Contains(
-            new NpgsqlCommandBuilder().QuoteIdentifier(name),
-            new PostgresCommandReceipts(name, name).CreateTableSql(),
-            StringComparison.Ordinal
-        );
-    }
-
-    [Theory]
-    [MemberData(nameof(RejectedNames))]
-    public void Identifier_BlankOver63Utf8BytesOrWithNul_IsRejected(string name)
-    {
-        Assert.Throws<ArgumentException>("schema", () => new PostgresCommandReceipts(name));
-        Assert.Throws<ArgumentException>("table", () =>
-            new PostgresCommandReceipts("receipts", name)
-        );
+        Assert.Equal(PostgresErrorCodes.InFailedSqlTransaction, aborted.SqlState);
     }
 
     [Fact]

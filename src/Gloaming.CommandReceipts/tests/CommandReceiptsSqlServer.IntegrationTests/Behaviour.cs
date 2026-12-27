@@ -15,6 +15,13 @@ public sealed class SqlServerReceiptContentionBehaviour(SqlServerFixture sqlServ
 public sealed class SqlServerSnapshotReceiptContentionBehaviour(SqlServerFixture sqlServer)
     : ReceiptContentionBehaviour(new SqlServerHarness(sqlServer, readCommittedSnapshot: true));
 
+public sealed class SqlServerReceiptIsolationBehaviour(SqlServerFixture sqlServer)
+    : ReceiptIsolationBehaviour(new SqlServerHarness(sqlServer, readCommittedSnapshot: false))
+{
+    protected override string AllowSnapshotSql =>
+        "ALTER DATABASE CURRENT SET ALLOW_SNAPSHOT_ISOLATION ON";
+}
+
 public sealed class SqlServerReceiptRegistrationBehaviour(SqlServerFixture sqlServer)
     : ReceiptRegistrationBehaviour(new SqlServerHarness(sqlServer, readCommittedSnapshot: false));
 

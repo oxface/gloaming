@@ -35,18 +35,6 @@ public sealed class ConstraintNameTests
         );
     }
 
-    // The verification compares no names, so a table whose check has none passes.
-    [Fact]
-    public async Task LiveTable_WithAnUnnamedCheck_PassesVerification()
-    {
-        const string name = "CONSTRAINT ck_command_receipt_format_version ";
-        string sql = Store.CreateTableSql();
-        Assert.Contains(name, sql, StringComparison.Ordinal);
-        await using var connection = Create(sql.Replace(name, "", StringComparison.Ordinal));
-
-        await Store.VerifyTableAsync(connection, TestContext.Current.CancellationToken);
-    }
-
     private static SqliteConnection Create(string sql)
     {
         var connection = new SqliteConnection("Data Source=:memory:");

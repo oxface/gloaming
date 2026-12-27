@@ -55,11 +55,12 @@ public abstract class MappedTableBehaviour(MappedTableHarness harness)
         );
     }
 
+    // The store and the mapping check the names each in a package of their own.
     [Fact]
-    public void MappedTable_WithANameThatTheStoreRejects_IsRejected()
+    public void Name_BlankWithNulOrOverTheDatabasesLimit_IsRejectedByTheStoreAndTheMapping()
     {
-        Assert.NotEmpty(harness.RejectedNames);
-        Assert.All(harness.RejectedNames, name =>
+        string[] names = ["", "   ", "\t\u00A0", "a\0b", .. harness.NamesOverTheLimit];
+        Assert.All(names, name =>
         {
             Assert.Throws<ArgumentException>("schema", () => harness.Store(name, Table));
             Assert.Throws<ArgumentException>("table", () => harness.Store(harness.Schema, name));
@@ -67,6 +68,21 @@ public abstract class MappedTableBehaviour(MappedTableHarness harness)
             Assert.Throws<ArgumentException>("schema", () => harness.Map(new(), name, Table));
             Assert.Throws<ArgumentException>("table", () =>
                 harness.Map(new(), harness.Schema, name)
+            );
+        });
+    }
+
+    [Fact]
+    public void Name_AtTheDatabasesLimitOrHardToQuote_IsKeptWholeAsSchemaAndTable()
+    {
+        Assert.NotEmpty(harness.TableNames);
+        Assert.All(harness.TableNames, name =>
+        {
+            string quoted = harness.Database.Quote(name);
+            Assert.Contains(
+                $"{quoted}.{quoted}",
+                harness.Store(name, name).CreateTableSql(),
+                StringComparison.Ordinal
             );
         });
     }

@@ -4,9 +4,9 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.CommandReceipts.Sqlite.Tests;
 
-// What only the SQLite store does: its identifier rule, a deterministic deferred contention
-// case, failing closed when a deferred caller transaction read before acquiring and another
-// writer committed since, and refusing a stored version that only a SQLite column can hold.
+// What only the SQLite store does: a deterministic deferred contention case, failing closed when a
+// deferred caller transaction read before acquiring and another writer committed since, and
+// refusing a stored version that only a SQLite column can hold.
 public sealed class SqliteReceiptTests : IAsyncLifetime
 {
     private readonly SqliteHarness _harness = new(deferred: true);
@@ -132,16 +132,6 @@ public sealed class SqliteReceiptTests : IAsyncLifetime
         // The lock, the read and the insert.
         var commands = session.Commands.Where(x => x.CommandText.Contains("\"main\"."));
         Assert.Equal(Enumerable.Repeat(expected, 3), commands.Select(x => x.CommandTimeout));
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    [InlineData("receipts\0shadow")]
-    public void Identifier_BlankOrWithNul_IsRejected(string name)
-    {
-        Assert.Throws<ArgumentException>("schema", () => new SqliteCommandReceipts(name));
-        Assert.Throws<ArgumentException>("table", () => new SqliteCommandReceipts("main", name));
     }
 
     // Keeps every command the connection creates.
