@@ -157,6 +157,10 @@ then:
 The events were removed before they were handled, and nothing puts them back. A failed reaction makes later saves of
 the scope throw; after a failed write or commit nothing stops you from using the context again, so don't.
 
+After you cancelled, a reaction that ends with a cancellation of another token, or with an exception
+that has a `DbException` in its chain, makes the save throw `OperationCanceledException` with your
+token and that exception inside.
+
 ## Not supported
 
 - Context pools, singleton context factories and saving one context concurrently.

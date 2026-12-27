@@ -72,7 +72,7 @@ internal sealed class CapabilityInterceptor<TContext>(IServiceProvider provider)
             foreach (var capability in plan.Prepare)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                await capability.RunAsync(context, cancellationToken);
+                await RunAsync(capability, context, cancellationToken);
                 operation.CheckHealthy();
             }
 
@@ -86,7 +86,7 @@ internal sealed class CapabilityInterceptor<TContext>(IServiceProvider provider)
                 foreach (var capability in plan.Validate)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    await capability.RunAsync(context, cancellationToken);
+                    await RunAsync(capability, context, cancellationToken);
                     operation.CheckHealthy();
                 }
             }
@@ -102,6 +102,21 @@ internal sealed class CapabilityInterceptor<TContext>(IServiceProvider provider)
             operation.Executing = false;
         }
     }
+
+    // A capability is consumer code too, such as an event reaction that queries the database.
+    private static async Task RunAsync(
+        ISaveCapability<TContext> capability,
+        TContext context,
+        CancellationToken cancellationToken
+    ) =>
+        await DatabaseCancellation.RunAsync(
+            async token =>
+            {
+                await capability.RunAsync(context, token);
+                return true;
+            },
+            cancellationToken
+        );
 
     private static TContext Saving(DbContextEventData eventData) =>
         eventData.Context as TContext

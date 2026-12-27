@@ -40,7 +40,12 @@ public interface ISaveCapability<in TContext>
     /// <returns>A task that completes when the capability has run.</returns>
     /// <remarks>
     /// The default implementation calls <see cref="Run"/>. A capability that reads or writes the
-    /// database implements it with asynchronous calls.
+    /// database implements it with asynchronous calls. After <paramref name="cancellationToken"/>
+    /// is cancelled, a cancellation of another token, or a failure with a
+    /// <see cref="System.Data.Common.DbException"/> in its chain, ends the save with an
+    /// <see cref="OperationCanceledException"/> that has the save's token and that exception
+    /// inside. Every other failure ends the save as it is. EF has written nothing by then, but what
+    /// this and earlier capabilities did stays done.
     /// </remarks>
     Task RunAsync(TContext context, CancellationToken cancellationToken)
     {

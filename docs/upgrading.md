@@ -212,6 +212,10 @@ What the compiler doesn't tell you:
   does every later save of it. Continue with a fresh context. After any other failure of a guard the
   same context can save again. With event reactions, take a fresh scope after any failure: the events
   are gone, and after a failed write nothing tells you.
+- **Catch `OperationCanceledException` for a cancelled save whose own capability fails.** When an
+  `ISaveCapability<TContext>` or an event reaction of yours ends with a cancellation of another
+  token or a failure of the database after you cancelled, that is the inner exception. 0.3.0 threw
+  it as it was. EF has written nothing by then, but what your capabilities did stays done.
 
 The database doesn't change. The next migration rewrites some `Gloaming:` annotations in the model
 snapshot, without an operation.
