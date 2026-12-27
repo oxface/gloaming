@@ -15,7 +15,7 @@
     <ProjectReference Include="../../src/Gloaming.*/Gloaming.*/Gloaming.*.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/Gloaming.EventReactions/tests/Fixtures/ReactionFacts/ReactionFacts.Proof.csproj" />
+    <ProjectReference Include="../../src/Gloaming.EventReactions/tests/Fixtures/ReactionEvents/ReactionEvents.Proof.csproj" />
     <ProjectReference Include="../../src/Gloaming.Messaging/samples/Delivery/Producer/Messaging.Producer.csproj" />
     <ProjectReference Include="../../src/Gloaming.Messaging/samples/Delivery/Rendering/Messaging.Rendering.csproj" />
     <ProjectReference Include="../../samples/Wholesale/Api/Wholesale.Api.csproj" />

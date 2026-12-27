@@ -1,3 +1,3 @@
-namespace Gloaming.EventReactions.ReactionFacts;
+namespace Gloaming.EventReactions.ReactionEvents;
 
 public sealed record OrderDeleted(Guid Id, decimal Amount);

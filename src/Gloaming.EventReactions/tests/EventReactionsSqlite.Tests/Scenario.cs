@@ -1,5 +1,5 @@
 using Gloaming.EventReactions.EntityFrameworkCore;
-using Gloaming.EventReactions.ReactionFacts;
+using Gloaming.EventReactions.ReactionEvents;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;

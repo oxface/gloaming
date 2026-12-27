@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.EventReactions.Sqlite.Tests;
 
-// A small native EF consumer: tracked roots raise the dependency-free ReactionFacts and required
+// A small native EF consumer: tracked roots raise the dependency-free ReactionEvents and required
 // reactions edit other rows.
 public sealed class DirectOrdersContext(DbContextOptions<DirectOrdersContext> options)
     : DbContext(options)
