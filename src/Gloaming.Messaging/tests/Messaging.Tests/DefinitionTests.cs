@@ -10,6 +10,27 @@ public sealed class DefinitionTests
 
     public sealed record Reply(bool Success);
 
+    // Stored operations are read back by these names, so renaming a member must not change them.
+    [Fact]
+    public void Operations_AnsweredAndPending_AreWrittenUnderTheFixedNames() =>
+        Assert.Equal(
+            """[{"commandId":"00000000-0000-0000-0000-000000000076","continuationName":"ready","requestName":"resource.create","outcome":{"producerKey":"resources","messageName":"resource.ready","schemaVersion":2,"payload":{"Success":true}}},{"commandId":"00000000-0000-0000-0000-000000000077","continuationName":"activated","requestName":"resource.activate","outcome":null}]""",
+            WorkflowJson.WriteLedger([
+                new(
+                    Guid.Parse("00000000-0000-0000-0000-000000000076"),
+                    "ready",
+                    "resource.create",
+                    new("resources", "resource.ready", 2, JsonElement.Parse("""{"Success":true}"""))
+                ),
+                new(
+                    Guid.Parse("00000000-0000-0000-0000-000000000077"),
+                    "activated",
+                    "resource.activate",
+                    Outcome: null
+                ),
+            ])
+        );
+
     [Fact]
     public void StartBinding_MissingOrRepeated_IsRejected()
     {
