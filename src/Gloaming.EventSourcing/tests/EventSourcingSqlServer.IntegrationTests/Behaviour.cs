@@ -25,6 +25,9 @@ public sealed class SqlServerRegenerationContentionTests(SqlServerFixture sqlSer
 public sealed class SqlServerEventHistoryReaderTests(SqlServerFixture sqlServer)
     : EventHistoryReaderBehaviour(new SqlServerDatabase(sqlServer));
 
+public sealed class SqlServerStateRowCopyTests(SqlServerFixture sqlServer)
+    : StateRowCopyBehaviour(new SqlServerDatabase(sqlServer));
+
 public sealed class SqlServerChangeDetectionTests(SqlServerFixture sqlServer)
     : ChangeDetectionBehaviour(new SqlServerDatabase(sqlServer));
 

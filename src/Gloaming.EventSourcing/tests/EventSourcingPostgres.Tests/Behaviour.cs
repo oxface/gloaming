@@ -8,6 +8,9 @@ namespace Gloaming.EventSourcing.Postgres.Tests;
 public sealed class PostgresEventHistoryReaderTests(PostgreSqlFixture postgres)
     : EventHistoryReaderBehaviour(new PostgreSqlDatabase(postgres));
 
+public sealed class PostgresStateRowCopyTests(PostgreSqlFixture postgres)
+    : StateRowCopyBehaviour(new PostgreSqlDatabase(postgres));
+
 public sealed class PostgresChangeDetectionTests(PostgreSqlFixture postgres)
     : ChangeDetectionBehaviour(new PostgreSqlDatabase(postgres));
 

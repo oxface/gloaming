@@ -86,9 +86,17 @@ internal sealed class InlineStateWriter<TStreamRecord, TInlineStateRecord>
             return candidate;
         }
 
+        long observedVersion = observedRow.Version;
         // Attached as it was read, so that EF's UPDATE checks the version that was read.
         _database.Set<TInlineStateRecord>().Attach(observedRow);
         _database.Entry(observedRow).CurrentValues.SetValues(candidate);
+
+        // ToAggregate saw the observed row, so ToRow can hand back an object of it that was changed
+        // in place. EF compares the two rows and sees no change there, so every column is written.
+        // A rebuild shows the row to no mapping, so EF's comparison is enough there.
+        if (candidate.Version != observedVersion)
+            _database.Entry(observedRow).State = EntityState.Modified;
+
         return observedRow;
     }
 
