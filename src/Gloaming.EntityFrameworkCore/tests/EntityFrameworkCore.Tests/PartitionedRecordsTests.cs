@@ -100,13 +100,16 @@ public sealed class PartitionedRecordsTests
         Assert.Throws<InvalidOperationException>(() => Validate(database, "alpha"));
     }
 
-    [Fact]
-    public void AdmittedPartition_WhenBlank_IsRejected()
+    [Theory]
+    [InlineData(' ', 1)]
+    [InlineData('p', PartitionedRecords.MaxKeyLength + 1)]
+    public void AdmittedPartition_BlankOrOneOverTheLimit_IsRejected(char character, int length)
     {
+        string admitted = new(character, length);
         using var database = Context();
         database.Add(new Retained { Id = 1, PartitionKey = "alpha" });
 
-        var failure = Assert.Throws<ArgumentException>(() => Validate(database, " "));
+        var failure = Assert.Throws<ArgumentException>(() => Validate(database, admitted));
         Assert.Equal("partitionKey", failure.ParamName);
     }
 

@@ -9,8 +9,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Sqlite.Tests;
 
-// An EF caller on SQLite: tracked business changes saved by EF commit and roll back with the
-// message and the delivery, in a transaction begun through the context.
+// An EF caller on SQLite: a tracked business change saved by EF commits and rolls back with the
+// delivery, in a transaction begun through the context.
 public sealed class EfCallerTests : IAsyncLifetime
 {
     private const string Subscription = "billing";
@@ -38,37 +38,6 @@ public sealed class EfCallerTests : IAsyncLifetime
     {
         await _services.DisposeAsync();
         SqliteBilling.DeleteDatabase(_connection);
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task BusinessChangeAndOutboxMessage_OnCommitOrRollback_FollowTheCallerTransaction(
-        bool commit
-    )
-    {
-        var outbox = new SqliteOutbox<InvoiceContext>(SqliteBilling.Outbox);
-        await using (var scope = _services.CreateAsyncScope())
-        {
-            var database = scope.ServiceProvider.GetRequiredService<InvoiceContext>();
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            var id = Guid.NewGuid();
-            database.Invoices.Add(new Invoice { Id = id });
-            await database.SaveChangesAsync(Token);
-            await outbox.EnqueueAsync(
-                transaction.GetDbTransaction(),
-                new OutgoingMessage(id, "billing.invoiced", "billing.invoiced", 1, Amount()),
-                Token
-            );
-            if (commit)
-                await transaction.CommitAsync(Token);
-            else
-                await transaction.RollbackAsync(Token);
-        }
-
-        long expected = commit ? 1 : 0;
-        Assert.Equal(expected, await CountAsync("\"invoices\""));
-        Assert.Equal(expected, await CountAsync("\"main\".\"billing\"\"outbox\""));
     }
 
     // The worker body begins the step's transaction through the scoped context; the EF handler

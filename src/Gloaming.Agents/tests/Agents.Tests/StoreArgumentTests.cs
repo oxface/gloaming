@@ -1,0 +1,162 @@
+using System.Text.Json;
+using Gloaming.Agents.EntityFrameworkCore;
+using Gloaming.Agents.Workflows.EntityFrameworkCore;
+using Gloaming.Conversations.EntityFrameworkCore;
+using Gloaming.Samples.AgentPersistenceDemo;
+using Microsoft.Agents.AI.Workflows;
+
+namespace Gloaming.Agents.Tests;
+
+// Each store checks its keys and arguments before anything opens a database.
+public sealed class StoreArgumentTests
+{
+    private const string Unused = "Host=unused;Database=unused;Username=unused";
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Key_BlankOrOneOverTheLimit_IsRejectedNamingItsParameter()
+    {
+        await using var database = DemoContext.Open(Unused);
+        AssertConstructorKey("partitionKey", key => new EfChatHistoryProvider<DemoContext>(
+            database,
+            database.Contexts,
+            key,
+            "document",
+            "editor"
+        ));
+        AssertConstructorKey("conversationKey", key => new EfChatHistoryProvider<DemoContext>(
+            database,
+            database.Contexts,
+            "demo",
+            key,
+            "editor"
+        ));
+        AssertConstructorKey("agentKey", key => new EfChatHistoryProvider<DemoContext>(
+            database,
+            database.Contexts,
+            "demo",
+            "document",
+            key
+        ));
+        AssertConstructorKey("partitionKey", key => new EfCheckpointStore<DemoContext>(
+            database,
+            database.Contexts,
+            key,
+            "document",
+            cancellationToken: Token
+        ));
+        AssertConstructorKey("conversationKey", key => new EfCheckpointStore<DemoContext>(
+            database,
+            database.Contexts,
+            "demo",
+            key,
+            cancellationToken: Token
+        ));
+        AssertConstructorKey("partitionKey", key => new EfConversationTranscript<DemoContext>(
+            database,
+            database.Contexts,
+            key,
+            "document"
+        ));
+        AssertConstructorKey("conversationKey", key => new EfConversationTranscript<DemoContext>(
+            database,
+            database.Contexts,
+            "demo",
+            key
+        ));
+        var store = new EfCheckpointStore<DemoContext>(
+            database,
+            database.Contexts,
+            "demo",
+            "document",
+            cancellationToken: Token
+        );
+        var checkpoint = new CheckpointInfo("session", "checkpoint");
+        foreach (string key in new[] { " ", new string('s', 201) })
+        {
+            await AssertSessionAsync(() => store.RetrieveIndexAsync(key).AsTask());
+            await AssertSessionAsync(() =>
+                store
+                    .CreateCheckpointAsync(key, JsonSerializer.SerializeToElement("value"))
+                    .AsTask()
+            );
+            await AssertSessionAsync(() => store.RetrieveCheckpointAsync(key, checkpoint).AsTask());
+        }
+
+        static void AssertKey(string parameter, Action<string> use)
+        {
+            use(new string('k', 200));
+            foreach (string key in new[] { " ", new string('k', 201) })
+                Assert.Equal(parameter, Assert.Throws<ArgumentException>(() => use(key)).ParamName);
+        }
+
+        static void AssertConstructorKey(string parameter, Func<string, object> create) =>
+            AssertKey(parameter, key => Assert.NotNull(create(key)));
+
+        static async Task AssertSessionAsync(Func<Task> use) =>
+            Assert.Equal("sessionId", (await Assert.ThrowsAsync<ArgumentException>(use)).ParamName);
+    }
+
+    public static TheoryData<string> TranscriptArgumentCases =>
+        [
+            "empty-id",
+            "blank-type",
+            "long-type",
+            "zero-schema-version",
+            "undefined-payload",
+            "negative-cursor",
+            "zero-max-count",
+            "large-max-count",
+        ];
+
+    [Theory]
+    [MemberData(nameof(TranscriptArgumentCases))]
+    public async Task TranscriptArgument_Invalid_IsRejectedWithoutTracking(string name)
+    {
+        await using var database = DemoContext.Open(Unused);
+        var transcript = AdoptionJourney.Transcript(database);
+        Task Append(
+            Guid? id = null,
+            string type = "message",
+            int schemaVersion = 1,
+            JsonElement? payload = null
+        ) =>
+            transcript.AppendAsync(
+                id ?? Guid.NewGuid(),
+                type,
+                schemaVersion,
+                payload ?? JsonSerializer.SerializeToElement("value"),
+                DateTimeOffset.UtcNow,
+                Token
+            );
+
+        (Type Expected, string Parameter, Func<Task> Call) invalid = name switch
+        {
+            "empty-id" => (typeof(ArgumentException), "id", () => Append(id: Guid.Empty)),
+            "blank-type" => (typeof(ArgumentException), "type", () => Append(type: " ")),
+            "long-type" => (typeof(ArgumentException), "type", () => Append(type: new('t', 101))),
+            "zero-schema-version" => (typeof(ArgumentOutOfRangeException), "schemaVersion", () =>
+                Append(schemaVersion: 0)
+            ),
+            "undefined-payload" => (typeof(ArgumentException), "payload", () =>
+                Append(payload: default(JsonElement))
+            ),
+            "negative-cursor" => (typeof(ArgumentOutOfRangeException), "afterSequence", () =>
+                transcript.ReadAsync(-1, cancellationToken: Token)
+            ),
+            "zero-max-count" => (typeof(ArgumentOutOfRangeException), "maxCount", () =>
+                transcript.ReadAsync(maxCount: 0, cancellationToken: Token)
+            ),
+            "large-max-count" => (typeof(ArgumentOutOfRangeException), "maxCount", () =>
+                transcript.ReadAsync(maxCount: 1001, cancellationToken: Token)
+            ),
+            _ => throw new ArgumentOutOfRangeException(nameof(name)),
+        };
+
+        var thrown = await Assert.ThrowsAnyAsync<Exception>(invalid.Call);
+        Assert.Equal(invalid.Expected, thrown.GetType());
+        Assert.Equal(invalid.Parameter, ((ArgumentException)thrown).ParamName);
+        Assert.Empty(database.ChangeTracker.Entries());
+    }
+}

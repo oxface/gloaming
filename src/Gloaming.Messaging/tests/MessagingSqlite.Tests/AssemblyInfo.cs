@@ -1,4 +1,4 @@
 using Gloaming.Tests.Infrastructure;
 
-// The workflow suite's database files; the storage suite creates its own.
+// The database files of the workflow and mapping cases; the storage cases create their own.
 [assembly: AssemblyFixture(typeof(SqliteFixture))]
