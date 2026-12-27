@@ -7,8 +7,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 namespace Gloaming.Messaging.Postgres.Tests;
 
 // A module on EF Core: it saves its own row and moves its reminder in one transaction of its
-// context. The stores write at once on that transaction, so a commit needs no save for them and a
-// failed save takes them back with the business change.
+// context. The stores write at once on that transaction, so a commit needs no save for them.
 public sealed class EfContextDueIntentTests(PostgreSqlFixture postgres)
 {
     private const string Scope = "admitted-organization";
@@ -47,41 +46,6 @@ public sealed class EfContextDueIntentTests(PostgreSqlFixture postgres)
         await using var read = new PersonnelDatabase(connection);
         Assert.Equal(replacement, (await read.Set<OutboxRow>().SingleAsync(Token)).MessageId);
         Assert.Equal(Due.AddDays(7), (await read.Probations.SingleAsync(Token)).DueAt);
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task DueIntentReleaseOrSuppression_BeforeAFailedBusinessSave_RollsBackWithTheCallerTransaction(
-        bool release
-    )
-    {
-        string connection = await SetupAsync();
-        var id = await OpenAsync(connection);
-        await Assert.ThrowsAsync<DbUpdateException>(() =>
-            WriteAsync(connection, async (database, transaction) =>
-            {
-                var probation = await database.Probations.SingleAsync(row => row.Id == id, Token);
-                if (release)
-                    Assert.Single(await Intents.ReleaseAsync(transaction, Scope, Due, 1, Token));
-                else
-                    await Intents.SuppressAsync(transaction, Key(probation), Token);
-                database.Probations.Add(new() { Id = Guid.NewGuid(), Assignee = null! });
-                await database.SaveChangesAsync(Token);
-                return true;
-            })
-        );
-
-        await using (var read = new PersonnelDatabase(connection))
-        {
-            Assert.Equal(
-                DueIntentState.Pending,
-                (await read.Set<DueIntentRow>().SingleAsync(Token)).State
-            );
-            Assert.Equal(0, await read.Set<OutboxRow>().CountAsync(Token));
-        }
-
-        Assert.Single(await ReleaseAsync(connection, Due));
     }
 
     private async Task<string> SetupAsync()

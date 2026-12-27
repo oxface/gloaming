@@ -295,6 +295,32 @@ public sealed class OpenCancellationTests(PostgreSqlFixture postgres)
         $"Host=127.0.0.1;Port={port};Database=unused;Username=unused;Password=unused;Pooling=false;Timeout=1";
 }
 
+// What an EF module saves with its delivery and beside its scheduling stores.
+public sealed class EfInboxHandlerTests(PostgreSqlFixture postgres)
+    : EfInboxHandlerBehaviour(new PostgresWorkflowHarness(postgres));
+
+public sealed class EfSchedulingTests(PostgreSqlFixture postgres)
+    : EfSchedulingBehaviour(new PostgreSqlDatabase(postgres), Outbox, Due, Recurring)
+{
+    private static readonly StorageTable Outbox = new("operations", "outbox");
+    private static readonly StorageTable Due = new("operations", "due_intents");
+    private static readonly StorageTable Recurring = new("operations", "recurring_intents");
+
+    protected override string SchedulingTablesSql =>
+        PostgresMessagingSchema.CreateOutboxTableSql(Outbox)
+        + PostgresMessagingSchema.CreateDueIntentTableSql(Due)
+        + PostgresMessagingSchema.CreateRecurringIntentTableSql(Recurring);
+
+    protected override IDueIntents<WorkflowDatabase> DueIntents { get; } =
+        new PostgresDueIntents<WorkflowDatabase>(Due, Outbox);
+
+    protected override IRecurringIntents<WorkflowDatabase> Recurrence { get; } =
+        new PostgresRecurringIntents<WorkflowDatabase>(
+            Recurring,
+            new PostgresDueIntents<WorkflowDatabase>(Due, Outbox)
+        );
+}
+
 // The shared workflow classes. PostgresWorkflowTransactionTests and
 // PostgresWorkflowCompetitionTests have cases of their own and are in their own files.
 public sealed class PostgresWorkflowTurnTests(PostgreSqlFixture postgres)

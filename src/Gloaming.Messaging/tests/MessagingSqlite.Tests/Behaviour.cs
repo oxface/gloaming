@@ -176,6 +176,32 @@ public sealed class RegisteredStorageTests() : RegisteredStorageBehaviour(new Sq
 public sealed class InboxTransactionSourceTests(SqliteFixture sqlite)
     : InboxTransactionSourceBehaviour(new SqliteDatabase(sqlite));
 
+// What an EF module saves with its delivery and beside its scheduling stores.
+public sealed class EfInboxHandlerTests(SqliteFixture sqlite)
+    : EfInboxHandlerBehaviour(new SqliteWorkflowHarness(sqlite));
+
+public sealed class EfSchedulingTests(SqliteFixture sqlite)
+    : EfSchedulingBehaviour(new SqliteDatabase(sqlite), Outbox, Due, Recurring)
+{
+    private static readonly StorageTable Outbox = new("main", "outbox");
+    private static readonly StorageTable Due = new("main", "due_intents");
+    private static readonly StorageTable Recurring = new("main", "recurring_intents");
+
+    protected override string SchedulingTablesSql =>
+        SqliteMessagingSchema.CreateOutboxTableSql(Outbox)
+        + SqliteMessagingSchema.CreateDueIntentTableSql(Due)
+        + SqliteMessagingSchema.CreateRecurringIntentTableSql(Recurring);
+
+    protected override IDueIntents<WorkflowDatabase> DueIntents { get; } =
+        new SqliteDueIntents<WorkflowDatabase>(Due, Outbox);
+
+    protected override IRecurringIntents<WorkflowDatabase> Recurrence { get; } =
+        new SqliteRecurringIntents<WorkflowDatabase>(
+            Recurring,
+            new SqliteDueIntents<WorkflowDatabase>(Due, Outbox)
+        );
+}
+
 // The shared workflow classes. SqliteWorkflowCompetitionTests and SqliteWorkflowCancellationTests
 // have cases of their own and are in their own files.
 public sealed class SqliteWorkflowTurnTests(SqliteFixture sqlite)

@@ -42,10 +42,6 @@ public sealed class RecurrenceDatabase(DbContextOptions<RecurrenceDatabase> opti
         row.Property(value => value.Definition).HasColumnName("definition");
         row.Property(value => value.Progress).HasColumnName("progress");
         row.Property(value => value.State).HasColumnName("state");
-        modelBuilder
-            .Entity<MaintenanceProbe>()
-            .ToTable("maintenance_probe", "recurrence")
-            .HasKey(value => value.Id);
     }
 
     public static RecurrenceDatabase Open(string connection, params IInterceptor[] interceptors) =>
