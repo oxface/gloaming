@@ -203,7 +203,7 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task RunSetup_Invalid_IsRejectedWithoutExecutingATarget()
+    public async Task TargetMetadata_Null_IsRejectedWithoutExecutingATarget()
     {
         var calls = 0;
         var target = Target("one", (value, _, _) =>
@@ -212,10 +212,6 @@ public sealed partial class RunnerTests
             return new(value);
         });
 
-        var duplicate = Suite() with { Checks = [Contract(), Contract() with { Id = "other" }] };
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            EvaluationRunner.RunAsync(duplicate, [target], cancellationToken: Token)
-        );
         await Assert.ThrowsAsync<ArgumentNullException>(() =>
             EvaluationRunner.RunAsync(
                 Suite(),
@@ -224,34 +220,6 @@ public sealed partial class RunnerTests
             )
         );
         Assert.Equal(0, calls);
-    }
-
-    [Theory]
-    [InlineData("blank-tag", $"options.{nameof(EvaluationRunOptions.Tags)}", null)]
-    [InlineData("repeated-selection", $"options.{nameof(EvaluationRunOptions.CaseIds)}", "'one'")]
-    [InlineData("unknown-case", $"options.{nameof(EvaluationRunOptions.CaseIds)}", "'absent'")]
-    [InlineData("unknown-target", $"options.{nameof(EvaluationRunOptions.TargetIds)}", "'absent'")]
-    public async Task RunSetup_WithAnInvalidName_IsRejectedNamingIt(
-        string name,
-        string parameter,
-        string? named
-    )
-    {
-        var options = name switch
-        {
-            "blank-tag" => new EvaluationRunOptions { Tags = [" "] },
-            "repeated-selection" => new() { CaseIds = ["one", "one"] },
-            "unknown-case" => new() { CaseIds = ["absent"] },
-            _ => new() { TargetIds = ["absent"] },
-        };
-
-        var error = await Assert.ThrowsAsync<ArgumentException>(() =>
-            EvaluationRunner.RunAsync(Suite(), [Target("one")], options, cancellationToken: Token)
-        );
-
-        Assert.Equal(parameter, error.ParamName);
-        if (named is not null)
-            Assert.Contains(named, error.Message, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -266,9 +234,15 @@ public sealed partial class RunnerTests
     [InlineData("excess-concurrency", $"options.{nameof(EvaluationRunOptions.MaxConcurrency)}")]
     [InlineData("zero-timeout", $"options.{nameof(EvaluationRunOptions.AttemptTimeout)}")]
     [InlineData("excess-timeout", $"options.{nameof(EvaluationRunOptions.AttemptTimeout)}")]
+    [InlineData("blank-tag", $"options.{nameof(EvaluationRunOptions.Tags)}")]
+    [InlineData("repeated-selection", $"options.{nameof(EvaluationRunOptions.CaseIds)}", "'one'")]
+    [InlineData("unknown-case", $"options.{nameof(EvaluationRunOptions.CaseIds)}", "'absent'")]
+    [InlineData("unknown-target", $"options.{nameof(EvaluationRunOptions.TargetIds)}", "'absent'")]
+    [InlineData("repeated-metric", $"suite.{nameof(EvaluationSuite<int, int>.Checks)}", "'Exact'")]
     public async Task RunSetup_WithOneInvalidInput_IsRejectedNamingItWithoutExecutingATarget(
         string name,
-        string parameter
+        string parameter,
+        string? named = null
     )
     {
         var suite = name switch
@@ -276,6 +250,10 @@ public sealed partial class RunnerTests
             "no-cases" => Suite() with { Cases = [] },
             "no-checks" => Suite() with { Checks = [] },
             "only-judges" => Suite() with { Checks = [Contract() with { IsJudge = true }] },
+            "repeated-metric" => Suite() with
+            {
+                Checks = [Contract(), Contract() with { Id = "other" }],
+            },
             _ => Suite(),
         };
         var options = name switch
@@ -287,6 +265,10 @@ public sealed partial class RunnerTests
             "excess-concurrency" => new() { MaxConcurrency = 65 },
             "zero-timeout" => new() { AttemptTimeout = TimeSpan.Zero },
             "excess-timeout" => new() { AttemptTimeout = TimeSpan.FromMilliseconds(uint.MaxValue) },
+            "blank-tag" => new() { Tags = [" "] },
+            "repeated-selection" => new() { CaseIds = ["one", "one"] },
+            "unknown-case" => new() { CaseIds = ["absent"] },
+            "unknown-target" => new() { TargetIds = ["absent"] },
             _ => new(),
         };
         var expected =
@@ -312,6 +294,8 @@ public sealed partial class RunnerTests
 
         Assert.Equal(expected, error.GetType());
         Assert.Equal(parameter, error.ParamName);
+        if (named is not null)
+            Assert.Contains(named, error.Message, StringComparison.Ordinal);
         Assert.Equal(0, calls);
     }
 
