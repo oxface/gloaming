@@ -1,21 +1,38 @@
+using System.Data.Common;
 using System.Text;
 using Npgsql;
 
 namespace Gloaming.Tenancy.EntityFrameworkCore.Postgres;
 
 // The package's one way to build SQL commands and quote identifiers, after ADR 0050's ADO.NET
-// convention. Commands are NpgsqlCommands, because RLS is a PostgreSQL mechanism whose checks
-// bind PostgreSQL arrays and oids. No command sets CommandTimeout, so each inherits the
-// connection string's Command Timeout, whatever timeout EF is given.
+// convention. No command sets CommandTimeout, so each inherits the connection string's Command
+// Timeout, whatever timeout EF is given.
 internal static class RlsCommands
 {
-    internal static NpgsqlCommand Command(
+    internal static DbCommand Command(
         string sql,
-        NpgsqlConnection? connection,
-        NpgsqlTransaction? transaction = null
-    ) => new(sql, connection, transaction);
+        DbConnection connection,
+        DbTransaction? transaction = null
+    )
+    {
+        var command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.Transaction = transaction;
+        return command;
+    }
 
-    // Npgsql's quoting: always double quotes, with embedded double quotes doubled.
+    // Sets no DbType, so that Npgsql takes the type from the value: text for a string, text[] for
+    // an array of strings, boolean for a bool and bigint for a long.
+    internal static void Parameter(DbCommand command, string name, object value)
+    {
+        var parameter = command.CreateParameter();
+        parameter.ParameterName = name;
+        parameter.Value = value;
+        command.Parameters.Add(parameter);
+    }
+
+    // Npgsql's quoting: always double quotes, with embedded double quotes doubled. The base types
+    // quote nothing without a driver's builder.
     internal static string Quote(string identifier)
     {
         using var identifiers = new NpgsqlCommandBuilder();

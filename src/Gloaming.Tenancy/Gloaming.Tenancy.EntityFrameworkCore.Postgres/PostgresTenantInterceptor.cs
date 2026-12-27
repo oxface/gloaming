@@ -388,7 +388,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
             );
     }
 
-    private NpgsqlCommand Setup(
+    private DbCommand Setup(
         DbContext? context,
         DbConnection connection,
         DbTransaction transaction,
@@ -408,23 +408,24 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
                     OPERATOR(pg_catalog.=) ANY (ARRAY['', @session])
                 THEN pg_catalog.set_config(@setting, @tenant, true) END
             """,
-            (NpgsqlConnection)connection,
-            (NpgsqlTransaction)transaction
+            connection,
+            transaction
         );
-        command.Parameters.AddWithValue("setting", setting);
-        command.Parameters.AddWithValue("tenant", tenant);
-        command.Parameters.AddWithValue(
+        RlsCommands.Parameter(command, "setting", setting);
+        RlsCommands.Parameter(command, "tenant", tenant);
+        RlsCommands.Parameter(
+            command,
             "session",
             IsSession(context, connection, tenant) ? tenant : ""
         );
         return command;
     }
 
-    private NpgsqlCommand SessionSetup(DbContext? context, DbConnection connection, string setting)
+    private DbCommand SessionSetup(DbContext? context, DbConnection connection, string setting)
     {
         if (
             InSystemTransaction(context)
-            || connection is not NpgsqlConnection npgsql
+            || connection is not NpgsqlConnection
             || connection.State != ConnectionState.Open
         )
             throw new InvalidOperationException(
@@ -438,10 +439,10 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
                     OPERATOR(pg_catalog.=) ''
                 THEN pg_catalog.set_config(@setting, @tenant, false) END
             """,
-            npgsql
+            connection
         );
-        command.Parameters.AddWithValue("setting", setting);
-        command.Parameters.AddWithValue("tenant", Tenant);
+        RlsCommands.Parameter(command, "setting", setting);
+        RlsCommands.Parameter(command, "tenant", Tenant);
         return command;
     }
 
@@ -539,7 +540,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     // Reads only the effective value, which can't tell session from transaction-local. It is a
     // second check: the observed owner lifetime already established the tenant, and this rejects
     // a transaction whose setting was changed or cleared after setup.
-    private static NpgsqlCommand AdoptionCheck(
+    private static DbCommand AdoptionCheck(
         DbConnection connection,
         DbTransaction transaction,
         string setting,
@@ -551,11 +552,11 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
             SELECT pg_catalog.current_setting(@setting, true) COLLATE pg_catalog."C"
                 OPERATOR(pg_catalog.=) @tenant
             """,
-            (NpgsqlConnection)connection,
-            (NpgsqlTransaction)transaction
+            connection,
+            transaction
         );
-        command.Parameters.AddWithValue("setting", setting);
-        command.Parameters.AddWithValue("tenant", tenant);
+        RlsCommands.Parameter(command, "setting", setting);
+        RlsCommands.Parameter(command, "tenant", tenant);
         return command;
     }
 
