@@ -52,11 +52,4 @@ public sealed class IdentityAndContextTests
         Assert.Equal(context, TenantContext.Tenantless());
         Assert.Throws<TenantRequiredException>(() => context.RequireTenant());
     }
-
-    [Fact]
-    public void MissingContext_OnRequiringATenant_IsRejected()
-    {
-        TenantContext absent = null!;
-        Assert.Throws<ArgumentNullException>(() => absent.RequireTenant());
-    }
 }

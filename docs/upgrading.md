@@ -201,6 +201,12 @@ What the compiler doesn't tell you:
 The database doesn't change. The next migration rewrites some `Gloaming:` annotations in the model
 snapshot, without an operation.
 
+### Tenant context
+
+| 0.3.0 | 0.4.0 |
+| --- | --- |
+| `TenantContextRequirements.RequireTenant(context)` | `context.RequireTenant()`. Code that already calls it this way stays the same. On a null context it throws `NullReferenceException`, not `ArgumentNullException` |
+
 ### Tenant ownership and row security
 
 | 0.3.0 | 0.4.0 |

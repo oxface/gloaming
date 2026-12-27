@@ -25,4 +25,10 @@ public sealed record TenantContext
     /// access.</remarks>
     /// <returns>The tenantless context.</returns>
     public static TenantContext Tenantless() => new(tenant: null);
+
+    /// <summary>Returns the context's tenant, and throws when the context is tenantless.</summary>
+    /// <remarks>The check establishes neither membership nor permission on a resource.</remarks>
+    /// <returns>The tenant.</returns>
+    /// <exception cref="TenantRequiredException">The context is tenantless.</exception>
+    public TenantId RequireTenant() => Tenant ?? throw new TenantRequiredException();
 }
