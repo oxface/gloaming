@@ -32,10 +32,8 @@ public static class SqliteWorkflowServiceCollectionExtensions
         where TState : class
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(definition);
 
-        _ = SqliteSql.Quote(table);
         MessagingStorageRules.AdmitRegistration<IWorkflow<TStart, TState>>(services);
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),

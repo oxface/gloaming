@@ -33,10 +33,8 @@ public static class PostgresWorkflowServiceCollectionExtensions
         where TState : class
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(definition);
 
-        _ = PostgresSql.Quote(table);
         MessagingStorageRules.AdmitRegistration<IWorkflow<TStart, TState>>(services);
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),

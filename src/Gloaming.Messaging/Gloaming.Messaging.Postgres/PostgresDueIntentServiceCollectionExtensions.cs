@@ -81,7 +81,6 @@ public static class PostgresDueIntentServiceCollectionExtensions
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPayloadBytes);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxExpected);
 
-        _ = PostgresSql.QuotePair(sets, contributions);
         MessagingStorageRules.AdmitRegistration<IContributionSets<TStore>>(services);
 
         foreach (var verification in PostgresMessagingTables.ContributionPair(sets, contributions))
