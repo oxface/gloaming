@@ -12,7 +12,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Npgsql;
 using RabbitMQ.Client;
 
 namespace Gloaming.Samples.Wholesale.Worker.Broker;
@@ -282,17 +281,6 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
         {
             // The inbox refuses a payload beyond its budget before any SQL.
             return "invalid-envelope";
-        }
-        catch (PostgresException failure)
-            when (failure.SqlState
-                    is PostgresErrorCodes.CharacterNotInRepertoire
-                        or PostgresErrorCodes.UntranslatableCharacter
-                        or PostgresErrorCodes.InvalidTextRepresentation
-                        or PostgresErrorCodes.NumericValueOutOfRange
-            )
-        {
-            // The fixed inbox INSERT/compare casts the wire JSON to jsonb and stores text metadata.
-            return "invalid-inbox-data";
         }
 
         await transaction.CommitAsync(token);
