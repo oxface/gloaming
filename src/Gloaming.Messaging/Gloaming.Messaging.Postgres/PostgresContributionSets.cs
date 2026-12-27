@@ -46,14 +46,6 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
     }
 
     /// <inheritdoc />
-    protected override void RequireLocking(DbTransaction transaction) =>
-        PostgresSql.RequireTransaction(
-            transaction,
-            "Adding a contribution or timing out a set",
-            readCommitted: true
-        );
-
-    /// <inheritdoc />
     protected override async Task InsertSetAsync(
         DbTransaction transaction,
         ContributionSetKey key,
@@ -95,6 +87,12 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
         CancellationToken cancellationToken
     )
     {
+        PostgresSql.RequireTransaction(
+            transaction,
+            "Adding a contribution or timing out a set",
+            readCommitted: true
+        );
+
         await using var command = PostgresSql.Command(
             transaction,
             $"""

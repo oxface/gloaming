@@ -49,7 +49,7 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
     )
     {
         ArgumentNullException.ThrowIfNull(input);
-        AdmitTurn(transaction, key, cancellationToken);
+        Admit(transaction, key, cancellationToken);
 
         var initialInput = JsonSerializer.SerializeToElement(input, _definition.Json);
         var row = await LockAsync(transaction, key, cancellationToken);
@@ -105,7 +105,7 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
     )
     {
         ArgumentNullException.ThrowIfNull(reply);
-        AdmitTurn(transaction, key, cancellationToken);
+        Admit(transaction, key, cancellationToken);
 
         if (
             reply.TenantKey != key.TenantKey
@@ -173,7 +173,7 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
         where TSignal : class
     {
         ArgumentNullException.ThrowIfNull(signal);
-        AdmitTurn(transaction, key, cancellationToken);
+        Admit(transaction, key, cancellationToken);
 
         var row = await LoadAsync(transaction, key, cancellationToken);
         if (
@@ -212,18 +212,12 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
         return row is null ? null : Snapshot(row);
     }
 
-    /// <summary>Refuses, before any statement, a transaction this database cannot run a turn
-    /// with.</summary>
-    /// <remarks>Refused are an ambient <c>System.Transactions</c> transaction beside it and an
-    /// isolation the locking depends on.</remarks>
-    /// <param name="transaction">The caller's transaction.</param>
-    /// <exception cref="InvalidOperationException">The transaction is refused.</exception>
-    protected abstract void RequireLocking(DbTransaction transaction);
-
     /// <summary>Reads one row by type, ID and tenant, where no tenant matches only no
     /// tenant.</summary>
-    /// <remarks>Refuses an ambient <c>System.Transactions</c> transaction first; a read outside a
-    /// turn accepts any isolation.</remarks>
+    /// <remarks>Every operation reads the row before any other statement. Refuses first, before any
+    /// statement, a transaction this database cannot do that with: an ended one, an ambient
+    /// <c>System.Transactions</c> transaction beside it or, for a turn, an isolation the locking
+    /// depends on. A read outside a turn accepts any isolation.</remarks>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="workflowType">The definition's workflow type.</param>
     /// <param name="key">The workflow's identity.</param>
@@ -231,6 +225,7 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
     /// locked until this transaction ends.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>The row, or null.</returns>
+    /// <exception cref="InvalidOperationException">The transaction is refused.</exception>
     protected abstract Task<RetainedWorkflow?> FindAsync(
         DbTransaction transaction,
         string workflowType,
@@ -241,21 +236,21 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
 
     /// <summary>Waits for another transaction's open start of the workflow that the locking read
     /// could not see.</summary>
-    /// <remarks>Called when a reply or signal found no row, never for a start. A store whose
-    /// locking read already waits for an open start returns false without a statement. Any other
-    /// store waits until no transaction has the start open, and leaves nothing behind that the end
-    /// of the caller's transaction does not release.</remarks>
+    /// <remarks>Called when a reply or signal found no row, never for a start. Returns false without
+    /// a statement by default, which is enough where the locking read already waits for an open
+    /// start. Any other store waits until no transaction has the start open, and leaves nothing
+    /// behind that the end of the caller's transaction does not release.</remarks>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="workflowType">The definition's workflow type.</param>
     /// <param name="key">The workflow's identity.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>Whether the row can have appeared, so that the turn reads it once more.</returns>
-    protected abstract Task<bool> WaitForOpenStartAsync(
+    protected virtual Task<bool> WaitForOpenStartAsync(
         DbTransaction transaction,
         string workflowType,
         WorkflowKey key,
         CancellationToken cancellationToken
-    );
+    ) => Task.FromResult(false);
 
     /// <summary>Lets the turn's write find out whether the method that runs next left the caller's
     /// transaction in place.</summary>
@@ -298,16 +293,6 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
         RetainedWorkflow workflow,
         CancellationToken cancellationToken
     );
-
-    private void AdmitTurn(
-        DbTransaction transaction,
-        WorkflowKey key,
-        CancellationToken cancellationToken
-    )
-    {
-        Admit(transaction, key, cancellationToken);
-        RequireLocking(transaction);
-    }
 
     private static void Admit(
         DbTransaction transaction,

@@ -44,10 +44,6 @@ public sealed class SqliteWorkflow<TStore, TStart, TState> : Workflow<TStore, TS
     }
 
     /// <inheritdoc />
-    protected override void RequireLocking(DbTransaction transaction) =>
-        SqliteSql.RequireTransaction(transaction, "A workflow turn");
-
-    /// <inheritdoc />
     protected override async Task<RetainedWorkflow?> FindAsync(
         DbTransaction transaction,
         string workflowType,
@@ -56,8 +52,9 @@ public sealed class SqliteWorkflow<TStore, TStart, TState> : Workflow<TStore, TS
         CancellationToken cancellationToken
     )
     {
-        SqliteSql.RequireTransaction(transaction, "A workflow read");
+        SqliteSql.RequireTransaction(transaction, forTurn ? "A workflow turn" : "A workflow read");
 
+        // The write lock also waits for an open start, so WaitForOpenStartAsync has nothing to do.
         if (forTurn)
             await SqliteSql.TakeWriteLockAsync(transaction, _table, "version", cancellationToken);
 
@@ -84,15 +81,6 @@ public sealed class SqliteWorkflow<TStore, TStart, TState> : Workflow<TStore, TS
             reader.GetString(10)
         );
     }
-
-    // The locking read already waited: it takes the write lock, which an open start holds.
-    /// <inheritdoc />
-    protected override Task<bool> WaitForOpenStartAsync(
-        DbTransaction transaction,
-        string workflowType,
-        WorkflowKey key,
-        CancellationToken cancellationToken
-    ) => Task.FromResult(false);
 
     /// <inheritdoc />
     protected override async Task<bool> TryInsertAsync(

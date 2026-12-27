@@ -53,10 +53,6 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
     }
 
     /// <inheritdoc />
-    protected override void RequireLocking(DbTransaction transaction) =>
-        PostgresSql.RequireTransaction(transaction, "A workflow turn", readCommitted: true);
-
-    /// <inheritdoc />
     protected override async Task<RetainedWorkflow?> FindAsync(
         DbTransaction transaction,
         string workflowType,
@@ -65,7 +61,11 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
         CancellationToken cancellationToken
     )
     {
-        PostgresSql.RequireTransaction(transaction, "A workflow read", readCommitted: false);
+        PostgresSql.RequireTransaction(
+            transaction,
+            forTurn ? "A workflow turn" : "A workflow read",
+            readCommitted: forTurn
+        );
 
         // FOR UPDATE waits for a competing turn on a committed row and then reads the row it
         // committed. It can't see an uncommitted start's row; WaitForOpenStartAsync waits for that.
