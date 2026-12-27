@@ -285,6 +285,7 @@ services.AddDbContextFactory<DocumentsDbContext>(
 | `new EfChatHistoryProvider<TContext>(db, partitionKey, …)` | `new EfChatHistoryProvider<TContext>(db, contexts, partitionKey, …)`, with `IDbContextFactory<TContext> contexts` |
 | `new EfCheckpointStore<TContext>(db, partitionKey, conversationKey, token)` | `new EfCheckpointStore<TContext>(db, contexts, partitionKey, conversationKey, cancellationToken: token)`. Name the token |
 | `new EfConversationTranscript<TContext>(db, partitionKey, conversationKey)` | `new EfConversationTranscript<TContext>(db, contexts, partitionKey, conversationKey)` |
+| `EfChatHistoryProvider<TContext>.HistoryState` | Internal. Read `sessionKey` and `head` from the serialized session's JSON, in `stateBag` under the provider's `StateKeys`. `head` is missing until a snapshot is stored. Don't read the state from `session.StateBag` with a type of your own: the next run can then start with an empty history |
 | `observe: workflowEvent => …` of `StartAsync` and `ResumeAsync` | `observer:`, an object that implements `IWorkflowEventObserver` |
 
 - **A write saves only its own row.** 0.3.0 saved everything that your context tracked. Call
