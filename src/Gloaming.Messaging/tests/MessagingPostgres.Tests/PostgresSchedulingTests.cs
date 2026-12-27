@@ -88,8 +88,8 @@ public sealed class PostgresSchedulingTests(PostgreSqlFixture postgres)
         Assert.Equal(0, pending.RowsRemovedByFilter);
     }
 
-    // Retention selects from the scope's released and cancelled occurrences in closing order and stops
-    // at the batch, so selecting a batch reads neither the pending backlog nor newer history.
+    // Retention selects from the scope's released and suppressed occurrences in closing order and
+    // stops at the batch, so selecting a batch reads neither the pending backlog nor newer history.
     [Theory]
     [InlineData(5000, 50)]
     [InlineData(50, 5000)]

@@ -92,17 +92,17 @@ public abstract class DueIntentBehaviour<TStore> : SchedulingSuite<TStore>
     }
 
     [Fact]
-    public async Task Suppression_OfEachOccurrenceState_ReportsItAndKeepsCancelledOnesUnreleased()
+    public async Task Suppression_OfEachOccurrenceState_ReportsItAndKeepsSuppressedOnesUnreleased()
     {
         await using var harness = await HarnessAsync();
-        var cancelled = Occurrence();
+        var suppressed = Occurrence();
         var released = Occurrence();
-        await StageAsync(harness, cancelled, Due);
+        await StageAsync(harness, suppressed, Due);
 
-        Assert.Equal(DueIntentSuppression.Suppressed, await SuppressAsync(harness, cancelled));
+        Assert.Equal(DueIntentSuppression.Suppressed, await SuppressAsync(harness, suppressed));
         Assert.Equal(
-            DueIntentSuppression.AlreadyCancelled,
-            await SuppressAsync(harness, cancelled)
+            DueIntentSuppression.AlreadySuppressed,
+            await SuppressAsync(harness, suppressed)
         );
         Assert.Empty(await ReleaseAsync(harness, Due));
 
@@ -114,7 +114,7 @@ public abstract class DueIntentBehaviour<TStore> : SchedulingSuite<TStore>
     }
 
     [Fact]
-    public async Task BatchSuppression_OfOneSchedule_CancelsItsEarliestPendingOccurrences()
+    public async Task BatchSuppression_OfOneSchedule_SuppressesItsEarliestPendingOccurrences()
     {
         await using var harness = await HarnessAsync();
         var schedule = Guid.NewGuid();
@@ -132,7 +132,7 @@ public abstract class DueIntentBehaviour<TStore> : SchedulingSuite<TStore>
         Assert.Equal(new(2, true), await SuppressPendingAsync(2));
         Assert.Equal([other.MessageId, staged[2]], await ReleaseAsync(harness, Due.AddYears(1)));
         Assert.Equal(new(0, false), await SuppressPendingAsync(2));
-        Assert.Equal(2L, await IntentsAsync(harness, DueIntentState.Cancelled));
+        Assert.Equal(2L, await IntentsAsync(harness, DueIntentState.Suppressed));
         Assert.Equal(3L, await IntentsAsync(harness, DueIntentState.Released));
 
         Task<DueIntentBatchSuppression> SuppressPendingAsync(int maxCount) =>
@@ -143,8 +143,8 @@ public abstract class DueIntentBehaviour<TStore> : SchedulingSuite<TStore>
             );
     }
 
-    // Retention deletes a scope's released and cancelled occurrences, earliest closed first. The due
-    // instants run the other way, so a batch chosen by them would take other rows.
+    // Retention deletes a scope's released and suppressed occurrences, earliest closed first. The
+    // due instants run the other way, so a batch chosen by them would take other rows.
     [Fact]
     public async Task DueIntentRetention_OccurrencesInEveryState_DeletesOnlyItsScopesClosedBeforeCutoffInBatches()
     {

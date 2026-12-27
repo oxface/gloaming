@@ -95,7 +95,7 @@ public abstract class RecurrenceBehaviour<TStore>
     }
 
     [Fact]
-    public async Task Stop_InBoundedCalls_CancelsPendingOccurrencesAndEndsPlanning()
+    public async Task Stop_InBoundedCalls_SuppressesPendingOccurrencesAndEndsPlanning()
     {
         await using var harness = await RegisteredAsync();
         await PlanAsync(harness, Anchor.AddHours(1));
@@ -105,7 +105,7 @@ public abstract class RecurrenceBehaviour<TStore>
         Assert.Equal(new(1, false), await StopAsync(harness, 1));
         Assert.Equal(new(0, false), await StopAsync(harness, 1));
         Assert.Equal(1L, await GenerationsAsync(harness, RecurringIntentState.Stopped));
-        Assert.Equal(2L, await IntentsAsync(harness, DueIntentState.Cancelled));
+        Assert.Equal(2L, await IntentsAsync(harness, DueIntentState.Suppressed));
         Assert.Equal(2L, await harness.CountAsync(harness.DueIntentTable));
     }
 
@@ -126,7 +126,7 @@ public abstract class RecurrenceBehaviour<TStore>
         Assert.Single(staged.Select(occurrence => occurrence.DueAt).Distinct());
         Assert.Equal(2, staged.Select(occurrence => occurrence.MessageId).Distinct().Count());
         Assert.Equal(2, staged.Select(occurrence => occurrence.OccurrenceId).Distinct().Count());
-        Assert.Equal(1L, await IntentsAsync(harness, DueIntentState.Cancelled));
+        Assert.Equal(1L, await IntentsAsync(harness, DueIntentState.Suppressed));
         Assert.Equal(1L, await IntentsAsync(harness, DueIntentState.Pending));
     }
 
@@ -186,7 +186,7 @@ public abstract class RecurrenceBehaviour<TStore>
         Assert.Equal(3L, await IntentsAsync(harness, DueIntentState.Pending));
         Assert.Equal(1L, await GenerationsAsync(harness, RecurringIntentState.Active));
         Assert.Equal(new(3, false), await StopAsync(harness, 100));
-        Assert.Equal(3L, await IntentsAsync(harness, DueIntentState.Cancelled));
+        Assert.Equal(3L, await IntentsAsync(harness, DueIntentState.Suppressed));
         Assert.Equal(
             1L,
             await harness.CountAsync(

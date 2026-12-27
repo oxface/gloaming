@@ -112,13 +112,13 @@ public sealed class StoreArgumentTests
             CancellationToken cancellationToken
         ) => throw new NotSupportedException();
 
-        protected override Task CancelAsync(
+        protected override Task MarkSuppressedAsync(
             DbTransaction transaction,
             DueIntentKey key,
             CancellationToken cancellationToken
         ) => throw new NotSupportedException();
 
-        protected override Task<int> CancelPendingAsync(
+        protected override Task<int> SuppressBatchAsync(
             DbTransaction transaction,
             string scopeKey,
             Guid scheduleId,

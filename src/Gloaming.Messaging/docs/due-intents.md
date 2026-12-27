@@ -57,15 +57,15 @@ happen before any SQL, so the transaction is still usable.
 
 | `SuppressAsync` result | Meaning |
 | --- | --- |
-| `Suppressed` | The occurrence was pending and is now cancelled. |
-| `AlreadyCancelled` | It was already cancelled. |
+| `Suppressed` | The occurrence was pending and is now suppressed. |
+| `AlreadySuppressed` | It was already suppressed. |
 | `AlreadyReleased` | Its message is in the outbox and can't be recalled. |
 | `Missing` | No visible occurrence has the key. |
 
-`SuppressPendingAsync(transaction, scopeKey, scheduleId, maxCount, token)` cancels up to `maxCount` pending
-occurrences of one schedule, the earliest first, and reports in `MoreWork` whether any are left. **Where
-PostgreSQL's row policies let a login read pending occurrences but not update them, it cancels none of those
-and `MoreWork` stays true**, so a loop that waits for false never ends.
+`SuppressPendingAsync(transaction, scopeKey, scheduleId, maxCount, token)` suppresses up to `maxCount`
+pending occurrences of one schedule, the earliest first, and reports in `MoreWork` whether any are left.
+**Where PostgreSQL's row policies let a login read pending occurrences but not update them, it suppresses
+none of those and `MoreWork` stays true**, so a loop that waits for false never ends.
 
 Both wait for a transaction that holds the row, then decide on what it committed. Neither reads the message.
 
@@ -133,7 +133,7 @@ receiver sees the new occurrence. The methods, `Acceptance` and `ReminderDue` ar
 
 ## Retention
 
-A released or cancelled occurrence stays in the table, with its payload, until you delete it. Nothing
+A released or suppressed occurrence stays in the table, with its payload, until you delete it. Nothing
 deletes it by itself, and there is no default age. Call the operation from a scheduled job of your own, and
 repeat it while a batch comes back full:
 
@@ -149,10 +149,10 @@ do
 ```
 
 - It deletes up to `batchSize` (1 through 1000) occurrences of the exact scope that were released or
-  cancelled before `closedBefore`, the earliest first. A pending occurrence is never deleted, however
+  suppressed before `closedBefore`, the earliest first. A pending occurrence is never deleted, however
   overdue.
 - **A cutoff in the future isn't refused.** It deletes every closed occurrence of the scope, batch by batch.
-- The cutoff is compared with the time of the release or cancellation, on the database's clock, and not with
+- The cutoff is compared with the time of the release or suppression, on the database's clock, and not with
   the due instant.
 - On PostgreSQL, concurrent calls can wait for each other and delete fewer, so a short batch doesn't prove
   that none is left. They can also deadlock, for example when their batch sizes or cutoffs differ:

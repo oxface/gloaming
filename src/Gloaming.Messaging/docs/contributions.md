@@ -70,7 +70,7 @@ locks the set, waits for another operation on it (on SQLite, for any other write
 | --- | --- |
 | `Accepted` | The content is stored; the set needs more. |
 | `Duplicate` | The contributor has already added equal content, whether or not the set has closed. |
-| `Completed` | The content is stored and reached the required count. The completion notice is in the outbox, and a signal that is still pending is cancelled. |
+| `Completed` | The content is stored and reached the required count. The completion notice is in the outbox, and a signal that is still pending is suppressed. |
 | `AlreadyCompleted`, `AlreadyTimedOut` | The set had closed; the new content isn't stored. |
 
 Content is equal when its name, version and JSON value are, compared as [the inbox compares

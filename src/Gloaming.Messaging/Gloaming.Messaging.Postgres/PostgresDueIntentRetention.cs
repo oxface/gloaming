@@ -2,16 +2,16 @@ using System.Data.Common;
 
 namespace Gloaming.Messaging.Postgres;
 
-/// <summary>Deletes released and cancelled due intents from a PostgreSQL table, only when the
+/// <summary>Deletes released and suppressed due intents from a PostgreSQL table, only when the
 /// consumer calls it.</summary>
 public static class PostgresDueIntentRetention
 {
-    /// <summary>Deletes at most one bounded batch of released and cancelled occurrences in an exact
-    /// scope, on the caller's transaction.</summary>
+    /// <summary>Deletes at most one bounded batch of released and suppressed occurrences in an
+    /// exact scope, on the caller's transaction.</summary>
     /// <remarks>
-    /// A cutoff in the future is not refused: it deletes every released and cancelled
+    /// A cutoff in the future is not refused: it deletes every released and suppressed
     /// occurrence of the scope, batch by batch. The cutoff compares the database time at which
-    /// the occurrence was released or cancelled, not its due instant. Pending occurrences are
+    /// the occurrence was released or suppressed, not its due instant. Pending occurrences are
     /// kept however old they are. After deletion the occurrence key and delivery identity can
     /// be staged again, and suppression reports the occurrence missing. The caller commits;
     /// deletion takes effect then. PostgreSQL grants and row-level security apply, not EF query
@@ -21,9 +21,9 @@ public static class PostgresDueIntentRetention
     /// </remarks>
     /// <param name="transaction">The caller's open ReadCommitted transaction.</param>
     /// <param name="table">The due-intent table.</param>
-    /// <param name="scopeKey">The exact scope whose released and cancelled occurrences are
+    /// <param name="scopeKey">The exact scope whose released and suppressed occurrences are
     /// deleted.</param>
-    /// <param name="closedBefore">Deletes occurrences released or cancelled before this
+    /// <param name="closedBefore">Deletes occurrences released or suppressed before this
     /// instant.</param>
     /// <param name="batchSize">The most rows to delete, from 1 through 1000.</param>
     /// <param name="cancellationToken">Cancels the statements.</param>

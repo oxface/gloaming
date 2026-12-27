@@ -99,7 +99,7 @@ public sealed class PostgresDueIntents<TStore> : DueIntents<TStore>
     }
 
     /// <inheritdoc />
-    protected override async Task CancelAsync(
+    protected override async Task MarkSuppressedAsync(
         DbTransaction transaction,
         DueIntentKey key,
         CancellationToken cancellationToken
@@ -117,7 +117,7 @@ public sealed class PostgresDueIntents<TStore> : DueIntents<TStore>
     }
 
     /// <inheritdoc />
-    protected override async Task<int> CancelPendingAsync(
+    protected override async Task<int> SuppressBatchAsync(
         DbTransaction transaction,
         string scopeKey,
         Guid scheduleId,

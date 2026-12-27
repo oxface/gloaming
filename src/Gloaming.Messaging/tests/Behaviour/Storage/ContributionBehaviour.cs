@@ -26,7 +26,7 @@ public abstract class ContributionBehaviour<TStore> : SchedulingSuite<TStore>
             await TimeoutAsync(harness, key, Due)
         );
         Assert.Equal(2L, await harness.CountAsync(harness.ContributionTable));
-        Assert.Equal(1L, await IntentsAsync(harness, DueIntentState.Cancelled));
+        Assert.Equal(1L, await IntentsAsync(harness, DueIntentState.Suppressed));
         Assert.Empty(await ReleaseAsync(harness, Due));
         AssertSameEnvelope(definition.Completion, Assert.Single(await DispatchAsync(harness)));
     }
@@ -53,7 +53,7 @@ public abstract class ContributionBehaviour<TStore> : SchedulingSuite<TStore>
         Assert.Equal(ContributionResult.Duplicate, await AddAsync(harness, key, "ana"));
 
         Assert.Equal(1L, await harness.CountAsync(harness.ContributionTable));
-        Assert.Equal(1L, await IntentsAsync(harness, DueIntentState.Cancelled));
+        Assert.Equal(1L, await IntentsAsync(harness, DueIntentState.Suppressed));
         AssertSameEnvelope(
             definition.Timeout!.Outcome,
             Assert.Single(await DispatchAsync(harness))

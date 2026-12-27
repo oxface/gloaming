@@ -11,8 +11,8 @@ namespace Gloaming.Messaging;
 /// Commit only when every write in the transaction succeeded; when an operation throws, roll the
 /// transaction back. No worker or publisher runs: the caller supplies the due instants and release
 /// cutoffs, and repeats the release. The database's clock supplies only the time an occurrence was
-/// released or cancelled, which retention compares. An EF caller begins the transaction through its
-/// context and passes <c>GetDbTransaction()</c>.
+/// released or suppressed, which retention compares. An EF caller begins the transaction through
+/// its context and passes <c>GetDbTransaction()</c>.
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's registration, such as its EF context type.
 /// It is never resolved to a store.</typeparam>
@@ -47,7 +47,7 @@ public interface IDueIntents<TStore>
         CancellationToken cancellationToken = default
     );
 
-    /// <summary>Cancels one occurrence if it is still pending.</summary>
+    /// <summary>Suppresses one occurrence if it is still pending.</summary>
     /// <remarks>Waits for a release or suppression that holds it. A released message cannot be
     /// recalled. Decides by key and state and never reads the envelope.</remarks>
     /// <param name="transaction">The caller's open transaction, at the isolation the storage package
@@ -55,7 +55,7 @@ public interface IDueIntents<TStore>
     /// <param name="key">The occurrence's complete identity.</param>
     /// <param name="cancellationToken">Cancels the operation, including the wait where the driver
     /// supports it.</param>
-    /// <returns>What the operation found, and whether it cancelled the occurrence.</returns>
+    /// <returns>What the operation found, and whether it suppressed the occurrence.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
     /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
     /// exception instead.</exception>
@@ -70,23 +70,23 @@ public interface IDueIntents<TStore>
         CancellationToken cancellationToken = default
     );
 
-    /// <summary>Cancels up to <paramref name="maxCount"/> pending occurrences of one schedule,
+    /// <summary>Suppresses up to <paramref name="maxCount"/> pending occurrences of one schedule,
     /// earliest first.</summary>
     /// <remarks>
-    /// Waits for releases that hold them. Every cancelled row stays locked until the caller's
+    /// Waits for releases that hold them. Every suppressed row stays locked until the caller's
     /// transaction ends, so a large <paramref name="maxCount"/> holds up other writers of those
     /// rows. Where row policies let the role read pending occurrences but not update them, the call
-    /// cancels none of those and still reports that pending ones remain, so repeating it never
+    /// suppresses none of those and still reports that pending ones remain, so repeating it never
     /// ends.
     /// </remarks>
     /// <param name="transaction">The caller's open transaction, at the isolation the storage package
     /// requires.</param>
     /// <param name="scopeKey">The occurrences' scope.</param>
     /// <param name="scheduleId">The occurrences' schedule.</param>
-    /// <param name="maxCount">The most occurrences to cancel, at least 1.</param>
+    /// <param name="maxCount">The most occurrences to suppress, at least 1.</param>
     /// <param name="cancellationToken">Cancels the operation, including the wait where the driver
     /// supports it.</param>
-    /// <returns>How many were cancelled and whether pending ones remain.</returns>
+    /// <returns>How many were suppressed and whether pending ones remain.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
     /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
     /// exception instead.</exception>
