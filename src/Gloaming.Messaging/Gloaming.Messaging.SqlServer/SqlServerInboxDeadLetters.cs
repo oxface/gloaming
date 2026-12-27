@@ -82,11 +82,11 @@ public sealed class SqlServerInboxDeadLetters<TStore> : IInboxDeadLetters<TStore
         command.CommandText =
             $"SELECT {Columns} FROM {_table} WHERE {LaneFilter} AND message_id = @id";
         SqlServerSql.Parameter(command, "id", messageId);
-        await using var reader = await DatabaseCancellation.RunAsync(
+        await using var reader = await DriverCallCancellation.RunAsync(
             command.ExecuteReaderAsync,
             cancellationToken
         );
-        return await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken)
+        return await DriverCallCancellation.RunAsync(reader.ReadAsync, cancellationToken)
             ? Read(reader)
             : null;
     }

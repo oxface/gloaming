@@ -46,6 +46,29 @@ public abstract class RegenerationCancellationBehaviour(TestDatabase provider)
     public async Task Regeneration_FailingWithoutADatabaseErrorAfterCancellation_ThrowsThatFailure()
     {
         var failure = new InvalidOperationException("refused by the consumer");
+
+        var (_, thrown) = await FailedEvolutionAsync(failure);
+
+        Assert.Same(failure, thrown);
+    }
+
+    // The consumer's code can end with a token of its own, for example one linked to the caller's.
+    [Fact]
+    public async Task Regeneration_EndingWithAnotherTokenAfterCancellation_ThrowsTheCallersCancellation()
+    {
+        var failure = new OperationCanceledException(new CancellationToken(canceled: true));
+
+        var (caller, thrown) = await FailedEvolutionAsync(failure);
+
+        var cancelled = Assert.IsType<OperationCanceledException>(thrown);
+        Assert.Equal(caller, cancelled.CancellationToken);
+        Assert.Same(failure, cancelled.InnerException);
+    }
+
+    private async Task<(CancellationToken Caller, Exception? Thrown)> FailedEvolutionAsync(
+        Exception failure
+    )
+    {
         var (connection, id) = await SeedAsync(Provider);
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var services = Services(connection);
@@ -60,8 +83,8 @@ public abstract class RegenerationCancellationBehaviour(TestDatabase provider)
             Executor(container).RegenerateAsync(id, new(), cancellationToken: caller.Token)
         );
 
-        Assert.Same(failure, thrown);
         await AssertCommittedAsync(Provider, connection, id);
+        return (caller.Token, thrown);
     }
 
     [Fact]

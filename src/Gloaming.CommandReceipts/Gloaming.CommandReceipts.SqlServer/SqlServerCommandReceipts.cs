@@ -123,7 +123,7 @@ public sealed class SqlServerCommandReceipts : CommandReceiptStore
         SetParameterValue(resource, Resource(key));
         command.Parameters.Add(resource);
         int status = Convert.ToInt32(
-            await DatabaseCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken),
+            await DriverCallCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken),
             System.Globalization.CultureInfo.InvariantCulture
         );
         if (status < 0)

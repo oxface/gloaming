@@ -111,7 +111,11 @@ public abstract class OutboxDispatcher<TStore> : IOutboxDispatcher<TStore>
             try
             {
                 await DatabaseCancellation.RunAsync(
-                    _ => _publisher.PublishAsync(message, deadline.Token),
+                    async _ =>
+                    {
+                        await _publisher.PublishAsync(message, deadline.Token);
+                        return true;
+                    },
                     cancellationToken
                 );
             }

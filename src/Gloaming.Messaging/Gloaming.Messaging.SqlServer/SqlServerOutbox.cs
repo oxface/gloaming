@@ -65,6 +65,6 @@ public sealed class SqlServerOutbox<TStore> : IOutbox<TStore>
         SqlServerSql.Parameter(insert, "causation", message.CausationId);
         SqlServerSql.Parameter(insert, "traceParent", message.TraceParent);
         SqlServerSql.Parameter(insert, "traceState", message.TraceState);
-        await DatabaseCancellation.RunAsync(insert.ExecuteNonQueryAsync, cancellationToken);
+        await DriverCallCancellation.RunAsync(insert.ExecuteNonQueryAsync, cancellationToken);
     }
 }

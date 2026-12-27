@@ -46,13 +46,13 @@ internal static class SqlServerDeadLetterPager
     {
         List<TItem> observed = [];
         await using (
-            var reader = await DatabaseCancellation.RunAsync(
+            var reader = await DriverCallCancellation.RunAsync(
                 command.ExecuteReaderAsync,
                 cancellationToken
             )
         )
         {
-            while (await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken))
+            while (await DriverCallCancellation.RunAsync(reader.ReadAsync, cancellationToken))
                 observed.Add(item(reader));
         }
 

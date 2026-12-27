@@ -63,8 +63,7 @@ public abstract class ServerCancellationBehaviour<TStore> : CancellationBehaviou
         await AssertMessageUnchargedAsync(harness);
     }
 
-    // Returns the caller's token and the one its exception carries. A publisher's carries the
-    // dispatcher's own, which ends with the caller's.
+    // Returns the caller's token and the one its exception carries.
     private async Task<(
         CancellationToken Caller,
         CancellationToken Cancelled

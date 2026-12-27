@@ -119,11 +119,11 @@ public abstract class CommandReceiptStore
 
         // The read is a new statement after the lock, so it sees the previous holder's commit.
         await using var read = ReadCommand(transaction, key);
-        await using var reader = await DatabaseCancellation.RunAsync(
+        await using var reader = await DriverCallCancellation.RunAsync(
             read.ExecuteReaderAsync,
             cancellationToken
         );
-        if (!await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken))
+        if (!await DriverCallCancellation.RunAsync(reader.ReadAsync, cancellationToken))
             return null;
 
         // The conflict discloses neither input.
@@ -186,7 +186,7 @@ public abstract class CommandReceiptStore
         RequireTransaction(transaction);
 
         await using var insert = InsertCommand(transaction, key, input, result);
-        await DatabaseCancellation.RunAsync(insert.ExecuteNonQueryAsync, cancellationToken);
+        await DriverCallCancellation.RunAsync(insert.ExecuteNonQueryAsync, cancellationToken);
     }
 
     /// <summary>

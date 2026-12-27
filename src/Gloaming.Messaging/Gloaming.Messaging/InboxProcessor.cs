@@ -128,7 +128,11 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
             try
             {
                 await DatabaseCancellation.RunAsync(
-                    token => handler.HandleAsync(new InboxDelivery(delivery, transaction), token),
+                    async token =>
+                    {
+                        await handler.HandleAsync(new InboxDelivery(delivery, transaction), token);
+                        return true;
+                    },
                     cancellationToken
                 );
                 // SqlClient runs a command whose transaction has ended in autocommit instead of

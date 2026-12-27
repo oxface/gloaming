@@ -89,7 +89,7 @@ public abstract class TableVerification : IStorageVerification
         // Never committed, so the temporary table ends with it.
         await using var transaction = await BeginAsync(connection, cancellationToken);
         await using (var create = CreateCommand(transaction, _createExpectedSql))
-            await DatabaseCancellation.RunAsync(create.ExecuteNonQueryAsync, cancellationToken);
+            await DriverCallCancellation.RunAsync(create.ExecuteNonQueryAsync, cancellationToken);
 
         var expected = await ReadAsync(
             transaction,
@@ -208,12 +208,12 @@ public abstract class TableVerification : IStorageVerification
             table,
             cancellationToken
         );
-        await using var reader = await DatabaseCancellation.RunAsync(
+        await using var reader = await DriverCallCancellation.RunAsync(
             command.ExecuteReaderAsync,
             cancellationToken
         );
         var shape = new TableShape();
-        while (await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken))
+        while (await DriverCallCancellation.RunAsync(reader.ReadAsync, cancellationToken))
             shape.Columns.Add(
                 new(
                     reader.GetString(0),
@@ -224,8 +224,8 @@ public abstract class TableVerification : IStorageVerification
                 )
             );
 
-        await DatabaseCancellation.RunAsync(reader.NextResultAsync, cancellationToken);
-        while (await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken))
+        await DriverCallCancellation.RunAsync(reader.NextResultAsync, cancellationToken);
+        while (await DriverCallCancellation.RunAsync(reader.ReadAsync, cancellationToken))
             shape.Parts.Add(
                 new(
                     reader.GetString(0),
