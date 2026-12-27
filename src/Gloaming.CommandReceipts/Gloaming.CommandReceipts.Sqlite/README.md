@@ -93,8 +93,9 @@ row, so the transaction holds the write lock before it reads the stored receipt;
 attempt waits behind it for the command timeout, the connection string's `Default Timeout` of 30
 seconds unless [something sets another](../README.md#identity-concurrency-and-atomicity). The default
 `BeginTransaction()` begins `IMMEDIATE` and already holds the lock; a `deferred` transaction takes it at
-that statement. Cancellation does not interrupt the wait: when the timeout then passes, the call ends
-with the driver's exception, and when the lock is released first, with `OperationCanceledException`.
+that statement. Cancellation does not interrupt the wait: the call throws `OperationCanceledException`
+only when the lock is released or the timeout passes, in the second case with the driver's
+`SQLITE_BUSY` inside. It has written nothing.
 
 Limits that follow from the single writer:
 

@@ -171,20 +171,26 @@ pass to `UseSqlite`, so the package's commands take it too. A connection set wit
 its own default.
 
 When the timeout passes, the waiting statement fails with the driver's `SqliteException`, `SQLITE_BUSY`, and
-has written nothing. The call throws that exception, except in the cases below.
+has written nothing. The call throws that exception, or, if you cancelled its token,
+`OperationCanceledException` with your token and that exception inside.
 
-**Cancelling the token doesn't end the wait**, because the driver waits synchronously. What a cancelled call
-does depends on which comes first:
+**Cancelling the token doesn't end the wait**, because the driver waits synchronously. When the lock is
+released before the timeout passes, a cancelled call does this:
 
-| Waiting call | The timeout passes | The lock is released |
-| --- | --- | --- |
-| `DispatchNextAsync` that waits to claim, `ProcessNextAsync` | `OperationCanceledException` | `OperationCanceledException` |
-| `EfInboxTransactionSource<TContext>` | `OperationCanceledException` | It returns the transaction, and the processing step throws `OperationCanceledException` |
-| `ReleaseAsync` | `SQLITE_BUSY` | The cancellation no longer stops it, because it doesn't pass the token on once it has the lock: it releases the batch and returns the IDs |
-| Any other operation | `SQLITE_BUSY` | It goes on to its next statement that takes the token, which throws `OperationCanceledException`. With none left, the cancellation doesn't stop it, as with an enqueue, `RedriveAsync` or a retention batch |
+| Waiting call | The lock is released |
+| --- | --- |
+| `DispatchNextAsync` that waits to claim, `ProcessNextAsync` | It throws `OperationCanceledException` |
+| `EfInboxTransactionSource<TContext>` | It returns the transaction, and the processing step throws `OperationCanceledException` |
+| `ReleaseAsync` | The cancellation no longer stops it, because it doesn't pass the token on once it has the lock: it releases the batch and returns the IDs |
+| Any other operation | It goes on to its next statement that takes the token, which throws `OperationCanceledException`. With none left, the cancellation doesn't stop it, as with an enqueue, `RedriveAsync` or a retention batch |
 
 So a call can return normally although its token was cancelled while it waited. Go by the result, not by the
 token. A worker that is stopped while it waits to claim or to begin a step ends without an error.
+
+**After `OperationCanceledException`, roll the transaction back.** A call that writes with several statements can
+be cancelled between them, and your transaction then holds the first ones: `SuppressPendingAsync`, `PlanAsync`,
+`StopAsync`, every contribution-set operation and a workflow's turn. After a processing step it can hold what the
+handler wrote. Every other call on your transaction has written nothing.
 
 A dispatcher that waits to record the outcome of a publication doesn't take the token at all. When the lock
 is released, it resumes the attempt: it records the outcome, or returns `ClaimLost` if its lease token no
@@ -319,8 +325,8 @@ The guarantees of the shared guides hold on SQLite, within these limits:
   business writes and dispatch included. Keep handlers short.
 - **Any open default transaction holds the write lock** from `BEGIN`, before it writes anything.
 - **A blocked writer fails with `SQLITE_BUSY`** when the
-  [default timeout of its connection](#how-long-a-call-waits-for-the-write-lock) passes, and cancelling
-  its token doesn't end the wait.
+  [default timeout of its connection](#how-long-a-call-waits-for-the-write-lock) passes, or with
+  `OperationCanceledException` if you cancelled it. Cancelling doesn't end the wait.
 - **A deferred transaction that read first can fail** with
   [`SQLITE_BUSY_SNAPSHOT`](#after-a-read-in-a-deferred-transaction).
 - **A loop that writes can starve other writers.** SQLite queues no writers: Microsoft.Data.Sqlite 11 tries
