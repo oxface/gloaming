@@ -23,9 +23,6 @@ internal static class SqlServerSql
     // sum with the database clock stays within year 9999, the last one datetimeoffset holds.
     private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromDays(365_250);
 
-    // SQL Server identifiers hold at most 128 characters; a longer name fails every statement.
-    private const int MaxIdentifierLength = 128;
-
     // The longest nvarchar that SQL Server declares with a length; longer text is nvarchar(max).
     private const int MaxSizedTextLength = 4000;
 
@@ -38,31 +35,20 @@ internal static class SqlServerSql
         return Bracket(table.Schema) + "." + Bracket(table.Name);
     }
 
-    // A named constraint for a table's DDL text, or nothing. SQL Server keeps constraint names unique
-    // in a schema, so each holds the table's. In tempdb the names of one session's temporary table
-    // would meet those of another's, and a contained database refuses them, so the expected table of
-    // a verification has none. Gloaming.Messaging.EntityFrameworkCore.SqlServer has the same rule. A
-    // ] is left out, because EF doesn't double it in the name of a default. The table's name is cut
-    // where the whole would be too long, and never inside a character of two code units.
-    internal static string Constraint(string start, StorageTable table, string end = "")
-    {
-        if (table.Name.StartsWith('#'))
-            return "";
-
-        string name = table.Name.Replace("]", "", StringComparison.Ordinal);
-        int length = Math.Min(name.Length, MaxIdentifierLength - start.Length - end.Length);
-        if (length < name.Length && char.IsHighSurrogate(name[length - 1]))
-            length--;
-
-        return $"CONSTRAINT [{start}{name[..length]}{end}] ";
-    }
+    // The clause that names a constraint in a table's DDL text, or nothing for a temporary table. In
+    // tempdb the names of one session's temporary table would meet those of another's, and a
+    // contained database refuses them, so the expected table of a verification has none.
+    internal static string Constraint(string start, StorageTable table, string end = "") =>
+        table.Name.StartsWith('#')
+            ? ""
+            : $"CONSTRAINT [{SqlServerConstraintName.Of(start, table.Name, end)}] ";
 
     private static string Bracket(string identifier) =>
         "[" + identifier.Replace("]", "]]", StringComparison.Ordinal) + "]";
 
     private static void Identifier(string identifier, string paramName)
     {
-        if (identifier.Length > MaxIdentifierLength)
+        if (identifier.Length > SqlServerConstraintName.MaxIdentifierLength)
             throw new ArgumentException(
                 "Use SQL Server identifiers of at most 128 characters.",
                 paramName
