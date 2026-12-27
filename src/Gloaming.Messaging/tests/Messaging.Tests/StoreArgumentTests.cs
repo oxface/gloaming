@@ -88,38 +88,10 @@ public sealed class StoreArgumentTests
             )
         );
 
-    // SQL Server ignores trailing spaces in an equality, so such a key would name another tenant's
-    // workflow there.
-    [Fact]
-    public async Task WorkflowTenantKey_EndingInASpace_IsRejectedBeforeUsingTheTransaction()
-    {
-        var orders = new Orders();
-        var key = new WorkflowKey(Guid.NewGuid(), "alpha ");
-        var reply = new IncomingMessage(
-            Guid.NewGuid(),
-            "stock",
-            "stock.reserved",
-            1,
-            JsonElement.Parse("{}")
-        );
-        foreach (
-            var call in new Func<Task>[]
-            {
-                () => orders.StartAsync(Transaction, key, new(), Token),
-                () => orders.HandleReplyAsync(Transaction, key, reply, Token),
-                () => orders.SignalAsync(Transaction, key, new Order(), Token),
-                () => orders.ReadAsync(Transaction, key, Token),
-            }
-        )
-            await Assert.ThrowsAsync<ArgumentException>("key", call);
-    }
-
     private static OutgoingMessage Message() =>
         new(Guid.NewGuid(), "billing.route", "billing.reminder", 1, JsonElement.Parse("{}"));
 
     private sealed class Billing;
-
-    private sealed record Order;
 
     private sealed class Intents() : DueIntents<Billing>(1024)
     {
@@ -277,35 +249,6 @@ public sealed class StoreArgumentTests
             DbTransaction transaction,
             RecurringIntentKey key,
             RetainedRecurringIntent generation,
-            CancellationToken cancellationToken
-        ) => throw new NotSupportedException();
-    }
-
-    private sealed class Orders()
-        : Workflow<Billing, Order, Order>(
-            new Outbox(),
-            new WorkflowBuilder<Order, Order>("order", 1, new())
-                .StartWith((_, _) => throw new NotSupportedException())
-                .Build()
-        )
-    {
-        protected override Task<RetainedWorkflow?> FindAsync(
-            DbTransaction transaction,
-            string workflowType,
-            WorkflowKey key,
-            bool forTurn,
-            CancellationToken cancellationToken
-        ) => throw new NotSupportedException();
-
-        protected override Task<bool> TryInsertAsync(
-            DbTransaction transaction,
-            RetainedWorkflow workflow,
-            CancellationToken cancellationToken
-        ) => throw new NotSupportedException();
-
-        protected override Task<bool> TryUpdateAsync(
-            DbTransaction transaction,
-            RetainedWorkflow workflow,
             CancellationToken cancellationToken
         ) => throw new NotSupportedException();
     }

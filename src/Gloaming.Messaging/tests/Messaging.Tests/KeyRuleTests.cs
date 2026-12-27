@@ -130,6 +130,13 @@ public sealed class KeyRuleTests
         _ = new OutgoingMessage(Guid.NewGuid(), "billing", "billing.invoiced ", 1, payload);
     }
 
+    [Fact]
+    public void WorkflowKey_WithAnEmptyIdOrARefusedTenantKey_IsRejectedNamingTheParameter()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>("id", () => new WorkflowKey(Guid.Empty));
+        Assert.Throws<ArgumentException>("tenantKey", () => new WorkflowKey(Guid.NewGuid(), "a "));
+    }
+
     // The comparison that SQL Server and SQLite intake run in .NET, and that PostgreSQL's jsonb
     // equality runs in SQL; the shared storage suite proves all three agree.
     [Fact]
