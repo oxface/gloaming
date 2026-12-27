@@ -10,7 +10,7 @@ namespace Gloaming.Messaging.Hosting;
 // factory. Requested shutdown stops the loop without a fault.
 internal abstract class SequentialWorker(
     IServiceScopeFactory scopes,
-    PollingDelays delays,
+    WorkerPollingOptions polling,
     TimeProvider timeProvider
 ) : BackgroundService
 {
@@ -28,7 +28,7 @@ internal abstract class SequentialWorker(
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            TimeSpan delay = delays.Failure;
+            TimeSpan delay = polling.FailureDelay;
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
@@ -37,8 +37,8 @@ internal abstract class SequentialWorker(
                     delay = await AttemptAsync(scope.ServiceProvider, stoppingToken) switch
                     {
                         true => TimeSpan.Zero,
-                        false => delays.Idle,
-                        null => delays.Failure,
+                        false => polling.IdleDelay,
+                        null => polling.FailureDelay,
                     };
                 }
                 catch (Exception failure) when (IsReportable(failure, stoppingToken))
@@ -54,7 +54,7 @@ internal abstract class SequentialWorker(
             catch (Exception failure)
             {
                 LogFailure(failure);
-                delay = delays.Failure;
+                delay = polling.FailureDelay;
             }
 
             if (delay > TimeSpan.Zero)

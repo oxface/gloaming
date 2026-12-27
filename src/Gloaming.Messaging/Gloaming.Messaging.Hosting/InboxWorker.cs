@@ -7,9 +7,9 @@ internal sealed partial class InboxWorker<TStore>(
     IServiceScopeFactory scopes,
     ILogger<InboxWorker<TStore>> logger,
     string subscriptionKey,
-    PollingDelays delays,
+    WorkerPollingOptions polling,
     TimeProvider timeProvider
-) : SequentialWorker(scopes, delays, timeProvider)
+) : SequentialWorker(scopes, polling, timeProvider)
 {
     protected override void RequireServices(IServiceProvider services) => _ = Resolve(services);
 

@@ -16,4 +16,22 @@ public sealed record WorkerPollingOptions
     /// recorded failure is found work and waits for neither delay. When a stored message is tried
     /// again is a separate setting.</remarks>
     public TimeSpan FailureDelay { get; init; } = TimeSpan.FromSeconds(1);
+
+    // Checks both delays for a registration's argument. A positive delay keeps the loop from
+    // spinning, and Task.Delay takes no more than the upper bound.
+    internal void Admit(string paramName)
+    {
+        Admit(IdleDelay, nameof(IdleDelay), paramName);
+        Admit(FailureDelay, nameof(FailureDelay), paramName);
+    }
+
+    private static void Admit(TimeSpan delay, string setting, string paramName)
+    {
+        if (delay <= TimeSpan.Zero || delay.TotalMilliseconds > int.MaxValue)
+            throw new ArgumentOutOfRangeException(
+                paramName,
+                delay,
+                $"{setting} must be greater than zero and at most {int.MaxValue} milliseconds."
+            );
+    }
 }
