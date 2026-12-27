@@ -22,4 +22,18 @@ public sealed record ActorContext
     /// given.</summary>
     /// <remarks>It grants no authority.</remarks>
     public Actor? Initiator { get; }
+
+    /// <summary>Returns the context's actor with its identity, and throws when it is
+    /// anonymous.</summary>
+    /// <remarks>It checks that an identity is present; the application establishes trust and
+    /// permission.</remarks>
+    /// <returns>The actor, whose identity is present.</returns>
+    /// <exception cref="IdentifiedActorRequiredException">The actor is anonymous.</exception>
+    public IdentifiedActor RequireIdentifiedActor()
+    {
+        // Only the anonymous actor has no identity.
+        return Actor.Id is { } id
+            ? new IdentifiedActor(Actor.Kind, id)
+            : throw new IdentifiedActorRequiredException();
+    }
 }
