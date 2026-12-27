@@ -175,10 +175,12 @@ public abstract class EventFeed
         await GuardTransactionAsync(transaction, cancellationToken);
         if (page.Events.Count > 0)
         {
-            await projection.ApplyAsync(
-                transaction,
-                generation.Generation,
-                page,
+            await DatabaseCancellation.RunAsync(
+                async token =>
+                {
+                    await projection.ApplyAsync(transaction, generation.Generation, page, token);
+                    return true;
+                },
                 cancellationToken
             );
             if (transaction.Connection is null)

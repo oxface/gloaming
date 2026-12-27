@@ -29,9 +29,9 @@ public interface IOutboxDispatcher<TStore>
     /// <returns>The durable outcome of this attempt.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled during the claim, and the
     /// publisher is not called: before the claim's commit nothing is claimed, and during it the claim
-    /// is committed. Or the token was cancelled during the publication, and the publisher threw this
-    /// exception or one that has a <see cref="DbException"/> in it, which is the inner exception. No
-    /// failure is recorded; a committed claim expires with its lease.</exception>
+    /// is committed. Or the token was cancelled during the publication, and the publisher threw a
+    /// cancellation or an exception that has a <see cref="DbException"/> in it, which is the inner
+    /// exception. No failure is recorded; a committed claim expires with its lease.</exception>
     /// <exception cref="InvalidOperationException">An ambient transaction is current, or the connection
     /// is not open or already has a transaction; nothing is claimed. For a transaction begun as SQL text,
     /// SQLite throws the driver's own exception instead.</exception>

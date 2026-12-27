@@ -71,11 +71,11 @@ public sealed class SqlServerWorkflow<TStore, TStart, TState> : Workflow<TStore,
             """
         );
         IdentityParameters(command, workflowType, key.Id, key.TenantKey);
-        await using var reader = await DatabaseCancellation.RunAsync(
+        await using var reader = await DriverCallCancellation.RunAsync(
             command.ExecuteReaderAsync,
             cancellationToken
         );
-        if (!await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken))
+        if (!await DriverCallCancellation.RunAsync(reader.ReadAsync, cancellationToken))
             return null;
 
         return new(
