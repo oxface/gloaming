@@ -21,6 +21,32 @@ internal class NpgsqlHarness<TStore>(string connection, NpgsqlConnection reads)
         return new(connection, reads);
     }
 
+    // A harness whose sessions find, before PostgreSQL's own, a clock_timestamp() that moves a
+    // second at every call. The tables' defaults are bound to PostgreSQL's when they are created.
+    public static async Task<NpgsqlHarness<TStore>> CreateWithMovingClockAsync(
+        PostgreSqlFixture postgres
+    )
+    {
+        var (connection, reads) = await CreateDatabaseAsync(
+            postgres,
+            [
+                .. PostgresBilling.Ddl,
+                "CREATE SCHEMA moving",
+                "CREATE SEQUENCE moving.calls",
+                """
+                CREATE FUNCTION moving.clock_timestamp() RETURNS timestamp with time zone
+                LANGUAGE sql VOLATILE
+                RETURN pg_catalog.clock_timestamp() + nextval('moving.calls') * interval '1 second'
+                """,
+            ]
+        );
+        var sessions = new NpgsqlConnectionStringBuilder(connection)
+        {
+            SearchPath = "moving,pg_catalog",
+        };
+        return new(sessions.ConnectionString, reads);
+    }
+
     // A fresh database on the shared container, with the given migration applied.
     public static async Task<(string Connection, NpgsqlConnection Reads)> CreateDatabaseAsync(
         PostgreSqlFixture postgres,

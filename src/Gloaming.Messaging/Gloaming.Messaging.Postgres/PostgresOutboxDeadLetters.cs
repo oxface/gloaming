@@ -90,8 +90,8 @@ public sealed class PostgresOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStor
             transaction,
             $"""
             UPDATE {_table}
-            SET dead_lettered_at = NULL, available_at = clock_timestamp(), failures_since_redrive = 0,
-                revision = revision + 1, redrive_count = redrive_count + 1, last_redriven_at = clock_timestamp()
+            SET dead_lettered_at = NULL, available_at = statement_timestamp(), failures_since_redrive = 0,
+                revision = revision + 1, redrive_count = redrive_count + 1, last_redriven_at = statement_timestamp()
             WHERE route_key = @route AND message_id = @id AND revision = @revision
                 AND dispatched_at IS NULL AND dead_lettered_at IS NOT NULL
                 AND lease_token IS NULL AND lease_until IS NULL

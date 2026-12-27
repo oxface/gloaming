@@ -41,6 +41,12 @@ public sealed class SqliteOutboxFailureTests : OutboxFailureBehaviour<BillingSto
         await SqliteCaller.CreateAsync<BillingStore>();
 }
 
+public sealed class SqliteRecordedTimeTests : RecordedTimeBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqliteCaller.CreateAsync<BillingStore>();
+}
+
 public sealed class SqliteInboxFailureTests : InboxFailureBehaviour<BillingStore>
 {
     protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>

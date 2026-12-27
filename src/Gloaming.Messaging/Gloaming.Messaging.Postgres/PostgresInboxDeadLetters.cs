@@ -103,8 +103,8 @@ public sealed class PostgresInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
             transaction,
             $"""
             UPDATE {_table}
-            SET dead_lettered_at = NULL, available_at = clock_timestamp(), failures_since_redrive = 0,
-                revision = revision + 1, redrive_count = redrive_count + 1, last_redriven_at = clock_timestamp()
+            SET dead_lettered_at = NULL, available_at = statement_timestamp(), failures_since_redrive = 0,
+                revision = revision + 1, redrive_count = redrive_count + 1, last_redriven_at = statement_timestamp()
             WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id
                 AND receipt_id = @receipt AND revision = @revision AND processed_at IS NULL AND dead_lettered_at IS NOT NULL
             """
