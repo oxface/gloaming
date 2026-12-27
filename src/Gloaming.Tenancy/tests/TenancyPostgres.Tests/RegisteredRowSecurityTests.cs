@@ -1,7 +1,3 @@
-using System.Data;
-using System.Data.Common;
-using System.Diagnostics.CodeAnalysis;
-using System.Transactions;
 using Gloaming.StorageVerification;
 using Gloaming.StorageVerification.StorageAuthoring;
 using Gloaming.Tenancy;
@@ -10,12 +6,12 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
-using IsolationLevel = System.Data.IsolationLevel;
 
 namespace Gloaming.Tenancy.Postgres.Tests;
 
 // The one storage verification over a row security registration. What each rule finds is proved in
-// InventoryTests and RlsRulesTests; both ways to verify share those rules.
+// InventoryTests and RlsRulesTests, and what the connection must be in VerificationConnectionTests:
+// both ways to verify share the rules and the refusals.
 public sealed class RegisteredRowSecurityTests(PostgreSqlFixture postgres)
 {
     private const string Audit = "workspace.ledger_audit";
@@ -171,84 +167,6 @@ public sealed class RegisteredRowSecurityTests(PostgreSqlFixture postgres)
         Assert.Equal(before, await SessionAsync(connection));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CallerTransaction_BegunThroughNpgsqlOrAsText_IsRejectedAndKeepsItsWork(
-        bool asText
-    )
-    {
-        await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
-        await using var services = Ledger();
-        await using var connection = await OpenAsync(proof.Runtime);
-        await using var transaction = asText ? null : await connection.BeginTransactionAsync(Token);
-        if (asText)
-            await ExecuteAsync(connection, "BEGIN");
-
-        await ExecuteAsync(connection, "CREATE TEMPORARY TABLE kept (id int)");
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            services.VerifyGloamingStorageAsync<LedgerDatabase>(connection, Token)
-        );
-
-        if (transaction is null)
-            await ExecuteAsync(connection, "COMMIT");
-        else
-            await transaction.CommitAsync(Token);
-
-        await ExecuteAsync(connection, "INSERT INTO kept VALUES (1)");
-        await services.VerifyGloamingStorageAsync<LedgerDatabase>(connection, Token);
-    }
-
-    // The connection opened before the ambient transaction and has no part in it.
-    [Fact]
-    public async Task AmbientTransaction_AroundVerification_IsRejected()
-    {
-        await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
-        await using var services = Ledger();
-        await using var connection = await OpenAsync(proof.Runtime);
-        using (new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                services.VerifyGloamingStorageAsync<LedgerDatabase>(connection, Token)
-            );
-
-        await services.VerifyGloamingStorageAsync<LedgerDatabase>(connection, Token);
-    }
-
-    // The same connection passes once the caller opens it.
-    [Fact]
-    public async Task ClosedConnection_OnVerification_IsRejectedAndStaysClosed()
-    {
-        await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
-        await using var services = Ledger();
-        await using var connection = new NpgsqlConnection(proof.Runtime);
-
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            services.VerifyGloamingStorageAsync<LedgerDatabase>(connection, Token)
-        );
-
-        Assert.IsType<InvalidOperationException>(failure.InnerException);
-        Assert.Equal(ConnectionState.Closed, connection.State);
-        await connection.OpenAsync(Token);
-        await services.VerifyGloamingStorageAsync<LedgerDatabase>(connection, Token);
-    }
-
-    // The connection behind the wrapper would pass.
-    [Fact]
-    public async Task ConnectionThatIsNotNpgsqls_OnVerification_IsRejected()
-    {
-        await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
-        await using var services = Ledger();
-        await using var native = await OpenAsync(proof.Runtime);
-        await using var wrapper = new WrappingConnection(native);
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            services.VerifyGloamingStorageAsync<LedgerDatabase>(wrapper, Token)
-        );
-
-        await services.VerifyGloamingStorageAsync<LedgerDatabase>(native, Token);
-    }
-
     // The database is in order, so a context that could be created would pass.
     [Fact]
     public async Task ContextThatNeedsATenant_ToBeCreatedForVerification_IsRejectedWithTheCause()
@@ -390,37 +308,6 @@ public sealed class RegisteredRowSecurityTests(PostgreSqlFixture postgres)
             .HasColumnName("tenant_key");
         modelBuilder.Entity<LedgerAudit>().HasRlsPolicy(nameof(LedgerAudit.TenantKey));
         modelBuilder.HasRlsSetting(LedgerDatabase.Setting);
-    }
-
-    // As a profiler wraps the connection of a driver.
-    private sealed class WrappingConnection(DbConnection inner) : DbConnection
-    {
-        [AllowNull]
-        public override string ConnectionString
-        {
-            get => inner.ConnectionString;
-            set => inner.ConnectionString = value;
-        }
-
-        public override string Database => inner.Database;
-
-        public override string DataSource => inner.DataSource;
-
-        public override string ServerVersion => inner.ServerVersion;
-
-        public override ConnectionState State => inner.State;
-
-        public override void ChangeDatabase(string databaseName) =>
-            inner.ChangeDatabase(databaseName);
-
-        public override void Close() => inner.Close();
-
-        public override void Open() => inner.Open();
-
-        protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) =>
-            inner.BeginTransaction(isolationLevel);
-
-        protected override DbCommand CreateDbCommand() => inner.CreateCommand();
     }
 
     private sealed class TenantInConstructor : DbContext

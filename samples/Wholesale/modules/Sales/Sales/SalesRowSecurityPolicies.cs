@@ -2,6 +2,7 @@ using Gloaming.Tenancy;
 using Gloaming.Tenancy.EntityFrameworkCore.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.Sales;
 
@@ -40,9 +41,11 @@ public static class SalesRowSecurityPolicies
 
         using var tenancy = new TenantContextAccessor();
         await using var model = Selected(runtimeConnection, tenancy);
+        await using var connection = new NpgsqlConnection(runtimeConnection);
+        await connection.OpenAsync(cancellationToken);
         IReadOnlyList<TenantRlsTable> tables = await TenantRls.VerifyAsync(
             model,
-            runtimeConnection,
+            connection,
             cancellationToken
         );
 

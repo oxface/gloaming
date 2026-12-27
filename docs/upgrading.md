@@ -219,15 +219,17 @@ snapshot, without an operation.
 | `EnableTenantRowSecurity`, `DisableTenantRowSecurity` in a migration | Remove the calls, also from migrations that were applied; `TenantRls.ApplyAsync` deploys the policies |
 | `EstablishTenantDatabaseContextAsync` | Remove it where row security covers the context: beginning the transaction sets the tenant. Elsewhere run `SELECT pg_catalog.set_config(setting, tenant, true)` with parameters on your own transaction |
 
-**Database.** Policies no longer come from migrations. After every migration, run these two calls on
-the login that owns the tables. Build the options by hand, without `UseRls`: a context from the
-container fails with `Tenant context has not been initialized.` `runtimeConnection` is the connection
-string of the login that the application runs with.
+**Database.** Policies no longer come from migrations. After every migration, deploy the policies on
+the login that owns the tables, then verify them on the login that the application runs with. Build
+the options by hand, without `UseRls`: a context from the container fails with
+`Tenant context has not been initialized.` `runtime` is an open connection of the login that the
+application runs with, without a transaction.
 
 ```csharp
 await migrations.Database.MigrateAsync(cancellationToken);
 await TenantRls.ApplyAsync(migrations, cancellationToken);
-await TenantRls.VerifyAsync(migrations, runtimeConnection, cancellationToken);
+await using var runtime = await runtimeDataSource.OpenConnectionAsync(cancellationToken);
+await TenantRls.VerifyAsync(migrations, runtime, cancellationToken);
 ```
 
 - `ApplyAsync` replaces a policy named `gloaming_tenant`, the name that the 0.3.0 migrations gave it.

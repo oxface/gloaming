@@ -256,7 +256,10 @@ using var tenancy = new TenantContextAccessor();
 await using var migrations = new NotesContext(ownerOptions, tenancy);
 await migrations.Database.MigrateAsync(cancellationToken);
 await TenantRls.ApplyAsync(migrations, cancellationToken);
-await TenantRls.VerifyAsync(migrations, runtimeConnection, cancellationToken);
+
+// A connection of the login that the application runs with.
+await using var runtime = await runtimeDataSource.OpenConnectionAsync(cancellationToken);
+await TenantRls.VerifyAsync(migrations, runtime, cancellationToken);
 ```
 
 **Build these options by hand, without `UseRls`.** A context from the container has the tenant interceptor,
@@ -312,9 +315,10 @@ no table that the model doesn't select, no other policy and no grant, and change
 selects no tables. Running it again leaves the same policies.
 
 - **All or nothing.** It runs in the context's current transaction, or else in one of its own. If you supply
-  the transaction, commit it before you verify, because the verification connects separately, and roll it
-  back when `ApplyAsync` fails or is cancelled. A transaction that Gloaming can tell has ended is refused with
-  `InvalidOperationException`; it can't tell in every case, so end transactions through EF.
+  the transaction, commit it before you verify, because the runtime login's connection doesn't see the
+  policies earlier, and roll it back when `ApplyAsync` fails or is cancelled. A transaction that Gloaming can
+  tell has ended is refused with `InvalidOperationException`; it can't tell in every case, so end
+  transactions through EF.
 - **It locks each table exclusively** until the transaction ends. Run it at deployment and not at every start
   under load.
 - **A commit of its own that is not confirmed** throws `TenantRlsCommitNotConfirmedException`, with the cause
@@ -397,16 +401,27 @@ psql --single-transaction --set ON_ERROR_STOP=1 --file policies.sql "$MIGRATION_
 ## Verify the deployment
 
 Run the verifier after `ApplyAsync`, once for each context type that selects tables, and at startup too if the
-application should refuse a database whose policies changed. It connects with the **runtime login** and uses the
-context only for its model:
+application should refuse a database whose policies changed. It checks the **runtime login** on a connection
+that you open, and uses the context only for its model:
 
 ```csharp
+await using var runtime = await runtimeDataSource.OpenConnectionAsync(cancellationToken);
 IReadOnlyList<TenantRlsTable> verified =
-    await TenantRls.VerifyAsync(notesContext, runtimeConnection, cancellationToken);
-
-// Or through the data source of the runtime login, for example one with a password provider.
-verified = await TenantRls.VerifyAsync(notesContext, runtimeDataSource, cancellationToken);
+    await TenantRls.VerifyAsync(notesContext, runtime, cancellationToken);
 ```
+
+**The connection** is an open one of Npgsql, not a wrapper around it, and connects as the application does:
+with the same login, to the same database and with the same search path. It has no transaction, because the
+verifier begins two of its own, one after the other, and rolls both back. It refuses a transaction that you
+began, through Npgsql or as SQL text, and an ambient one, with `InvalidOperationException`. It leaves the
+connection open, with its session as it was.
+
+**Open the connection for this call.** The verifier checks the session as you hand it over: after a
+`SET search_path` of your own, it checks the table that this path finds, and can pass while the
+application uses another one.
+
+A context that selects no tables, or that has a name or a mapping that isn't supported, is refused before the
+first statement is sent.
 
 It throws one `InvalidOperationException` that lists every violation with its table or role. Otherwise it
 returns the tables that it checked, with the restrictive policies and the exempt roles of each. **Review the
@@ -457,10 +472,8 @@ missing right. When the verifier fails for such a reason, the deployment is not 
 - `USAGE` on the schema of a custom collation that a policy column uses;
 - `SELECT` on `pg_stat_activity`, which every role has unless it was revoked. `VerifyLaneAsync` needs it too, for
   the lane's own login;
-- with a data source from `NpgsqlSlimDataSourceBuilder`, `EnableArrays()`. Without it, the verifier fails with
-  `InvalidCastException`.
-
-The verifier opens one connection from the data source, closes it, and never disposes the data source.
+- on a connection of a data source from `NpgsqlSlimDataSourceBuilder`, `EnableArrays()`. Without it, the
+  verifier fails with `InvalidCastException`.
 
 **What a pass doesn't tell:**
 
@@ -470,12 +483,12 @@ The verifier opens one connection from the data source, closes it, and never dis
   meant to be global.
 - **The grants that row security does limit** (`SELECT`, `INSERT`, `UPDATE` and `DELETE`), other logins, and
   functions and views over the tables.
-- **Other sessions.** It checks one session, which a pool may have used before. By default Npgsql resets it
-  first, which also removes what `UsePhysicalConnectionInitializer` set on it, so a new and a reused
-  connection can give different results. With `No Reset On Close=true` the state of earlier code stays: a
-  switched role or a tenant setting is refused, but a changed `search_path` can lead the verifier to a table
-  of the same name in another schema. `TenantRlsTable.Table` has the schema that was checked. A session that
-  began before an `ALTER ROLE ... SET` doesn't show it.
+- **Other sessions.** It checks the session of your connection, which a pool may have used before. By
+  default Npgsql resets it first, which also removes what `UsePhysicalConnectionInitializer` set on it, so
+  a new and a reused connection can give different results. With `No Reset On Close=true` the state of
+  earlier code stays: a switched role or a tenant setting is refused, but a changed `search_path` can lead
+  the verifier to a table of the same name in another schema. `TenantRlsTable.Table` has the schema that was
+  checked. A session that began before an `ALTER ROLE ... SET` doesn't show it.
 - **Another database or search path.** Use the ones that the application uses: a table without a schema in the
   model resolves in the search path of the login.
 - **The [connection scope](#opt-in-connection-scope).** The verifier accepts a connection string with

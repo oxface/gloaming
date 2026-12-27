@@ -59,7 +59,12 @@ public sealed class MappedReceiptsPolicyTests(PostgreSqlFixture postgres)
 
         await TenantRls.ApplyAsync(owner, Token);
 
-        await TenantRls.VerifyAsync(owner, runtime, Token);
+        await using (var connection = new NpgsqlConnection(runtime))
+        {
+            await connection.OpenAsync(Token);
+            await TenantRls.VerifyAsync(owner, connection, Token);
+        }
+
         Assert.Equal(["alpha", null], await ReplayedAsAlphaAsync(runtime));
     }
 

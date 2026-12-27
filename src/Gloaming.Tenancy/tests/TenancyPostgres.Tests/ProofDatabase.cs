@@ -88,6 +88,18 @@ internal sealed class ProofDatabase(string admin, string role, string runtime) :
         }
     }
 
+    // Verifies on a connection of its own that connects as the runtime login.
+    internal static async Task<IReadOnlyList<TenantRlsTable>> VerifyAsync(
+        DbContext model,
+        string runtime,
+        CancellationToken token
+    )
+    {
+        await using var connection = new NpgsqlConnection(runtime);
+        await connection.OpenAsync(token);
+        return await TenantRls.VerifyAsync(model, connection, token);
+    }
+
     // What the verifier finds on the runtime login's session, before it refuses with one message.
     internal static async Task<IReadOnlyList<string>> ViolationsAsync(
         DbContext model,

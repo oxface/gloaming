@@ -26,7 +26,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
                 new DbContextOptionsBuilder<ConsumerDatabase>().UseNpgsql(proof.Admin).Options,
                 tenancy
             );
-            var table = Assert.Single(await TenantRls.VerifyAsync(model, proof.Runtime, Token));
+            var table = Assert.Single(await ProofDatabase.VerifyAsync(model, proof.Runtime, Token));
             Assert.Equal(
                 ("workspace.\"Owned Notes\"", "Partition\"Key", ProofDatabase.Setting),
                 (table.Table, table.Column, table.Setting)
@@ -37,7 +37,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
         await using (var proof = await LedgerDatabase.CreateProofAsync(postgres, Token))
         {
             await using var model = Ledger(proof);
-            var tables = await TenantRls.VerifyAsync(model, proof.Runtime, Token);
+            var tables = await ProofDatabase.VerifyAsync(model, proof.Runtime, Token);
             Assert.Equal(
                 [(Entries, "Owner\"Id"), (Audit, "tenant_key")],
                 tables.Select(table => (table.Table, table.Column)).Order()
@@ -47,7 +47,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
         await using (var proof = await AuditHistoryDatabase.CreateProofAsync(postgres, Token))
         {
             await using var model = AuditHistoryDatabase.ForAdmin(proof.Admin);
-            var table = Assert.Single(await TenantRls.VerifyAsync(model, proof.Runtime, Token));
+            var table = Assert.Single(await ProofDatabase.VerifyAsync(model, proof.Runtime, Token));
             Assert.Equal(("workspace.history", "tenant_key"), (table.Table, table.Column));
         }
     }
@@ -61,7 +61,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
             Token
         );
         await using var model = Ledger(proof);
-        var tables = await TenantRls.VerifyAsync(model, proof.Runtime, Token);
+        var tables = await ProofDatabase.VerifyAsync(model, proof.Runtime, Token);
         Assert.Equal(["narrow"], tables.Single(table => table.Table == Audit).RestrictivePolicies);
     }
 
@@ -78,7 +78,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
             Token
         );
         await using var model = ColumnTypesDatabase.Create(proof.Admin);
-        var tables = await TenantRls.VerifyAsync(model, proof.Runtime, Token);
+        var tables = await ProofDatabase.VerifyAsync(model, proof.Runtime, Token);
         Assert.Equal(
             [
                 ("workspace.\"Varchar Keys\"", "Tenant Key"),
@@ -122,7 +122,8 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
             )
                 await leave.ExecuteNonQueryAsync(Token);
 
-            Assert.Equal(3, (await TenantRls.VerifyAsync(model, kept, Token)).Count);
+            await using var connection = await kept.OpenConnectionAsync(Token);
+            Assert.Equal(3, (await TenantRls.VerifyAsync(model, connection, Token)).Count);
         }
 
         await proof.AdminSqlAsync(
@@ -151,7 +152,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
             Token
         );
         await using var model = ColumnTypesDatabase.Create(proof.Admin);
-        Assert.Equal(3, (await TenantRls.VerifyAsync(model, proof.Runtime, Token)).Count);
+        Assert.Equal(3, (await ProofDatabase.VerifyAsync(model, proof.Runtime, Token)).Count);
         await proof.AdminSqlAsync(
             """
             CREATE SCHEMA collation_catalog;
@@ -167,7 +168,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
         // the backend cannot account for the absence of probe tables.
         int pid = await RuntimePidAsync();
         var failure = await Assert.ThrowsAsync<PostgresException>(() =>
-            TenantRls.VerifyAsync(model, proof.Runtime, Token)
+            ProofDatabase.VerifyAsync(model, proof.Runtime, Token)
         );
         Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, failure.SqlState);
         Assert.Equal(before, await proof.AdminScalarAsync<long>(relations, Token));
@@ -177,7 +178,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
             $"GRANT USAGE ON SCHEMA collation_catalog TO {proof.Role}",
             Token
         );
-        Assert.Equal(3, (await TenantRls.VerifyAsync(model, proof.Runtime, Token)).Count);
+        Assert.Equal(3, (await ProofDatabase.VerifyAsync(model, proof.Runtime, Token)).Count);
         Assert.Equal(before, await proof.AdminScalarAsync<long>(relations, Token));
         Assert.Equal(pid, await RuntimePidAsync());
 
@@ -197,7 +198,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
         await proof.AdminSqlAsync($"REVOKE TEMPORARY ON DATABASE {database} FROM PUBLIC", Token);
         await using var model = Ledger(proof);
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            TenantRls.VerifyAsync(model, proof.Runtime, Token)
+            ProofDatabase.VerifyAsync(model, proof.Runtime, Token)
         );
         Assert.Contains("TEMPORARY", failure.Message);
         Assert.Contains(database, failure.Message);
@@ -205,7 +206,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
 
         // Granting it to the runtime login alone restores verification.
         await proof.AdminSqlAsync($"GRANT TEMPORARY ON DATABASE {database} TO {proof.Role}", Token);
-        Assert.Equal(2, (await TenantRls.VerifyAsync(model, proof.Runtime, Token)).Count);
+        Assert.Equal(2, (await ProofDatabase.VerifyAsync(model, proof.Runtime, Token)).Count);
     }
 
     [Fact]
@@ -222,7 +223,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
         string before = await proof.AdminScalarAsync<string>(Relations, Token);
         Assert.Contains(" 0 temporary,", before, StringComparison.Ordinal);
 
-        await TenantRls.VerifyAsync(model, proof.Runtime, Token);
+        await ProofDatabase.VerifyAsync(model, proof.Runtime, Token);
         Assert.Equal(before, await proof.AdminScalarAsync<string>(Relations, Token));
 
         await proof.AdminSqlAsync(
@@ -230,7 +231,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
             Token
         );
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            TenantRls.VerifyAsync(model, proof.Runtime, Token)
+            ProofDatabase.VerifyAsync(model, proof.Runtime, Token)
         );
         Assert.Equal(before, await proof.AdminScalarAsync<string>(Relations, Token));
     }
@@ -260,7 +261,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
         };
         ActivitySource.AddActivityListener(listener);
         await using var model = Ledger(proof);
-        await TenantRls.VerifyAsync(model, proof.Runtime, Token);
+        await ProofDatabase.VerifyAsync(model, proof.Runtime, Token);
 
         string[] sent = [.. commands];
         Assert.StartsWith("SET TRANSACTION READ ONLY;", sent[0], StringComparison.Ordinal);
@@ -272,64 +273,6 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
         );
         Assert.StartsWith("SET TRANSACTION READ WRITE;", sent[^1], StringComparison.Ordinal);
         Assert.Equal(2, sent[^1].Split("CREATE TEMPORARY TABLE pg_temp.").Length - 1);
-    }
-
-    // The data source's connection string carries no password, so the verifier connects only
-    // through the data source. The runtime string pools one connection: a later verification
-    // needs the earlier one closed and the data source still alive.
-    [Fact]
-    public async Task RlsVerification_ThroughADataSourceWithAPasswordProvider_ReportsWhatTheConnectionStringReports()
-    {
-        await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
-        await using var model = Ledger(proof);
-        var settings = new NpgsqlConnectionStringBuilder(proof.Runtime);
-        string password = settings.Password!;
-        settings.Password = null;
-        var builder = new NpgsqlDataSourceBuilder(settings.ConnectionString);
-        builder.UsePeriodicPasswordProvider(
-            (_, _) => ValueTask.FromResult(password),
-            TimeSpan.FromHours(1),
-            TimeSpan.FromSeconds(1)
-        );
-        await using var dataSource = builder.Build();
-        Assert.Equal(2, (await TenantRls.VerifyAsync(model, dataSource, Token)).Count);
-
-        // The faults the verifier reads from the session: a missing privilege, then a role
-        // switched and a setting set when the session starts. Those two are reported together,
-        // so a report that lost one would differ.
-        await proof.AdminSqlAsync(
-            $"REVOKE TEMPORARY ON DATABASE {settings.Database} FROM PUBLIC",
-            Token
-        );
-        await AssertBothNameAsync("TEMPORARY");
-
-        await proof.AdminSqlAsync(
-            $"""
-            GRANT TEMPORARY ON DATABASE {settings.Database} TO PUBLIC;
-            GRANT pg_monitor TO {proof.Role};
-            ALTER ROLE {proof.Role} SET role = 'pg_monitor';
-            ALTER ROLE {proof.Role} SET {LedgerDatabase.Setting} = 'unsafe-default';
-            """,
-            Token
-        );
-        dataSource.Clear();
-        await using (var pooled = new NpgsqlConnection(proof.Runtime))
-            NpgsqlConnection.ClearPool(pooled);
-
-        await AssertBothNameAsync("pg_monitor");
-
-        async Task AssertBothNameAsync(string cause)
-        {
-            var byString = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                TenantRls.VerifyAsync(model, proof.Runtime, Token)
-            );
-            var byDataSource = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                TenantRls.VerifyAsync(model, dataSource, Token)
-            );
-            Assert.Contains(cause, byString.Message, StringComparison.Ordinal);
-            Assert.Contains(cause, byDataSource.Message, StringComparison.Ordinal);
-            Assert.Equal(byString.Message, byDataSource.Message);
-        }
     }
 
     // Each row arranges several faults in one database and expects the whole report, so that
@@ -629,16 +572,19 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task ContextWithoutSelectedTables_OnVerification_IsRejectedBeforeConnecting()
+    public async Task ContextWithoutSelectedTables_OnVerification_IsRejectedBeforeUsingTheConnection()
     {
         await using var model = new UnselectedDatabase(
             new DbContextOptionsBuilder<UnselectedDatabase>()
                 .UseNpgsql("Host=127.0.0.1;Port=1;Database=unused")
                 .Options
         );
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            TenantRls.VerifyAsync(model, "Host=127.0.0.1;Port=1;Database=unused", Token)
+        // Closed: a verification that used it first would fail for that reason instead.
+        await using var closed = new NpgsqlConnection();
+        var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            TenantRls.VerifyAsync(model, closed, Token)
         );
+        Assert.Contains(nameof(UnselectedDatabase), refusal.Message, StringComparison.Ordinal);
     }
 
     // The verifier doesn't know the RLS scope, and transaction scope needs no reset on close.
@@ -657,7 +603,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
 
         Assert.Equal(
             Audit,
-            Assert.Single(await TenantRls.VerifyAsync(model, runtime, Token)).Table
+            Assert.Single(await ProofDatabase.VerifyAsync(model, runtime, Token)).Table
         );
     }
 
@@ -676,7 +622,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
         await using var model = new UnqualifiedDatabase(
             new DbContextOptionsBuilder<UnqualifiedDatabase>().UseNpgsql(runtime).Options
         );
-        var verified = await TenantRls.VerifyAsync(model, runtime, Token);
+        var verified = await ProofDatabase.VerifyAsync(model, runtime, Token);
         Assert.Equal(Audit, Assert.Single(verified).Table);
 
         await proof.AdminSqlAsync("CREATE VIEW first_schema.ledger_audit AS SELECT 1 AS id", Token);

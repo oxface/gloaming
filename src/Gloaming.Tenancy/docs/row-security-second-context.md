@@ -185,19 +185,21 @@ GRANT accounts_lane TO accounts_lane_login;
 
 ### Verify both logins
 
-At deployment or startup, verify the lane's login with the connection string that the lane uses, beside
+At deployment or startup, open a connection with the connection string that the lane uses and verify the lane's
+login on it, beside
 [`VerifyAsync`](../Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#verify-the-deployment) for the tenant
 context:
 
 ```csharp
-await TenantRls.VerifyLaneAsync(laneConnection, "accounts_lane", cancellationToken);
-
-// Or through the data source of the lane's login.
-await TenantRls.VerifyLaneAsync(laneDataSource, "accounts_lane", cancellationToken);
+await using var connection = new NpgsqlConnection(laneConnection);
+await connection.OpenAsync(cancellationToken);
+await TenantRls.VerifyLaneAsync(connection, "accounts_lane", cancellationToken);
 ```
 
-**`VerifyLaneAsync`** refuses an unsupported role name with `ArgumentException` before it connects. It then reports
-every violation in one `InvalidOperationException`:
+**`VerifyLaneAsync`** refuses an unsupported role name with `ArgumentException` before it uses the connection. As
+`VerifyAsync` does, it takes an open connection of Npgsql's own, refuses a current or ambient transaction with
+`InvalidOperationException`, and leaves the connection open. It then reports every violation in one
+`InvalidOperationException`:
 
 - the session runs as another role than the one it connected as. Grant the exempt role to the login instead of
   switching to it;

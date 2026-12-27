@@ -112,7 +112,17 @@ internal sealed class LaneOutbox : IAsyncDisposable
             Role
         );
         await TenantRls.ApplyAsync(deployment, token);
-        await TenantRls.VerifyAsync(deployment, Runtime, token);
+        await using var runtime = new NpgsqlConnection(Runtime);
+        await runtime.OpenAsync(token);
+        await TenantRls.VerifyAsync(deployment, runtime, token);
+    }
+
+    // The check that a host makes at deployment, on a connection of the lane's login.
+    internal async Task VerifyLaneAsync(string login, CancellationToken token)
+    {
+        await using var connection = new NpgsqlConnection(login);
+        await connection.OpenAsync(token);
+        await TenantRls.VerifyLaneAsync(connection, Role, token);
     }
 
     // One message for each tenant, enqueued through the package on an administrator transaction.

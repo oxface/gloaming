@@ -40,7 +40,12 @@ public sealed class MappedOutboxPolicyTests(PostgreSqlFixture postgres)
 
         await TenantRls.ApplyAsync(owner, Token);
 
-        await TenantRls.VerifyAsync(owner, runtime, Token);
+        await using (var connection = new NpgsqlConnection(runtime))
+        {
+            await connection.OpenAsync(Token);
+            await TenantRls.VerifyAsync(owner, connection, Token);
+        }
+
         Assert.Equal(1L, await ExecuteAsync(runtime, MappedOutboxDatabase.CountAsAlpha));
     }
 

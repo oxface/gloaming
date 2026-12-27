@@ -5,8 +5,8 @@ using Npgsql;
 
 namespace Gloaming.Tenancy.Postgres.Tests;
 
-// The proof database plus the lane's role and login. Tests in one class run one at a time and
-// each disposal drops the role.
+// The proof database plus the lane's role and login. The role has one name for the whole test
+// process, so every class that uses this proof is in its collection, whose tests run one at a time.
 internal sealed class LaneProof : IAsyncDisposable
 {
     private LaneProof(ProofDatabase database, string lane)
@@ -92,6 +92,18 @@ internal sealed class LaneProof : IAsyncDisposable
             token
         );
         await TenantRls.ApplyAsync(database, token);
+    }
+
+    // Verifies the login on a connection of its own.
+    internal static async Task VerifyLaneAsync(
+        string lane,
+        string exemptRole,
+        CancellationToken token
+    )
+    {
+        await using var connection = new NpgsqlConnection(lane);
+        await connection.OpenAsync(token);
+        await TenantRls.VerifyLaneAsync(connection, exemptRole, token);
     }
 
     internal async Task<string> AdminNamesAsync(CancellationToken token) =>

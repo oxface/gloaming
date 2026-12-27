@@ -10,6 +10,7 @@ namespace Gloaming.Tenancy.Postgres.Tests;
 // login read and write across tenants, and the lane verifier certifies that login at
 // deployment; the ordinary runtime login stays tenant-scoped, can't assume the lane role, and
 // fails verification once it becomes a member of it.
+[Collection(nameof(LaneProof))]
 public sealed class LaneTests(PostgreSqlFixture postgres)
 {
     private const string Accounts = "workspace.accounts";
@@ -21,7 +22,7 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
     {
         await using var proof = await LaneProof.CreateAsync(postgres, Token);
         // The deployment check the host runs with the lane's connection string.
-        await TenantRls.VerifyLaneAsync(proof.Lane, AccountsDatabase.LaneRole, Token);
+        await LaneProof.VerifyLaneAsync(proof.Lane, AccountsDatabase.LaneRole, Token);
         await using (var lane = new LaneOperation(proof.Lane))
         {
             Assert.Equal(
@@ -123,7 +124,7 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
 
         // The verifier certifies the same deployment and reports the table's exempt role.
         await using var model = Model(proof);
-        var table = Assert.Single(await TenantRls.VerifyAsync(model, proof.Runtime, Token));
+        var table = Assert.Single(await ProofDatabase.VerifyAsync(model, proof.Runtime, Token));
         Assert.Equal(Accounts, table.Table);
         Assert.Equal([AccountsDatabase.LaneRole], table.ExemptRoles);
     }
@@ -349,38 +350,10 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
         // the role.
         await proof.Database.AdminSqlAsync($"ALTER ROLE \"{proof.LaneLogin}\" BYPASSRLS", Token);
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            TenantRls.VerifyLaneAsync(proof.Lane, "missing_lane", Token)
+            LaneProof.VerifyLaneAsync(proof.Lane, "missing_lane", Token)
         );
         Assert.Contains(proof.LaneLogin, failure.Message, StringComparison.Ordinal);
         Assert.Contains("missing_lane", failure.Message, StringComparison.Ordinal);
-    }
-
-    // The lane string pools one connection: the second check needs the first one's closed and
-    // the data source still alive.
-    [Fact]
-    public async Task RlsLaneVerification_ThroughADataSource_ReportsWhatTheConnectionStringReports()
-    {
-        await using var proof = await LaneProof.CreateAsync(postgres, Token);
-        await using var dataSource = NpgsqlDataSource.Create(proof.Lane);
-        await TenantRls.VerifyLaneAsync(dataSource, AccountsDatabase.LaneRole, Token);
-
-        // Two violations, so a report that lost one would differ.
-        await proof.Database.AdminSqlAsync(
-            $"""
-            REVOKE {AccountsDatabase.LaneRole} FROM "{proof.LaneLogin}";
-            ALTER ROLE "{proof.LaneLogin}" BYPASSRLS;
-            """,
-            Token
-        );
-        var byString = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            TenantRls.VerifyLaneAsync(proof.Lane, AccountsDatabase.LaneRole, Token)
-        );
-        var byDataSource = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            TenantRls.VerifyLaneAsync(dataSource, AccountsDatabase.LaneRole, Token)
-        );
-        Assert.Contains(proof.LaneLogin, byString.Message, StringComparison.Ordinal);
-        Assert.Contains(proof.LaneLogin, byDataSource.Message, StringComparison.Ordinal);
-        Assert.Equal(byString.Message, byDataSource.Message);
     }
 
     // A pool that doesn't reset a returned connection hands it on as earlier code left it. The
@@ -430,15 +403,21 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
             await command.ExecuteNonQueryAsync(Token);
         }
 
-        Task RefusesLaneAsync(NpgsqlDataSource dataSource) =>
-            Assert.ThrowsAsync<InvalidOperationException>(() =>
-                TenantRls.VerifyLaneAsync(dataSource, AccountsDatabase.LaneRole, Token)
+        static async Task RefusesLaneAsync(NpgsqlDataSource dataSource)
+        {
+            await using var connection = await dataSource.OpenConnectionAsync(Token);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                TenantRls.VerifyLaneAsync(connection, AccountsDatabase.LaneRole, Token)
             );
+        }
 
-        Task RefusesAsync() =>
-            Assert.ThrowsAsync<InvalidOperationException>(() =>
-                TenantRls.VerifyAsync(model, superuser, Token)
+        async Task RefusesAsync()
+        {
+            await using var connection = await superuser.OpenConnectionAsync(Token);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                TenantRls.VerifyAsync(model, connection, Token)
             );
+        }
     }
 
     private static AccountsDatabase Model(LaneProof proof) =>
