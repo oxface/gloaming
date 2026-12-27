@@ -118,14 +118,6 @@ Messaging:
   `RetentionTests` of the inbox suite and in `SqlClientCancellationTests`, because SqlClient itself
   reports the cancellation without the caller's token.
 
-Agents:
-
-- On SQLite: the two cases of `SqliteDuplicateSequenceTests`, because two appends cannot overlap
-  there, as they do in
-  [the body](../src/Gloaming.Agents/tests/Behaviour/CompetingAppendBehaviour.cs).
-- On PostgreSQL and SQLite: `TranscriptEntry_ReadByAKeyOfOtherCaseOrTrailingSpaces_IsNotFound`,
-  because SQL Server finds the entry.
-
 EventSourcing:
 
 - On PostgreSQL and SQLite:

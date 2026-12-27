@@ -7,8 +7,9 @@ using Microsoft.EntityFrameworkCore;
 namespace Gloaming.Agents.Sqlite.Tests;
 
 // SQLite admits one writer and declares no column length, so CompetingAppendBehaviour and the
-// behaviours named Server are not derived here. SqliteDuplicateSequenceTests and
-// SqliteStoreCancellationTests prove what happens instead of an overlap and a lock wait.
+// behaviours named Server are not derived here. SqliteSampleDocumentTests proves that a second writer
+// is refused instead of overlapping the first, and SqliteStoreCancellationTests what happens instead
+// of a lock wait.
 
 public sealed class SqliteSampleDocumentTests(SqliteFixture sqlite)
     : SampleDocumentBehaviour(new SqliteDatabase(sqlite))
@@ -33,6 +34,9 @@ public sealed class SqliteSampleDocumentTests(SqliteFixture sqlite)
 
 public sealed class SqliteWorkflowTests(SqliteFixture sqlite)
     : WorkflowBehaviour(new SqliteDatabase(sqlite));
+
+public sealed class SqliteTranscriptTests(SqliteFixture sqlite)
+    : ExactKeyTranscriptBehaviour(new SqliteDatabase(sqlite));
 
 public sealed class SqliteCheckpointTests(SqliteFixture sqlite)
     : CheckpointBehaviour(new SqliteDatabase(sqlite));
