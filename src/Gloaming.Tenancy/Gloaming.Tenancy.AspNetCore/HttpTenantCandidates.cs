@@ -8,6 +8,12 @@ namespace Gloaming.Tenancy.AspNetCore;
 /// it.</remarks>
 public static class HttpTenantCandidates
 {
+    // The longest host name that DNS can carry, in ASCII octets and without the terminal dot.
+    private const int MaxHostNameLength = 253;
+
+    // The longest label of a host name in ASCII octets, which DNS sets.
+    private const int MaxDnsLabelLength = 63;
+
     /// <summary>Returns the single subdomain label that the request's host has beneath the base
     /// domain.</summary>
     /// <remarks>Hosts are compared without regard to case or a terminal dot.</remarks>
@@ -74,10 +80,10 @@ public static class HttpTenantCandidates
         value.EndsWith('.') ? value[..^1] : value;
 
     private static bool IsDnsName(string value) =>
-        value.Length is > 0 and <= 253 && value.Split('.').All(IsDnsLabel);
+        value.Length is > 0 and <= MaxHostNameLength && value.Split('.').All(IsDnsLabel);
 
     private static bool IsDnsLabel(string value) =>
-        value.Length is > 0 and <= 63
+        value.Length is > 0 and <= MaxDnsLabelLength
         && char.IsAsciiLetterOrDigit(value[0])
         && char.IsAsciiLetterOrDigit(value[^1])
         && value.All(character => char.IsAsciiLetterOrDigit(character) || character == '-');

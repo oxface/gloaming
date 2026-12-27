@@ -9,8 +9,11 @@ namespace Gloaming.Messaging.Postgres;
 // types and never set CommandTimeout, so each inherits the connection string's Command Timeout.
 internal static class PostgresSql
 {
-    // NpgsqlCommandBuilder always quotes; PostgreSQL truncates identifiers longer than 63 bytes,
-    // which would silently alias two configured tables.
+    // The length in bytes of PostgreSQL's longest identifier; it truncates a longer one, which would
+    // silently alias two configured tables.
+    private const int MaxIdentifierBytes = 63;
+
+    // NpgsqlCommandBuilder always quotes.
     internal static string Quote(StorageTable table)
     {
         ArgumentNullException.ThrowIfNull(table);
@@ -40,9 +43,9 @@ internal static class PostgresSql
 
     private static void Identifier(string identifier, string paramName)
     {
-        if (Encoding.UTF8.GetByteCount(identifier) > 63)
+        if (Encoding.UTF8.GetByteCount(identifier) > MaxIdentifierBytes)
             throw new ArgumentException(
-                "Use PostgreSQL identifiers of at most 63 UTF-8 bytes.",
+                $"Use PostgreSQL identifiers of at most {MaxIdentifierBytes} UTF-8 bytes.",
                 paramName
             );
     }
