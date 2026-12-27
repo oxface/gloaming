@@ -61,7 +61,9 @@ public static class ConversationTranscriptModelBuilderExtensions
             })
             .IsUnique();
         row.Property(x => x.Sequence).HasColumnName("sequence");
-        row.Property(x => x.Type).HasColumnName("type").HasMaxLength(100);
+        row.Property(x => x.Type)
+            .HasColumnName("type")
+            .HasMaxLength(ConversationEntry.MaxTypeLength);
         row.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
         row.Property(x => x.SchemaVersion).HasColumnName("schema_version");
         row.Property(x => x.Payload).HasColumnName("payload").IsRequired();
