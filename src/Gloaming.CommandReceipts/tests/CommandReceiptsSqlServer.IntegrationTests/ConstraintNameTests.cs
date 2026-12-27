@@ -1,7 +1,12 @@
 using System.Data.Common;
 using System.Text;
+using Gloaming.CommandReceipts.EntityFrameworkCore.SqlServer;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace Gloaming.CommandReceipts.SqlServer.IntegrationTests;
 
@@ -9,6 +14,11 @@ namespace Gloaming.CommandReceipts.SqlServer.IntegrationTests;
 // drops it by its name, so a name stays when a later version changes what it stands for.
 public sealed class ConstraintNameTests(SqlServerFixture sqlServer)
 {
+    // A table name that SQL Server admits, written to close a bracket early and then to create a
+    // table of its own.
+    private const string Hostile =
+        "x] CHECK (1=1)); IF OBJECT_ID('made_by_the_name') IS NULL CREATE TABLE made_by_the_name (a int, --";
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -66,6 +76,28 @@ public sealed class ConstraintNameTests(SqlServerFixture sqlServer)
         );
     }
 
+    // The DDL text and the migration write the name into the names of the key and the check.
+    [Fact]
+    public async Task TableName_WrittenToRunAsSql_StaysAName()
+    {
+        await using var connection = await DatabaseAsync();
+        var store = new SqlServerCommandReceipts("dbo", Hostile);
+
+        await ExecuteAsync(connection, store.CreateTableSql());
+
+        Assert.Equal([Hostile], await TablesAsync(connection));
+        await store.VerifyTableAsync(connection, Token);
+        await ExecuteAsync(
+            connection,
+            $"DROP TABLE [dbo].[{Hostile.Replace("]", "]]", StringComparison.Ordinal)}]"
+        );
+
+        await MigrateAsync(connection);
+
+        Assert.Equal([Hostile], await TablesAsync(connection));
+        await store.VerifyTableAsync(connection, Token);
+    }
+
     // The verification creates a temporary table from the text, and a contained database refuses a
     // named constraint there.
     [Fact]
@@ -106,5 +138,41 @@ public sealed class ConstraintNameTests(SqlServerFixture sqlServer)
             names.Add(reader.GetString(0));
 
         return [.. names.Order(StringComparer.Ordinal)];
+    }
+
+    // What `dotnet ef migrations add` would write for a context that had no table yet.
+    private static async Task MigrateAsync(SqlConnection connection)
+    {
+        using var context = new HostileContext(connection);
+        var model = context.GetService<IDesignTimeModel>().Model;
+        var operations = context
+            .GetService<IMigrationsModelDiffer>()
+            .GetDifferences(null, model.GetRelationalModel());
+
+        foreach (
+            var step in context.GetService<IMigrationsSqlGenerator>().Generate(operations, model)
+        )
+            await ExecuteAsync(connection, step.CommandText);
+    }
+
+    private static async Task<string[]> TablesAsync(DbConnection connection)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT name FROM sys.tables";
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        var names = new List<string>();
+        while (await reader.ReadAsync(Token))
+            names.Add(reader.GetString(0));
+
+        return [.. names.Order(StringComparer.Ordinal)];
+    }
+
+    private sealed class HostileContext(SqlConnection connection) : DbContext
+    {
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
+            optionsBuilder.UseSqlServer(connection);
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+            modelBuilder.ConfigureSqlServerCommandReceiptTable("dbo", Hostile);
     }
 }
