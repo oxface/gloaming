@@ -705,6 +705,12 @@ scaffolds a `DropTable` for each. Put the text of `PostgresMessagingSchema.Creat
 which is the client's default. Set `AutomaticRecoveryEnabled = false` on the factory to be told of a
 loss.
 
+Catch `OperationCanceledException`, not `TaskCanceledException`, for an `OpenAsync` or
+`CreateChannelAsync` that you cancel. When the client reports your cancellation with a token of its
+own, its exception is now the inner one, and the exception you catch has your token. 0.3.0 threw the
+client's. Keep your `catch` of `BrokerUnreachableException`: an ordinary broker error keeps its
+type.
+
 ### Storage verification
 
 `VerifyGloamingStorageAsync` of `Gloaming.StorageVerification` is new. It compares every table that you
