@@ -72,7 +72,7 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
                 SELECT message_id FROM {_table}
                 WHERE dispatched_at IS NULL AND dead_lettered_at IS NULL AND available_at <= statement_timestamp()
                   AND (lease_until IS NULL OR lease_until <= statement_timestamp())
-                  {(_routeKeys is null ? "" : "AND route_key COLLATE \"C\" = ANY(@routeKeys)")}
+                  {(_routeKeys is null ? "" : "AND route_key = ANY(@routeKeys)")}
                 ORDER BY available_at, queued_at, message_id
                 FOR UPDATE SKIP LOCKED LIMIT 1
             )

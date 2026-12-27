@@ -89,7 +89,11 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
             "ON messages.pending USING btree (route_key, dispatched_at, message_id) WHERE (dispatched_at IS NOT NULL)",
             scan.IndexDefinition
         );
-        Assert.Contains("route_key = 'exports'", scan.IndexCondition, StringComparison.Ordinal);
+        Assert.Contains(
+            "(route_key)::text = 'exports'",
+            scan.IndexCondition,
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]

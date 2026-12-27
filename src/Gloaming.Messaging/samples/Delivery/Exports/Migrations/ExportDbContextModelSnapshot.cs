@@ -16,7 +16,7 @@ partial class ExportDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225040432_InitialExports";
+    public override string LastMigrationId => "20261227010824_InitialExports";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -116,8 +116,9 @@ partial class ExportDbContextModelSnapshot : ModelSnapshot
 
             b.Property<string>("RouteKey")
                 .IsRequired()
-                .HasColumnType("text")
-                .HasColumnName("route_key");
+                .HasColumnType("character varying(256)")
+                .HasColumnName("route_key")
+                .UseCollation("C");
 
             b.Property<int>("SchemaVersion")
                 .HasColumnType("integer")

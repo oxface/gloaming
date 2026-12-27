@@ -93,6 +93,8 @@ has the complete text.
   two tables, so every constructor, registration method, DDL method and static operation rejects such a
   name with an `ArgumentException` before any database work. Keys and indexes take PostgreSQL's default
   names, which derive from the table's name; the operations read no constraint or index name.
+- **Keys.** Each text column of a primary key or an index is `character varying(256) COLLATE "C"`, so no
+  index's order depends on the operating system's collation.
 - **Outbox columns.** A GUID primary key, a JSONB payload, the optional tenant key, correlation, causation
   and W3C trace columns, queued, available and dispatched times, the lease's token and expiry, attempts, and
   the recovery columns: revision, failure counts, last failure time and code, dead-letter time, redrive
