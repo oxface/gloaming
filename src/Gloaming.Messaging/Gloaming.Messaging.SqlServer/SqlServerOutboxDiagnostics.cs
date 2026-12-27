@@ -43,19 +43,19 @@ public static class SqlServerOutboxDiagnostics
         await using var command = SqlServerSql.Command(
             transaction,
             $"""
-            DECLARE @at datetimeoffset(7) = {SqlServerSql.Now};
-            SELECT @at, pending.total, pending.eligible, pending.delayed, pending.leased,
+            {SqlServerSql.DeclareNow}
+            SELECT {SqlServerSql.Now}, pending.total, pending.eligible, pending.delayed, pending.leased,
                 stopped.total, pending.oldest_eligible
             FROM (
                 SELECT
                     COUNT_BIG(*) AS total,
-                    COUNT_BIG(CASE WHEN available_at <= @at
-                        AND (lease_until IS NULL OR lease_until <= @at) THEN 1 END) AS eligible,
-                    COUNT_BIG(CASE WHEN available_at > @at
-                        AND (lease_until IS NULL OR lease_until <= @at) THEN 1 END) AS delayed,
-                    COUNT_BIG(CASE WHEN lease_until > @at THEN 1 END) AS leased,
-                    MIN(CASE WHEN available_at <= @at
-                        AND (lease_until IS NULL OR lease_until <= @at) THEN queued_at END) AS oldest_eligible
+                    COUNT_BIG(CASE WHEN available_at <= {SqlServerSql.Now}
+                        AND (lease_until IS NULL OR lease_until <= {SqlServerSql.Now}) THEN 1 END) AS eligible,
+                    COUNT_BIG(CASE WHEN available_at > {SqlServerSql.Now}
+                        AND (lease_until IS NULL OR lease_until <= {SqlServerSql.Now}) THEN 1 END) AS delayed,
+                    COUNT_BIG(CASE WHEN lease_until > {SqlServerSql.Now} THEN 1 END) AS leased,
+                    MIN(CASE WHEN available_at <= {SqlServerSql.Now}
+                        AND (lease_until IS NULL OR lease_until <= {SqlServerSql.Now}) THEN queued_at END) AS oldest_eligible
                 FROM {quoted}
                 WHERE route_key = @route AND dispatched_at IS NULL AND dead_lettered_at IS NULL
             ) AS pending

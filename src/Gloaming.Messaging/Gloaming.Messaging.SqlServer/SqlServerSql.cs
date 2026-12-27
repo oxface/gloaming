@@ -11,9 +11,15 @@ namespace Gloaming.Messaging.SqlServer;
 // Timeout.
 internal static class SqlServerSql
 {
-    // The database clock in UTC. SQL Server evaluates it once per statement, so every reference
-    // in one statement sees the same instant. Stored times stay in UTC, which continuations need.
-    internal const string Now = "SWITCHOFFSET(SYSDATETIMEOFFSET(), '+00:00')";
+    // The database clock in UTC, as the tables' DEFAULT clauses hold it. Stored times stay in
+    // UTC, which continuations need.
+    internal const string Clock = "SWITCHOFFSET(SYSDATETIMEOFFSET(), '+00:00')";
+
+    // SQL Server reads the clock once for each reference, not once for each statement, so two
+    // references in one statement can return different times. A command reads it once: DeclareNow
+    // heads its text, and everything after it refers to Now.
+    internal const string Now = "@now";
+    internal const string DeclareNow = $"DECLARE {Now} datetimeoffset(7) = {Clock};";
 
     // Code points compare exactly; = still ignores trailing spaces, as under every collation.
     internal const string KeyCollation = "Latin1_General_100_BIN2";
@@ -122,7 +128,7 @@ internal static class SqlServerSql
             throw new InvalidOperationException(refusal);
     }
 
-    // The rows the command's one statement changed. ExecuteNonQuery's count is -1 under SET
+    // The rows the command's last statement changed. ExecuteNonQuery's count is -1 under SET
     // NOCOUNT ON, which a pooled session or the server's user options can leave on, and includes
     // the rows a trigger's statements change. @@ROWCOUNT, read in the same batch, counts the
     // statement alone either way. A failing statement still throws.

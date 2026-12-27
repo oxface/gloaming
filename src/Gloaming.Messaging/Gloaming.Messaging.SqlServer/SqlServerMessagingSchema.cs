@@ -51,11 +51,11 @@ public static class SqlServerMessagingSchema
                 queued_at datetimeoffset(7) NOT NULL {Default(
                 table,
                 "queued_at"
-            )}DEFAULT {SqlServerSql.Now},
+            )}DEFAULT {SqlServerSql.Clock},
                 available_at datetimeoffset(7) NOT NULL {Default(
                 table,
                 "available_at"
-            )}DEFAULT {SqlServerSql.Now},
+            )}DEFAULT {SqlServerSql.Clock},
                 dispatched_at datetimeoffset(7) NULL,
                 lease_token uniqueidentifier NULL,
                 lease_until datetimeoffset(7) NULL,
@@ -152,11 +152,11 @@ public static class SqlServerMessagingSchema
                 received_at datetimeoffset(7) NOT NULL {Default(
                 table,
                 "received_at"
-            )}DEFAULT {SqlServerSql.Now},
+            )}DEFAULT {SqlServerSql.Clock},
                 available_at datetimeoffset(7) NOT NULL {Default(
                 table,
                 "available_at"
-            )}DEFAULT {SqlServerSql.Now},
+            )}DEFAULT {SqlServerSql.Clock},
                 processed_at datetimeoffset(7) NULL,
                 revision bigint NOT NULL {Default(table, "revision")}DEFAULT 0,
                 failure_count bigint NOT NULL {Default(table, "failure_count")}DEFAULT 0,

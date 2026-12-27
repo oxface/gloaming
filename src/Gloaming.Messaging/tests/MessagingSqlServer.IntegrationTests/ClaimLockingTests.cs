@@ -134,15 +134,15 @@ public sealed class ClaimLockingTests(SqlServerFixture sqlServer) : SqlServerPro
     )]
     public async Task Claim_RowChangedAfterIndexRead_TakesTheNextRow(string change)
     {
-        // With 200 routes, a tenth of 3,000 rows selected and current statistics, SQL Server reads
-        // the whole index before it locks a row. If it ever read row by row instead, the change
-        // below would wait for the claim and fail on its lock timeout.
+        // With 200 routes, a tenth of the rows selected, 2,000 rows due and 5,000 delayed, and
+        // current statistics, SQL Server reads every due entry before it locks a row. If it ever
+        // read row by row instead, the claim and the change below would deadlock.
         await ExecuteAsync(
             $"""
             INSERT INTO billing.[outbox]]messages] (message_id, route_key, message_name, schema_version, payload, attempts, available_at)
             SELECT NEWID(), CASE WHEN n % 10 = 1 THEN N'{Route}' ELSE N'billing.refunded' END, N'{Route}', 1, N'7', 0,
-                DATEADD(second, n - 4000, SYSDATETIMEOFFSET())
-            FROM (SELECT TOP (3000) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS n FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS rows;
+                DATEADD(second, n - 2000, SYSDATETIMEOFFSET())
+            FROM (SELECT TOP (7000) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS n FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS rows;
             UPDATE STATISTICS billing.[outbox]]messages] WITH FULLSCAN;
             """
         );

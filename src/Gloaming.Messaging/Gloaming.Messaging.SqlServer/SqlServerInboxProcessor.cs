@@ -73,6 +73,7 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
         await using var command = SqlServerSql.Command(
             transaction,
             $"""
+            {SqlServerSql.DeclareNow}
             SELECT TOP (1) claimed.*
             FROM (
                 SELECT TOP ({long.MaxValue}) producer_key, message_id, available_at, received_at, receipt_id
@@ -113,6 +114,7 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
         await using var command = SqlServerSql.Command(
             transaction,
             $"""
+            {SqlServerSql.DeclareNow}
             UPDATE {_table} SET processed_at = {SqlServerSql.Now}, revision = revision + 1
             WHERE {LockedRow}
             """
@@ -132,6 +134,7 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
         await using var command = SqlServerSql.Command(transaction, "");
         string available = SqlServerSql.FailureParameters(command, failure);
         command.CommandText = $"""
+            {SqlServerSql.DeclareNow}
             UPDATE {_table}
             SET failure_count = failure_count + 1, failures_since_redrive = failures_since_redrive + 1,
                 revision = revision + 1, last_failed_at = {SqlServerSql.Now}, last_failure_code = @code,

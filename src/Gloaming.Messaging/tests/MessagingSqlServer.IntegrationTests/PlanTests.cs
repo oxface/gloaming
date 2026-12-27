@@ -67,7 +67,7 @@ public sealed class PlanTests(SqlServerFixture sqlServer) : SqlServerProof(sqlSe
                 SELECT DISTINCT stats.plan_handle
                 FROM sys.dm_exec_query_stats AS stats
                 CROSS APPLY sys.dm_exec_sql_text(stats.sql_handle) AS statement
-                WHERE CHARINDEX(N'DECLARE @at datetimeoffset(7)', statement.text) > 0
+                WHERE CHARINDEX(N'AS oldest_eligible', statement.text) > 0
                     AND CHARINDEX(N'dm_exec_query_stats', statement.text) = 0
             ) AS cached
             CROSS APPLY sys.dm_exec_query_plan(cached.plan_handle) AS compiled
