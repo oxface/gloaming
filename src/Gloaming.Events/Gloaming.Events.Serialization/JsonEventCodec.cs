@@ -58,7 +58,7 @@ public sealed class JsonEventCodec<TEvent>
 
     /// <summary>Encodes an event under the name and schema version registered for its exact runtime
     /// type.</summary>
-    /// <param name="event">The event.</param>
+    /// <param name="eventData">The event.</param>
     /// <returns>The stored name, schema version and payload.</returns>
     /// <exception cref="InvalidOperationException">The event's runtime type is not
     /// registered.</exception>
@@ -66,16 +66,16 @@ public sealed class JsonEventCodec<TEvent>
     /// object graph has a cycle.</exception>
     /// <exception cref="NotSupportedException"><c>System.Text.Json</c> does not support a type that
     /// the event holds.</exception>
-    public SerializedEvent Serialize(TEvent @event)
+    public SerializedEvent Serialize(TEvent eventData)
     {
-        ArgumentNullException.ThrowIfNull(@event);
-        Type type = @event.GetType();
+        ArgumentNullException.ThrowIfNull(eventData);
+        Type type = eventData.GetType();
         if (!_byType.TryGetValue(type, out var registration))
             throw new InvalidOperationException("The event runtime type is not registered.");
         return new SerializedEvent(
             registration.EventName,
             registration.SchemaVersion,
-            JsonSerializer.SerializeToElement(@event, type, _options)
+            JsonSerializer.SerializeToElement(eventData, type, _options)
         );
     }
 

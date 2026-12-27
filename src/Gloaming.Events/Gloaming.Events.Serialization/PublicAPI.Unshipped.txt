@@ -14,7 +14,7 @@ Gloaming.Events.Serialization.EventRegistration<TEvent>.SchemaVersion.get -> int
 Gloaming.Events.Serialization.JsonEventCodec<TEvent>
 Gloaming.Events.Serialization.JsonEventCodec<TEvent>.Deserialize(string! eventName, int schemaVersion, System.Text.Json.JsonElement payload) -> TEvent!
 Gloaming.Events.Serialization.JsonEventCodec<TEvent>.JsonEventCodec(System.Text.Json.JsonSerializerOptions! options, System.Collections.Generic.IEnumerable<Gloaming.Events.Serialization.EventRegistration<TEvent!>!>! registrations, System.Collections.Generic.IEnumerable<Gloaming.Events.Serialization.JsonEventUpcaster!>? upcasters = null) -> void
-Gloaming.Events.Serialization.JsonEventCodec<TEvent>.Serialize(TEvent! event) -> Gloaming.Events.Serialization.SerializedEvent!
+Gloaming.Events.Serialization.JsonEventCodec<TEvent>.Serialize(TEvent! eventData) -> Gloaming.Events.Serialization.SerializedEvent!
 Gloaming.Events.Serialization.JsonEventUpcaster
 Gloaming.Events.Serialization.JsonEventUpcaster.EventName.get -> string!
 Gloaming.Events.Serialization.JsonEventUpcaster.FromSchemaVersion.get -> int
