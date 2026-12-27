@@ -4,7 +4,7 @@ using Gloaming.Json;
 namespace Gloaming.Messaging.Postgres;
 
 // The parameters and retained columns of an inbox row, for intake and the processing step.
-internal static class InboxRows
+internal static class PostgresInboxRows
 {
     internal static void EnvelopeParameters(
         DbCommand command,
