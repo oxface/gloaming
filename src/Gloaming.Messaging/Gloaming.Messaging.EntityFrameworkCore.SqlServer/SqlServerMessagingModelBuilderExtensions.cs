@@ -36,7 +36,8 @@ public static class SqlServerMessagingModelBuilderExtensions
     /// <param name="model">The model of the context whose migrations own the table.</param>
     /// <param name="table">The outbox table.</param>
     /// <returns>The same model builder.</returns>
-    /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
+    /// <exception cref="ArgumentException">A name is longer than 128 characters, or the table's name
+    /// starts with <c>#</c>.</exception>
     public static ModelBuilder ConfigureSqlServerOutboxTable(
         this ModelBuilder model,
         StorageTable table
@@ -119,7 +120,8 @@ public static class SqlServerMessagingModelBuilderExtensions
     /// <param name="model">The model of the context whose migrations own the table.</param>
     /// <param name="table">The inbox table.</param>
     /// <returns>The same model builder.</returns>
-    /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
+    /// <exception cref="ArgumentException">A name is longer than 128 characters, or the table's name
+    /// starts with <c>#</c>.</exception>
     public static ModelBuilder ConfigureSqlServerInboxTable(
         this ModelBuilder model,
         StorageTable table
@@ -196,7 +198,8 @@ public static class SqlServerMessagingModelBuilderExtensions
     /// <param name="model">The model of the context whose migrations own the table.</param>
     /// <param name="table">The workflow table.</param>
     /// <returns>The same model builder.</returns>
-    /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
+    /// <exception cref="ArgumentException">A name is longer than 128 characters, or the table's name
+    /// starts with <c>#</c>.</exception>
     public static ModelBuilder ConfigureSqlServerWorkflowTable(
         this ModelBuilder model,
         StorageTable table
