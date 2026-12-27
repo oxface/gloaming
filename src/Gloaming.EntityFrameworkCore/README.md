@@ -221,11 +221,17 @@ nothing.
 
 ### Failures, transactions and other interceptors
 
-A save that fails in the save coordinator doesn't fault the context, as in EF: after a
-rejected validation or a cancellation, the same context can save again once the cause is fixed.
-Capabilities that keep state guard it themselves: a failed event reaction dispatch faults the
-scope's dispatcher, and a dispatch that succeeded before a later capability failed has consumed its
-events, so event reactions ask for a fresh scope after any error.
+A save that fails in the save coordinator doesn't fault the context, as in EF: after a rejected
+validation or a cancellation, the same context can save again once the cause is fixed. When a
+capability, such as an event reaction, ends after you cancelled with a cancellation of another
+token, or with an exception that has a `DbException` in its chain, the save throws
+`OperationCanceledException` with your token and that exception inside. Any other failure of a
+capability is thrown as it is. An unrelated database error that arrives after the cancellation is
+reported the same way, so read the inner exception before you save again. EF has written nothing by
+then, but what the capabilities did stays done. Capabilities that keep state guard it themselves: a
+failed event reaction dispatch faults the scope's dispatcher, and a dispatch that succeeded before a
+later capability failed has consumed its events, so event reactions ask for a fresh scope after any
+error.
 
 The save coordinator never starts, commits or rolls back a transaction, and it retries nothing. What a
 feature needs still applies: event reactions require the caller's transaction before they dispatch. To
@@ -298,8 +304,11 @@ caller's token and the original exception as the inner one. It translates an exc
 `OperationCanceledException` without the caller's token. Everything else is thrown unchanged, and a call
 that completed returns its result even when the token is cancelled by then.
 
-Two limits reach the application that cancels:
+Three limits reach the application that cancels:
 
+- **The cancellation doesn't tell why the call failed.** A unique violation, a lost race or a lost
+  connection that arrives after the token was cancelled is reported the same way. Read the inner
+  exception before you repeat the call.
 - **A cancelled save doesn't tell whether it took effect.** Outside a transaction, EF can have committed
   it before the failure. `SaveChangesAsync` also runs the save guards and your interceptors: when one of
   them refuses with `InvalidOperationException` after the token was cancelled, you receive the
@@ -309,8 +318,9 @@ Two limits reach the application that cancels:
 
 For the capability:
 
-- Start the call with the same token. An exception thrown before the call has returned its task is not
-  seen.
+- Start the call with the same token. An exception thrown before the call has returned its task is
+  not seen. An override of `SaveChangesAsync` can throw one, so await a save in an `async` method of
+  your own and pass that method's task.
 - Keep the capability's own refusals outside the call, because they are `InvalidOperationException`s too.
 - The exception doesn't tell why the call failed: with the token cancelled, a unique violation is
   translated as well.

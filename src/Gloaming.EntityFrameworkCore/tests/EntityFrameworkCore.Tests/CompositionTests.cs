@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -693,6 +694,68 @@ public sealed class CompositionTests
         Assert.Equal(17, await holding);
         Assert.Equal(3, validations);
     }
+
+    [Theory]
+    [InlineData(SaveCapabilityPhase.Prepare, false)]
+    [InlineData(SaveCapabilityPhase.Prepare, true)]
+    [InlineData(SaveCapabilityPhase.Validate, false)]
+    [InlineData(SaveCapabilityPhase.Validate, true)]
+    public async Task Capability_ReportingTheCancellationItsOwnWay_EndsTheSaveWithTheCallersCancellation(
+        SaveCapabilityPhase phase,
+        bool statement
+    )
+    {
+        using var caller = new CancellationTokenSource();
+        Exception failure = statement
+            ? new CancelledStatement()
+            : new OperationCanceledException(new CancellationToken(canceled: true));
+
+        var thrown = await FailAfterCancellationAsync(phase, caller, failure);
+
+        var cancelled = Assert.IsType<OperationCanceledException>(thrown);
+        Assert.Equal(caller.Token, cancelled.CancellationToken);
+        Assert.Same(failure, cancelled.InnerException);
+    }
+
+    [Theory]
+    [InlineData(SaveCapabilityPhase.Prepare)]
+    [InlineData(SaveCapabilityPhase.Validate)]
+    public async Task Capability_FailingWithoutADatabaseErrorAfterCancellation_EndsTheSaveWithThatFailure(
+        SaveCapabilityPhase phase
+    )
+    {
+        using var caller = new CancellationTokenSource();
+        var failure = new InvalidOperationException("refused by the consumer");
+
+        Assert.Same(failure, await FailAfterCancellationAsync(phase, caller, failure));
+    }
+
+    private static async Task<Exception?> FailAfterCancellationAsync(
+        SaveCapabilityPhase phase,
+        CancellationTokenSource caller,
+        Exception failure
+    )
+    {
+        var services = new ServiceCollection();
+        AddCallback<ProbeContext>(
+            services,
+            "probe",
+            phase,
+            (_, _) => throw new NotSupportedException(),
+            async (_, _, _) =>
+            {
+                await caller.CancelAsync();
+                throw failure;
+            }
+        );
+        AddContext<ProbeContext>(services);
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<ProbeContext>();
+        return await Record.ExceptionAsync(() => database.SaveChangesAsync(caller.Token));
+    }
+
+    private sealed class CancelledStatement() : DbException("Operation cancelled by user.");
 
     private static void AddContext<TContext>(IServiceCollection services, bool suppress = false)
         where TContext : DbContext =>
