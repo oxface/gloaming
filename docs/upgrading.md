@@ -97,12 +97,26 @@ These compile as before and behave differently:
 - **A second registration throws.** Registering the same Messaging role, workflow, command receipt
   store, event store, rebuilder, HTTP tenant or actor resolver, or row security twice throws
   `InvalidOperationException`. 0.3.0 ignored or replaced one of the two.
-- **A cancelled call throws `OperationCanceledException`.** The store operations of agents,
-  conversations and event sourcing report your cancellation with your token. 0.3.0 let the exception
-  of EF or the driver through, such as `DbUpdateException` or `SqlException`. When another failure
-  arrives after you cancelled, it is the inner exception, so a `catch` for it no longer matches. The
-  cancellation doesn't tell whether a save took effect. Your own `SaveChangesAsync` still reports as EF
-  does.
+- **A cancellation has your token in three cases.** After you cancelled, these throw
+  `OperationCanceledException` with your token and the original exception inside, where 0.3.0 let
+  the original through:
+  1. A call that Gloaming makes itself to EF, a driver or a broker client, when it ends with another
+     exception because of the cancellation, such as `DbUpdateException` or `SqlException`.
+  2. An operation that does database work, when it ends with a cancellation of another token or with
+     an exception that has a `DbException` in its chain. That includes your code that it runs as
+     part of the work, such as a handler, a publisher, a reducer or a save capability.
+  3. A call that gives your code a token that Gloaming made, when the failure names that token, such
+     as a call of a client from `WrapChatClient`.
+
+  A `catch` of the original type no longer matches there: catch `OperationCanceledException`. Read
+  its inner exception before you repeat the call, because an unrelated database error that arrives
+  after the cancellation is reported the same way, and the refusal of a save guard or an
+  interceptor in a call that Gloaming makes to EF can be too. It doesn't tell that nothing
+  happened either: a save, a message or a model call can have taken effect. A step that no longer
+  takes your token, such as a commit or the recording of an outcome, is not cancelled: its failure
+  keeps its type, such as `CommitNotConfirmedException`. A call that completes returns its result,
+  and any other failure of your code is thrown as it is. The sections of the features name the
+  calls.
 - **A transaction that ended underneath EF is refused,** also by reads. When it was committed, rolled
   back or disposed through ADO.NET, these throw `InvalidOperationException` before any command:
   `EventHistoryReader.ReadAsync`, `InlineStateReader.ReadAsync`, and the reads of
@@ -374,6 +388,10 @@ policies that name a column.
   streams](../src/Gloaming.EventSourcing/docs/maintenance.md#regenerate-one-stream), whose stored state
   can be old. `ToRow` leaves the row's navigations empty and sets a reference's foreign key property.
 - **A clock behind the stream no longer throws.** The append records the header's `UpdatedAt`.
+- **Catch `OperationCanceledException` for a cancelled load or rebuild.** When your
+  `LoadAggregateAsync` or your `IEventHistoryReader` ends with a cancellation of another token or a
+  failure of the database after you cancelled, that is the inner exception. 0.3.0 threw it as it
+  was.
 - **Two different `ConfigureEventSourcingStorage` calls in one model throw.**
 
 **Database.** The check constraints have new names, `ck_<table>_version` on the streams table and

@@ -6,7 +6,7 @@ namespace Gloaming.EventSourcing.EventStoreBehaviour;
 
 // The options carry the database (UseLedger), so pooled and container-built contexts keep EF's
 // single-options constructor. The JSON columns are the consumer's mapping for that database.
-public sealed class LedgerDatabase(DbContextOptions<LedgerDatabase> options) : DbContext(options)
+public class LedgerDatabase(DbContextOptions<LedgerDatabase> options) : DbContext(options)
 {
     private readonly TestDatabase _provider = LedgerOptions.Provider(options);
 

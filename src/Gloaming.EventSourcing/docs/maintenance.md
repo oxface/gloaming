@@ -213,10 +213,14 @@ This applies to a regeneration, a turn and an activation.
 
 - **Before the commit,** a cancelled call throws `OperationCanceledException` with your token on every database. When
   the driver reported a failure instead, or the driver or your code threw a cancellation with another token, that
-  exception is the inner one. The operation recognizes a failure by a `DbException` in its chain, so a real database
-  error after you cancelled is reported as the cancellation too. Outside a rebuild's own reads and save, any other
-  failure is thrown as it is: your reducer's own exception, and the `InvalidOperationException` that SqlClient rarely
-  reports for a cancelled command.
+  exception is the inner one. The operation recognizes a failure by a `DbException` in its chain.
+  In its own calls to EF it also recognizes an `InvalidOperationException` or a `DbUpdateException`,
+  because SqlClient can, rarely, report a cancelled command without a `DbException`. So the
+  cancellation can also stand for a real database error or a conflict that arrived after it, or for
+  an interceptor or a save guard that refused such a call with one of these exceptions: read the
+  inner exception before you repeat the call.
+  Any other failure of your reducer or your projection is thrown as it is, also the
+  `InvalidOperationException` of a cancelled command that your code runs.
 - **Once the commit has begun,** cancellation is not observed. The driver's timeout bounds the commit, on PostgreSQL
   `Command Timeout` in the connection string, and the call then throws `CommitNotConfirmedException`.
 - **Your own `Rehydrate` and `Evolve`** are not interrupted.

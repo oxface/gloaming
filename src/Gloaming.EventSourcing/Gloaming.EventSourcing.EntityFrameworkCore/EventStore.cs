@@ -104,11 +104,13 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
     /// <exception cref="InvalidDataException">The stream header is not valid, the load returned
     /// null or an aggregate that does not match the header or whose pending events are null or not
     /// empty, or an inline state row is missing or differs from the header.</exception>
-    /// <exception cref="OperationCanceledException">The token was cancelled before the load
-    /// completed. The exception of EF or the driver, if there was one, is the inner exception.
+    /// <exception cref="OperationCanceledException">The token was cancelled before the load, or the
+    /// load failed after the cancellation: in EF or the driver, or because
+    /// <see cref="LoadAggregateAsync"/> ended with a cancellation of another token or an exception
+    /// that has a <see cref="System.Data.Common.DbException"/> in its chain. That exception is the
+    /// inner one. Any other failure of <see cref="LoadAggregateAsync"/> is thrown as it is.
     /// SQLite doesn't interrupt a wait for a lock: there the call ends only when the lock is
-    /// released or the command timeout passes. <see cref="LoadAggregateAsync"/> is the consumer's
-    /// code, and a cancellation there is reported as its own queries report it.</exception>
+    /// released or the command timeout passes.</exception>
     public async Task<TAggregate?> GetForWritingAsync(
         Guid id,
         long? expectedVersion = null,
@@ -145,8 +147,10 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
         EventStreamValidation.ValidateExistingStream(stream, _streamType);
         if (expectedVersion is { } expectation && expectation != stream.Version)
             throw new StreamVersionMismatchException(id, expectation, stream.Version);
-        var aggregate = await LoadAggregateAsync(stream, cancellationToken)
-            ?? throw new InvalidDataException("LoadAggregateAsync returned null.");
+        var aggregate = await DatabaseCancellation.RunAsync(
+            token => LoadAggregateAsync(stream, token),
+            cancellationToken
+        ) ?? throw new InvalidDataException("LoadAggregateAsync returned null.");
         if (
             aggregate.Id != id
             || aggregate.ExpectedVersion != stream.Version

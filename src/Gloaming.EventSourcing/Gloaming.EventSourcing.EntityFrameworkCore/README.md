@@ -288,12 +288,22 @@ passes unchanged.
 
 ### Cancellation
 
-A load, a history or inline state read and a rebuild throw `OperationCanceledException` when you cancel before they
-complete, on every database. The cancellation can hide another failure, and SQLite doesn't interrupt a wait for a
-lock: see
+When you cancel a load, a history or inline state read or a rebuild and it then fails in EF or the
+driver, it throws `OperationCanceledException` with your token, on every database. The cancellation
+can hide another failure, and SQLite doesn't interrupt a wait for a lock: see
 [the caller's cancellation](../../Gloaming.EntityFrameworkCore/README.md#the-callers-cancellation-for-capability-authors).
-What you run yourself reports as EF does: the save after `AppendAsync`, and the queries of your own
-`LoadAggregateAsync`.
+
+The same happens when your own `LoadAggregateAsync` or `IEventHistoryReader` ends, after you
+cancelled, with a cancellation of another token or with an exception that has a `DbException` in its
+chain. That exception is the inner one. Any other failure of theirs is thrown as it is, and a call
+that completes returns its result.
+
+The exception doesn't say why the call failed: an unrelated database error that arrives after the
+cancellation is reported the same way, so read the inner exception before you repeat the call.
+
+It doesn't say that nothing happened either. A cancelled rebuild can have written the new state
+in your transaction, so roll that back. What your own code did outside the transaction stays done.
+The save after `AppendAsync` is your call to EF, so you receive what EF throws.
 
 ## Not supported
 
