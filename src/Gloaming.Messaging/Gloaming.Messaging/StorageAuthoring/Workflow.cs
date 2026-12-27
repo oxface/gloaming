@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using System.Text.Json;
+using Gloaming.Json;
 
 namespace Gloaming.Messaging.StorageAuthoring;
 
@@ -51,7 +52,7 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
         ArgumentNullException.ThrowIfNull(input);
         Admit(transaction, key, cancellationToken);
 
-        var initialInput = JsonSerializer.SerializeToElement(input, _definition.Json);
+        var initialInput = Serialize(input, "workflow input");
         var row = await LockAsync(transaction, key, cancellationToken);
         if (row is null)
         {
@@ -365,8 +366,8 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
             ?? throw new InvalidOperationException("No workflow exists for this admitted key.");
     }
 
-    // Checks the returned instruction and serializes everything before the first write, so a bad
-    // instruction or serializer writes nothing.
+    // Checks the returned instruction and serializes and admits everything before the first write, so
+    // a bad instruction, serializer or value writes nothing.
     private Proposal Propose(
         RetainedWorkflow row,
         WorkflowContext context,
@@ -399,7 +400,7 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
                 "An input pause must name a registered signal binding."
             );
 
-        var state = JsonSerializer.SerializeToElement(turn.State, _definition.Json);
+        var state = Serialize(turn.State, "workflow state");
         return new(
             row with
             {
@@ -443,6 +444,11 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
 
         return Snapshot(proposal.Row, proposal.State);
     }
+
+    // The definition's options can write a value that a database or a later read refuses. Input and
+    // state have no size budget.
+    private JsonElement Serialize<TValue>(TValue value, string subject) =>
+        JsonAdmission.Admit(JsonSerializer.SerializeToElement(value, _definition.Json), subject);
 
     private TState Restore(RetainedWorkflow row) =>
         WorkflowJson.ReadState<TState>(row, _definition.Json);

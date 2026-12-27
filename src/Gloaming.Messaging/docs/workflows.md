@@ -173,7 +173,7 @@ Server](../Gloaming.Messaging.SqlServer/README.md#transactions-and-isolation) an
 | --- | --- |
 | `InvalidOperationException` | The transaction is refused; other start input; an ID of another tenant, or of a row that the login can't see; no workflow for a reply or signal; a workflow that doesn't wait for this signal; a method that returned null or an invalid instruction |
 | `InvalidDataException` | A reply that answers no request, conflicts with a stored outcome, or doesn't match its binding or type; a stored definition version other than the registered one; stored input, state or operations that can't be read |
-| `JsonException` | The new state can't be written and read back with your options; or a request over the outbox's budget, after the row was written |
+| `JsonException` | The input or the new state breaks the [admission rule](../../Gloaming.Json/README.md#admission-rule), for example with more than 64 nested containers; the new state can't be written and read back with your options; or a request over the outbox's budget, after the row was written |
 | `System.Data.DBConcurrencyException` | The turn's own transaction changed the workflow row while the method ran |
 
 For a stored value that can't be read, the message names the workflow type and ID. **The inner exception can
@@ -181,8 +181,6 @@ quote a fragment of the value or the payload**, so mind where you log it.
 
 ## Limits
 
-- Input and state are read back to 64 levels of nesting. A definition whose options write deeper stores the
-  workflow and then can't read it.
 - The stored operations grow with every request and are never pruned. There is no retention for workflows.
 - A workflow has no parallel requests, deadlines, cancellation or scheduled signals. A missing reply is not
   a failure: nothing times it out.

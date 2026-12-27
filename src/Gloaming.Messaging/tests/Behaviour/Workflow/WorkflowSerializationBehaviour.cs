@@ -129,27 +129,13 @@ public abstract class WorkflowSerializationBehaviour(WorkflowHarness harness)
         Assert.Equal(1, await Outgoing(fresh));
     }
 
-    // Consumer input and state are read back at the admission depth on every database; a
-    // definition whose options write deeper documents stores a workflow it cannot read.
-    [Theory]
-    [InlineData(64)]
-    [InlineData(65)]
-    public async Task Workflow_WithInputAndStateAtTheDepthLimitOrOneOver_IsReadBackOnlyAtTheLimit(
-        int depth
-    )
+    [Fact]
+    public async Task Workflow_WithInputAndStateAtTheDepthLimit_IsReadBack()
     {
         var connection = await Database();
-        var definition = new WorkflowBuilder<Nested, Nested>(
-            "nested",
-            1,
-            new(JsonSerializerDefaults.Web) { MaxDepth = 128 }
-        )
-            .StartWith((_, input) => WorkflowTurn.Complete(input))
-            .Build();
+        var definition = Nesting((_, input) => WorkflowTurn.Complete(input));
         var key = new WorkflowKey(Guid.NewGuid());
-        var input = new Nested(
-            JsonElement.Parse(new string('[', depth - 1) + new string(']', depth - 1))
-        );
+        var input = new Nested(JsonElement.Parse(new string('[', 63) + new string(']', 63)));
         await using (var db = Context(connection))
         {
             await using var tx = await db.Database.BeginTransactionAsync(Token);
@@ -158,11 +144,87 @@ public abstract class WorkflowSerializationBehaviour(WorkflowHarness harness)
         }
 
         await using var fresh = Context(connection);
-        var read = () => Read(fresh, Runner(definition), key);
-        if (depth <= 64)
-            Assert.True(JsonElement.DeepEquals(input.Data, (await read())!.State.Data));
-        else
-            await Assert.ThrowsAsync<InvalidDataException>(read);
+        var read = await Read(fresh, Runner(definition), key);
+        Assert.True(JsonElement.DeepEquals(input.Data, read!.State.Data));
+    }
+
+    // The definition's options write each of these values, and the reader or one of the databases
+    // could not give it back.
+    public static TheoryData<string> InadmissibleJson =>
+        [
+            new string('[', 64) + new string(']', 64),
+            """
+            "a\u0000b"
+            """,
+            """{"a":1,"a":2}""",
+        ];
+
+    [Theory]
+    [MemberData(nameof(InadmissibleJson))]
+    public async Task Input_ThatBreaksTheAdmissionRule_IsRefusedAndStoresNothing(string json)
+    {
+        bool started = false;
+        var definition = Nesting(
+            (_, input) =>
+            {
+                started = true;
+                return WorkflowTurn.Complete(input);
+            }
+        );
+
+        await AssertStartIsRefused(definition, new(JsonElement.Parse(json)));
+        Assert.False(started);
+    }
+
+    [Theory]
+    [MemberData(nameof(InadmissibleJson))]
+    public Task State_ThatBreaksTheAdmissionRule_IsRefusedAndStoresNothing(string json) =>
+        AssertStartIsRefused(
+            Nesting(
+                (context, _) =>
+                    WorkflowTurn.Request(
+                        new Nested(JsonElement.Parse(json)),
+                        Command(context, new("workspace")),
+                        "ready"
+                    )
+            ),
+            new(JsonElement.Parse("{}"))
+        );
+
+    // Options that allow more depth than an admitted value can have.
+    private static WorkflowDefinition<Nested, Nested> Nesting(
+        Func<WorkflowContext, Nested, WorkflowTurn<Nested>> start
+    ) =>
+        new WorkflowBuilder<Nested, Nested>(
+            "nested",
+            1,
+            new(JsonSerializerDefaults.Web) { MaxDepth = 128 }
+        )
+            .StartWith(start)
+            .OnReply<ResourceReply>("ready", "ready", 1, (_, state, _) =>
+                WorkflowTurn.Complete(state)
+            )
+            .Build();
+
+    // Commits after the refusal, so anything the start wrote would be stored.
+    private async Task AssertStartIsRefused(
+        WorkflowDefinition<Nested, Nested> definition,
+        Nested input
+    )
+    {
+        var connection = await Database();
+        await using var db = Context(connection);
+        await using (var tx = await db.Database.BeginTransactionAsync(Token))
+        {
+            await Assert.ThrowsAnyAsync<JsonException>(() =>
+                Runner(definition)
+                    .StartAsync(tx.GetDbTransaction(), new(Guid.NewGuid()), input, Token)
+            );
+            await tx.CommitAsync(Token);
+        }
+
+        Assert.Equal(0, await Stored(db));
+        Assert.Equal(0, await Outgoing(db));
     }
 
     private sealed record DeepReply(JsonElement Data);
