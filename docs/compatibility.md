@@ -156,7 +156,7 @@ that break each column, key, check and index of every Messaging table that the d
 SQL Server has none for due intents, contribution sets and recurrence. The receipt suite proves on all
 three that the receipt table is compared too. Both prove that a registration records its tables for the
 one call, and the
-[storage composition suite](../tests/StorageComposition.IntegrationTests/RegisteredStorageBehaviour.cs)
+[storage composition suite](../tests/StorageComposition.Tests/RegisteredStorageTests.cs)
 proves that call over an outbox and receipts together. PostgreSQL alone proves the
 [registration of tenant row security](../src/Gloaming.Tenancy/tests/TenancyPostgres.Tests/RegisteredRowSecurityTests.cs),
 which no other database has. PostgreSQL and SQL Server alone prove what a login without the needed right

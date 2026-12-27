@@ -10,7 +10,7 @@ using Npgsql;
 namespace Gloaming.StorageCompositionTests;
 
 // One module registers an outbox and tenant row security, and the one call verifies both. Row
-// security exists on PostgreSQL only, so this is not a shared body.
+// security exists on PostgreSQL only.
 public sealed class RowSecurityStorageTests(PostgreSqlFixture postgres)
 {
     private const string Outbox = "outbox table public.sales_outbox";

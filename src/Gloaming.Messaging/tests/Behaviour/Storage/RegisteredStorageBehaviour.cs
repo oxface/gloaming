@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Gloaming.StorageVerification;
+using Gloaming.StorageVerification.StorageAuthoring;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.StorageBehaviour;
@@ -61,6 +62,42 @@ public abstract class RegisteredStorageBehaviour(StorageRegistrations package)
                 await services.VerifyGloamingStorageAsync<Sales>(connection, Token)
             );
         }
+    }
+
+    // A registration records its tables whatever else is recorded under the key.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EachRegistration_BesideAnotherFamily_HasItsTablesVerifiedInEitherOrder(
+        bool otherFirst
+    )
+    {
+        await using var connection = await OpenAsync();
+        await ExecuteAsync(connection, package.CreateSql("sales"));
+        var other = new OtherStorage();
+        var verified = new List<string>();
+        var expected = new List<string>();
+
+        foreach (var registration in package.Calls<Sales>("sales"))
+        {
+            var services = new ServiceCollection();
+            if (otherFirst)
+                services.AddKeyedSingleton<IStorageVerification>(typeof(Sales), other);
+
+            registration.Register(services);
+            if (!otherFirst)
+                services.AddKeyedSingleton<IStorageVerification>(typeof(Sales), other);
+
+            await using var provider = services.BuildServiceProvider(validateScopes: true);
+            var names = await provider.VerifyGloamingStorageAsync<Sales>(connection, Token);
+            verified.Add($"{registration.Method}: {string.Join(", ", names)}");
+            string[] tables = [other.Name, .. Tables([registration])];
+            expected.Add(
+                $"{registration.Method}: {string.Join(", ", tables.Order(StringComparer.Ordinal))}"
+            );
+        }
+
+        Assert.Equal(expected, verified);
     }
 
     // Only the outbox and the inbox have the renamed column.
@@ -177,4 +214,15 @@ public abstract class RegisteredStorageBehaviour(StorageRegistrations package)
     private sealed class Sales;
 
     private sealed class Shipping;
+
+    // Another family's storage, of which this one knows nothing.
+    private sealed class OtherStorage : IStorageVerification
+    {
+        public string Name => "another family's table";
+
+        public Task<IReadOnlyList<string>> FindDifferencesAsync(
+            DbConnection connection,
+            CancellationToken cancellationToken
+        ) => Task.FromResult<IReadOnlyList<string>>([]);
+    }
 }

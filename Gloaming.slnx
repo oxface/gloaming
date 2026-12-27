@@ -209,7 +209,7 @@
   </Folder>
   <Folder Name="/Tests/">
     <Project Path="tests/ContextComposition.Tests/ContextComposition.Tests.csproj" />
-    <Project Path="tests/StorageComposition.IntegrationTests/StorageComposition.IntegrationTests.csproj" />
+    <Project Path="tests/StorageComposition.Tests/StorageComposition.Tests.csproj" />
     <Project Path="tests/Architecture.Tests/Architecture.Tests.csproj" />
   </Folder>
   <Folder Name="/Tests/Support/">
