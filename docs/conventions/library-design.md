@@ -13,8 +13,11 @@ Every new capability and every new guard must pass these four questions:
 1. Can the consumer call it as a function, with its own connection and transaction, without
    registering anything with Gloaming?
 2. Does it run only when the consumer invokes it or explicitly installs it?
-3. Does each guard protect against something outside the consumer's control (a crash, a
-   concurrent writer, untrusted input) rather than against the consumer's own code?
+3. Does each guard protect against something outside the consumer's control (a crash, a concurrent
+   writer, untrusted input) rather than against the consumer's own code? A guard against that code
+   belongs only to a capability whose own subject is what the application may not do, as an audit
+   trail exists so that the application doesn't edit its entries through EF. That subject is decided
+   before the guard; a guard doesn't bring one with it.
 4. Do schema, migration and deployment remain artefacts in the consumer's repository that it
    can read and change?
 
