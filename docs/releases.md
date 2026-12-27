@@ -90,7 +90,9 @@ entries drop out of the notes with only a warning in the run log. Each commit th
 about one request, so a run costs about as many requests as there are commits since the last
 release. A run that passes the token's hourly limit fails; rerun it when the limit has reset, or
 leave it to the next push to `main`. Raise the value again before a release gathers that many
-commits.
+commits, and with it the `release-please` job's `timeout-minutes` in
+[release.yml](../.github/workflows/release.yml): a run takes about five minutes for each 1000
+commits that it reads.
 
 The path filter uses the changed paths reported by GitHub. A mixed commit stays eligible
 when at least one reported path is outside the excluded directories, such as library source,
