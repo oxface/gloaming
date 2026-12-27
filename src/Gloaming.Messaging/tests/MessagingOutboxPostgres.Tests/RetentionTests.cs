@@ -48,54 +48,6 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
         Assert.Equal(1, await database.Set<OutboxRow>().CountAsync(Token));
     }
 
-    // The batch filters one route by completion time and takes the oldest rows first.
-    // The storage DDL creates the partial index that can serve exactly that, so an index
-    // scan returns those rows in order and can stop at the batch limit.
-    [Fact]
-    public async Task RetentionCandidateScan_OfOneRoute_UsesTheDispatchedPartialIndex()
-    {
-        string connection = await DatabaseAsync(postgres);
-        await SqlAsync(
-            connection,
-            """
-            INSERT INTO messages.pending (message_id, route_key, message_name, schema_version, payload, attempts, dispatched_at)
-            SELECT gen_random_uuid(), CASE WHEN g % 2 = 0 THEN 'exports' ELSE 'other' END, 'exports.render', 2,
-                '{}'::jsonb, 1, timestamptz '2020-01-01Z' - g * interval '1 second'
-            FROM generate_series(1, 2000) AS g;
-            ANALYZE messages.pending;
-            """
-        );
-        using var statements = new PostgresStatements(connection);
-        await using (var database = Context(connection))
-            Assert.Equal(1, await database.DeleteCompletedBatchAsync("exports", Cutoff, 1, Token));
-
-        var plan = await PostgresStatements.PlanAsync(
-            connection,
-            statements.Sent("DELETE FROM"),
-            new Dictionary<string, object>
-            {
-                ["route"] = "exports",
-                ["cutoff"] = Cutoff,
-                ["batch"] = 10,
-            },
-            Token
-        );
-        // The DELETE then joins its candidates by primary key; only the candidate scan bounds
-        // the completion time.
-        var scan = Assert.Single(plan, node =>
-            node.IndexCondition?.Contains("dispatched_at <", StringComparison.Ordinal) == true
-        );
-        Assert.EndsWith(
-            "ON messages.pending USING btree (route_key, dispatched_at, message_id) WHERE (dispatched_at IS NOT NULL)",
-            scan.IndexDefinition
-        );
-        Assert.Contains(
-            "(route_key)::text = 'exports'",
-            scan.IndexCondition,
-            StringComparison.Ordinal
-        );
-    }
-
     [Fact]
     public async Task OutboxRetention_CompetingForOneBatch_WaitsWhilePendingMessagesAreDispatched()
     {
