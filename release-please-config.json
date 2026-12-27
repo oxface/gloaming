@@ -5,7 +5,7 @@
   "draft": true,
   "force-tag-creation": true,
   "always-update": true,
-  "commit-search-depth": 1000,
+  "commit-search-depth": 2000,
   "pull-request-header": "Merging this PR starts the release: the Release workflow tags the merge commit and, after the maintainer approves the environment `nuget`, publishes the packages from that tag and then the draft GitHub Release. Its full validation runs on this PR.",
   "packages": {
     ".": {
