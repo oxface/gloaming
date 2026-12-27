@@ -24,6 +24,9 @@ public sealed class PostgresWorkflowTests(PostgreSqlFixture postgres)
 public sealed class PostgresHistoryTests(PostgreSqlFixture postgres)
     : HistoryBehaviour(new PostgreSqlDatabase(postgres));
 
+public sealed class PostgresTranscriptTests(PostgreSqlFixture postgres)
+    : ExactKeyTranscriptBehaviour(new PostgreSqlDatabase(postgres));
+
 public sealed class PostgresCheckpointTests(PostgreSqlFixture postgres)
     : CheckpointBehaviour(new PostgreSqlDatabase(postgres));
 

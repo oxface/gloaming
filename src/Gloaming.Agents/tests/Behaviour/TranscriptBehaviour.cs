@@ -158,8 +158,8 @@ public abstract class TranscriptBehaviour(TestDatabase provider) : PersistencePr
         };
 
     // Reads the one entry of demo and document by other keys. The stores scope their reads with key
-    // comparisons that the database evaluates, so what an opaque key matches is a fact of each
-    // database, and its own suite states it.
+    // comparisons that the database evaluates, so what an opaque key matches is a fact of the
+    // database.
     protected async Task<IReadOnlyList<ConversationEntry>> EntryReadByAsync(
         string partition,
         string conversation
