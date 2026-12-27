@@ -1,0 +1,216 @@
+using System.Data.Common;
+using System.Text.Json;
+using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.TestSupport;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Gloaming.Messaging.WorkflowBehaviour;
+
+// What an EF handler tracks is saved with its delivery, through each database's EF provider, and
+// not at all once the delivery's transaction has ended. An ended transaction looks different on
+// each driver: Npgsql keeps its connection, SqlClient and Microsoft.Data.Sqlite clear it.
+public abstract class EfInboxHandlerBehaviour(WorkflowHarness harness) : WorkflowSuite(harness)
+{
+    private const string Subscription = "notes";
+
+    // The attempts fail after a save of the handler's own, in the save of the base class and in the
+    // completion. Each takes the note and the reply back, and the last attempt keeps both.
+    [Fact]
+    public async Task TrackedChanges_OfAnEfHandler_LastOnlyWithTheProcessedDelivery()
+    {
+        var connection = await Database();
+        var script = new HandlerScript();
+        await using var provider = Handling(connection, script);
+        await ReceiveAsync(provider);
+
+        script.BeforeReturning = async (database, _) =>
+        {
+            await database.SaveChangesAsync(Token);
+            throw new IOException("The handler failed after its own save.");
+        };
+        await AssertFailedAttemptAsync(1);
+        script.BeforeReturning = null;
+
+        await RunAsync(Provider.RejectInsertsSql("operations", "notes", "reject_notes"));
+        await AssertFailedAttemptAsync(2);
+        await RunAsync(Provider.AllowInsertsSql("operations", "notes", "reject_notes"));
+
+        var (schema, table) = (Harness.Inbox.Schema, Harness.Inbox.Name);
+        await RunAsync(
+            Provider.AddCheckSql(schema, table, "reject_completion", row =>
+                $"{row}processed_at IS NULL"
+            )
+        );
+        await AssertFailedAttemptAsync(3);
+        await RunAsync(Provider.DropCheckSql(schema, table, "reject_completion"));
+
+        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
+        Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(provider));
+        await using var observer = Context(connection);
+        Assert.Equal(1, await observer.Set<Note>().CountAsync(Token));
+        Assert.Equal(1, await Outgoing(observer));
+        Assert.Equal(1, await Incoming(observer, "processed_at IS NOT NULL AND failure_count = 3"));
+
+        async Task AssertFailedAttemptAsync(int failures)
+        {
+            Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
+            await using var read = Context(connection);
+            Assert.Equal(0, await read.Set<Note>().CountAsync(Token));
+            Assert.Equal(0, await Outgoing(read));
+            Assert.Equal(
+                1,
+                await Incoming(
+                    read,
+                    $"processed_at IS NULL AND dead_lettered_at IS NULL AND failure_count = {failures} AND failures_since_redrive = {failures} AND revision = {failures} AND last_failed_at IS NOT NULL AND last_failure_code = 'processing-failed'"
+                )
+            );
+        }
+
+        async Task RunAsync(string sql)
+        {
+            await using var database = Context(connection);
+            await database.Database.ExecuteSqlRawAsync(sql, Token);
+        }
+    }
+
+    // The save would run outside the transaction and commit on its own, again on every retry. What
+    // the handler committed itself stays committed.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TrackedChanges_WhenTheHandlerEndedTheTransaction_AreNotSaved(bool commits)
+    {
+        var connection = await Database();
+        int savesAfterTheEnd = 0;
+        var script = new HandlerScript();
+        await using var provider = Handling(connection, script);
+        var message = await ReceiveAsync(provider);
+
+        foreach (bool throughEf in new[] { true, false })
+        {
+            script.BeforeReturning = async (database, transaction) =>
+            {
+                await database.SaveChangesAsync(Token);
+                if (throughEf && commits)
+                    await database.Database.CommitTransactionAsync(Token);
+                else if (throughEf)
+                    await database.Database.RollbackTransactionAsync(Token);
+                else if (commits)
+                    await transaction.CommitAsync(Token);
+                else
+                    await transaction.RollbackAsync(Token);
+
+                database.Add(new Note(Guid.NewGuid()));
+                database.SavingChanges += (_, _) => savesAfterTheEnd++;
+            };
+
+            var failure = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
+                ProcessAsync(provider)
+            );
+
+            Assert.Equal(message, failure.MessageId);
+            Assert.IsType<InvalidOperationException>(failure.ProcessingFailure);
+        }
+
+        Assert.Equal(0, savesAfterTheEnd);
+        await using var observer = Context(connection);
+        Assert.Equal(commits ? 2 : 0, await observer.Set<Note>().CountAsync(Token));
+        Assert.Equal(
+            1,
+            await Incoming(
+                observer,
+                "processed_at IS NULL AND dead_lettered_at IS NULL AND failure_count = 0 AND revision = 0"
+            )
+        );
+    }
+
+    // EF keeps the ended transaction as the context's current one.
+    [Fact]
+    public async Task Delivery_WhoseTransactionEndedUnderneathEf_IsRejectedBeforeTheHandlerRuns()
+    {
+        var connection = await Database();
+        var script = new HandlerScript();
+        await using var provider = Handling(connection, script);
+        await using var scope = provider.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<WorkflowDatabase>();
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        var delivery = new InboxDelivery(Message(), transaction.GetDbTransaction());
+        await delivery.Transaction.CommitAsync(Token);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            scope
+                .ServiceProvider.GetRequiredKeyedService<IInboxHandler<WorkflowDatabase>>(
+                    Subscription
+                )
+                .HandleAsync(delivery, Token)
+        );
+
+        Assert.Equal(0, script.Calls);
+    }
+
+    private ServiceProvider Handling(string connection, HandlerScript script)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(script);
+        services.AddDbContext<WorkflowDatabase>(options => Provider.Use(options, connection));
+        Harness.AddMessaging<WorkflowDatabase>(services);
+        services.AddInboxHandler<WorkflowDatabase, NoteHandler>(Subscription);
+        return services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
+        );
+    }
+
+    private static async Task<Guid> ReceiveAsync(ServiceProvider provider)
+    {
+        var message = Message();
+        await using var scope = provider.CreateAsyncScope();
+        Assert.Equal(
+            InboxReceiveResult.Queued,
+            await scope.ServiceProvider.ReceiveAsync<WorkflowDatabase>(Subscription, message, Token)
+        );
+        return message.MessageId;
+    }
+
+    private static async Task<InboxProcessingResult> ProcessAsync(ServiceProvider provider)
+    {
+        await using var scope = provider.CreateAsyncScope();
+        return await scope.ServiceProvider.ProcessNextAsync<WorkflowDatabase>(Subscription, Token);
+    }
+
+    private static IncomingMessage Message() =>
+        new(Guid.NewGuid(), "orders", "orders.placed", 1, JsonElement.Parse("{}"));
+
+    private sealed class HandlerScript
+    {
+        public int Calls { get; set; }
+
+        public Func<WorkflowDatabase, DbTransaction, Task>? BeforeReturning { get; set; }
+    }
+
+    // Tracks a note, which the base class saves, and enqueues a reply.
+    private sealed class NoteHandler(
+        WorkflowDatabase database,
+        IOutbox<WorkflowDatabase> outbox,
+        HandlerScript script
+    ) : EfInboxHandler<WorkflowDatabase>(database)
+    {
+        protected override async Task HandleAsync(
+            IncomingMessage message,
+            DbTransaction transaction,
+            CancellationToken cancellationToken
+        )
+        {
+            script.Calls++;
+            Database.Add(new Note(Guid.NewGuid()));
+            await outbox.EnqueueAsync(
+                transaction,
+                new(Guid.NewGuid(), "replies", "orders.noted", 1, JsonElement.Parse("{}")),
+                cancellationToken
+            );
+            if (script.BeforeReturning is { } step)
+                await step(Database, transaction);
+        }
+    }
+}

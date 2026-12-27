@@ -58,77 +58,11 @@ database's suite, derive these classes in one file, `Behaviour.cs`, which is an 
 A derived class with tests of its own is declared in a file of its own, and may keep them in part
 files named after it.
 
-One exception to where a body for several databases is: `StorageComposition.IntegrationTests` holds
-[its own](StorageComposition.IntegrationTests/RegisteredStorageBehaviour.cs), because a root suite
-has no family and this one runs all three databases itself.
-
-These guarantees have a case in several suites instead of a body, some under different names.
-
-Messaging:
-
-- In the `RegistrationTests` of its database suites: the cases about registering a store, a
-  dispatcher, a processor or a workflow. Each calls the registration methods of its own package, and
-  the packages do not have the same ones.
-- On PostgreSQL and SQLite, for the same reason:
-  `ContributionSet_LargerThanItsStoreAccepts_IsRejectedBeforeUsingTheTransaction` tests a limit that
-  a registration method takes, and
-  `ClosedIntentRetention_WithAnInvalidScopeOrBatchSize_IsRejectedBeforeUsingTheTransaction` a static
-  method of each package. One table for both contribution tables is refused in
-  `TableName_TooLongOrUsedForBothContributionTables_IsRejectedBeforeConnecting` on PostgreSQL and in
-  `ContributionTables_EqualOrInDifferentSchemas_AreRejectedBeforeConnecting` on SQLite.
-- On SQL Server and SQLite: `StorageOperations_AfterTheirTransactionEnded_AreRefusedByName`, because
-  Npgsql refuses an ended transaction itself.
-- On PostgreSQL and SQL Server, a name over the identifier limit, because the limits differ, 63
-  bytes in UTF-8 and 128 characters, and SQLite has none:
-  `TableName_OverTheIdentifierLimit_IsRejectedBeforeUsingTheConnection` for verification. For the
-  stores and the table texts, `IdentifierLimitTests` on SQL Server; on PostgreSQL, the
-  `ProvidedTableTests` of the inbox and the outbox suite, `RecurrenceSetupTests` and
-  `PostgresSchedulingTests`.
-- On SQLite: `Dispatchers_ConcurrentOnOneBacklog_ShareItAndPublishEachMessageOnce`, because the rest
-  of [its body](../src/Gloaming.Messaging/tests/Behaviour/Storage/OutboxCompetitionBehaviour.cs)
-  needs concurrent writers.
-- In `ConstraintAndIndexVerificationTests`, on two databases each: a check or an index that is not
-  in force (PostgreSQL and SQL Server), a unique key that skips or replaces a duplicate (SQL Server
-  and SQLite), and a unique constraint in place of a unique index or the reverse (PostgreSQL and
-  SQLite). Each builds its table with SQL that only its database has.
-- A table verification that is cancelled while it waits (`TableVerificationCancellationTests` on
-  PostgreSQL and SQL Server), and one beside another session's open transaction
-  (`UncommittedMigration_OfAnotherTable_DoesNotBlockTheVerification` on SQL Server,
-  `OpenWriter_OnAnotherConnection_DoesNotBlockTheVerification` on SQLite). Each verification reads
-  its own database's catalog, so what makes it wait differs.
-- The indexes that a backlog read, a claim, a release and a retention batch use, in `BacklogTests`,
-  `DispatchTests`, `RetentionTests` and `PostgresSchedulingTests` on PostgreSQL, `PlanTests` on SQL
-  Server and `SqliteStatementTests` on SQLite. Each reads the plan in the form its database gives
-  it.
-- An EF handler that ends the transaction itself: `EfInboxHandlerTransactionTests` and
-  `ProcessingStep_EfHandlerEndsTheTransaction_FailsAccountingAndStaysUncharged` on PostgreSQL,
-  `TrackedChanges_WhenTheHandlerEndedTheNativeTransaction_AreNotSaved` on SQL Server. Npgsql keeps
-  the connection of an ended transaction and SqlClient does not.
-- What an EF handler tracks is saved with its delivery: `ProcessingTests` in the inbox suite on
-  PostgreSQL, `TrackedChanges_OfAnEfHandler_CommitWithTheProcessedDelivery` on SQL Server and
-  `EfInboxHandlerSave_InAProcessingStep_IsKeptOnlyWhenTheHandlerSucceeds` on SQLite. The handler of
-  [the body](../src/Gloaming.Messaging/tests/Behaviour/Storage/CallerBehaviour.cs) writes with SQL,
-  and this save goes through each database's EF provider.
-- A failed save takes the scheduling stores' writes back with it:
-  `DueIntentReleaseOrSuppression_BeforeAFailedBusinessSave_RollsBackWithTheCallerTransaction` and
-  `Planning_BeforeAFailedBusinessSave_RollsBackAndLaterStagesTheSameMessageId` on PostgreSQL,
-  `DueIntentAndPlannedOccurrence_BesideASavedEntity_LastOnlyWhenTheSaveSucceeds` on SQLite. Each
-  covers calls that the others leave out.
-- On PostgreSQL and SQL Server: a call whose token is already cancelled, in `DeadLetterTests` and
-  `RetentionTests` of the inbox suite and in `SqlClientCancellationTests`, because SqlClient itself
-  reports the cancellation without the caller's token.
-
 ### Second runs
 
 Run a shared body in full once per database, through the plain driver where the package has one.
 Give another driver, mapper or database setting only the cases that reach code or locks of its own,
 and say in a comment on the deriving class which difference it is there for.
-
-One exception: on PostgreSQL and SQL Server, Messaging's run through an EF context repeats the
-[competing outbox cases](../src/Gloaming.Messaging/tests/Behaviour/Storage/OutboxCompetitionBehaviour.cs)
-too, although they reach no code of their own there. The cases about the caller pass with an EF
-adapter that gives several contexts one connection, because their dispatchers never use it at the
-same time.
 
 ### Suite suffixes
 
@@ -184,10 +118,6 @@ a class fixture starts once for each class that declares it.
 Split first, run cases in parallel second: set
 `[assembly: Parallelization(Mode = ParallelMode.All)]` only for a suite whose cases cannot be
 separated into classes, and measure that it helps.
-
-Two suites are split by subject and keep the setting. `MessagingPostgres.Tests` runs faster with it.
-In `MessagingSqlServer.IntegrationTests`, a long class that starts last would otherwise add its time
-to the suite.
 
 ### A broker or a process is the last choice
 

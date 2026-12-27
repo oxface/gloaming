@@ -9,8 +9,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Sqlite.Tests;
 
-// An EF caller on SQLite: a tracked business change saved by EF commits and rolls back with the
-// delivery, in a transaction begun through the context.
+// What an EF caller asks of the adapter where the database decides nothing about the outcome: the
+// connections and transactions that it hands to the stores.
 public sealed class EfCallerTests : IAsyncLifetime
 {
     private const string Subscription = "billing";
@@ -40,64 +40,6 @@ public sealed class EfCallerTests : IAsyncLifetime
         SqliteBilling.DeleteDatabase(_connection);
     }
 
-    // The worker body begins the step's transaction through the scoped context; the EF handler
-    // checks the delivery carries that transaction and saves its tracked change in it. A failed
-    // handler's save is undone with the savepoint and the failure is recorded instead.
-    [Fact]
-    public async Task EfInboxHandlerSave_InAProcessingStep_IsKeptOnlyWhenTheHandlerSucceeds()
-    {
-        var incoming = new IncomingMessage(Guid.NewGuid(), "orders", "orders.placed", 1, Amount());
-        await using (var scope = _services.CreateAsyncScope())
-        {
-            var database = scope.ServiceProvider.GetRequiredService<InvoiceContext>();
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            Assert.Equal(
-                InboxReceiveResult.Queued,
-                await new SqliteInbox<InvoiceContext>(SqliteBilling.Inbox).ReceiveAsync(
-                    transaction.GetDbTransaction(),
-                    Subscription,
-                    incoming,
-                    Token
-                )
-            );
-            await transaction.CommitAsync(Token);
-        }
-
-        var processor = new SqliteInboxProcessor<InvoiceContext>(
-            SqliteBilling.Inbox,
-            TimeSpan.Zero
-        );
-        Assert.Equal(InboxProcessingResult.FailureRecorded, await StepAsync(failAfterSave: true));
-        Assert.Equal(0L, await CountAsync("\"invoices\""));
-        Assert.Equal(InboxProcessingResult.Processed, await StepAsync(failAfterSave: false));
-        Assert.Equal(InboxProcessingResult.NoWork, await StepAsync(failAfterSave: false));
-        Assert.Equal(1L, await CountAsync("\"invoices\""));
-        Assert.Equal(
-            1L,
-            await CountAsync(
-                "\"main\".\"billing_inbox\"",
-                "processed_at IS NOT NULL AND failure_count = 1"
-            )
-        );
-
-        async Task<InboxProcessingResult> StepAsync(bool failAfterSave)
-        {
-            await using var scope = _services.CreateAsyncScope();
-            var database = scope.ServiceProvider.GetRequiredService<InvoiceContext>();
-            await using var transaction = await new EfInboxTransactionSource<InvoiceContext>(
-                database
-            ).BeginAsync(Token);
-            var result = await processor.ProcessNextAsync(
-                transaction.Transaction,
-                Subscription,
-                new InvoiceHandler(database, failAfterSave),
-                Token
-            );
-            await transaction.CommitAsync();
-            return result;
-        }
-    }
-
     // The context's own transaction keeps its connection open, which the source refuses.
     [Fact]
     public async Task TransactionSource_OnAContextWithATransaction_ThrowsAndKeepsTheCallersTransaction()
@@ -111,6 +53,23 @@ public sealed class EfCallerTests : IAsyncLifetime
         );
 
         Assert.Same(transaction, database.Database.CurrentTransaction);
+    }
+
+    // Dispatchers of two contexts can run at once only on two connections.
+    [Fact]
+    public async Task DispatchConnections_OfTwoContexts_AreEachContextsOwn()
+    {
+        await using var first = _services.CreateAsyncScope();
+        await using var second = _services.CreateAsyncScope();
+        var database = first.ServiceProvider.GetRequiredService<InvoiceContext>();
+        var other = second.ServiceProvider.GetRequiredService<InvoiceContext>();
+
+        var connection = await database.OpenDispatchConnectionAsync(Token);
+        var otherConnection = await other.OpenDispatchConnectionAsync(Token);
+
+        Assert.Same(database.Database.GetDbConnection(), connection);
+        Assert.Same(other.Database.GetDbConnection(), otherConnection);
+        Assert.NotSame(connection, otherConnection);
     }
 
     // EF begins the transaction on the connection it was given, and the store's command runs on
@@ -192,25 +151,5 @@ public sealed class EfCallerTests : IAsyncLifetime
                 .ToTable("invoices")
                 .Property(row => row.Id)
                 .HasColumnName("id");
-    }
-
-    // Saves through the base class; a failing handler saves first, then throws, so the
-    // savepoint rollback must undo a write EF already sent.
-    private sealed class InvoiceHandler(InvoiceContext database, bool failAfterSave)
-        : EfInboxHandler<InvoiceContext>(database)
-    {
-        protected override async Task HandleAsync(
-            IncomingMessage message,
-            DbTransaction transaction,
-            CancellationToken cancellationToken
-        )
-        {
-            Database.Invoices.Add(new Invoice { Id = message.MessageId });
-            if (!failAfterSave)
-                return;
-
-            await Database.SaveChangesAsync(cancellationToken);
-            throw new InvalidOperationException("The invoice could not be issued.");
-        }
     }
 }

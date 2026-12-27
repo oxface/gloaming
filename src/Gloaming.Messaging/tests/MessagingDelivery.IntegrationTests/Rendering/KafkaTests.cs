@@ -252,44 +252,17 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
         restarted.Close();
     }
 
-    [Fact]
-    public void KafkaConsumer_WithoutAnExplicitResetPolicy_IsRejectedOnCreation()
-    {
-        // Without a usable committed position, the reset policy decides whether a failed record
-        // is received again, so the host must choose it.
-        var failure = Assert.Throws<ArgumentException>(() =>
-            KafkaRenderReceiver.CreateConsumer(
-                new ConsumerConfig { GroupId = "g" },
-                "exports.render"
-            )
-        );
-        Assert.Equal("config", failure.ParamName);
-    }
-
-    // The envelope is valid; the sample's own admission refuses its version.
-    [Fact]
-    public void KafkaRecord_WithAnUnsupportedSchemaVersion_IsRejected()
-    {
-        var record = new ConsumeResult<byte[], byte[]>
-        {
-            Message = Record(Render(schemaVersion: 3), "exports"),
-        };
-
-        Assert.Throws<InvalidDataException>(() => KafkaRenderReceiver.Parse(record));
-    }
-
     private static OutgoingMessage Render(
         string? correlationId = null,
         string? causationId = null,
         string? traceParent = null,
-        string? traceState = null,
-        int schemaVersion = 1
+        string? traceState = null
     ) =>
         OutgoingMessage.FromPayload(
             Guid.NewGuid(),
             "exports.render",
             "exports.render",
-            schemaVersion,
+            1,
             new RenderExportV1(Guid.NewGuid(), 3),
             new JsonSerializerOptions(),
             correlationId: correlationId,

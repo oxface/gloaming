@@ -38,6 +38,15 @@ public abstract class TableVerificationHarness : IAsyncDisposable
     // Begins a transaction with SQL text, as a migration script does.
     public virtual string BeginSql => "BEGIN";
 
+    // The role of a text with a unique key beside the primary key, and that text with the key in
+    // the database's other form: a unique constraint as a unique index, or the reverse.
+    public abstract string UniqueRole { get; }
+
+    public abstract string WithOtherUniqueForm(string sql);
+
+    // Makes a statement on the connection fail soon if it waits for another connection.
+    public abstract Task BoundWaitsAsync();
+
     public abstract ValueTask DisposeAsync();
 
     public IReadOnlyList<StorageTable> NewTables(VerifiedDdl ddl) =>

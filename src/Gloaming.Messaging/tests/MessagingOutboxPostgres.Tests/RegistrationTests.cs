@@ -17,65 +17,6 @@ namespace Gloaming.Messaging.OutboxPostgres.Tests;
 public sealed class RegistrationTests(PostgreSqlFixture postgres)
 {
     [Fact]
-    public async Task PolicyAndDeadLetterRegistrations_WithoutADispatcher_AreScopedAndRejectASecondPolicy()
-    {
-        var services = new ServiceCollection();
-        services.AddDbContext<OutboxConsumer>(options =>
-            options.UseNpgsql("Host=not-opened;Database=unused;Username=unused")
-        );
-        services.AddOutboxFailurePolicy<OutboxConsumer, RegisteredPolicy>();
-        Assert.Throws<InvalidOperationException>(() =>
-            services.AddOutboxFailurePolicy<OutboxConsumer, RegisteredPolicy>()
-        );
-        services.AddPostgresOutboxDeadLetters<OutboxConsumer>(Table);
-        await using var provider = services.BuildServiceProvider(
-            new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
-        );
-        await using var first = provider.CreateAsyncScope();
-        await using var second = provider.CreateAsyncScope();
-        Assert.Same(
-            first.ServiceProvider.GetRequiredService<IOutboxDeadLetters<OutboxConsumer>>(),
-            first.ServiceProvider.GetRequiredService<IOutboxDeadLetters<OutboxConsumer>>()
-        );
-        Assert.NotSame(
-            first.ServiceProvider.GetRequiredService<IOutboxDeadLetters<OutboxConsumer>>(),
-            second.ServiceProvider.GetRequiredService<IOutboxDeadLetters<OutboxConsumer>>()
-        );
-        Assert.NotSame(
-            first.ServiceProvider.GetRequiredService<IOutboxFailurePolicy<OutboxConsumer>>(),
-            second.ServiceProvider.GetRequiredService<IOutboxFailurePolicy<OutboxConsumer>>()
-        );
-        Assert.Null(first.ServiceProvider.GetService<IOutboxDispatcher<OutboxConsumer>>());
-        Assert.Null(first.ServiceProvider.GetService<IOutbox<OutboxConsumer>>());
-        Assert.Empty(provider.GetServices<IHostedService>());
-    }
-
-    [Fact]
-    public void Outbox_WithoutARegisteredContext_ResolvesAsScoped()
-    {
-        var services = new ServiceCollection();
-        services.AddPostgresOutbox<OutboxConsumer>(Table);
-        using var provider = services.BuildServiceProvider(
-            new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
-        );
-        using var first = provider.CreateScope();
-        using var second = provider.CreateScope();
-
-        var outbox = first.ServiceProvider.GetRequiredService<IOutbox<OutboxConsumer>>();
-        Assert.Same(outbox, first.ServiceProvider.GetRequiredService<IOutbox<OutboxConsumer>>());
-        Assert.NotSame(
-            outbox,
-            second.ServiceProvider.GetRequiredService<IOutbox<OutboxConsumer>>()
-        );
-    }
-
-    public sealed class RegisteredPolicy : IOutboxFailurePolicy<OutboxConsumer>
-    {
-        public FailureDecision Decide(OutboxFailure failure) =>
-            new FailureDecision.DeadLetter("review");
-    }
-
-    [Fact]
     public async Task OutboxesOfTwoContexts_WithTheirOwnTablesAndPublishers_StayIndependent()
     {
         string connection = await DatabaseAsync(postgres);
@@ -233,26 +174,5 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
                 Dispatcher(context, publisher).DispatchNextAsync(Token)
             );
         Assert.Empty(publisher.Messages);
-    }
-
-    // A table identity PostgreSQL cannot hold and invalid options fail at registration, before
-    // any database is contacted.
-    [Fact]
-    public void DispatcherRegistration_WithAnInvalidTableOrLease_IsRejectedAndAddsNothing()
-    {
-        var services = new ServiceCollection();
-        Assert.Throws<ArgumentException>(() =>
-            services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
-                new StorageTable("messages", new string('q', 64)),
-                new() { LeaseDuration = TimeSpan.FromSeconds(1), RetryDelay = TimeSpan.Zero }
-            )
-        );
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
-            services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
-                Table,
-                new() { LeaseDuration = TimeSpan.Zero, RetryDelay = TimeSpan.Zero }
-            )
-        );
-        Assert.Empty(services);
     }
 }

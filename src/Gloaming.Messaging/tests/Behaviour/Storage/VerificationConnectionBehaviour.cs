@@ -3,7 +3,8 @@ using System.Transactions;
 namespace Gloaming.Messaging.StorageBehaviour;
 
 // What the verification asks of the caller's connection and leaves behind on it: transactions that
-// are open, its temporary table, a closed connection and several connections at once.
+// are open, its temporary table, a closed connection, a cancelled token and several connections at
+// once.
 public abstract class VerificationConnectionBehaviour : TableVerificationSuite
 {
     [Fact]
@@ -79,6 +80,40 @@ public abstract class VerificationConnectionBehaviour : TableVerificationSuite
         Assert.Equal(0, await harness.CountAsync(harness.TemporaryTablesSql));
     }
 
+    // A migration that is still running on other tables: it holds uncommitted rows of every catalog
+    // table that the verification reads, and on SQLite the one write lock.
+    [Fact]
+    public async Task UncommittedMigration_OfAnotherTable_DoesNotBlockTheVerification()
+    {
+        await using var harness = await HarnessAsync();
+        var token = TestContext.Current.CancellationToken;
+        await harness.BoundWaitsAsync();
+        List<(VerifiedDdl Ddl, IReadOnlyList<StorageTable> Tables)> live = [];
+        foreach (var ddl in harness.Texts)
+        {
+            live.Add((ddl, harness.NewTables(ddl)));
+            await harness.ExecuteAsync(ddl.Create(live[^1].Tables));
+        }
+
+        await harness.ExecuteAsync("CREATE TABLE changed (id int NOT NULL, note int NULL)");
+        await using var other = await harness.OpenAsync();
+        await using var transaction = await other.BeginTransactionAsync(token);
+        await using var migration = other.CreateCommand();
+        migration.Transaction = transaction;
+        migration.CommandText = """
+            CREATE TABLE added (id int NOT NULL PRIMARY KEY CHECK (id > 0), note int NULL DEFAULT 1);
+            CREATE INDEX noted ON added (note) WHERE note IS NOT NULL;
+            ALTER TABLE changed ADD region int NOT NULL DEFAULT 1 CHECK (region > 0);
+            CREATE INDEX regions ON changed (region) WHERE note IS NOT NULL;
+            """;
+        await migration.ExecuteNonQueryAsync(token);
+
+        foreach (var (ddl, tables) in live)
+            await ddl.Verify(harness.Connection, tables, token);
+
+        await transaction.CommitAsync(token);
+    }
+
     [Fact]
     public async Task ClosedConnection_ForTheVerification_IsRejected()
     {
@@ -93,6 +128,21 @@ public abstract class VerificationConnectionBehaviour : TableVerificationSuite
                     TestContext.Current.CancellationToken
                 )
             );
+    }
+
+    [Fact]
+    public async Task TableVerification_WithACancelledToken_ThrowsTheCallersCancellation()
+    {
+        await using var harness = await HarnessAsync();
+        var ddl = harness.Texts[0];
+        using var caller = new CancellationTokenSource();
+        await caller.CancelAsync();
+
+        var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            ddl.Verify(harness.Connection, harness.NewTables(ddl), caller.Token)
+        );
+
+        Assert.Equal(caller.Token, cancelled.CancellationToken);
     }
 
     // Several replicas of an application that verify its tables when they start.

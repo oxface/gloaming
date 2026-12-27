@@ -4,8 +4,7 @@ namespace Gloaming.Messaging.StorageBehaviour;
 // the connections it opens for dispatch, and its business writes beside a message and in a handler.
 // Every way of calling the stores runs this class. A second run on a database, through an EF
 // context or a sample's own code, derives only this one of the storage classes, because the other
-// cases reach no code of the caller; the plain driver's run derives them all. The one exception is
-// the EF run on PostgreSQL and SQL Server, which derives OutboxCompetitionBehaviour too.
+// cases reach no code of the caller; the plain driver's run derives them all.
 public abstract class CallerBehaviour<TStore> : StorageSuite<TStore>
 {
     // A fresh database with the outbox, inbox and invoices tables.

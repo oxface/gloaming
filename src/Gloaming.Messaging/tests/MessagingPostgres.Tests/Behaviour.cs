@@ -1,7 +1,7 @@
 using System.Data.Common;
-using System.Reflection;
 using Gloaming.Messaging.MappingBehaviour;
 using Gloaming.Messaging.StorageBehaviour;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Messaging.WorkflowBehaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -88,6 +88,13 @@ public sealed class NpgsqlOutboxCompetitionTests(PostgreSqlFixture postgres)
         await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
 }
 
+public sealed class NpgsqlConcurrentDispatchTests(PostgreSqlFixture postgres)
+    : ConcurrentDispatchBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
+}
+
 public sealed class NpgsqlInboxCompetitionTests(PostgreSqlFixture postgres)
     : InboxCompetitionBehaviour<BillingStore>
 {
@@ -134,8 +141,8 @@ public sealed class NpgsqlRecurrenceTests(PostgreSqlFixture postgres)
 
 // The second run through an EF context (EfContextHarness). What it is there for: EF begins, commits
 // and rolls back each transaction, and the adapter's OpenDispatchConnectionAsync opens each
-// dispatch connection. The stores get the same Npgsql objects as in the plain run, so of the
-// other cases only those of EfContextOutboxCompetitionTests run again.
+// dispatch connection. The stores get the same Npgsql objects as in the plain run, so no other case
+// runs again.
 public sealed class EfContextStorageTests(PostgreSqlFixture postgres)
     : CallerBehaviour<EfContextStorageTests.BillingContext>
 {
@@ -147,135 +154,133 @@ public sealed class EfContextStorageTests(PostgreSqlFixture postgres)
         await EfContextHarness.CreateAsync(postgres);
 }
 
-// The competing outbox cases through an EF context as well, an exception to the rule for second
-// runs. They reach no adapter code that EfContextStorageTests does not, but that class passes with
-// an OpenDispatchConnectionAsync that gives several contexts one connection, because its
-// dispatchers never use it at the same time. The inbox cases open no dispatch connection, so they
-// are left out.
-public sealed class EfContextOutboxCompetitionTests(PostgreSqlFixture postgres)
-    : OutboxCompetitionBehaviour<EfContextStorageTests.BillingContext>
+// Nobody opens these harnesses.
+public sealed class ArgumentTests()
+    : ArgumentBehaviour<ArgumentTests.Billing>(
+        new NpgsqlHarness<Billing>("Host=unopened", new NpgsqlConnection()),
+        new UntouchableTransaction()
+    )
 {
-    protected override async Task<
-        ServerStorageHarness<EfContextStorageTests.BillingContext>
-    > HarnessAsync() => await EfContextHarness.CreateAsync(postgres);
+    public sealed class Billing;
+}
+
+public sealed class SchedulingArgumentTests()
+    : SchedulingArgumentBehaviour<ArgumentTests.Billing>(
+        new PostgresScheduling.Harness<ArgumentTests.Billing>(
+            new NpgsqlHarness<ArgumentTests.Billing>("Host=unopened", new NpgsqlConnection())
+        ),
+        new UntouchableTransaction()
+    );
+
+public sealed class RegistrationTests() : RegistrationBehaviour(new PostgresRegistrations());
+
+// The limit is 63 bytes in UTF-8 and not 63 characters: the longest name has 32 characters and 63
+// bytes, the other one 32 characters and 64 bytes.
+public sealed class IdentifierLimitTests()
+    : IdentifierLimitBehaviour(
+        new PostgresRegistrations(),
+        PostgresTableVerificationHarness.Ddl,
+        new NpgsqlConnection(),
+        longest: new string('é', 31) + "a",
+        tooLong: new string('é', 32)
+    )
+{
+    private static readonly PostgresOutbox<Billing> Outbox = new(new("billing", "outbox"));
+    private static readonly PostgresDueIntents<Billing> DueIntents = new(
+        new("billing", "due_intents"),
+        new("billing", "outbox")
+    );
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    protected override IReadOnlyList<Func<StorageTable, object>> Stores { get; } =
+    [
+        table => new PostgresOutbox<Billing>(table),
+        table => new PostgresOutboxDeadLetters<Billing>(table),
+        table => new PostgresOutboxDispatcher<Billing>(
+            table,
+            new RecordingPublisher(),
+            new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero }
+        ),
+        table => new PostgresInbox<Billing>(table),
+        table => new PostgresInboxDeadLetters<Billing>(table),
+        table => new PostgresInboxProcessor<Billing>(table, TimeSpan.Zero),
+        table => new PostgresDueIntents<Billing>(table, new("billing", "outbox")),
+        table => new PostgresDueIntents<Billing>(new("billing", "due_intents"), table),
+        table => new PostgresContributionSets<Billing>(
+            table,
+            new("billing", "contributions"),
+            Outbox,
+            DueIntents
+        ),
+        table => new PostgresContributionSets<Billing>(
+            new("billing", "sets"),
+            table,
+            Outbox,
+            DueIntents
+        ),
+        table => new PostgresRecurringIntents<Billing>(table, DueIntents),
+        table => new PostgresWorkflow<Billing, Order, Order>(table, Outbox, Definition),
+    ];
+
+    protected override IReadOnlyList<Func<StorageTable, Task>> Operations { get; } =
+    [
+        table =>
+            PostgresOutboxDiagnostics.ReadBacklogAsync(
+                new UntouchableTransaction(),
+                table,
+                "billing",
+                Token
+            ),
+        table =>
+            PostgresOutboxRetention.DeleteCompletedBatchAsync(
+                new UntouchableTransaction(),
+                table,
+                "billing",
+                DateTimeOffset.UnixEpoch,
+                1,
+                Token
+            ),
+        table =>
+            PostgresInboxRetention.DeleteProcessedBatchAsync(
+                new UntouchableTransaction(),
+                table,
+                "billing",
+                "orders",
+                DateTimeOffset.UnixEpoch,
+                1,
+                Token
+            ),
+        table =>
+            PostgresDueIntentRetention.DeleteClosedBatchAsync(
+                new UntouchableTransaction(),
+                table,
+                "billing",
+                DateTimeOffset.UnixEpoch,
+                1,
+                Token
+            ),
+    ];
+
+    private static WorkflowDefinition<Order, Order> Definition { get; } =
+        new WorkflowBuilder<Order, Order>("order", 1, new())
+            .StartWith(new StartHandler<Order, Order>((_, _) => throw new NotSupportedException()))
+            .Build();
+
+    private sealed record Order;
 }
 
 // The suite over registered storage on PostgreSQL.
-public sealed class RegisteredStorageTests(PostgreSqlFixture postgres) : RegisteredStorageBehaviour
+public sealed class RegisteredStorageTests(PostgreSqlFixture postgres)
+    : RegisteredStorageBehaviour(new PostgresRegistrations())
 {
-    protected override async Task<RegisteredStorageHarness> HarnessAsync()
+    protected override async Task<DbConnection> OpenAsync()
     {
         var connection = new NpgsqlConnection(
             await postgres.CreateDatabaseAsync(TestContext.Current.CancellationToken)
         );
         await connection.OpenAsync(TestContext.Current.CancellationToken);
-        return new Harness(connection);
-    }
-
-    private sealed class Harness(NpgsqlConnection connection) : RegisteredStorageHarness
-    {
-        public override DbConnection Connection => connection;
-
-        public override Assembly Package => typeof(PostgresMessagingSchema).Assembly;
-
-        public override string CreateSql(string prefix) =>
-            string.Join(
-                '\n',
-                PostgresMessagingSchema.CreateOutboxTableSql(Table(prefix, "outbox")),
-                PostgresMessagingSchema.CreateInboxTableSql(Table(prefix, "inbox")),
-                PostgresMessagingSchema.CreateDueIntentTableSql(Table(prefix, "due")),
-                PostgresMessagingSchema.CreateContributionTablesSql(
-                    Table(prefix, "sets"),
-                    Table(prefix, "contributions")
-                ),
-                PostgresMessagingSchema.CreateRecurringIntentTableSql(Table(prefix, "recurring")),
-                PostgresMessagingSchema.CreateWorkflowTableSql(Table(prefix, "workflows"))
-            );
-
-        public override IReadOnlyList<StorageRegistration> Registrations<TStore>(string prefix) =>
-            [
-                new(
-                    nameof(PostgresOutboxServiceCollectionExtensions.AddPostgresOutbox),
-                    services => services.AddPostgresOutbox<TStore>(Table(prefix, "outbox")),
-                    $"outbox table public.{prefix}_outbox"
-                ),
-                new(
-                    nameof(PostgresOutboxServiceCollectionExtensions.AddPostgresOutboxDeadLetters),
-                    services =>
-                        services.AddPostgresOutboxDeadLetters<TStore>(Table(prefix, "outbox")),
-                    $"outbox table public.{prefix}_outbox"
-                ),
-                new(
-                    nameof(PostgresOutboxServiceCollectionExtensions.AddPostgresOutboxDispatcher),
-                    services =>
-                        services.AddPostgresOutboxDispatcher<TStore, RecordingPublisher>(
-                            Table(prefix, "outbox"),
-                            Dispatch
-                        ),
-                    $"outbox table public.{prefix}_outbox"
-                ),
-                new(
-                    nameof(PostgresInboxServiceCollectionExtensions.AddPostgresInbox),
-                    services => services.AddPostgresInbox<TStore>(Table(prefix, "inbox")),
-                    $"inbox table public.{prefix}_inbox"
-                ),
-                new(
-                    nameof(PostgresInboxServiceCollectionExtensions.AddPostgresInboxDeadLetters),
-                    services =>
-                        services.AddPostgresInboxDeadLetters<TStore>(Table(prefix, "inbox")),
-                    $"inbox table public.{prefix}_inbox"
-                ),
-                new(
-                    nameof(PostgresInboxServiceCollectionExtensions.AddPostgresInboxProcessor),
-                    services =>
-                        services.AddPostgresInboxProcessor<TStore>(
-                            Table(prefix, "inbox"),
-                            TimeSpan.Zero
-                        ),
-                    $"inbox table public.{prefix}_inbox"
-                ),
-                new(
-                    nameof(PostgresDueIntentServiceCollectionExtensions.AddPostgresDueIntents),
-                    services =>
-                        services.AddPostgresDueIntents<TStore>(
-                            Table(prefix, "due"),
-                            Table(prefix, "outbox")
-                        ),
-                    $"due-intent table public.{prefix}_due",
-                    $"outbox table public.{prefix}_outbox"
-                ),
-                new(
-                    nameof(
-                        PostgresContributionSetServiceCollectionExtensions.AddPostgresContributionSets
-                    ),
-                    services =>
-                        services.AddPostgresContributionSets<TStore>(
-                            Table(prefix, "sets"),
-                            Table(prefix, "contributions")
-                        ),
-                    $"contribution-set table public.{prefix}_sets",
-                    $"contribution table public.{prefix}_contributions"
-                ),
-                new(
-                    nameof(PostgresRecurrenceServiceCollectionExtensions.AddPostgresRecurrence),
-                    services => services.AddPostgresRecurrence<TStore>(Table(prefix, "recurring")),
-                    $"recurring-intent table public.{prefix}_recurring"
-                ),
-                new(
-                    nameof(PostgresWorkflowServiceCollectionExtensions.AddPostgresWorkflow),
-                    services =>
-                        services.AddPostgresWorkflow<TStore, Start<TStore>, State<TStore>>(
-                            Table(prefix, "workflows"),
-                            Definition<TStore>()
-                        ),
-                    $"workflow table public.{prefix}_workflows"
-                ),
-            ];
-
-        public override ValueTask DisposeAsync() => connection.DisposeAsync();
-
-        private static StorageTable Table(string prefix, string role) =>
-            new("public", $"{prefix}_{role}");
+        return connection;
     }
 }
 
@@ -288,6 +293,32 @@ public sealed class OpenCancellationTests(PostgreSqlFixture postgres)
     // Npgsql doesn't end this wait when the token is cancelled, only at the timeout.
     protected override string LocalServer(int port) =>
         $"Host=127.0.0.1;Port={port};Database=unused;Username=unused;Password=unused;Pooling=false;Timeout=1";
+}
+
+// What an EF module saves with its delivery and beside its scheduling stores.
+public sealed class EfInboxHandlerTests(PostgreSqlFixture postgres)
+    : EfInboxHandlerBehaviour(new PostgresWorkflowHarness(postgres));
+
+public sealed class EfSchedulingTests(PostgreSqlFixture postgres)
+    : EfSchedulingBehaviour(new PostgreSqlDatabase(postgres), Outbox, Due, Recurring)
+{
+    private static readonly StorageTable Outbox = new("operations", "outbox");
+    private static readonly StorageTable Due = new("operations", "due_intents");
+    private static readonly StorageTable Recurring = new("operations", "recurring_intents");
+
+    protected override string SchedulingTablesSql =>
+        PostgresMessagingSchema.CreateOutboxTableSql(Outbox)
+        + PostgresMessagingSchema.CreateDueIntentTableSql(Due)
+        + PostgresMessagingSchema.CreateRecurringIntentTableSql(Recurring);
+
+    protected override IDueIntents<WorkflowDatabase> DueIntents { get; } =
+        new PostgresDueIntents<WorkflowDatabase>(Due, Outbox);
+
+    protected override IRecurringIntents<WorkflowDatabase> Recurrence { get; } =
+        new PostgresRecurringIntents<WorkflowDatabase>(
+            Recurring,
+            new PostgresDueIntents<WorkflowDatabase>(Due, Outbox)
+        );
 }
 
 // The shared workflow classes. PostgresWorkflowTransactionTests and
@@ -312,6 +343,14 @@ public sealed class PostgresWorkflowIsolationTests(PostgreSqlFixture postgres)
 
 public sealed class PostgresWorkflowCancellationTests(PostgreSqlFixture postgres)
     : WorkflowCancellationBehaviour(new PostgresWorkflowHarness(postgres));
+
+// The verification of a check or an index out of force, and of a table that another session holds.
+public sealed class ServerTableVerificationTests(PostgreSqlFixture postgres)
+    : ServerTableVerificationBehaviour
+{
+    protected override async Task<ServerTableVerificationHarness> HarnessAsync() =>
+        await PostgresTableVerificationHarness.CreateAsync(postgres);
+}
 
 // The EF mapping of each table against the package's DDL text.
 public sealed class MappedTableTests(PostgreSqlFixture postgres)

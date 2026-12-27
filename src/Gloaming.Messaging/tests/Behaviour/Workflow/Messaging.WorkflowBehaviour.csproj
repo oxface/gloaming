@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The workflow behaviour suite that each database derives once with its EF provider harness
-       and that database's Messaging storage. It brings no server database's driver. -->
+  <!-- The behaviour that needs an EF model of the consumer: workflows, and what an EF inbox handler
+       and a save beside the scheduling stores leave behind. Each database derives it once with its
+       EF provider harness and its Messaging storage. It brings no server database's driver. -->
   <ItemGroup>
     <ProjectReference Include="../../../Gloaming.Messaging.EntityFrameworkCore/Gloaming.Messaging.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../../../../tests/Support/EntityFrameworkCoreSqlite/TestSupport.EntityFrameworkCoreSqlite.csproj" />

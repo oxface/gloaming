@@ -3,9 +3,9 @@ using Microsoft.Data.Sqlite;
 
 namespace Gloaming.Messaging.Sqlite.Tests;
 
-// The query plans of SQLite's own statements. What the statements do is proven by the shared
+// The plans SQLite chooses for its own statements. What the statements do is proven by the shared
 // storage suite. Each proof uses its own database file.
-public sealed class SqliteStatementTests : IAsyncLifetime
+public sealed class PlanTests : IAsyncLifetime
 {
     private static readonly StorageTable OutboxTable = SqliteBilling.Outbox;
 
@@ -71,7 +71,7 @@ public sealed class SqliteStatementTests : IAsyncLifetime
     )
     {
         var session = await OpenAsync();
-        var dispatcher = new SqliteOutboxDispatcher<SqliteStatementTests>(
+        var dispatcher = new SqliteOutboxDispatcher<PlanTests>(
             OutboxTable,
             new RecordingPublisher(),
             new()
@@ -105,10 +105,7 @@ public sealed class SqliteStatementTests : IAsyncLifetime
     {
         var session = await OpenAsync();
         await ExecuteAsync(session, SqliteScheduling.Ddl);
-        var intents = new SqliteDueIntents<SqliteStatementTests>(
-            SqliteScheduling.DueIntents,
-            OutboxTable
-        );
+        var intents = new SqliteDueIntents<PlanTests>(SqliteScheduling.DueIntents, OutboxTable);
         var now = DateTimeOffset.UnixEpoch;
         var release = await TraceAsync(session, transaction =>
             intents.ReleaseAsync(transaction, "billing", now, 10, Token)

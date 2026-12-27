@@ -1,5 +1,4 @@
 using System.Data.Common;
-using System.Reflection;
 using Gloaming.Messaging.MappingBehaviour;
 using Gloaming.Messaging.StorageBehaviour;
 using Gloaming.Messaging.TestSupport;
@@ -13,8 +12,7 @@ namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 // The storage behaviour on SQL Server in full, through plain SqlClient, as a consumer without EF (or
 // with Dapper, which adds only extension methods on the same connection) calls it: the caller opens
 // each connection, begins and ends each transaction and creates the tables from the package's DDL.
-// Nothing is registered and no DbContext exists. SqlClientTransactionTests has a case of its own and
-// is in its own file.
+// Nothing is registered and no DbContext exists.
 //
 // READ_COMMITTED_SNAPSHOT is on. With it off a plain read waits for another transaction's
 // uncommitted write. No proof here meets one, so these do not run again in that mode; the
@@ -118,12 +116,48 @@ public sealed class SqlClientIdentityTests(SqlServerFixture sqlServer)
         );
 }
 
+public sealed class SqlClientTransactionTests(SqlServerFixture sqlServer)
+    : ServerTransactionBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
+            sqlServer,
+            readCommittedSnapshot: true,
+            Token
+        );
+}
+
+public sealed class SqlClientCancellationTests(SqlServerFixture sqlServer)
+    : ServerCancellationBehaviour<BillingStore>
+{
+    protected override async Task<ServerStorageHarness<BillingStore>> ServerHarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
+            sqlServer,
+            readCommittedSnapshot: true,
+            Token
+        );
+
+    protected override string LockTableSql(string table) =>
+        $"ALTER TABLE {table} SET (LOCK_ESCALATION = TABLE)";
+}
+
 // Competing writers through plain SqlClient with READ_COMMITTED_SNAPSHOT on: a plain read beside an
 // open write returns the last committed row.
 public sealed class SqlClientOutboxCompetitionTests(SqlServerFixture sqlServer)
     : OutboxCompetitionBehaviour<BillingStore>
 {
     protected override async Task<ServerStorageHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
+            sqlServer,
+            readCommittedSnapshot: true,
+            Token
+        );
+}
+
+public sealed class SqlClientConcurrentDispatchTests(SqlServerFixture sqlServer)
+    : ConcurrentDispatchBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
         await SqlServerBilling.SqlClientAsync<BillingStore>(
             sqlServer,
             readCommittedSnapshot: true,
@@ -161,6 +195,17 @@ public sealed class SqlClientLockingReadOutboxTests(SqlServerFixture sqlServer)
         );
 }
 
+public sealed class SqlClientLockingReadConcurrentDispatchTests(SqlServerFixture sqlServer)
+    : ConcurrentDispatchBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
+            sqlServer,
+            readCommittedSnapshot: false,
+            Token
+        );
+}
+
 public sealed class SqlClientLockingReadInboxTests(SqlServerFixture sqlServer)
     : InboxCompetitionBehaviour<BillingStore>
 {
@@ -174,8 +219,8 @@ public sealed class SqlClientLockingReadInboxTests(SqlServerFixture sqlServer)
 
 // The second run through an EF context (EfContextHarness). What it is there for: EF begins, commits
 // and rolls back each transaction, and the adapter's OpenDispatchConnectionAsync opens each
-// dispatch connection. The stores get the same SqlClient objects as in the plain run, so of the
-// other cases only those of EfContextOutboxCompetitionTests run again.
+// dispatch connection. The stores get the same SqlClient objects as in the plain run, so no other
+// case runs again.
 public sealed class EfContextStorageTests(SqlServerFixture sqlServer)
     : CallerBehaviour<EfContextStorageTests.BillingContext>
 {
@@ -187,19 +232,7 @@ public sealed class EfContextStorageTests(SqlServerFixture sqlServer)
         await EfContextHarness.CreateAsync(sqlServer);
 }
 
-// The competing outbox cases through an EF context as well, an exception to the rule for second
-// runs. They reach no adapter code that EfContextStorageTests does not, but that class passes with
-// an OpenDispatchConnectionAsync that gives several contexts one connection, because its
-// dispatchers never use it at the same time. The inbox cases open no dispatch connection, so they
-// are left out.
-public sealed class EfContextOutboxCompetitionTests(SqlServerFixture sqlServer)
-    : OutboxCompetitionBehaviour<EfContextStorageTests.BillingContext>
-{
-    protected override async Task<
-        ServerStorageHarness<EfContextStorageTests.BillingContext>
-    > HarnessAsync() => await EfContextHarness.CreateAsync(sqlServer);
-}
-
+// Nobody opens this harness.
 public sealed class ArgumentTests()
     : ArgumentBehaviour<ArgumentTests.Billing>(
         new SqlClientHarness<Billing>("Server=unopened", new SqlConnection()),
@@ -209,93 +242,88 @@ public sealed class ArgumentTests()
     public sealed class Billing;
 }
 
-// The suite over registered storage on SQL Server.
-public sealed class RegisteredStorageTests(SqlServerFixture sqlServer) : RegisteredStorageBehaviour
+public sealed class RegistrationTests() : RegistrationBehaviour(new SqlServerRegistrations());
+
+// The limit is 128 characters.
+public sealed class IdentifierLimitTests()
+    : IdentifierLimitBehaviour(
+        new SqlServerRegistrations(),
+        SqlServerTableVerificationHarness.Ddl,
+        new SqlConnection(),
+        longest: new string('t', 128),
+        tooLong: new string('t', 129)
+    )
 {
-    protected override async Task<RegisteredStorageHarness> HarnessAsync()
+    private static readonly SqlServerOutbox<Billing> Outbox = new(new("billing", "outbox"));
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    protected override IReadOnlyList<Func<StorageTable, object>> Stores { get; } =
+    [
+        table => new SqlServerOutbox<Billing>(table),
+        table => new SqlServerOutboxDeadLetters<Billing>(table),
+        table => new SqlServerOutboxDispatcher<Billing>(
+            table,
+            new RecordingPublisher(),
+            new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero }
+        ),
+        table => new SqlServerInbox<Billing>(table),
+        table => new SqlServerInboxDeadLetters<Billing>(table),
+        table => new SqlServerInboxProcessor<Billing>(table, TimeSpan.Zero),
+        table => new SqlServerWorkflow<Billing, Order, Order>(table, Outbox, Definition),
+    ];
+
+    protected override IReadOnlyList<Func<StorageTable, Task>> Operations { get; } =
+    [
+        table =>
+            SqlServerOutboxDiagnostics.ReadBacklogAsync(
+                new UntouchableTransaction(),
+                table,
+                "billing",
+                Token
+            ),
+        table =>
+            SqlServerOutboxRetention.DeleteCompletedBatchAsync(
+                new UntouchableTransaction(),
+                table,
+                "billing",
+                DateTimeOffset.UnixEpoch,
+                1,
+                Token
+            ),
+        table =>
+            SqlServerInboxRetention.DeleteProcessedBatchAsync(
+                new UntouchableTransaction(),
+                table,
+                "billing",
+                "orders",
+                DateTimeOffset.UnixEpoch,
+                1,
+                Token
+            ),
+    ];
+
+    private static WorkflowDefinition<Order, Order> Definition { get; } =
+        new WorkflowBuilder<Order, Order>("order", 1, new())
+            .StartWith(new StartHandler<Order, Order>((_, _) => throw new NotSupportedException()))
+            .Build();
+
+    private sealed record Order;
+}
+
+// The suite over registered storage on SQL Server.
+public sealed class RegisteredStorageTests(SqlServerFixture sqlServer)
+    : RegisteredStorageBehaviour(new SqlServerRegistrations())
+{
+    protected override string BeginSql => "BEGIN TRANSACTION";
+
+    protected override async Task<DbConnection> OpenAsync()
     {
         var connection = new SqlConnection(
             await sqlServer.CreateDatabaseAsync(TestContext.Current.CancellationToken)
         );
         await connection.OpenAsync(TestContext.Current.CancellationToken);
-        return new Harness(connection);
-    }
-
-    private sealed class Harness(SqlConnection connection) : RegisteredStorageHarness
-    {
-        public override DbConnection Connection => connection;
-
-        public override Assembly Package => typeof(SqlServerMessagingSchema).Assembly;
-
-        public override string BeginSql => "BEGIN TRANSACTION";
-
-        public override string CreateSql(string prefix) =>
-            string.Join(
-                '\n',
-                SqlServerMessagingSchema.CreateOutboxTableSql(Table(prefix, "outbox")),
-                SqlServerMessagingSchema.CreateInboxTableSql(Table(prefix, "inbox")),
-                SqlServerMessagingSchema.CreateWorkflowTableSql(Table(prefix, "workflows"))
-            );
-
-        public override IReadOnlyList<StorageRegistration> Registrations<TStore>(string prefix) =>
-            [
-                new(
-                    nameof(SqlServerOutboxServiceCollectionExtensions.AddSqlServerOutbox),
-                    services => services.AddSqlServerOutbox<TStore>(Table(prefix, "outbox")),
-                    $"outbox table dbo.{prefix}_outbox"
-                ),
-                new(
-                    nameof(
-                        SqlServerOutboxServiceCollectionExtensions.AddSqlServerOutboxDeadLetters
-                    ),
-                    services =>
-                        services.AddSqlServerOutboxDeadLetters<TStore>(Table(prefix, "outbox")),
-                    $"outbox table dbo.{prefix}_outbox"
-                ),
-                new(
-                    nameof(SqlServerOutboxServiceCollectionExtensions.AddSqlServerOutboxDispatcher),
-                    services =>
-                        services.AddSqlServerOutboxDispatcher<TStore, RecordingPublisher>(
-                            Table(prefix, "outbox"),
-                            Dispatch
-                        ),
-                    $"outbox table dbo.{prefix}_outbox"
-                ),
-                new(
-                    nameof(SqlServerInboxServiceCollectionExtensions.AddSqlServerInbox),
-                    services => services.AddSqlServerInbox<TStore>(Table(prefix, "inbox")),
-                    $"inbox table dbo.{prefix}_inbox"
-                ),
-                new(
-                    nameof(SqlServerInboxServiceCollectionExtensions.AddSqlServerInboxDeadLetters),
-                    services =>
-                        services.AddSqlServerInboxDeadLetters<TStore>(Table(prefix, "inbox")),
-                    $"inbox table dbo.{prefix}_inbox"
-                ),
-                new(
-                    nameof(SqlServerInboxServiceCollectionExtensions.AddSqlServerInboxProcessor),
-                    services =>
-                        services.AddSqlServerInboxProcessor<TStore>(
-                            Table(prefix, "inbox"),
-                            TimeSpan.Zero
-                        ),
-                    $"inbox table dbo.{prefix}_inbox"
-                ),
-                new(
-                    nameof(SqlServerWorkflowServiceCollectionExtensions.AddSqlServerWorkflow),
-                    services =>
-                        services.AddSqlServerWorkflow<TStore, Start<TStore>, State<TStore>>(
-                            Table(prefix, "workflows"),
-                            Definition<TStore>()
-                        ),
-                    $"workflow table dbo.{prefix}_workflows"
-                ),
-            ];
-
-        public override ValueTask DisposeAsync() => connection.DisposeAsync();
-
-        private static StorageTable Table(string prefix, string role) =>
-            new("dbo", $"{prefix}_{role}");
+        return connection;
     }
 }
 
@@ -312,6 +340,10 @@ public sealed class OpenCancellationTests(SqlServerFixture sqlServer)
 // The mapping of the tables of SqlServerMessagingSchema.
 public sealed class MappedTableTests(SqlServerFixture sqlServer)
     : MappedTableBehaviour(new SqlServerMappedTableHarness(sqlServer));
+
+// What an EF module saves with its delivery.
+public sealed class EfInboxHandlerTests(SqlServerFixture sqlServer)
+    : EfInboxHandlerBehaviour(new SqlServerWorkflowHarness(sqlServer));
 
 // The shared workflow classes. SqlServerWorkflowCompetitionTests and
 // SqlServerWorkflowUnreadableRowTests have cases of their own and are in their own files.
@@ -343,4 +375,47 @@ public sealed class ColumnVerificationTests(SqlServerFixture sqlServer)
 {
     protected override async Task<TableVerificationHarness> HarnessAsync() =>
         await SqlServerTableVerificationHarness.CreateAsync(sqlServer);
+}
+
+// The verification of a check or an index out of force, and of a table that another session holds.
+public sealed class ServerTableVerificationTests(SqlServerFixture sqlServer)
+    : ServerTableVerificationBehaviour
+{
+    protected override async Task<ServerTableVerificationHarness> HarnessAsync() =>
+        await SqlServerTableVerificationHarness.CreateAsync(sqlServer);
+}
+
+// With IGNORE_DUP_KEY, SQL Server drops a second row of the same key with a warning, and the store
+// takes it for a stored one.
+public sealed class DuplicateKeyVerificationTests(SqlServerFixture sqlServer)
+    : DuplicateKeyVerificationBehaviour
+{
+    private const string Option = "IGNORE_DUP_KEY";
+
+    protected override async Task<TableVerificationHarness> HarnessAsync() =>
+        await SqlServerTableVerificationHarness.CreateAsync(sqlServer);
+
+    protected override IEnumerable<(string Sql, string[] Names)> KeysThatDoNotRefuse(string sql) =>
+        sql.Split('\n')
+            .Where(line =>
+                line.Contains("PRIMARY KEY", StringComparison.Ordinal)
+                || line.StartsWith("CREATE UNIQUE", StringComparison.Ordinal)
+            )
+            .Select(line =>
+                (
+                    sql.Replace(
+                        line,
+                        $"{line[..^1]} WITH ({Option} = ON){line[^1]}",
+                        StringComparison.Ordinal
+                    ),
+                    (string[])
+                        [
+                            line.Contains("PRIMARY KEY", StringComparison.Ordinal)
+                                ? "primary key"
+                                : "UNIQUE",
+                            Option,
+                            .. line[(line.LastIndexOf('(') + 1)..line.LastIndexOf(')')].Split(", "),
+                        ]
+                )
+            );
 }

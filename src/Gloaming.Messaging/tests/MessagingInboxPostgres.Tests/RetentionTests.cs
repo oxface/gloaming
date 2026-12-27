@@ -118,39 +118,6 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task InboxRetention_WithACancelledToken_IsCancelledAndDeletesNothing()
-    {
-        string connection = await DatabaseAsync(postgres);
-        await using var provider = Provider(connection);
-        await ReceiveAsync(provider, Message());
-        await SqlAsync(connection, "UPDATE receiver.inbox SET processed_at = '2020-01-01Z'");
-        await using var database = new NpgsqlConnection(connection);
-        await database.OpenAsync(Token);
-        await using var transaction = await database.BeginTransactionAsync(
-            IsolationLevel.ReadCommitted,
-            Token
-        );
-        using var cancelled = new CancellationTokenSource();
-        await cancelled.CancelAsync();
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            PostgresInboxRetention.DeleteProcessedBatchAsync(
-                transaction,
-                Inbox,
-                "render",
-                "exports",
-                Cutoff,
-                1,
-                cancelled.Token
-            )
-        );
-        await transaction.CommitAsync(Token);
-
-        await using var read = Context(connection);
-        Assert.Single(await read.Set<InboxRow>().ToArrayAsync(Token));
-    }
-
-    [Fact]
     public async Task InboxRedrive_WithTheDeletedReceiptsId_IsNotAppliedToTheRecreatedReceipt()
     {
         string connection = await DatabaseAsync(postgres);
@@ -237,52 +204,5 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
         Assert.Equal(1, row.FailureCount);
         Assert.Equal(1, row.RedriveCount);
         Assert.Equal(0, row.FailuresSinceRedrive);
-    }
-
-    // The batch filters one lane by processing time and takes the oldest receipts first.
-    // The inbox DDL creates the partial index that can serve exactly that, so an index
-    // scan returns those receipts in order and can stop at the batch limit.
-    [Fact]
-    public async Task RetentionCandidateScan_OfOneLane_UsesTheProcessedPartialIndex()
-    {
-        string connection = await DatabaseAsync(postgres);
-        await SqlAsync(
-            connection,
-            """
-            INSERT INTO receiver.inbox (subscription_key, producer_key, message_id, message_name, schema_version, payload, processed_at)
-            SELECT 'render', CASE WHEN g % 2 = 0 THEN 'exports' ELSE 'other' END, gen_random_uuid(), 'exports.render', 2,
-                '{}'::jsonb, timestamptz '2020-01-01Z' - g * interval '1 second'
-            FROM generate_series(1, 2000) AS g;
-            ANALYZE receiver.inbox;
-            """
-        );
-        using var statements = new PostgresStatements(connection);
-        await using (var database = Context(connection))
-            Assert.Equal(
-                1,
-                await database.DeleteProcessedAsync("render", "exports", Cutoff, 1, Token)
-            );
-
-        var plan = await PostgresStatements.PlanAsync(
-            connection,
-            statements.Sent("DELETE FROM"),
-            new Dictionary<string, object>
-            {
-                ["subscription"] = "render",
-                ["producer"] = "exports",
-                ["cutoff"] = Cutoff,
-                ["batch"] = 10,
-            },
-            Token
-        );
-        // The DELETE then joins its candidates by primary key; only the candidate scan bounds
-        // the processing time.
-        var scan = Assert.Single(plan, node =>
-            node.IndexCondition?.Contains("processed_at <", StringComparison.Ordinal) == true
-        );
-        Assert.EndsWith(
-            "ON receiver.inbox USING btree (subscription_key, producer_key, processed_at, message_id) WHERE ((processed_at IS NOT NULL) AND (dead_lettered_at IS NULL))",
-            scan.IndexDefinition
-        );
     }
 }

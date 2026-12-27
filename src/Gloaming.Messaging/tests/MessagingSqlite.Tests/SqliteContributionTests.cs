@@ -5,17 +5,12 @@ namespace Gloaming.Messaging.Sqlite.Tests;
 
 public sealed class SqliteContributionTests : ContributionBehaviour<BillingStore>
 {
-    // The foreign key between the tables resolves inside one database.
-    [Theory]
-    [InlineData("main", "sets")]
-    [InlineData("other", "contributions")]
-    public void ContributionTables_EqualOrInDifferentSchemas_AreRejectedBeforeConnecting(
-        string schema,
-        string name
-    )
+    // The foreign key between the tables resolves inside one database, which is a schema here.
+    [Fact]
+    public void ContributionTables_InTwoAttachedDatabases_AreRejectedBeforeConnecting()
     {
         var sets = new StorageTable("main", "sets");
-        var contributions = new StorageTable(schema, name);
+        var contributions = new StorageTable("other", "contributions");
         var services = new ServiceCollection();
         foreach (
             var call in new Action[]

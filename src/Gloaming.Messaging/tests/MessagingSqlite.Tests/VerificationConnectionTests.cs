@@ -3,38 +3,13 @@ using Microsoft.Data.Sqlite;
 
 namespace Gloaming.Messaging.Sqlite.Tests;
 
-// Beside the shared cases, what only SQLite has: one write lock per database, read-only files and
-// attached databases.
+// Beside the shared cases, what only SQLite has: read-only files and attached databases.
 public sealed class VerificationConnectionTests : VerificationConnectionBehaviour
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     protected override async Task<TableVerificationHarness> HarnessAsync() =>
         await SqliteTableVerificationHarness.CreateAsync();
-
-    // The verification waits for no writer and holds none up: the other connection has the write
-    // lock before, during and after it.
-    [Fact]
-    public async Task OpenWriter_OnAnotherConnection_DoesNotBlockTheVerification()
-    {
-        await using var harness = await SqliteTableVerificationHarness.CreateAsync();
-        var table = new StorageTable("main", "outbox");
-        await harness.ExecuteAsync(
-            "PRAGMA journal_mode = WAL;" + SqliteMessagingSchema.CreateOutboxTableSql(table)
-        );
-        await using var writer = new SqliteConnection(harness.ConnectionString);
-        await writer.OpenAsync(Token);
-        await using var transaction = writer.BeginTransaction();
-        await using var write = writer.CreateCommand();
-        write.Transaction = transaction;
-        write.CommandText = "CREATE TABLE written (id INTEGER)";
-        await write.ExecuteNonQueryAsync(Token);
-
-        ((SqliteConnection)harness.Connection).DefaultTimeout = 1;
-        await SqliteMessagingSchema.VerifyOutboxTableAsync(harness.Connection, table, Token);
-
-        await transaction.CommitAsync(Token);
-    }
 
     [Fact]
     public async Task ReadOnlyFile_WithAMatchingTable_PassesVerification()

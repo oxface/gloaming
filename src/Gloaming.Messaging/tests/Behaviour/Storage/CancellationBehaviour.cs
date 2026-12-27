@@ -28,19 +28,37 @@ public abstract class CancellationBehaviour<TStore> : StorageSuite<TStore>
 
     // SqlClient and Microsoft.Data.Sqlite throw a cancellation of their own here, without the
     // caller's token, which the packages add.
-    [Theory]
-    [MemberData(nameof(CancelledOperations.All), MemberType = typeof(CancelledOperations))]
-    public async Task Operation_WithACancelledToken_ThrowsTheCallersCancellation(string operation)
+    [Fact]
+    public async Task Operation_WithACancelledToken_ThrowsTheCallersCancellation()
     {
         await using var harness = await HarnessAsync();
+        var processed = Incoming();
+        await ReceiveCommittedAsync(harness, processed);
+        await harness.SetAsync(
+            harness.InboxTable,
+            processed.MessageId,
+            "processed_at = @at",
+            DateTimeOffset.UnixEpoch.AddDays(-1)
+        );
+        await EnqueueCommittedAsync(harness, Message());
         using var caller = new CancellationTokenSource();
         await caller.CancelAsync();
 
-        var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            RunAsync(harness, operation, caller.Token)
-        );
+        foreach (string operation in CancelledOperations.Names.Append("get"))
+        {
+            var thrown = await Record.ExceptionAsync(() =>
+                RunAsync(harness, operation, caller.Token)
+            );
+            Assert.True(
+                thrown is OperationCanceledException cancelled
+                    && cancelled.CancellationToken == caller.Token,
+                $"{operation}: {thrown?.ToString() ?? "no exception"}"
+            );
+        }
 
-        Assert.Equal(caller.Token, cancelled.CancellationToken);
+        Assert.Equal(1L, await CountAsync(harness, harness.InboxTable));
+        Assert.Equal(1L, await CountAsync(harness, harness.OutboxTable));
+        Assert.Equal(1L, await CountAsync(harness, harness.OutboxTable, "attempts = 0"));
     }
 
     [Theory]
@@ -158,6 +176,7 @@ public abstract class CancellationBehaviour<TStore> : StorageSuite<TStore>
     private static string TableOf(StorageHarness<TStore> harness, string operation) =>
         operation is "enqueue" or "dispatch" ? harness.OutboxTable : harness.InboxTable;
 
+    // The caller commits after the operation, whether it threw or not.
     private static async Task RunAsync(
         StorageHarness<TStore> harness,
         string operation,
@@ -171,7 +190,14 @@ public abstract class CancellationBehaviour<TStore> : StorageSuite<TStore>
         }
 
         await using var transaction = await harness.BeginAsync();
-        await InTransactionAsync(harness, operation, transaction.Transaction, caller);
+        try
+        {
+            await InTransactionAsync(harness, operation, transaction.Transaction, caller);
+        }
+        finally
+        {
+            await transaction.CommitAsync();
+        }
     }
 
     private static Task<OutboxDispatchResult> DispatchAsync(
@@ -210,6 +236,13 @@ public abstract class CancellationBehaviour<TStore> : StorageSuite<TStore>
                 Subscription,
                 Producer,
                 new DeadLetterQuery(),
+                caller
+            ),
+            "get" => harness.InboxDeadLetters.GetAsync(
+                transaction,
+                Subscription,
+                Producer,
+                Guid.NewGuid(),
                 caller
             ),
             "redrive" => harness.InboxDeadLetters.RedriveAsync(

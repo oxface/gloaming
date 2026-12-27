@@ -1,7 +1,7 @@
 using System.Data.Common;
-using System.Reflection;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.StorageBehaviour;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Messaging.WorkflowBehaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Data.Sqlite;
@@ -14,9 +14,22 @@ namespace Gloaming.Messaging.Sqlite.Tests;
 // EF (or with Dapper, which adds only extension methods on the same connection) calls it: the caller
 // opens each connection, begins and ends each transaction and creates the tables from the package's
 // DDL. Nothing is registered and no DbContext exists. Caller transactions begin deferred, the hardest
-// case: each operation must take the write lock itself. SqliteOutboxClaimTests and
-// SqliteTransactionTests have cases of their own and are in their own files.
+// case: each operation must take the write lock itself. SqliteTransactionTests and
+// SqliteCancellationTests have cases of their own and are in their own files.
 public sealed class SqliteCallerTests : CallerBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqliteCaller.CreateAsync<BillingStore>();
+}
+
+public sealed class SqliteOutboxClaimTests : OutboxClaimBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqliteCaller.CreateAsync<BillingStore>();
+}
+
+// Here the driver polls for the write lock.
+public sealed class SqliteConcurrentDispatchTests : ConcurrentDispatchBehaviour<BillingStore>
 {
     protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
         await SqliteCaller.CreateAsync<BillingStore>();
@@ -129,124 +142,65 @@ public sealed class EfContextStorageTests : CallerBehaviour<EfContextStorageTest
     }
 }
 
-// The suite over registered storage on SQLite.
-public sealed class RegisteredStorageTests : RegisteredStorageBehaviour
+// Nobody opens these harnesses.
+public sealed class ArgumentTests()
+    : ArgumentBehaviour<ArgumentTests.Billing>(
+        SqliteCaller.Unopened<Billing>(),
+        new UntouchableTransaction()
+    )
 {
-    protected override async Task<RegisteredStorageHarness> HarnessAsync()
+    public sealed class Billing;
+}
+
+public sealed class SchedulingArgumentTests()
+    : SchedulingArgumentBehaviour<ArgumentTests.Billing>(
+        new SqliteScheduling.Harness<ArgumentTests.Billing>(
+            SqliteCaller.Unopened<ArgumentTests.Billing>()
+        ),
+        new UntouchableTransaction()
+    );
+
+public sealed class RegistrationTests() : RegistrationBehaviour(new SqliteRegistrations());
+
+// The suite over registered storage on SQLite.
+public sealed class RegisteredStorageTests() : RegisteredStorageBehaviour(new SqliteRegistrations())
+{
+    protected override async Task<DbConnection> OpenAsync()
     {
         var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync(TestContext.Current.CancellationToken);
-        return new Harness(connection);
-    }
-
-    private sealed class Harness(SqliteConnection connection) : RegisteredStorageHarness
-    {
-        public override DbConnection Connection => connection;
-
-        public override Assembly Package => typeof(SqliteMessagingSchema).Assembly;
-
-        public override string CreateSql(string prefix) =>
-            string.Join(
-                '\n',
-                SqliteMessagingSchema.CreateOutboxTableSql(Table(prefix, "outbox")),
-                SqliteMessagingSchema.CreateInboxTableSql(Table(prefix, "inbox")),
-                SqliteMessagingSchema.CreateDueIntentTableSql(Table(prefix, "due")),
-                SqliteMessagingSchema.CreateContributionTablesSql(
-                    Table(prefix, "sets"),
-                    Table(prefix, "contributions")
-                ),
-                SqliteMessagingSchema.CreateRecurringIntentTableSql(Table(prefix, "recurring")),
-                SqliteMessagingSchema.CreateWorkflowTableSql(Table(prefix, "workflows"))
-            );
-
-        public override IReadOnlyList<StorageRegistration> Registrations<TStore>(string prefix) =>
-            [
-                new(
-                    nameof(SqliteOutboxServiceCollectionExtensions.AddSqliteOutbox),
-                    services => services.AddSqliteOutbox<TStore>(Table(prefix, "outbox")),
-                    $"outbox table main.{prefix}_outbox"
-                ),
-                new(
-                    nameof(SqliteOutboxServiceCollectionExtensions.AddSqliteOutboxDeadLetters),
-                    services =>
-                        services.AddSqliteOutboxDeadLetters<TStore>(Table(prefix, "outbox")),
-                    $"outbox table main.{prefix}_outbox"
-                ),
-                new(
-                    nameof(SqliteOutboxServiceCollectionExtensions.AddSqliteOutboxDispatcher),
-                    services =>
-                        services.AddSqliteOutboxDispatcher<TStore, RecordingPublisher>(
-                            Table(prefix, "outbox"),
-                            Dispatch
-                        ),
-                    $"outbox table main.{prefix}_outbox"
-                ),
-                new(
-                    nameof(SqliteInboxServiceCollectionExtensions.AddSqliteInbox),
-                    services => services.AddSqliteInbox<TStore>(Table(prefix, "inbox")),
-                    $"inbox table main.{prefix}_inbox"
-                ),
-                new(
-                    nameof(SqliteInboxServiceCollectionExtensions.AddSqliteInboxDeadLetters),
-                    services => services.AddSqliteInboxDeadLetters<TStore>(Table(prefix, "inbox")),
-                    $"inbox table main.{prefix}_inbox"
-                ),
-                new(
-                    nameof(SqliteInboxServiceCollectionExtensions.AddSqliteInboxProcessor),
-                    services =>
-                        services.AddSqliteInboxProcessor<TStore>(
-                            Table(prefix, "inbox"),
-                            TimeSpan.Zero
-                        ),
-                    $"inbox table main.{prefix}_inbox"
-                ),
-                new(
-                    nameof(SqliteDueIntentServiceCollectionExtensions.AddSqliteDueIntents),
-                    services =>
-                        services.AddSqliteDueIntents<TStore>(
-                            Table(prefix, "due"),
-                            Table(prefix, "outbox")
-                        ),
-                    $"due-intent table main.{prefix}_due",
-                    $"outbox table main.{prefix}_outbox"
-                ),
-                new(
-                    nameof(
-                        SqliteContributionSetServiceCollectionExtensions.AddSqliteContributionSets
-                    ),
-                    services =>
-                        services.AddSqliteContributionSets<TStore>(
-                            Table(prefix, "sets"),
-                            Table(prefix, "contributions")
-                        ),
-                    $"contribution-set table main.{prefix}_sets",
-                    $"contribution table main.{prefix}_contributions"
-                ),
-                new(
-                    nameof(SqliteRecurrenceServiceCollectionExtensions.AddSqliteRecurrence),
-                    services => services.AddSqliteRecurrence<TStore>(Table(prefix, "recurring")),
-                    $"recurring-intent table main.{prefix}_recurring"
-                ),
-                new(
-                    nameof(SqliteWorkflowServiceCollectionExtensions.AddSqliteWorkflow),
-                    services =>
-                        services.AddSqliteWorkflow<TStore, Start<TStore>, State<TStore>>(
-                            Table(prefix, "workflows"),
-                            Definition<TStore>()
-                        ),
-                    $"workflow table main.{prefix}_workflows"
-                ),
-            ];
-
-        public override ValueTask DisposeAsync() => connection.DisposeAsync();
-
-        private static StorageTable Table(string prefix, string role) =>
-            new("main", $"{prefix}_{role}");
+        return connection;
     }
 }
 
 public sealed class InboxTransactionSourceTests(SqliteFixture sqlite)
     : InboxTransactionSourceBehaviour(new SqliteDatabase(sqlite));
+
+// What an EF module saves with its delivery and beside its scheduling stores.
+public sealed class EfInboxHandlerTests(SqliteFixture sqlite)
+    : EfInboxHandlerBehaviour(new SqliteWorkflowHarness(sqlite));
+
+public sealed class EfSchedulingTests(SqliteFixture sqlite)
+    : EfSchedulingBehaviour(new SqliteDatabase(sqlite), Outbox, Due, Recurring)
+{
+    private static readonly StorageTable Outbox = new("main", "outbox");
+    private static readonly StorageTable Due = new("main", "due_intents");
+    private static readonly StorageTable Recurring = new("main", "recurring_intents");
+
+    protected override string SchedulingTablesSql =>
+        SqliteMessagingSchema.CreateOutboxTableSql(Outbox)
+        + SqliteMessagingSchema.CreateDueIntentTableSql(Due)
+        + SqliteMessagingSchema.CreateRecurringIntentTableSql(Recurring);
+
+    protected override IDueIntents<WorkflowDatabase> DueIntents { get; } =
+        new SqliteDueIntents<WorkflowDatabase>(Due, Outbox);
+
+    protected override IRecurringIntents<WorkflowDatabase> Recurrence { get; } =
+        new SqliteRecurringIntents<WorkflowDatabase>(
+            Recurring,
+            new SqliteDueIntents<WorkflowDatabase>(Due, Outbox)
+        );
+}
 
 // The shared workflow classes. SqliteWorkflowCompetitionTests and SqliteWorkflowCancellationTests
 // have cases of their own and are in their own files.
@@ -267,3 +221,18 @@ public sealed class SqliteWorkflowSerializationTests(SqliteFixture sqlite)
 
 public sealed class SqliteWorkflowUnreadableRowTests(SqliteFixture sqlite)
     : WorkflowUnreadableRowBehaviour(new SqliteWorkflowHarness(sqlite));
+
+// A key with an ON CONFLICT clause of its own drops or replaces a duplicate, or ends the caller's
+// transaction. The lowercase word shows that the clause is read in any case.
+public sealed class DuplicateKeyVerificationTests : DuplicateKeyVerificationBehaviour
+{
+    private static readonly string[] Actions = ["REPLACE", "ignore", "ROLLBACK", "FAIL"];
+
+    protected override async Task<TableVerificationHarness> HarnessAsync() =>
+        await SqliteTableVerificationHarness.CreateAsync();
+
+    protected override IEnumerable<(string Sql, string[] Names)> KeysThatDoNotRefuse(string sql) =>
+        from action in Actions
+        from key in SqliteTableVerificationHarness.KeysWithConflictClause(sql, action)
+        select (key.Sql, new[] { key.Kind, "ON CONFLICT " + action.ToUpperInvariant() });
+}

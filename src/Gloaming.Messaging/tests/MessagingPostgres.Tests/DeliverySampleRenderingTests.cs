@@ -3,16 +3,16 @@ using System.Text.Json;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
-using Gloaming.Samples.Messaging.Exports;
+using Gloaming.Samples.Messaging.Rendering;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using static Gloaming.Messaging.Delivery.IntegrationTests.Rendering.RenderingSteps;
 
-namespace Gloaming.Messaging.Delivery.IntegrationTests.Rendering;
+namespace Gloaming.Messaging.Postgres.Tests;
 
-[Collection("Rendering")]
-public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
+// The delivery sample's receiver over its own tables: what it does with the deliveries of an
+// earlier and of a later schema version. No broker takes part, so the cases hand it the envelope.
+public sealed class DeliverySampleRenderingTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private const string V2 = """
@@ -68,7 +68,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         }
 
         await using var read = RenderDbContext.Create(connection);
-        await using var rows = DeliveryRows.Create(connection);
+        await using var rows = DeliverySampleRows.Create(connection);
         Assert.Empty(await read.Set<RenderJob>().ToArrayAsync(Token));
         var retained = await rows.Set<InboxRow>().SingleAsync(Token);
         Assert.Equal(incoming.MessageId, retained.MessageId);
@@ -161,7 +161,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         Assert.Equal(InboxReceiveResult.AlreadyReceived, await ReceiveAsync(upgraded, incoming));
         Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(upgraded));
         await using var fresh = RenderDbContext.Create(connection);
-        await using var rows = DeliveryRows.Create(connection);
+        await using var rows = DeliverySampleRows.Create(connection);
         var job = await fresh.Set<RenderJob>().SingleAsync(Token);
         Assert.Equal(Guid.Parse("5fb412d3-828b-42ca-8f43-ed760517d213"), job.ExportRequestId);
         Assert.Equal(3, job.Pages);
@@ -201,7 +201,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         );
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(reader));
         await using var read = RenderDbContext.Create(connection);
-        await using var stored = DeliveryRows.Create(connection);
+        await using var stored = DeliverySampleRows.Create(connection);
         Assert.Single(await read.Set<RenderJob>().ToArrayAsync(Token));
         var rows = await stored
             .Set<InboxRow>()
@@ -215,16 +215,6 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         Assert.True(JsonElement.DeepEquals(expectedV1.RootElement, rows[0].Payload));
         Assert.True(JsonElement.DeepEquals(expectedV2.RootElement, rows[1].Payload));
     }
-
-    // What each broker's receiver asks before intake; BrokerTests proves that its refusal rejects
-    // the delivery.
-    [Theory]
-    [InlineData("{}")]
-    [InlineData(V1)]
-    public void RenderCommand_WithoutTheFieldsOfItsSchemaVersion_IsRejected(string payload) =>
-        Assert.Throws<InvalidDataException>(() =>
-            RenderExportHandler.Validate(Incoming(Guid.NewGuid(), 2, payload))
-        );
 
     private static IncomingMessage Incoming(Guid id, int schema, string json)
     {
@@ -289,6 +279,15 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         return await scope.ServiceProvider.ReceiveAsync<RenderDbContext>(
             RenderExportHandler.Subscription,
             message,
+            Token
+        );
+    }
+
+    private static async Task<InboxProcessingResult> ProcessAsync(IServiceProvider services)
+    {
+        await using var scope = services.CreateAsyncScope();
+        return await scope.ServiceProvider.ProcessNextAsync<RenderDbContext>(
+            RenderExportHandler.Subscription,
             Token
         );
     }

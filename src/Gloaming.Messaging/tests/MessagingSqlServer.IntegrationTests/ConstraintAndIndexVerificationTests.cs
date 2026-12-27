@@ -4,8 +4,8 @@ using Gloaming.Tests.Infrastructure;
 
 namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 
-// Beside the shared cases, what only SQL Server has: constraints and indexes that are disabled, a
-// hypothetical index, an index that a hint names, the clustered index and the names of constraints.
+// Beside the shared cases, what only SQL Server has: a hypothetical index, an index that a hint
+// names, the clustered index and the names of constraints.
 public sealed class ConstraintAndIndexVerificationTests(SqlServerFixture sqlServer)
     : ConstraintAndIndexVerificationBehaviour
 {
@@ -14,44 +14,6 @@ public sealed class ConstraintAndIndexVerificationTests(SqlServerFixture sqlServ
 
     protected override async Task<TableVerificationHarness> HarnessAsync() =>
         await SqlServerTableVerificationHarness.CreateAsync(sqlServer);
-
-    // SQL Server then drops a second row of the same key with a warning, and the store takes it for
-    // a stored one.
-    [Theory]
-    [InlineData(
-        "outbox",
-        "PRIMARY KEY (message_id),",
-        "PRIMARY KEY (message_id) WITH (IGNORE_DUP_KEY = ON),",
-        "message_id"
-    )]
-    [InlineData(
-        "inbox",
-        "(received_at, receipt_id);",
-        "(received_at, receipt_id) WITH (IGNORE_DUP_KEY = ON);",
-        "receipt_id"
-    )]
-    public async Task UniqueKey_ThatIgnoresDuplicates_FailsVerificationByItsColumns(
-        string role,
-        string key,
-        string other,
-        string column
-    )
-    {
-        await using var harness = await SqlServerTableVerificationHarness.CreateAsync(sqlServer);
-        var ddl = harness.Texts.Single(text => text.Role == role);
-        var tables = harness.NewTables(ddl);
-
-        string difference = Assert.Single(
-            await harness.DifferencesAsync(
-                ddl,
-                tables,
-                ddl.Create(tables).Replace(key, other, StringComparison.Ordinal)
-            )
-        );
-
-        Assert.Contains(column, difference, StringComparison.Ordinal);
-        Assert.Contains("IGNORE_DUP_KEY", difference, StringComparison.Ordinal);
-    }
 
     // The processing step names the inbox's pending index in a hint and fails without it. No
     // statement names another index, so an application may name that one as it likes.
@@ -76,35 +38,6 @@ public sealed class ConstraintAndIndexVerificationTests(SqlServerFixture sqlServ
         Assert.All(found, difference =>
             Assert.Contains(index, difference, StringComparison.Ordinal)
         );
-    }
-
-    [Theory]
-    [InlineData("ALTER INDEX ix_dispatched ON dbo.outbox DISABLE", "dispatched_at", "REBUILD")]
-    [InlineData(
-        "ALTER TABLE dbo.outbox NOCHECK CONSTRAINT ck_outbox_schema",
-        "schema_version",
-        "CHECK CONSTRAINT"
-    )]
-    [InlineData(
-        "ALTER TABLE dbo.outbox NOCHECK CONSTRAINT ck_outbox_schema; ALTER TABLE dbo.outbox CHECK CONSTRAINT ck_outbox_schema",
-        "schema_version",
-        "CHECK CONSTRAINT"
-    )]
-    public async Task CheckOrIndex_NotInForce_FailsVerificationByItsColumn(
-        string sql,
-        string column,
-        string remedy
-    )
-    {
-        await using var harness = await SqlServerTableVerificationHarness.CreateAsync(sqlServer);
-        var ddl = harness.Texts.Single(text => text.Role == "outbox");
-
-        string difference = Assert.Single(
-            await harness.DifferencesAsync(ddl, [Outbox], ddl.Create([Outbox]) + sql)
-        );
-
-        Assert.Contains(column, difference, StringComparison.Ordinal);
-        Assert.Contains(remedy, difference, StringComparison.Ordinal);
     }
 
     // A tuning tool leaves such an index behind: the catalog describes it, but it holds no rows.

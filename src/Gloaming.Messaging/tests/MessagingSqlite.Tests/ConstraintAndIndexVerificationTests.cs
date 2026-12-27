@@ -2,7 +2,8 @@ using Gloaming.Messaging.StorageBehaviour;
 
 namespace Gloaming.Messaging.Sqlite.Tests;
 
-// Beside the shared cases, the collation, order and conflict clause of a key.
+// Beside the shared cases, the collation and order of a key, and a conflict clause that changes no
+// refusal.
 public sealed class ConstraintAndIndexVerificationTests : ConstraintAndIndexVerificationBehaviour
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -36,70 +37,29 @@ public sealed class ConstraintAndIndexVerificationTests : ConstraintAndIndexVeri
         Assert.Contains(name, difference, StringComparison.Ordinal);
     }
 
-    // Such a key drops or replaces a duplicate, or ends the caller's transaction, where the stores
-    // expect it to be refused. ABORT is SQLite's default.
-    [Theory]
-    [InlineData("REPLACE", 1)]
-    [InlineData("ignore", 1)]
-    [InlineData("ROLLBACK", 1)]
-    [InlineData("FAIL", 1)]
-    [InlineData("ABORT", 0)]
-    public async Task AnyUniqueKey_WithAConflictClause_FailsVerificationByItsColumnsUnlessItAborts(
-        string action,
-        int differences
-    )
+    // ABORT is SQLite's default.
+    [Fact]
+    public async Task AnyUniqueKey_ThatAbortsOnConflict_PassesVerification()
     {
         await using var harness = await SqliteTableVerificationHarness.CreateAsync();
-        int keys = 0;
         foreach (var ddl in harness.Texts)
         {
-            int lines = KeyLines(ddl.Create(harness.NewTables(ddl))).Count();
-            for (int index = 0; index < lines; index++)
+            int count = Keys(ddl.Create(harness.NewTables(ddl))).Count();
+            Assert.NotEqual(0, count);
+            for (int index = 0; index < count; index++)
             {
                 var tables = harness.NewTables(ddl);
-                string sql = ddl.Create(tables);
-                string line = KeyLines(sql).ElementAt(index);
-                string[] found = await harness.DifferencesAsync(
-                    ddl,
-                    tables,
-                    sql.Replace(
-                        line,
-                        $"{line.TrimEnd(',')} ON CONFLICT {action}{(line.EndsWith(',') ? "," : "")}",
-                        StringComparison.Ordinal
-                    )
-                );
+                string sql = Keys(ddl.Create(tables)).ElementAt(index).Sql;
 
-                Assert.Equal(differences, found.Length);
-                Assert.All(found, difference =>
-                {
-                    Assert.Contains(
-                        line.Contains("PRIMARY KEY", StringComparison.Ordinal)
-                            ? "primary key"
-                            : "UNIQUE",
-                        difference,
-                        StringComparison.Ordinal
-                    );
-                    Assert.Contains(
-                        "ON CONFLICT " + action.ToUpperInvariant(),
-                        difference,
-                        StringComparison.Ordinal
-                    );
-                });
-                keys++;
+                Assert.Empty(await harness.DifferencesAsync(ddl, tables, sql));
             }
         }
 
-        Assert.NotEqual(0, keys);
-
-        static IEnumerable<string> KeyLines(string sql) =>
-            sql.Split('\n')
-                .Where(line =>
-                    line.Contains("PRIMARY KEY", StringComparison.Ordinal)
-                    || line.TrimEnd(',').EndsWith(" UNIQUE", StringComparison.Ordinal)
-                );
+        static IEnumerable<(string Sql, string Kind)> Keys(string sql) =>
+            SqliteTableVerificationHarness.KeysWithConflictClause(sql, "ABORT");
     }
 
-    // The clause belongs to NOT NULL here, and the key still refuses a duplicate.
+    // The clause belongs to NOT NULL here, and the key before it still refuses a duplicate.
     [Fact]
     public async Task ConflictClause_OfNotNullBesideAKey_PassesVerification()
     {
@@ -113,22 +73,6 @@ public sealed class ConstraintAndIndexVerificationTests : ConstraintAndIndexVeri
                     "TEXT UNIQUE NOT NULL ON CONFLICT IGNORE",
                     StringComparison.Ordinal
                 )
-        );
-
-        await SqliteMessagingSchema.VerifyDueIntentTableAsync(harness.Connection, table, Token);
-    }
-
-    // An existing table can take a unique index and no unique constraint.
-    [Fact]
-    public async Task UniqueIndex_InPlaceOfTheUniqueConstraint_PassesVerification()
-    {
-        await using var harness = await SqliteTableVerificationHarness.CreateAsync();
-        var table = new StorageTable("main", "due");
-        await harness.ExecuteAsync(
-            SqliteMessagingSchema
-                .CreateDueIntentTableSql(table)
-                .Replace(" UNIQUE", "", StringComparison.Ordinal)
-                + "CREATE UNIQUE INDEX own ON due (message_id);"
         );
 
         await SqliteMessagingSchema.VerifyDueIntentTableAsync(harness.Connection, table, Token);

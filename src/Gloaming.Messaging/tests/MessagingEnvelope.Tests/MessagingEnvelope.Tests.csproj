@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Every transport package's envelope mapping, in one shared suite. No broker. -->
+  <!-- Every transport package's envelope mapping, in one shared suite, and what the delivery
+       sample's receivers admit. No broker. -->
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.Messaging.Kafka/Gloaming.Messaging.Kafka.csproj" />
     <ProjectReference Include="../../Gloaming.Messaging.RabbitMQ/Gloaming.Messaging.RabbitMQ.csproj" />
+    <ProjectReference Include="../../samples/Delivery/Worker/Messaging.Worker.csproj" />
   </ItemGroup>
 </Project>

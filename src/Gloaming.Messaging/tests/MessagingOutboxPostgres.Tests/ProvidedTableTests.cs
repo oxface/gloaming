@@ -18,15 +18,6 @@ public sealed class ProvidedTableTests(PostgreSqlFixture postgres)
     public static TheoryData<string, string> UnusualTables =>
         new() { { "Mixed Case.\"Quoted\"", "out;box -- é" }, { WidestName, new string('q', 63) } };
 
-    public static TheoryData<string, string> OverlongTables =>
-        new()
-        {
-            { new string('s', 64), "pending" },
-            { "messages", new string('q', 64) },
-            // 32 characters, but 64 UTF-8 bytes.
-            { "messages", new string('é', 32) },
-        };
-
     [Theory]
     [MemberData(nameof(UnusualTables))]
     public async Task UnusualIdentifiers_InTheOutboxTableName_AreAcceptedFromDdlThroughRetention(
@@ -106,48 +97,6 @@ public sealed class ProvidedTableTests(PostgreSqlFixture postgres)
         // The configured table is distinct from the proofs' own outbox table.
         await using var proof = Context(connection);
         Assert.Empty(await proof.Set<OutboxRow>().ToArrayAsync(Token));
-    }
-
-    // PostgreSQL truncates longer identifiers, which would silently alias two configured tables,
-    // so every role rejects them when it binds the table, before it touches a transaction.
-    [Theory]
-    [MemberData(nameof(OverlongTables))]
-    public async Task Identifier_Over63Utf8Bytes_IsRejectedBeforeConnecting(
-        string schema,
-        string name
-    )
-    {
-        var table = new StorageTable(schema, name);
-        Assert.Throws<ArgumentException>(() => PostgresMessagingSchema.CreateOutboxTableSql(table));
-        Assert.Throws<ArgumentException>(() => new PostgresOutbox<OutboxConsumer>(table));
-        Assert.Throws<ArgumentException>(() =>
-            new PostgresOutboxDeadLetters<OutboxConsumer>(table)
-        );
-        Assert.Throws<ArgumentException>(() =>
-            new PostgresOutboxDispatcher<OutboxConsumer>(
-                table,
-                new RecordingPublisher(),
-                new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero }
-            )
-        );
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            PostgresOutboxDiagnostics.ReadBacklogAsync(
-                new UntouchableTransaction(),
-                table,
-                "exports",
-                Token
-            )
-        );
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            PostgresOutboxRetention.DeleteCompletedBatchAsync(
-                new UntouchableTransaction(),
-                table,
-                "exports",
-                DateTimeOffset.UnixEpoch,
-                1,
-                Token
-            )
-        );
     }
 
     // The table carries its database-clock and counter defaults, its key and check constraints,
