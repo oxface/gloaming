@@ -73,3 +73,21 @@ public sealed class PostgresFeedCancellationTests(PostgreSqlFixture postgres)
 
 public sealed class PostgresFeedCheckpointTests(PostgreSqlFixture postgres)
     : FeedCheckpointBehaviour(new PostgresFeedHarness(postgres));
+
+// A turn tries the advisory lock, starts and reads the checkpoint, reads the page and advances the
+// checkpoint. An activation tries the lock, reads the checkpoint, the head, the active generation and
+// whether entries follow, and writes the generation.
+public sealed class PostgresFeedStatementTests(PostgreSqlFixture postgres)
+    : FeedStatementBehaviour(
+        new PostgresFeedHarness(postgres),
+        new Dictionary<string, int>
+        {
+            ["read"] = 1,
+            ["project"] = 5,
+            ["activate"] = 6,
+        }
+    )
+{
+    protected override async Task<FailingSession> OpenFailingAsync(string connection) =>
+        await FailingNpgsqlSession.OpenAsync(connection, Token);
+}

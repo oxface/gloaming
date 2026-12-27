@@ -2,6 +2,7 @@ using System.Data.Common;
 using Gloaming.EventSourcing.FeedBehaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using static Gloaming.EventSourcing.FeedProof.FeedConsumer;
 
 namespace Gloaming.EventSourcing.Postgres.Tests;
@@ -38,6 +39,35 @@ public sealed class FeedReducerTransactionTests(PostgreSqlFixture postgres)
         // Unequal checkpoints would skip the second event, whatever became of its output.
         Assert.Equal(before, await CheckpointAsync(connection));
         Assert.IsType<InvalidOperationException>(failure);
+    }
+
+    // The caller cancels as the turn's last statement finds the savepoint gone. The refusal then arrives
+    // inside the cancellation.
+    [Fact]
+    public async Task Turn_WhoseReducerEndsTheTransactionBeforeTheCallerCancels_ThrowsTheCancellationWithTheRefusalInside()
+    {
+        string connection = await _harness.CreateAsync();
+        await _harness.LedgerAsync(connection, 1, 10);
+        await using var session = await FailingNpgsqlSession.OpenAsync(connection, Token);
+        await using var transaction = await session.BeginAsync(Token);
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var reducer = new EndingReducer(session.Connection, "COMMIT; BEGIN")
+        {
+            Ended = () => session.CancelAt(1, caller),
+        };
+
+        var cancelled = await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            _harness.Feed.ProjectNextAsync(transaction, Ledger(), reducer, Limits, caller.Token)
+        );
+
+        Assert.Equal(caller.Token, cancelled.CancellationToken);
+        var refusal = Assert.IsType<InvalidOperationException>(cancelled.InnerException);
+        var missing = Assert.IsType<PostgresException>(refusal.InnerException);
+        Assert.Equal(PostgresErrorCodes.InvalidSavepointSpecification, missing.SqlState);
+        Assert.Equal(
+            FeedCursor.Start(_harness.Location.FeedId).Value,
+            await CheckpointAsync(connection)
+        );
     }
 
     // The documented limit: the savepoint is still there after a rollback to it, so the turn sees a
@@ -131,6 +161,8 @@ public sealed class FeedReducerTransactionTests(PostgreSqlFixture postgres)
 
     private sealed class EndingReducer(DbConnection session, string ending) : IProjection
     {
+        public Action? Ended { get; init; }
+
         public async Task ApplyAsync(
             DbTransaction transaction,
             string generation,
@@ -157,6 +189,8 @@ public sealed class FeedReducerTransactionTests(PostgreSqlFixture postgres)
                     System.Data.IsolationLevel.ReadCommitted,
                     cancellationToken
                 );
+
+            Ended?.Invoke();
         }
     }
 }
