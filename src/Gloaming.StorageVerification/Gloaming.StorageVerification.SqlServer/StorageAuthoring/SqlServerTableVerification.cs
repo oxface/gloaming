@@ -76,7 +76,7 @@ public sealed partial class SqlServerTableVerification : TableVerification
             CASE WHEN i.is_disabled = 1 THEN N'disabled; enable it with ALTER INDEX … REBUILD'
                 WHEN i.ignore_dup_key = 1 THEN N'set to IGNORE_DUP_KEY = ON and drops a duplicate row instead of refusing it; create it again with IGNORE_DUP_KEY = OFF' END
         FROM {0}sys.indexes i{1}
-        WHERE i.object_id = OBJECT_ID(@table, N'U') AND i.type > 0;
+        WHERE i.object_id = OBJECT_ID(@table, N'U') AND i.type > 0 AND i.is_hypothetical = 0;
         """;
 
     // The columns for which the DDL text states a collation.

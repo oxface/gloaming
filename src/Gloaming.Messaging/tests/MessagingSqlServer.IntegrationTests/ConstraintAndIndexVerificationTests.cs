@@ -4,8 +4,8 @@ using Gloaming.Tests.Infrastructure;
 
 namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 
-// Beside the shared cases, what only SQL Server has: constraints and indexes that are disabled, an
-// index that a hint names, the clustered index and the names of constraints.
+// Beside the shared cases, what only SQL Server has: constraints and indexes that are disabled, a
+// hypothetical index, an index that a hint names, the clustered index and the names of constraints.
 public sealed class ConstraintAndIndexVerificationTests(SqlServerFixture sqlServer)
     : ConstraintAndIndexVerificationBehaviour
 {
@@ -105,6 +105,30 @@ public sealed class ConstraintAndIndexVerificationTests(SqlServerFixture sqlServ
 
         Assert.Contains(column, difference, StringComparison.Ordinal);
         Assert.Contains(remedy, difference, StringComparison.Ordinal);
+    }
+
+    // A tuning tool leaves such an index behind: the catalog describes it, but it holds no rows.
+    [Fact]
+    public async Task HypotheticalIndex_InPlaceOfTheStoresIndex_FailsVerificationByItsColumns()
+    {
+        await using var harness = await SqlServerTableVerificationHarness.CreateAsync(sqlServer);
+        var ddl = harness.Texts.Single(text => text.Role == "outbox");
+
+        string difference = Assert.Single(
+            await harness.DifferencesAsync(
+                ddl,
+                [Outbox],
+                ddl.Create([Outbox])
+                    + """
+                    DROP INDEX ix_dispatched ON dbo.outbox;
+                    CREATE INDEX ix_dispatched ON dbo.outbox (route_key, dispatched_at, message_id)
+                        WHERE dispatched_at IS NOT NULL WITH STATISTICS_ONLY = -1;
+                    """
+            )
+        );
+
+        Assert.Contains("index is missing", difference, StringComparison.Ordinal);
+        Assert.Contains("dispatched_at", difference, StringComparison.Ordinal);
     }
 
     // A migration that changes one of these drops it by its name, so a name stays when a later
