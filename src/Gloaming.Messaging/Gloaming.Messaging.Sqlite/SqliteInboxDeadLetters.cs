@@ -52,8 +52,8 @@ public sealed class SqliteInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
         SqliteSql.RequireTransaction(transaction, Operation);
 
         await using var command = DeadLetters(transaction, subscriptionKey, producerKey);
-        command.CommandText += SqliteDeadLetterPages.Page(command, request);
-        return await SqliteDeadLetterPages.ReadAsync(command, request, Read, cancellationToken);
+        command.CommandText += SqliteDeadLetterPager.Page(command, request);
+        return await SqliteDeadLetterPager.ReadAsync(command, request, Read, cancellationToken);
     }
 
     /// <inheritdoc />

@@ -4,7 +4,7 @@ namespace Gloaming.Messaging.SqlServer;
 
 // SQL Server keyset paging for inbox and outbox dead letters, after the lane predicate a store adds.
 // DeadLetterPageRequest admits the query and encodes continuations; this adds the SQL.
-internal static class DeadLetterPager
+internal static class SqlServerDeadLetterPager
 {
     // The lane query of a store as SELECT TOP (@limit) {columns} FROM {table} WHERE {lane}, plus the
     // filter, position and order. SQL Server has no row-value comparison, so the position is

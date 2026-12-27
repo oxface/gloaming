@@ -58,7 +58,7 @@ public sealed class PostgresInboxProcessor<TStore> : InboxProcessor<TStore>
         await using var command = PostgresSql.Command(
             transaction,
             $"""
-            SELECT {InboxRows.RetainedColumns}
+            SELECT {PostgresInboxRows.RetainedColumns}
             FROM {_table}
             WHERE subscription_key = @subscription AND processed_at IS NULL AND dead_lettered_at IS NULL AND available_at <= statement_timestamp()
             ORDER BY available_at, received_at, producer_key, message_id
@@ -67,7 +67,9 @@ public sealed class PostgresInboxProcessor<TStore> : InboxProcessor<TStore>
         );
         PostgresSql.Parameter(command, "subscription", subscriptionKey);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        return await reader.ReadAsync(cancellationToken) ? InboxRows.Retained(reader) : null;
+        return await reader.ReadAsync(cancellationToken)
+            ? PostgresInboxRows.Retained(reader)
+            : null;
     }
 
     /// <inheritdoc />
@@ -84,7 +86,7 @@ public sealed class PostgresInboxProcessor<TStore> : InboxProcessor<TStore>
             WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id AND processed_at IS NULL AND dead_lettered_at IS NULL
             """
         );
-        InboxRows.IdentityParameters(
+        PostgresInboxRows.IdentityParameters(
             command,
             subscriptionKey,
             delivery.ProducerKey,
@@ -113,7 +115,7 @@ public sealed class PostgresInboxProcessor<TStore> : InboxProcessor<TStore>
                 AND processed_at IS NULL AND dead_lettered_at IS NULL
             """
         );
-        InboxRows.IdentityParameters(
+        PostgresInboxRows.IdentityParameters(
             command,
             subscriptionKey,
             delivery.ProducerKey,

@@ -81,7 +81,7 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
                 ORDER BY available_at, received_at, producer_key, message_id
             ) AS pending
             CROSS APPLY (
-                SELECT {InboxRows.RetainedColumns}
+                SELECT {SqlServerInboxRows.RetainedColumns}
                 FROM {_table} WITH (UPDLOCK, READPAST, ROWLOCK, FORCESEEK(1(received_at, receipt_id)))
                 WHERE received_at = pending.received_at AND receipt_id = pending.receipt_id
                   AND subscription_key = @subscription AND producer_key = pending.producer_key
@@ -98,7 +98,7 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
             cancellationToken
         );
         return await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken)
-            ? InboxRows.Retained(reader)
+            ? SqlServerInboxRows.Retained(reader)
             : null;
     }
 

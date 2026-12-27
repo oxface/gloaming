@@ -77,7 +77,7 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
             )
         )
         {
-            InboxRows.EnvelopeParameters(insert, subscriptionKey, message);
+            SqlServerInboxRows.EnvelopeParameters(insert, subscriptionKey, message);
             if (await SqlServerSql.ExecuteCountAsync(insert, cancellationToken) == 1)
                 return InboxReceiveResult.Queued;
         }
@@ -87,12 +87,12 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
         await using var compare = SqlServerSql.Command(
             transaction,
             $"""
-            SELECT {InboxRows.RetainedColumns}
+            SELECT {SqlServerInboxRows.RetainedColumns}
             FROM {_table}
             WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id
             """
         );
-        InboxRows.IdentityParameters(
+        SqlServerInboxRows.IdentityParameters(
             compare,
             subscriptionKey,
             message.ProducerKey,
@@ -111,7 +111,7 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
                     "Inbox intake found a retained receipt that it could not read. Review SELECT visibility for the caller's login."
                 );
 
-            retained = InboxRows.Retained(reader);
+            retained = SqlServerInboxRows.Retained(reader);
         }
 
         return retained.HasSameContent(message)
