@@ -111,9 +111,9 @@ public sealed class PostgresInboxProcessor<TStore> : InboxProcessor<TStore>
             $"""
             UPDATE {_table}
             SET failure_count = failure_count + 1, failures_since_redrive = failures_since_redrive + 1,
-                revision = revision + 1, last_failed_at = clock_timestamp(), last_failure_code = @code,
-                dead_lettered_at = CASE WHEN @deadLetter THEN clock_timestamp() ELSE NULL END,
-                available_at = CASE WHEN @deadLetter THEN available_at ELSE clock_timestamp() + @delay END
+                revision = revision + 1, last_failed_at = statement_timestamp(), last_failure_code = @code,
+                dead_lettered_at = CASE WHEN @deadLetter THEN statement_timestamp() ELSE NULL END,
+                available_at = CASE WHEN @deadLetter THEN available_at ELSE statement_timestamp() + @delay END
             WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id
                 AND processed_at IS NULL AND dead_lettered_at IS NULL
             """

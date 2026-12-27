@@ -63,7 +63,8 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     {
         // The stable statement clock can bound the pending index scan; clock_timestamp() is
         // volatile, so an idle claim would read every delayed entry. The statement clock is never
-        // ahead of the current time, so it can defer a claim but never take a live lease.
+        // ahead of the current time, so it can defer a claim but never take a live lease. The new
+        // lease starts at the same instant.
         await using var command = PostgresSql.Command(
             transaction,
             $"""
@@ -76,7 +77,7 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
                 FOR UPDATE SKIP LOCKED LIMIT 1
             )
             UPDATE {_table} AS outgoing
-            SET lease_token = @token, lease_until = clock_timestamp() + @duration,
+            SET lease_token = @token, lease_until = statement_timestamp() + @duration,
                 attempts = outgoing.attempts + 1, revision = outgoing.revision + 1
             FROM candidate WHERE outgoing.message_id = candidate.message_id
             RETURNING outgoing.message_id, route_key, message_name, schema_version, payload, tenant_key,
@@ -143,15 +144,16 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         AccountedFailure failure
     )
     {
-        // Fenced by the token alone, as completion is.
+        // Fenced by the token alone, as completion is. statement_timestamp() gives the row one
+        // failure time; clock_timestamp() is read again at each reference.
         await using var command = PostgresSql.Command(
             transaction,
             $"""
             UPDATE {_table}
             SET failure_count = failure_count + 1, failures_since_redrive = failures_since_redrive + 1,
-                revision = revision + 1, last_failed_at = clock_timestamp(), last_failure_code = @code,
-                dead_lettered_at = CASE WHEN @deadLetter THEN clock_timestamp() ELSE NULL END,
-                available_at = CASE WHEN @deadLetter THEN available_at ELSE clock_timestamp() + @delay END,
+                revision = revision + 1, last_failed_at = statement_timestamp(), last_failure_code = @code,
+                dead_lettered_at = CASE WHEN @deadLetter THEN statement_timestamp() ELSE NULL END,
+                available_at = CASE WHEN @deadLetter THEN available_at ELSE statement_timestamp() + @delay END,
                 lease_token = NULL, lease_until = NULL
             WHERE message_id = @id AND lease_token = @token
             """

@@ -61,6 +61,17 @@ public sealed class SqlClientInboxFailureTests(SqlServerFixture sqlServer)
         );
 }
 
+public sealed class SqlClientRecordedTimeTests(SqlServerFixture sqlServer)
+    : RecordedTimeBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
+            sqlServer,
+            readCommittedSnapshot: true,
+            Token
+        );
+}
+
 public sealed class SqlClientUnreadableRowTests(SqlServerFixture sqlServer)
     : UnreadableRowBehaviour<BillingStore>
 {

@@ -32,6 +32,15 @@ public sealed class NpgsqlOutboxFailureTests(PostgreSqlFixture postgres)
         await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
 }
 
+// The clock_timestamp() of this database moves at every call, so a statement that reads it twice
+// stores two times.
+public sealed class NpgsqlRecordedTimeTests(PostgreSqlFixture postgres)
+    : RecordedTimeBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await NpgsqlHarness<BillingStore>.CreateWithMovingClockAsync(postgres);
+}
+
 public sealed class NpgsqlInboxFailureTests(PostgreSqlFixture postgres)
     : InboxFailureBehaviour<BillingStore>
 {
