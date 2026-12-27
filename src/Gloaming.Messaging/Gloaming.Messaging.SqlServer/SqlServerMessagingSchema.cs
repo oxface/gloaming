@@ -73,7 +73,7 @@ public static class SqlServerMessagingSchema
                 last_redriven_at datetimeoffset(7) NULL,
                 {Key(table)}PRIMARY KEY (message_id),
                 {Check(table, "attempts")}CHECK (attempts >= 0),
-                {Check(table, "payload_json")}CHECK (ISJSON(payload, VALUE) = 1),
+                {Check(table, "payload")}CHECK (ISJSON(payload, VALUE) = 1),
                 {Check(table, "schema")}CHECK (schema_version > 0),
                 {Check(
                 table,
@@ -174,7 +174,7 @@ public static class SqlServerMessagingSchema
                 table,
                 "receipt"
             )}CHECK (receipt_id <> '00000000-0000-0000-0000-000000000000'),
-                {Check(table, "payload_json")}CHECK (ISJSON(payload, VALUE) = 1),
+                {Check(table, "payload")}CHECK (ISJSON(payload, VALUE) = 1),
                 {Check(table, "schema")}CHECK (schema_version > 0),
                 {Check(
                 table,
@@ -244,11 +244,8 @@ public static class SqlServerMessagingSchema
             state nvarchar(max) NOT NULL,
             operations nvarchar(max) NOT NULL,
             {Key(table)}PRIMARY KEY (workflow_type, id),
-            {Check(table, "definition")}CHECK (definition_version > 0),
-            {Check(table, "version")}CHECK (version > 0),
-            {Check(table, "initial_input_json")}CHECK (ISJSON(initial_input, VALUE) = 1),
-            {Check(table, "state_json")}CHECK (ISJSON(state, VALUE) = 1),
-            {Check(table, "operations_json")}CHECK (ISJSON(operations, VALUE) = 1),
+            {Check(table, "versions")}CHECK (definition_version > 0 AND version > 0),
+            {Check(table, "json")}CHECK (ISJSON(initial_input, VALUE) = 1 AND ISJSON(state, VALUE) = 1 AND ISJSON(operations, VALUE) = 1),
             {Check(
             table,
             "continuation"
