@@ -77,8 +77,8 @@ not know, unless that reader's options disallow unknown members.
 Every other change is a new version: a new type with a new schema version. That includes a new
 required field, a removed or renamed one, and a new meaning for an existing one. Publish it beside
 the old version, as a message with an ID of its own, until the receivers have moved. A receiver that
-reads both versions during the move gets the event twice, so it checks a business key, here the order
-ID, before it acts.
+reads both versions during the move sees two messages for the same order placement, so it checks a
+business key, here the order ID, before it acts.
 
 Mark each required field with `[JsonRequired]`. Reading a message without that field then fails.
 Without the attribute, the field silently gets its default value: `OrderVersion` becomes 0.
