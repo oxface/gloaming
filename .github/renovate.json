@@ -9,6 +9,11 @@
       "enabled": false
     },
     {
+      "description": "The version follows the Roslyn that Microsoft.EntityFrameworkCore.Design brings, whose workspaces package requires exactly it, so it is moved by hand with EF Core (Directory.Packages.props). Delete when restore passes with a newer version.",
+      "matchPackageNames": ["Microsoft.CodeAnalysis.CSharp"],
+      "enabled": false
+    },
+    {
       "description": "SQL Server 2022 is the oldest version Gloaming supports, so the tests stay on it.",
       "matchPackageNames": ["mcr.microsoft.com/mssql/server"],
       "matchUpdateTypes": ["major"],
