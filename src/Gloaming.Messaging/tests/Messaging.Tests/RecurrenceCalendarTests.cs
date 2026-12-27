@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Reflection;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using Cronos;
 using Gloaming.Messaging.Cronos;
@@ -187,31 +186,30 @@ public sealed class RecurrenceCalendarTests
         );
     }
 
-    // A build that records its own version refuses the generations of every other build. Cronos
-    // decides the instants, so its version is recorded; the runtime's is not.
+    // Registration stores this text and planning compares it whole, so any change to it, a property's
+    // name included, makes every generation registered before unplannable. The text names no version
+    // of a library or of the runtime, because tick arithmetic depends on none.
     [Fact]
-    public void Descriptor_OfEachCalendar_NamesOnlyTheCronEvaluatorsVersion()
+    public void IntervalDescriptor_OfAFiveMinuteCalendar_IsThisStoredText() =>
+        Assert.Equal(
+            """{"Kind":"interval","Version":"v1","Anchor":"2026-11-04T00:00:00+00:00","IntervalTicks":3000000000}""",
+            new IntervalRecurrenceCalendar("v1", Anchor, TimeSpan.FromMinutes(5)).Descriptor
+        );
+
+    // The same for a cron calendar. Cronos decides the instants, so the text names its version, which is
+    // the only part that an update may change. The fingerprint is the hash of the zone's rules.
+    [Fact]
+    public void CronDescriptor_OfADailyCalendarInACustomZone_IsThisStoredText()
     {
         string evaluator = JsonSerializer.Serialize(
             typeof(CronExpression)
                 .Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
                 .InformationalVersion
         );
-        string cron = Cron("0 1 * * *", Zone(), Anchor).Descriptor;
-        string interval = new IntervalRecurrenceCalendar(
-            "v1",
-            Anchor,
-            TimeSpan.FromMinutes(5)
-        ).Descriptor;
 
-        Assert.Contains(evaluator, cron, StringComparison.Ordinal);
-        Assert.DoesNotContain(evaluator, interval, StringComparison.Ordinal);
-        Assert.All([cron, interval], descriptor =>
-            Assert.DoesNotContain(
-                RuntimeInformation.FrameworkDescription,
-                descriptor,
-                StringComparison.Ordinal
-            )
+        Assert.Equal(
+            $$"""{"Kind":"cron","Version":"v1","Anchor":"2026-11-04T00:00:00+00:00","Expression":"0 1 * * *","Format":1,"Zone":"pinned-zone","RulesVersion":"dataset-one","ZoneFingerprint":"4dbb47f57d61b925d86a7357251a917380370ec47216021fe884849163717e1a","Evaluator":{{evaluator}}}""",
+            Cron("0 1 * * *", Zone(), Anchor).Descriptor
         );
     }
 
