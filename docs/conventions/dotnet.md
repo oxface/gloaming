@@ -15,14 +15,18 @@ Rules for packages, dependencies, registration, SQL and transactions are in the
 
 Blank lines show where one step ends and the next begins.
 
-Use a blank line after initial argument/exception guards, before the main operation.
-Separate a completed control-flow block from the next independent statement with a blank
-line, including after loops. Keep connected clauses (`else`, `catch`, `finally`) together;
-do not add a blank line before the enclosing block's closing brace or a connected delimiter.
-Use the same separation after an unbraced guard that throws or returns.
+Use a blank line after initial argument/exception guards, before the main operation. Separate a
+completed block from the next independent statement with a blank line, including after loops,
+`using` blocks and local functions. Keep connected clauses (`else`, `catch`, `finally`) together; do
+not add a blank line before the enclosing block's closing brace or a connected delimiter. Use the
+same separation after an unbraced guard that throws or returns.
 
-CSharpier keeps these blank lines but does not add them. Apply the rule to code you edit, not to
-the whole repository. **Check:** review.
+CSharpier keeps these blank lines but does not add them;
+`dotnet format style Gloaming.slnx --diagnostics IDE2003 --severity warn` adds the one after a
+block. **Check:** IDE2003, a build failure, for a statement that follows a block or `switch` at
+once; `csharpier check` for no blank line before a closing brace or a connected clause; review for
+the rest, guards without braces included. Apply what only review holds to code you edit, not to the
+whole repository.
 
 ### One type per file
 
