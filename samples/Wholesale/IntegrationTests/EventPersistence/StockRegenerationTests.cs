@@ -283,7 +283,10 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         await using (child)
         {
             // The replayed repair's header UPDATE waits on the blocker's row lock.
-            await Wait.UntilBlockedAsync(connection, 1, token);
+            await child.WaitWhileRunningAsync(
+                waiting => Wait.UntilBlockedAsync(connection, 1, waiting),
+                token
+            );
             if (interruption == "interrupt")
             {
                 // The executable's real Ctrl+C/SIGINT path on the Linux CI host.
@@ -345,7 +348,7 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
             Owner,
             Id.ToString()
         );
-        Assert.Equal(64, await child.WaitForExitAsync(token));
+        Assert.True(await child.WaitForExitAsync(token) == 64, child.Output);
         Assert.True(child.StandardOutput.Trim().Length == 0, child.StandardOutput);
         Assert.Equal(facts, await FactsAsync(connection));
         Assert.Equal(

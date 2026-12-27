@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Xunit.Sdk;
 
 namespace Gloaming.Tests.Infrastructure;
 
@@ -93,16 +95,11 @@ public sealed class ChildHost : IAsyncDisposable
             {
                 if (_process.HasExited)
                 {
+                    var exited = await ExitedAsync($"it wrote '{fragment}'", cancellation);
                     // Exit can precede the drain publishing the child's final line.
-                    await Task.WhenAll(_drains).WaitAsync(cancellation);
-                    line = _output.FirstOrDefault(value =>
+                    return _output.FirstOrDefault(value =>
                         value.Contains(fragment, StringComparison.Ordinal)
-                    );
-                    Assert.True(
-                        line is not null,
-                        $"Host exited before '{fragment}'.{Environment.NewLine}{Output}"
-                    );
-                    return line;
+                    ) ?? throw exited;
                 }
 
                 await Task.Delay(50, cancellation);
@@ -115,6 +112,29 @@ public sealed class ChildHost : IAsyncDisposable
                 );
             }
         }
+    }
+
+    // Waits for a condition that only the running host can bring about, such as a lock it waits for.
+    public async Task WaitWhileRunningAsync(
+        Func<CancellationToken, Task> wait,
+        CancellationToken cancellation,
+        [CallerArgumentExpression(nameof(wait))] string? expected = null
+    )
+    {
+        using var ended = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        var waiting = wait(ended.Token);
+        var exit = _process.WaitForExitAsync(ended.Token);
+        await Task.WhenAny(waiting, exit);
+        bool exitedFirst = exit.IsCompletedSuccessfully && !waiting.IsCompleted;
+        await ended.CancelAsync();
+        if (exitedFirst)
+        {
+            // The abandoned wait ends before the test disposes what it reads.
+            await Task.WhenAny(waiting);
+            throw await ExitedAsync($"this was reached: {expected}", cancellation);
+        }
+
+        await waiting;
     }
 
     public async Task<int> WaitForExitAsync(CancellationToken cancellation)
@@ -140,21 +160,24 @@ public sealed class ChildHost : IAsyncDisposable
 
     public async Task SignalAsync(string name, CancellationToken cancellation)
     {
-        if (!_process.HasExited)
-        {
-            var signal = new ProcessStartInfo("kill") { UseShellExecute = false };
-            signal.ArgumentList.Add(name);
-            signal.ArgumentList.Add(
-                _process.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)
-            );
-            using var sender = Process.Start(signal)!;
-            await sender.WaitForExitAsync(cancellation);
-            Assert.Equal(0, sender.ExitCode);
-        }
+        if (_process.HasExited)
+            throw await ExitedAsync($"the test sent it {name}", cancellation);
+
+        var signal = new ProcessStartInfo("kill") { UseShellExecute = false };
+        signal.ArgumentList.Add(name);
+        signal.ArgumentList.Add(
+            _process.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        );
+        using var sender = Process.Start(signal)!;
+        await sender.WaitForExitAsync(cancellation);
+        Assert.Equal(0, sender.ExitCode);
     }
 
     public async Task KillAsync(CancellationToken cancellation)
     {
+        if (_process.HasExited)
+            throw await ExitedAsync("the test killed it", cancellation);
+
         _process.Kill(entireProcessTree: true);
         await WaitForExitAsync(cancellation);
     }
@@ -174,6 +197,15 @@ public sealed class ChildHost : IAsyncDisposable
         {
             _process.Dispose();
         }
+    }
+
+    // The failure of a test that still needed the host. The exit code and output say why it is gone.
+    private async Task<Exception> ExitedAsync(string expected, CancellationToken cancellation)
+    {
+        await Task.WhenAll(_drains).WaitAsync(cancellation);
+        return FailException.ForFailure(
+            $"The host exited with code {_process.ExitCode} before {expected}.{Environment.NewLine}{Output}"
+        );
     }
 
     // A launched project runs from its own complete output, which ChildHost.targets copies below

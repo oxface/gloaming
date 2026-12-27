@@ -28,19 +28,23 @@ public sealed class BrokerRecoveryTests(PostgreSqlFixture postgres, RabbitMqFixt
         Guid firstMessage = await topology.MessageIdAsync(token);
         var dispatch = await topology.StartWorkerAsync("dispatch", "proof-outage-dispatch", token);
         await dispatch.WaitForOutputAsync($"Publication {firstMessage} confirmed", token);
-        await WorkerTopology.EventuallyAsync(
-            async () =>
-                await WorkerTopology.SqlCountAsync(
-                    topology.Exports,
-                    "SELECT count(*) FROM exports.outgoing_work WHERE dispatched_at IS NOT NULL",
-                    token
-                ) == 1,
+        await dispatch.WaitWhileRunningAsync(
+            waiting =>
+                WorkerTopology.EventuallyAsync(
+                    async () =>
+                        await WorkerTopology.SqlCountAsync(
+                            topology.Exports,
+                            "SELECT count(*) FROM exports.outgoing_work WHERE dispatched_at IS NOT NULL",
+                            waiting
+                        ) == 1,
+                    waiting
+                ),
             token
         );
 
         await using var barrier = await DatabaseBarrier.HoldIntakeAsync(topology.Rendering, token);
         var intake = await topology.StartWorkerAsync("receive", "proof-outage-intake", token);
-        await barrier.WaitForBlockedAsync(token);
+        await intake.WaitWhileRunningAsync(barrier.WaitForBlockedAsync, token);
         await topology.AssertCountsAsync(0, 0, 0, token);
         Guid secondExport;
         try
@@ -93,7 +97,10 @@ public sealed class BrokerRecoveryTests(PostgreSqlFixture postgres, RabbitMqFixt
             token
         );
         var process = await topology.StartWorkerAsync("process", "proof-recovered-process", token);
-        await topology.WaitForJobsAsync(2, token);
+        await process.WaitWhileRunningAsync(
+            waiting => topology.WaitForJobsAsync(2, waiting),
+            token
+        );
         await recoveredDispatch.StopAsync(token);
         await recoveredIntake.StopAsync(token);
         await process.StopAsync(token);

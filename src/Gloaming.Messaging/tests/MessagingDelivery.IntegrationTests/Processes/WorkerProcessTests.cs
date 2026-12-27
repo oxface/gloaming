@@ -41,7 +41,7 @@ public sealed class WorkerProcessTests(PostgreSqlFixture postgres, RabbitMqFixtu
             cancellation
         );
         var original = await topology.StartWorkerAsync("process", "proof-killed", cancellation);
-        await barrier.WaitForBlockedAsync(cancellation);
+        await original.WaitWhileRunningAsync(barrier.WaitForBlockedAsync, cancellation);
         await original.KillAsync(cancellation);
         // PostgreSQL may notice the disconnect only after the blocked statement can resume.
         await barrier.ReleaseAsync(cancellation);
@@ -57,7 +57,10 @@ public sealed class WorkerProcessTests(PostgreSqlFixture postgres, RabbitMqFixtu
             "proof-replacement",
             cancellation
         );
-        await topology.WaitForJobsAsync(1, cancellation);
+        await replacement.WaitWhileRunningAsync(
+            waiting => topology.WaitForJobsAsync(1, waiting),
+            cancellation
+        );
         await replacement.StopAsync(cancellation);
         await topology.AssertCountsAsync(1, 1, 1, cancellation);
     }
@@ -89,14 +92,17 @@ public sealed class WorkerProcessTests(PostgreSqlFixture postgres, RabbitMqFixtu
             leaseSeconds: 10
         );
         await original.WaitForOutputAsync($"Publication {message} confirmed", cancellation);
-        await barrier.WaitForBlockedAsync(cancellation);
+        await original.WaitWhileRunningAsync(barrier.WaitForBlockedAsync, cancellation);
         var receiver = await topology.StartWorkerAsync("receive", "proof-receive", cancellation);
         var processor = await topology.StartWorkerAsync("process", "proof-process", cancellation);
         await receiver.WaitForOutputAsync(
             $"Delivery {message} retained and acknowledged: Queued",
             cancellation
         );
-        await topology.WaitForJobsAsync(1, cancellation);
+        await processor.WaitWhileRunningAsync(
+            waiting => topology.WaitForJobsAsync(1, waiting),
+            cancellation
+        );
 
         await original.KillAsync(cancellation);
         await barrier.ReleaseAsync(cancellation);
@@ -132,13 +138,17 @@ public sealed class WorkerProcessTests(PostgreSqlFixture postgres, RabbitMqFixtu
             $"Delivery {message} retained and acknowledged: AlreadyReceived",
             cancellation
         );
-        await WorkerTopology.EventuallyAsync(
-            async () =>
-                await WorkerTopology.SqlCountAsync(
-                    topology.Exports,
-                    "SELECT count(*) FROM exports.outgoing_work WHERE dispatched_at IS NOT NULL",
-                    cancellation
-                ) == 1,
+        await replacement.WaitWhileRunningAsync(
+            waiting =>
+                WorkerTopology.EventuallyAsync(
+                    async () =>
+                        await WorkerTopology.SqlCountAsync(
+                            topology.Exports,
+                            "SELECT count(*) FROM exports.outgoing_work WHERE dispatched_at IS NOT NULL",
+                            waiting
+                        ) == 1,
+                    waiting
+                ),
             cancellation
         );
         await replacement.StopAsync(cancellation);

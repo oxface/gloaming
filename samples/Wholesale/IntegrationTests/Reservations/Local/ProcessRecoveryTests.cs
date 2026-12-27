@@ -107,14 +107,18 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
         );
         // The restricted logins alone are enough to start the relays: one claims this row.
         await QueueClaimableMessageAsync(sales, token);
-        await Wait.EventuallyAsync(
-            async waiting =>
-                await Sql.CountAsync(
-                    sales,
-                    "SELECT count(*) FROM sales.outbox_messages WHERE attempts > 0",
-                    waiting
-                ) == 1,
-            TimeSpan.FromSeconds(30),
+        await ready.WaitWhileRunningAsync(
+            cancellation =>
+                Wait.EventuallyAsync(
+                    async waiting =>
+                        await Sql.CountAsync(
+                            sales,
+                            "SELECT count(*) FROM sales.outbox_messages WHERE attempts > 0",
+                            waiting
+                        ) == 1,
+                    TimeSpan.FromSeconds(30),
+                    cancellation
+                ),
             token
         );
         await ready.StopAsync(token);
@@ -235,7 +239,7 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
         );
         if (accepted)
         {
-            await database.WaitForConnectionAsync(token);
+            await worker.WaitWhileRunningAsync(database.WaitForConnectionAsync, token);
             return;
         }
 
@@ -267,7 +271,7 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
             "--role",
             "run"
         );
-        await barrier.WaitForBlockedAsync(token);
+        await original.WaitWhileRunningAsync(barrier.WaitForBlockedAsync, token);
         if (cut == CrashCut.BeforeInventoryIntakeCommit)
         {
             Assert.Equal(
@@ -282,9 +286,13 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
         }
         else
         {
-            await Wait.EventuallyAsync(
-                async waiting => (await proof.StockAsync(first, waiting)).Reserved == 2,
-                TimeSpan.FromSeconds(60),
+            await original.WaitWhileRunningAsync(
+                cancellation =>
+                    Wait.EventuallyAsync(
+                        async waiting => (await proof.StockAsync(first, waiting)).Reserved == 2,
+                        TimeSpan.FromSeconds(60),
+                        cancellation
+                    ),
                 token
             );
         }
@@ -308,27 +316,35 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
             "--role",
             "run"
         );
-        await Wait.EventuallyAsync(
-            async waiting =>
-                (await proof.ReadAsync(started.OrderId, waiting)).Status
-                == StockReservationOrderStatus.Reserved,
-            TimeSpan.FromSeconds(60),
+        await replacement.WaitWhileRunningAsync(
+            cancellation =>
+                Wait.EventuallyAsync(
+                    async waiting =>
+                        (await proof.ReadAsync(started.OrderId, waiting)).Status
+                        == StockReservationOrderStatus.Reserved,
+                    TimeSpan.FromSeconds(60),
+                    cancellation
+                ),
             token
         );
         // Wait for the real lease clock and surviving relays to acknowledge every retained delivery.
-        await Wait.EventuallyAsync(
-            async waiting =>
-                await Sql.CountAsync(
-                    proof.Sales,
-                    "SELECT count(*) FROM sales.outbox_messages WHERE dispatched_at IS NULL",
-                    waiting
-                ) == 0
-                && await Sql.CountAsync(
-                    proof.Inventory,
-                    "SELECT count(*) FROM inventory.outbox_messages WHERE dispatched_at IS NULL",
-                    waiting
-                ) == 0,
-            TimeSpan.FromSeconds(60),
+        await replacement.WaitWhileRunningAsync(
+            cancellation =>
+                Wait.EventuallyAsync(
+                    async waiting =>
+                        await Sql.CountAsync(
+                            proof.Sales,
+                            "SELECT count(*) FROM sales.outbox_messages WHERE dispatched_at IS NULL",
+                            waiting
+                        ) == 0
+                        && await Sql.CountAsync(
+                            proof.Inventory,
+                            "SELECT count(*) FROM inventory.outbox_messages WHERE dispatched_at IS NULL",
+                            waiting
+                        ) == 0,
+                    TimeSpan.FromSeconds(60),
+                    cancellation
+                ),
             token
         );
         await replacement.StopAsync(token);

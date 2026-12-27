@@ -37,14 +37,18 @@ public sealed class SalesDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
         );
         await new ReservationProof(proof).StartAsync(Request(), token);
         await using var worker = Worker(proof.Environment, "run");
-        await Wait.EventuallyAsync(
-            async waiting =>
-                await CountAsync(
-                    proof,
-                    "route_key = 'inventory.reserve-stock' AND dispatched_at IS NOT NULL",
-                    waiting
-                ) == 1,
-            TimeSpan.FromSeconds(30),
+        await worker.WaitWhileRunningAsync(
+            cancellation =>
+                Wait.EventuallyAsync(
+                    async waiting =>
+                        await CountAsync(
+                            proof,
+                            "route_key = 'inventory.reserve-stock' AND dispatched_at IS NOT NULL",
+                            waiting
+                        ) == 1,
+                    TimeSpan.FromSeconds(30),
+                    cancellation
+                ),
             token
         );
         await worker.StopAsync(token);

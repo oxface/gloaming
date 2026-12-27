@@ -185,7 +185,7 @@ public sealed class OrganizationAdmissionTests(PostgreSqlFixture postgres)
         if (organization == Configured)
         {
             // The paired control: an admitted Organization goes on to check its login.
-            await database.WaitForConnectionAsync(token);
+            await worker.WaitWhileRunningAsync(database.WaitForConnectionAsync, token);
             return;
         }
 
