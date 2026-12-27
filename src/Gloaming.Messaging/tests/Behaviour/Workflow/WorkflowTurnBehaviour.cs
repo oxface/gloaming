@@ -274,12 +274,18 @@ public abstract class WorkflowTurnBehaviour(WorkflowHarness harness) : WorkflowS
     }
 
     // The caller's transaction is no part of an ambient one, so no turn and no read runs beside it.
+    // The outbox would refuse it too, but only after the turn wrote its row, so the stored rows show
+    // that the workflow refused.
     [Fact]
     public async Task WorkflowOperations_BesideAnAmbientTransaction_AreRejected()
     {
         var connection = await Database();
         var methods = new WorkspaceMethods();
         var first = await Start(connection, methods, new(Guid.NewGuid()));
+        var paused = await Start(connection, methods, new(Guid.NewGuid()));
+        foreach (bool success in new[] { true, false, false })
+            paused = await Continue(connection, methods, paused, success);
+
         var runner = Runner(methods);
         await using (var db = Context(connection))
         {
@@ -291,19 +297,19 @@ public abstract class WorkflowTurnBehaviour(WorkflowHarness harness) : WorkflowS
                     {
                         () => runner.StartAsync(tx, new(Guid.NewGuid()), new("workspace"), Token),
                         () => runner.HandleReplyAsync(tx, first.Key, Reply(first, true), Token),
-                        () => runner.SignalAsync(tx, first.Key, new RetryRelease(), Token),
+                        () => runner.SignalAsync(tx, paused.Key, new RetryRelease(), Token),
                         () => runner.ReadAsync(tx, first.Key, Token),
                     }
                 )
-                    Assert.Contains(
-                        "ambient",
-                        (await Assert.ThrowsAsync<InvalidOperationException>(operation)).Message
-                    );
+                    await Assert.ThrowsAsync<InvalidOperationException>(operation);
 
             await owned.CommitAsync(Token);
         }
 
-        await AssertStored(connection, methods, first.Key, first, 1);
+        await using var observer = Context(connection);
+        Assert.Equal(first, await Read(observer, runner, first.Key));
+        Assert.Equal(paused, await Read(observer, runner, paused.Key));
+        Assert.Equal(2, await Stored(observer));
     }
 
     // A waiting workflow (status 1) has a pending command and a continuation; no change below keeps
