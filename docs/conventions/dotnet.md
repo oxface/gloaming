@@ -70,8 +70,6 @@ Explicit numbering does not prevent a cast or deserializer from producing 0 or a
 undefined value. Validate enum values at external-input and persistence boundaries before
 accepting them as valid application state. **Check:** review.
 
-Two enums in tests are exceptions: `GraphShape` starts at 0, and `SqlClientCall` has no numbers.
-
 ### Stored JSON names
 
 The property names of a JSON document that Gloaming defines and stores are part of the stored
