@@ -5,7 +5,7 @@ Date: 2026-10-24. Status: Implemented.
 ## Context
 
 Recurring technical work needs more than the next date. Stable identities of occurrences, progress that
-commits with the handoff, a bounded recovery of a backlog and cancellation must survive concurrent planners
+commits with the handoff, a bounded recovery of a backlog and stopping must survive concurrent planners
 and the failure of a process. No default for the calendar, the time zone or missed occurrences is right for
 every schedule. Due intents ([0024](0024-finite-due-intent-handoff.md)) remain usable without recurrence.
 

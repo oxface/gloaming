@@ -38,7 +38,7 @@ var result = await rebuilder.RebuildAsync(id, cancellationToken); // Null: no su
 await transaction.CommitAsync(cancellationToken);
 ```
 
-`Rehydrate` replays facts that already happened. Make it deterministic, without outside effects, without pending
+`Rehydrate` replays events that already happened. Make it deterministic, without outside effects, without pending
 events and without the rules that a command checks today.
 
 - **You commit.** `RebuildAsync` saves its repair in your open transaction and calls no commit. Without one it throws
@@ -141,13 +141,13 @@ sealed class BalancesProjection : IProjection<ReportingDatabase>
     public async Task ApplyAsync(
         ReportingDatabase database, string generation, FeedPage page, CancellationToken cancellationToken)
     {
-        foreach (var fact in page.Events)
+        foreach (var feedEvent in page.Events)
         {
-            var id = fact.StreamKey[0].GetGuid();
+            var id = feedEvent.StreamKey[0].GetGuid();
             var row = await database.Balances.FindAsync([generation, id], cancellationToken);
             if (row is null)
                 database.Balances.Add(row = new BalanceView { Generation = generation, Id = id });
-            row.Amount += fact.Envelope.GetProperty("payload").GetProperty("amount").GetInt32();
+            row.Amount += feedEvent.Envelope.GetProperty("payload").GetProperty("amount").GetInt32();
         }
     }
 }

@@ -10,10 +10,10 @@ every supported database, so that a value that is accepted can be stored and rea
 - You take JSON from outside and want to refuse a bad value, or one that is too large, before your work
   starts.
 
-Message envelopes, contribution values, audit entries and event store appends
-[apply the rule themselves](#who-applies-the-rules), so for their values you call nothing. A conversation
-transcript checks only its size budget and refuses invalid UTF-8, and the agent stores and command receipts
-have checks of their own.
+Message envelopes, contribution values, audit entries, event store appends and the input and state of a
+workflow [apply the rule themselves](#who-applies-the-rules), so for their values you call nothing. A
+conversation transcript checks only its size budget and refuses invalid UTF-8, and the agent stores and
+command receipts have checks of their own.
 
 ## Install
 
@@ -139,7 +139,8 @@ TextAdmission.Admit(producerKey, nameof(producerKey));
 [audit entries](../Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md#details-admission)
 apply both rules, and
 [event store appends](../Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#payload-admission)
-the JSON rule. A [conversation transcript](../Gloaming.Conversations/Gloaming.Conversations.EntityFrameworkCore/README.md)
+and the [input and state of a workflow](../Gloaming.Messaging/docs/workflows.md#errors) the JSON rule. A
+[conversation transcript](../Gloaming.Conversations/Gloaming.Conversations.EntityFrameworkCore/README.md)
 applies only the size budget; call `JsonAdmission.Admit` yourself for the rule. Values that your own SQL or
 another program writes, and other columns, are not checked; call the same methods in your own writers. The
 rules assume a database that stores Unicode text.
