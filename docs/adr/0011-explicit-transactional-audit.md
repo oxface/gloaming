@@ -24,9 +24,9 @@ The guard refuses exactly two things: a tracked entry that is modified or delete
 the active transaction is not the one that staged it. It reads tracked state only and never queries the
 database.
 
-The first refusal protects only against the consumer's own code, which is
-[no reason for a guard](../conventions/library-design.md#library-test) elsewhere. Audit keeps it because it is
-what an audit trail promises: application code does not quietly edit it through EF.
+The first refusal protects only against the consumer's own code. A guard may do that only where what the
+application may not do is [the capability's own subject](../conventions/library-design.md#library-test), and
+it is the subject of an audit trail: application code does not quietly edit it through EF.
 
 The second protects against more. The trigger can be a lost database session: EF's retry runs the operation
 again on the same context, which still tracks the entry of the failed attempt. Without the refusal the retry
