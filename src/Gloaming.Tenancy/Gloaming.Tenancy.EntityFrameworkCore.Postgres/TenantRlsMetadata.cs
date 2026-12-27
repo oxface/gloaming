@@ -70,8 +70,19 @@ internal static class TenantRlsMetadata
 
         static RlsSelection Validate(IModel model)
         {
-            var targets = SelectedTables(model);
-            return new(targets.FirstOrDefault()?.Setting, targets);
+            // The values were read from annotations, so no argument of the caller is at fault.
+            try
+            {
+                var targets = SelectedTables(model);
+                return new(targets.FirstOrDefault()?.Setting, targets);
+            }
+            catch (ArgumentException invalid)
+            {
+                throw new InvalidOperationException(
+                    $"Row security cannot use a value that the model declares. {invalid.Message}",
+                    invalid
+                );
+            }
         }
     }
 
@@ -90,7 +101,8 @@ internal static class TenantRlsMetadata
                     "Declare the context's RLS setting with modelBuilder.HasRlsSetting."
                 );
 
-            ValidateSetting(setting, nameof(setting));
+            ValidateSetting(setting, SettingAnnotation);
+
             var property = entity.FindAnnotation(PolicyPropertyAnnotation)?.Value
                 is string policyProperty
                 ? ValidatePolicyProperty(entity, policyProperty)
