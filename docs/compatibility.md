@@ -123,7 +123,9 @@ differently, its README lists the [differences](../src/Gloaming.Messaging/Gloami
 intakes of distinct identities that can deadlock and handler errors that end the whole
 transaction going uncharged. Keys, failure codes and payload comparison follow one rule on all
 three databases. The [SQLite package](../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md#limits)
-states what one database writer changes. Workflows have their own
+states what one database writer changes. Due intents, contribution sets and recurrence exist on
+PostgreSQL and SQLite, not on SQL Server, and the storage behaviour suite proves them on both.
+Workflows have their own
 [behaviour suite](../src/Gloaming.Messaging/tests/Behaviour/Workflow) on the three storage
 packages, whose READMEs list what differs. PostgreSQL and SQL Server alone prove the refusal of
 another isolation level and two equal starts that both found no row; SQL Server alone the deadlock
