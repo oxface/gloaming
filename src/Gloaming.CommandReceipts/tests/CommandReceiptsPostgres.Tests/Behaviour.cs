@@ -10,11 +10,7 @@ public sealed class PostgresReceiptContentionBehaviour(PostgreSqlFixture postgre
     : ReceiptContentionBehaviour(new PostgresHarness(postgres));
 
 public sealed class PostgresReceiptIsolationBehaviour(PostgreSqlFixture postgres)
-    : ReceiptIsolationBehaviour(new PostgresHarness(postgres))
-{
-    // PostgreSQL accepts every level without a setting.
-    protected override string AllowSnapshotSql => "SELECT 1";
-}
+    : ReceiptIsolationBehaviour(new PostgresHarness(postgres));
 
 public sealed class PostgresReceiptRegistrationBehaviour(PostgreSqlFixture postgres)
     : ReceiptRegistrationBehaviour(new PostgresHarness(postgres));

@@ -7,8 +7,11 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Gloaming.CommandReceipts.SqlServer.IntegrationTests;
 
 // The schema name contains a closing bracket, so the store's quoting is exercised.
-internal sealed class SqlServerHarness(SqlServerFixture sqlServer, bool readCommittedSnapshot)
-    : ReceiptHarness
+internal sealed class SqlServerHarness(
+    SqlServerFixture sqlServer,
+    bool readCommittedSnapshot,
+    bool allowSnapshotIsolation = false
+) : ReceiptHarness
 {
     internal static readonly SqlServerCommandReceipts Store = new("receipt]proof", "results");
 
@@ -30,6 +33,12 @@ internal sealed class SqlServerHarness(SqlServerFixture sqlServer, bool readComm
         command.CommandText =
             "SELECT is_read_committed_snapshot_on FROM sys.databases WHERE database_id = DB_ID()";
         Assert.Equal(readCommittedSnapshot, await command.ExecuteScalarAsync(cancellationToken));
+        if (allowSnapshotIsolation)
+        {
+            command.CommandText = "ALTER DATABASE CURRENT SET ALLOW_SNAPSHOT_ISOLATION ON";
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
         command.CommandText = "CREATE SCHEMA [receipt]]proof]";
         await command.ExecuteNonQueryAsync(cancellationToken);
         command.CommandText = $"""
