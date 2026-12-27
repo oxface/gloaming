@@ -126,7 +126,10 @@ public abstract class TableVerification : IStorageVerification
         ArgumentNullException.ThrowIfNull(connection);
         try
         {
-            return await connection.BeginTransactionAsync(cancellationToken);
+            return await DriverCallCancellation.RunAsync(
+                token => connection.BeginTransactionAsync(token).AsTask(),
+                cancellationToken
+            );
         }
         catch (InvalidOperationException refusal)
         {
@@ -208,32 +211,31 @@ public abstract class TableVerification : IStorageVerification
             table,
             cancellationToken
         );
-        await using var reader = await DriverCallCancellation.RunAsync(
-            command.ExecuteReaderAsync,
+        var shape = new TableShape();
+        await DriverRows.ReadSetsAsync(
+            command,
+            [
+                column =>
+                    shape.Columns.Add(
+                        new(
+                            column.GetString(0),
+                            column.GetString(1),
+                            column.GetBoolean(2),
+                            column.IsDBNull(3) ? null : column.GetString(3),
+                            column.GetBoolean(4)
+                        )
+                    ),
+                part =>
+                    shape.Parts.Add(
+                        new(
+                            part.GetString(0),
+                            part.GetString(1),
+                            part.IsDBNull(2) ? null : part.GetString(2)
+                        )
+                    ),
+            ],
             cancellationToken
         );
-        var shape = new TableShape();
-        while (await DriverCallCancellation.RunAsync(reader.ReadAsync, cancellationToken))
-            shape.Columns.Add(
-                new(
-                    reader.GetString(0),
-                    reader.GetString(1),
-                    reader.GetBoolean(2),
-                    reader.IsDBNull(3) ? null : reader.GetString(3),
-                    reader.GetBoolean(4)
-                )
-            );
-
-        await DriverCallCancellation.RunAsync(reader.NextResultAsync, cancellationToken);
-        while (await DriverCallCancellation.RunAsync(reader.ReadAsync, cancellationToken))
-            shape.Parts.Add(
-                new(
-                    reader.GetString(0),
-                    reader.GetString(1),
-                    reader.IsDBNull(2) ? null : reader.GetString(2)
-                )
-            );
-
         return shape;
     }
 }

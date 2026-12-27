@@ -112,8 +112,11 @@ public sealed class SqliteTableVerification : TableVerification
         ArgumentNullException.ThrowIfNull(connection);
         try
         {
-            return await connection.BeginTransactionAsync(
-                IsolationLevel.ReadUncommitted,
+            return await DatabaseCancellation.RunAsync(
+                token =>
+                    connection
+                        .BeginTransactionAsync(IsolationLevel.ReadUncommitted, token)
+                        .AsTask(),
                 cancellationToken
             );
         }
@@ -151,12 +154,11 @@ public sealed class SqliteTableVerification : TableVerification
         {
             AddParameter(stored, "schema", schema);
             AddParameter(stored, "name", table);
-            await using var reader = await DatabaseCancellation.RunAsync(
-                stored.ExecuteReaderAsync,
+            await DriverRows.ReadSetsAsync(
+                stored,
+                [row => definitions.Add(row.GetString(0), row.GetString(1), row.GetString(2))],
                 cancellationToken
             );
-            while (await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken))
-                definitions.Add(reader.GetString(0), reader.GetString(1), reader.GetString(2));
         }
 
         var command = CreateCommand(transaction, Description);
