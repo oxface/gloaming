@@ -179,6 +179,10 @@ internal sealed partial class SqlServerTableVerificationHarness(
     public override Task WaitForBlockedSessionAsync() =>
         SqlServerSessions.WaitForBlockedAsync(connectionString, cancellationToken: Token);
 
+    // The moment decides which of these SqlClient throws.
+    public override bool IsWaitFailure(Exception? failure) =>
+        failure is SqlException or InvalidOperationException or OperationCanceledException;
+
     public override ValueTask DisposeAsync() => connection.DisposeAsync();
 
     private static (string Type, string Other)[] Others { get; } =

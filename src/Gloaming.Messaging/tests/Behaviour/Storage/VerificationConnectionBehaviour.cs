@@ -3,8 +3,8 @@ using System.Transactions;
 namespace Gloaming.Messaging.StorageBehaviour;
 
 // What the verification asks of the caller's connection and leaves behind on it: transactions that
-// are open, its temporary table, a closed connection, a cancelled token and several connections at
-// once.
+// are open, its temporary table, a closed connection, a token cancelled before it or while it waits
+// for a lock, and several connections at once.
 public abstract class VerificationConnectionBehaviour : TableVerificationSuite
 {
     [Fact]
@@ -143,6 +143,38 @@ public abstract class VerificationConnectionBehaviour : TableVerificationSuite
         );
 
         Assert.Equal(caller.Token, cancelled.CancellationToken);
+    }
+
+    [Fact]
+    public async Task TableVerification_CancelledWhileStatementWaits_ThrowsTheCallersCancellation()
+    {
+        await using var harness = await HarnessAsync();
+        var ddl = harness.Texts[0];
+        var tables = harness.NewTables(ddl);
+        string sql = ddl.Create(tables);
+        await harness.ExecuteAsync(sql);
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(
+            TestContext.Current.CancellationToken
+        );
+
+        await using (await harness.HoldVerificationAsync(new DdlText(sql).QuotedTables().First()))
+        {
+            var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                harness.CancelOnceItWaitsAsync(
+                    () => ddl.Verify(harness.Connection, tables, caller.Token),
+                    caller
+                )
+            );
+
+            Assert.Equal(caller.Token, cancelled.CancellationToken);
+            Assert.True(
+                harness.IsWaitFailure(cancelled.InnerException),
+                $"{cancelled.InnerException}"
+            );
+        }
+
+        Assert.Equal(0, await harness.CountAsync(harness.TemporaryTablesSql));
+        await ddl.Verify(harness.Connection, tables, TestContext.Current.CancellationToken);
     }
 
     // Several replicas of an application that verify its tables when they start.

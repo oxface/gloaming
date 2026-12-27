@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Text.RegularExpressions;
 using Gloaming.Messaging.StorageBehaviour;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.Data.Sqlite;
 
 namespace Gloaming.Messaging.Sqlite.Tests;
@@ -138,6 +139,19 @@ internal sealed class SqliteTableVerificationHarness(
         connection.DefaultTimeout = 1;
         return ExecuteAsync("PRAGMA journal_mode = WAL");
     }
+
+    // SQLite locks the whole database, and without a write-ahead log a reader waits too.
+    public override async Task<DbConnection> HoldVerificationAsync(string quotedTable) =>
+        await SqliteLockWait.HoldDatabaseAsync(connection, Token);
+
+    public override Task CancelOnceItWaitsAsync(
+        Func<Task> verification,
+        CancellationTokenSource caller
+    ) => SqliteLockWait.CancelOnceItRetriesAsync(connection, verification, caller);
+
+    // The driver waits in the calling thread until SQLITE_BUSY (5) ends the statement.
+    public override bool IsWaitFailure(Exception? failure) =>
+        failure is SqliteException { SqliteErrorCode: 5 };
 
     public override async ValueTask DisposeAsync()
     {
