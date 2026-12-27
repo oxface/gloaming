@@ -16,6 +16,13 @@ public sealed class RegistrationTests
         );
 
     [Fact]
+    public void InboxProcessor_RegisteredAgainWithAnInvalidTable_IsRefusedForTheTable() =>
+        RepeatedRegistration.WithAnInvalidTableIsRefusedForTheTable(
+            (services, table) => services.AddSqliteInboxProcessor<Billing>(table, TimeSpan.Zero),
+            [null]
+        );
+
+    [Fact]
     public void ProcessorRetryDelay_Negative_IsRejectedOnConstructionAndRegistration()
     {
         var table = new StorageTable("billing", "inbox");

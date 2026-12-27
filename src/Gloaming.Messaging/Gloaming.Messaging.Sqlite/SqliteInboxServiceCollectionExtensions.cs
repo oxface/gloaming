@@ -95,7 +95,8 @@ public static class SqliteInboxServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        ArgumentOutOfRangeException.ThrowIfLessThan(retryDelay, TimeSpan.Zero);
+        // Constructing the object checks the arguments; it holds no connection or scoped state.
+        _ = new SqliteInboxProcessor<TStore>(table, retryDelay);
         MessagingStorageRules.AdmitRegistration<IInboxProcessor<TStore>>(services);
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),
