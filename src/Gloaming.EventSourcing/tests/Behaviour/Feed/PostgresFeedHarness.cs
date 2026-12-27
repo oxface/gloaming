@@ -38,11 +38,22 @@ public sealed class PostgresFeedHarness(PostgreSqlFixture postgres)
             ON c.name = requested.name AND c.generation = requested.generation
         """;
 
-    // A check of the installation raises an exception, and one of the entries table is a constraint.
+    // A check of the installation raises an exception; one of the entries table is a constraint.
     public override bool IsFeedRefusal(DbException exception) =>
-        exception.SqlState
-            is PostgresErrorCodes.RaiseException
-                or PostgresErrorCodes.CheckViolation;
+        exception
+            is PostgresException
+            {
+                SqlState: PostgresErrorCodes.RaiseException or PostgresErrorCodes.CheckViolation
+            };
+
+    // The consumer creates the schema, so an empty one stays.
+    public override string FeedObjectsSql => """
+        SELECT relname FROM pg_class WHERE relnamespace = 'feed'::regnamespace
+        UNION ALL
+        SELECT proname FROM pg_proc WHERE pronamespace = 'feed'::regnamespace
+        UNION ALL
+        SELECT tgname FROM pg_trigger WHERE NOT tgisinternal
+        """;
 
     // Npgsql's tracing hands each command it executes on this data source to the callback.
     public override async Task<RecordedSession> RecordAsync(string connection, int timeoutSeconds)

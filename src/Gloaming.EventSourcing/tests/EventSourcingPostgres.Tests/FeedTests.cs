@@ -328,9 +328,10 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
         );
     }
 
-    // Beside the shapes that no database's feed accepts: a policy could hide rows from the baseline.
+    // Beside the shapes that no database's feed accepts: a policy could hide rows from the
+    // baseline.
     [Fact]
-    public async Task Source_WithRowSecurity_IsRejectedOnInstallationLeavingNoFeed()
+    public async Task Source_WithRls_IsRejectedOnInstallationLeavingNoFeed()
     {
         string connection = await _harness.CreateAsync(install: false);
         await _harness.SqlAsync(connection, "ALTER TABLE app.ledger ENABLE ROW LEVEL SECURITY");
@@ -340,10 +341,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
         );
 
         Assert.Equal(PostgresErrorCodes.RaiseException, refused.SqlState);
-        Assert.Equal(
-            true,
-            await _harness.ScalarAsync(connection, "SELECT to_regclass('feed.feed_head') IS NULL")
-        );
+        Assert.Null(await _harness.ScalarAsync(connection, _harness.FeedObjectsSql));
     }
 
     // Feed commands set no timeout of their own: they inherit the connection string's Command

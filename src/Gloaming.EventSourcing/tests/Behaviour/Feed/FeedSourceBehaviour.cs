@@ -84,9 +84,7 @@ public abstract class FeedSourceBehaviour(FeedHarness harness)
         );
 
         Assert.True(harness.IsFeedRefusal(refused), refused.ToString());
-        await Assert.ThrowsAnyAsync<DbException>(() =>
-            harness.CountAsync(connection, harness.FeedTable("feed_head"))
-        );
+        Assert.Null(await harness.ScalarAsync(connection, harness.FeedObjectsSql));
     }
 
     private static EventFeedSource Redeclare(

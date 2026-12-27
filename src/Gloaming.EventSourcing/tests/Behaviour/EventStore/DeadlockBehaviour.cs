@@ -7,8 +7,8 @@ using static Gloaming.EventSourcing.EventStoreBehaviour.RebuildConsumer;
 namespace Gloaming.EventSourcing.EventStoreBehaviour;
 
 // Two transactions that each hold a stream's header and then need the other's. The database ends
-// one of them, and the other commits. A deadlock is no stream conflict, and what reports it differs:
-// each database states the exceptions that the package README lists for it.
+// one of them, and the other commits. A deadlock is no stream conflict, and what reports it
+// differs: each database states the exceptions that the package README lists for it.
 public abstract class DeadlockBehaviour(TestDatabase provider) : CompetingWriterProof(provider)
 {
     // The victim's exceptions, from the outermost to the database's own: of a failed save, and of
@@ -24,9 +24,7 @@ public abstract class DeadlockBehaviour(TestDatabase provider) : CompetingWriter
     {
         var failure = await DeadlockSeveralSavesAsync();
 
-        AssertDeadlock(failure, FailedSave);
-        var save = Levels(failure).OfType<DbUpdateException>().Single();
-        Assert.False(EventStreamConflicts.IsStreamConflict(save), Chain(failure));
+        AssertDeadlockedSave(failure, FailedSave);
     }
 
     // In the order that the README advises: each transaction checks the stream that it only read,
@@ -43,26 +41,33 @@ public abstract class DeadlockBehaviour(TestDatabase provider) : CompetingWriter
             }
         );
 
-        AssertDeadlock(failure, FailedSave);
+        AssertDeadlockedSave(failure, FailedSave);
     }
 
     [Fact]
     public async Task ReadStreamChecks_AfterTheAppendsAreSaved_DeadlockInTheStatementAndLetOnlyOneCommit()
     {
-        var failure = await DeadlockCrossedDecisionsAsync(
+        var failure = await DeadlockChecksAfterSavesAsync();
+
+        AssertDeadlock(failure, FailedStatement);
+    }
+
+    // Returns the victim's failure once only the other transaction's append is committed.
+    protected Task<Exception> DeadlockChecksAfterSavesAsync(
+        Action<DbContextOptionsBuilder>? configure = null
+    ) =>
+        DeadlockCrossedDecisionsAsync(
             async (database, observed, meet) =>
             {
                 await database.SaveChangesAsync(Token);
                 await meet();
                 Assert.Equal(1, await ConfirmReadAsync(database, observed));
-            }
+            },
+            configure
         );
 
-        AssertDeadlock(failure, FailedStatement);
-    }
-
-    // Each transaction saves a move of one stream and then of the other, in opposite orders. Returns
-    // the victim's failure once the other one's moves are committed.
+    // Each transaction saves a move of one stream and then of the other, in opposite orders.
+    // Returns the victim's failure once the other one's moves are committed.
     protected async Task<Exception> DeadlockSeveralSavesAsync(
         Action<DbContextOptionsBuilder>? configure = null
     )
@@ -100,6 +105,14 @@ public abstract class DeadlockBehaviour(TestDatabase provider) : CompetingWriter
         await database.SaveChangesAsync(Token);
     }
 
+    // A caller that retries a lost race for a stream must not take the deadlock for one.
+    protected void AssertDeadlockedSave(Exception failure, params Type[] expected)
+    {
+        AssertDeadlock(failure, expected);
+        var save = Levels(failure).OfType<DbUpdateException>().Single();
+        Assert.False(EventStreamConflicts.IsStreamConflict(save), Chain(failure));
+    }
+
     protected void AssertDeadlock(Exception failure, params Type[] expected)
     {
         var levels = Levels(failure).ToArray();
@@ -107,10 +120,11 @@ public abstract class DeadlockBehaviour(TestDatabase provider) : CompetingWriter
         Assert.True(IsDeadlock(levels.OfType<DbException>().Single()), Chain(failure));
     }
 
-    // Each transaction stages an append to the stream that the other one only read, and then decides.
-    // Returns the victim's failure once only the other one's append is committed.
+    // Each transaction stages an append to the stream that the other one only read, and then
+    // decides. Returns the victim's failure once only the other one's append is committed.
     private async Task<Exception> DeadlockCrossedDecisionsAsync(
-        Func<LedgerDatabase, Ledger, Func<Task>, Task> decide
+        Func<LedgerDatabase, Ledger, Func<Task>, Task> decide,
+        Action<DbContextOptionsBuilder>? configure = null
     )
     {
         var (connection, first) = await SeedAsync(Provider);
@@ -118,7 +132,7 @@ public abstract class DeadlockBehaviour(TestDatabase provider) : CompetingWriter
 
         var failure = await DeadlockAsync(
             connection,
-            configure: null,
+            configure,
             (database, meet) => StageAndDecideAsync(database, meet, first, second),
             (database, meet) => StageAndDecideAsync(database, meet, second, first)
         );
@@ -142,8 +156,8 @@ public abstract class DeadlockBehaviour(TestDatabase provider) : CompetingWriter
         }
     }
 
-    // Each writer awaits its second argument once it holds its first lock, and goes on when both do,
-    // so the two always deadlock. Returns the victim's failure; the other writer commits.
+    // Each writer awaits its second argument once it holds its first lock, and goes on when both
+    // do, so the two always deadlock. Returns the victim's failure; the other writer commits.
     private async Task<Exception> DeadlockAsync(
         string connection,
         Action<DbContextOptionsBuilder>? configure,
