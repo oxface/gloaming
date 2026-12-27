@@ -164,3 +164,16 @@ Its cache needs care: a check whose inputs are incomplete is skipped although so
 can also check imports by project tag, but its rule for Oxlint is
 [experimental](https://nx.dev/docs/features/enforce-module-boundaries), so keep the import rule
 above.
+
+## When to share a CI workflow
+
+Start with one workflow in the application's repository that calls its root commands. Add a script
+to CI only when no platform feature or common action does the work, and write the reason beside it.
+While there is one repository, a shared workflow only adds a version to keep up to date. It earns
+its place with a second repository on the same stack, which would otherwise copy the jobs: copies
+drift apart.
+
+[`oxface/workflows`](https://github.com/oxface/workflows) is the one Gloaming uses, for .NET and
+Node.js. Each repository keeps its own commands and calls the same jobs. The
+[adoption guide](https://github.com/oxface/workflows/blob/v2.0.0/docs/adoption.md) says which
+commands those are, how to call the workflow and what stays in each repository.

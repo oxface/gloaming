@@ -52,7 +52,7 @@ foreign key, view or transaction across modules; the one exception is the read-o
 
 | Read | When |
 | --- | --- |
-| [Libraries and tools](references/libraries.md) | Choosing a library or a .NET version; validation and expected failures; adding a tool or a shared npm package |
+| [Libraries and tools](references/libraries.md) | Choosing a library or a .NET version; validation and expected failures; adding a tool or a shared npm package; setting up or sharing a CI workflow |
 | [Portals](references/portals.md) | The application has a browser login, or gets another portal |
 | [Messaging](references/messaging.md) | Choosing between a call and a message; a process across modules; adding a broker; command receipts |
 | [Events](references/events.md) | Other modules must learn what happened; designing or changing an event |
