@@ -14,9 +14,9 @@ about suites and CI.
 | Provider integration | What one database, broker or framework does in its own way: mappings, transaction boundaries, credentials, delivery, locks, grants, catalogs, SQL text and cancellation. | The shared behaviour. | The suite of that database or broker: [deployed row security](../src/Gloaming.Tenancy/tests/TenancyPostgres.Tests/InventoryTests.cs). |
 | Application | Families work together in one application, and a consuming module makes the right business decision and enforces the right authority. | A library guarantee. One case shows that the sample uses it. | `tests/<Subject>Composition.<Suite>`, and [Wholesale](../samples/Wholesale/IntegrationTests/README.md), where each test names the families it composes or the sample policy it protects. |
 | System | The real host, identity provider, origin, cookies, browser and processes work together: the host establishes the intended graph, provisions it, exposes health and recovers across a process boundary. | Business rules and refusals that a lower level proves. | `Wholesale.SystemTests`: [runtime](../samples/Wholesale/SystemTests/RuntimeTests.cs), [Chromium journeys](../samples/Wholesale/SystemTests/BrowserTests.cs). |
-| Architecture | Project references, package closures, the public surface and the package READMEs follow the reviewed lists and rules. | Behaviour. | [`Architecture.Tests`](Architecture.Tests/PackageDependencyTests.cs). |
+| Architecture | Project references, package closures, the public surface, the package READMEs, test method names and fixture declarations follow the reviewed lists and rules. | Behaviour. | [`Architecture.Tests`](Architecture.Tests/PackageDependencyTests.cs). |
 | Package smoke | A consumer outside the repository restores the packed archives and compiles against them. | Behaviour. | [PackageSmoke](PackageSmoke/README.md). |
-| Repository checks | Names, suites, links, image pins, changelog exclusions and the root README's example follow the rules. | Anything the compiler or an analyzer checks. | [`eng/repository`](../eng/repository/README.md). |
+| Repository checks | Links, image pins, changelog exclusions and the root README's example follow the rules. | Anything the compiler or an analyzer checks. | [`eng/repository`](../eng/repository/README.md). |
 
 ## Where a new test goes
 
@@ -180,11 +180,11 @@ on PostgreSQL or SQLite belongs in a `.Tests` suite.
 | `.SystemTests` | Wholesale system | The AppHost, with real OIDC and Chromium end to end. | `npm run test:app` |
 
 **Check:** [`ProjectNameTests`](Architecture.Tests/ProjectNameTests.cs) rejects a project that takes
-the test runner without a suite's name and a test project that is not in the solution. The
-[suite tests](../eng/repository/test-suites.test.ts) reject a Fast suite that declares a fixture
-type more than once: xUnit creates one instance per assembly, class or collection fixture
-declaration, so a class fixture of the assembly fixture's type starts a second container. Review
-checks what a suite starts.
+the test runner without a suite's name and a test project that is not in the solution.
+[`FixtureDeclarationTests`](Architecture.Tests/FixtureDeclarationTests.cs) rejects a Fast suite that
+declares a fixture type more than once: xUnit creates one instance per assembly, class or collection
+fixture declaration, so a class fixture of the assembly fixture's type starts a second container.
+Review checks what a suite starts.
 
 ### One suite per package and database
 
@@ -254,7 +254,7 @@ its suite.
 | `package` | – |
 | `test` (Fast) | – |
 | `integration` (Library) | 7:30 |
-| `app` (Wholesale system) | – |
+| `system tests` (Wholesale system) | – |
 | Whole run | 11:00 |
 
 Compare a budget with the median of the last ten successful runs on `main`, not with one run,
