@@ -64,7 +64,7 @@ public sealed partial class RowSecurityTests
         await using var proof = await StartRowSecurityAsync();
         await Sql.ExecuteAsync(
             proof.OwnerConnection,
-            "ALTER TABLE sales.command_receipts DROP CONSTRAINT ck_command_receipt_format",
+            "ALTER TABLE sales.command_receipts DROP CONSTRAINT command_receipts_format_version_check",
             Token
         );
         await proof.VerifyLoginsAsync();
