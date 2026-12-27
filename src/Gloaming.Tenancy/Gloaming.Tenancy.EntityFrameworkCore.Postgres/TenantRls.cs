@@ -26,15 +26,15 @@ public static class TenantRls
     /// the same policies. It does not touch tables the model doesn't select, other policies or
     /// grants. A context that selects no tables changes nothing; the verifier refuses it.</para>
     /// <para>Run it on a context connected as the migration authority, after the migrations are
-    /// applied and before <see cref="VerifyAsync(DbContext, string, CancellationToken)"/>. It runs
-    /// in the context's current transaction, or otherwise in one transaction of its own through the
-    /// context's execution strategy, so either every selected table gets its policies or none
-    /// changes. A caller that supplies the transaction commits it before
-    /// <see cref="VerifyAsync(DbContext, string, CancellationToken)"/>, which connects separately,
-    /// and rolls it back or disposes it on failure or cancellation; a transaction of its own is
-    /// committed before the method returns. Each statement locks its table exclusively until that
-    /// transaction ends. The statements take the connection string's <c>Command Timeout</c>, not
-    /// EF's command timeout. The tables, policy columns and exempt roles must exist.</para>
+    /// applied and before <see cref="VerifyAsync"/>. It runs in the context's current transaction,
+    /// or otherwise in one transaction of its own through the context's execution strategy, so
+    /// either every selected table gets its policies or none changes. A caller that supplies the
+    /// transaction commits it before <see cref="VerifyAsync"/>, whose connection of the runtime
+    /// login doesn't see the policies earlier, and rolls it back or disposes it on failure or
+    /// cancellation; a transaction of its own is committed before the method returns. Each
+    /// statement locks its table exclusively until that transaction ends. The statements take the
+    /// connection string's <c>Command Timeout</c>, not EF's command timeout. The tables, policy
+    /// columns and exempt roles must exist.</para>
     /// </remarks>
     /// <typeparam name="TContext">The context type that selects the tables.</typeparam>
     /// <param name="context">A context connected as the migration authority.</param>
@@ -138,10 +138,10 @@ public static class TenantRls
     /// <para>It reads only the model and opens no connection. The script is empty when the context
     /// selects no tables, and running it again leaves the same policies.</para>
     /// <para>Run it as the owner of the tables, after the migrations are applied, and then run
-    /// <see cref="VerifyAsync(DbContext, string, CancellationToken)"/>. The script contains no
-    /// transaction control: run it in one transaction, because a table has no tenant policy between
-    /// its <c>DROP POLICY</c> and its <c>CREATE POLICY</c>. A table that the model maps without a
-    /// schema resolves in the search path of the session that runs the script.</para>
+    /// <see cref="VerifyAsync"/>. The script contains no transaction control: run it in one
+    /// transaction, because a table has no tenant policy between its <c>DROP POLICY</c> and its
+    /// <c>CREATE POLICY</c>. A table that the model maps without a schema resolves in the search
+    /// path of the session that runs the script.</para>
     /// <para>Don't make the runtime login the owner of the tables so that it can run the script: an
     /// owner can remove the policies. Don't call this method from a migration, which would then
     /// deploy the model of the code that runs it; store the text and generate it again when the
@@ -180,8 +180,8 @@ public static class TenantRls
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    /// <summary>Connects with the restricted runtime login and verifies the deployed row security
-    /// of every table that the context's model selects with <c>HasRls</c> or
+    /// <summary>Verifies, on a connection of the restricted runtime login, the deployed row
+    /// security of every table that the context's model selects with <c>HasRls</c> or
     /// <c>HasRlsPolicy</c>.</summary>
     /// <remarks>
     /// <para>Each table must be an ordinary table outside any partition or inheritance tree, with
@@ -199,81 +199,59 @@ public static class TenantRls
     /// <para>Run it after <see cref="ApplyAsync"/>, at deployment or startup. Tables the model
     /// doesn't select are not checked. Catalog checks run in a read-only transaction. To compare
     /// policy expressions exactly, PostgreSQL then renders the expected policies on temporary probe
-    /// tables in a separate read-write transaction that is always rolled back. Use a writable
-    /// endpoint, not a hot standby. The login needs <c>TEMPORARY</c> on the database and
-    /// <c>USAGE</c> on the schema of any custom collation used by a policy column.</para>
+    /// tables in a separate read-write transaction. It begins both itself and always rolls them
+    /// back. Use a writable endpoint, not a hot standby. The login needs <c>TEMPORARY</c> on the
+    /// database and <c>USAGE</c> on the schema of any custom collation used by a policy
+    /// column.</para>
+    /// <para>It checks the session of the connection that you pass, and leaves it open and as it
+    /// was. Open the connection for this call: a search path set on it before decides which table
+    /// a mapping without a schema means. A pass says nothing about another login or
+    /// database.</para>
     /// </remarks>
-    /// <param name="context">A context of the type that selects the tables. Only its model is
-    /// used.</param>
-    /// <param name="runtimeConnection">The connection string of the restricted runtime
-    /// login.</param>
-    /// <param name="cancellationToken">Cancels the open and the checks.</param>
-    /// <returns>The verified tables, with restrictive policies and exempt roles reported for
-    /// review.</returns>
-    /// <exception cref="ArgumentException">The connection string is blank or malformed, or a
-    /// selected table's schema, name or policy column is longer than 63 UTF-8 bytes.</exception>
-    /// <exception cref="InvalidOperationException">The context selects no tables or has a selection
-    /// that <see cref="CreateApplySql"/> refuses, the login lacks <c>TEMPORARY</c>, or
-    /// verification detects a deployment rule violation. Missing <c>TEMPORARY</c> names the
-    /// database; each rule violation names the affected object and the rule.</exception>
-    /// <exception cref="PostgresException">PostgreSQL refused an operation, such as resolving a
-    /// custom collation in a schema on which the runtime login lacks <c>USAGE</c>.</exception>
-    /// <exception cref="NpgsqlException">The server could not be reached, or the connection to it
-    /// failed.</exception>
-    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
-    public static async Task<IReadOnlyList<TenantRlsTable>> VerifyAsync(
-        DbContext context,
-        string runtimeConnection,
-        CancellationToken cancellationToken = default
-    )
-    {
-        ArgumentNullException.ThrowIfNull(context);
-        ArgumentException.ThrowIfNullOrWhiteSpace(runtimeConnection);
-
-        var targets = SelectedTargets(context);
-        await using var connection = new NpgsqlConnection(runtimeConnection);
-        await connection.OpenAsync(cancellationToken);
-        return await VerifySessionAsync(connection, targets, cancellationToken);
-    }
-
-    /// <summary>Verifies the tables that the context selects on a connection from the restricted
-    /// runtime login's data source.</summary>
-    /// <remarks>The checks are those of
-    /// <see cref="VerifyAsync(DbContext, string, CancellationToken)"/>. It opens one connection
-    /// from the data source and closes it before it returns, and it never disposes the data source.
-    /// It checks the session on that connection; a pool may have used the connection
-    /// before.</remarks>
-    /// <param name="context">A context of the type that selects the tables. Only its model is
-    /// used.</param>
-    /// <param name="runtimeDataSource">The data source that connects as the restricted runtime
-    /// login.</param>
-    /// <param name="cancellationToken">Cancels the open and the checks.</param>
+    /// <param name="context">A context of the type that selects the tables. Only its model is used,
+    /// and it is checked before the first statement is sent.</param>
+    /// <param name="runtimeConnection">An open Npgsql connection of the restricted runtime login,
+    /// to the database and with the search path that the application uses. It has no transaction on
+    /// it, neither one begun through Npgsql nor one begun with SQL text.</param>
+    /// <param name="cancellationToken">Cancels the checks.</param>
     /// <returns>The verified tables, with restrictive policies and exempt roles reported for
     /// review.</returns>
     /// <exception cref="ArgumentException">A selected table's schema, name or policy column is
     /// longer than 63 UTF-8 bytes.</exception>
     /// <exception cref="InvalidOperationException">The context selects no tables or has a selection
-    /// that <see cref="CreateApplySql"/> refuses, the login lacks <c>TEMPORARY</c>, or
-    /// verification detects a deployment rule violation.</exception>
-    /// <exception cref="PostgresException">PostgreSQL refused an operation.</exception>
-    /// <exception cref="NpgsqlException">The server could not be reached, or the connection to it
-    /// failed.</exception>
+    /// that <see cref="CreateApplySql"/> refuses; the connection is not open, has a transaction or
+    /// is not an Npgsql connection; an ambient <c>System.Transactions</c> transaction is current;
+    /// the login lacks <c>TEMPORARY</c>; or verification detects a deployment rule violation.
+    /// Missing <c>TEMPORARY</c> names the database; each rule violation names the affected object
+    /// and the rule.</exception>
+    /// <exception cref="PostgresException">PostgreSQL refused an operation, such as resolving a
+    /// custom collation in a schema on which the runtime login lacks <c>USAGE</c>.</exception>
+    /// <exception cref="NpgsqlException">The connection to the server failed.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     public static async Task<IReadOnlyList<TenantRlsTable>> VerifyAsync(
         DbContext context,
-        NpgsqlDataSource runtimeDataSource,
+        DbConnection runtimeConnection,
         CancellationToken cancellationToken = default
     )
     {
         ArgumentNullException.ThrowIfNull(context);
-        ArgumentNullException.ThrowIfNull(runtimeDataSource);
+        ArgumentNullException.ThrowIfNull(runtimeConnection);
 
-        var targets = SelectedTargets(context);
-        await using var connection = await runtimeDataSource.OpenConnectionAsync(cancellationToken);
-        return await VerifySessionAsync(connection, targets, cancellationToken);
+        var (violations, verified) = await CheckSessionAsync(
+            runtimeConnection,
+            SelectedTargets(context),
+            cancellationToken
+        );
+        if (violations.Count > 0)
+            throw new InvalidOperationException(
+                "PostgreSQL tenant row security verification failed:"
+                    + string.Concat(violations.Select(violation => "\n- " + violation))
+            );
+
+        return verified;
     }
 
-    /// <summary>Connects with a tenantless lane's login and verifies that the login can use the
+    /// <summary>Verifies, on a connection of a tenantless lane's login, that the login can use the
     /// exempt role's policy.</summary>
     /// <remarks>
     /// <para>The exempt role must exist, and the login must hold its privileges
@@ -282,70 +260,45 @@ public static class TenantRls
     /// row security on every table. A session that runs as another role than the one it
     /// authenticated as fails.</para>
     /// <para>The <c>gloaming_tenant_exempt</c> policies themselves are verified by
-    /// <see cref="VerifyAsync(DbContext, string, CancellationToken)"/>, from the tenant context's
-    /// model. Run both at deployment or startup, this one with the lane context's connection
-    /// string. Nothing checks the lane's login at runtime: a login without the role fails closed,
-    /// with permission errors or empty reads and rejected writes, without naming the cause.</para>
+    /// <see cref="VerifyAsync"/>, from the tenant context's model. Run both at deployment or
+    /// startup, this one on a connection like the lane context's. Nothing checks the lane's login
+    /// at runtime: a login without the role fails closed, with permission errors or empty reads and
+    /// rejected writes, without naming the cause.</para>
+    /// <para>It sends its one query in a transaction that it begins itself and always rolls back,
+    /// and leaves the connection open.</para>
     /// </remarks>
-    /// <param name="laneConnection">The connection string the lane context uses.</param>
+    /// <param name="laneConnection">An open Npgsql connection of the lane's login, to the database
+    /// that the lane uses. It has no transaction on it, neither one begun through Npgsql nor one
+    /// begun with SQL text.</param>
     /// <param name="exemptRole">The exempt role the tenant context's model declares: an unquoted
-    /// lowercase PostgreSQL role name.</param>
-    /// <param name="cancellationToken">Cancels the open and the check.</param>
-    /// <returns>A task that completes when the login has passed.</returns>
-    /// <exception cref="ArgumentException"><paramref name="laneConnection"/> is blank or
-    /// malformed, or <paramref name="exemptRole"/> is not an unquoted lowercase role name other
-    /// than <c>public</c>, <c>none</c> or a <c>pg_</c> role.</exception>
-    /// <exception cref="InvalidOperationException">Verification detects a violation; each names
-    /// the login or role and the rule.</exception>
-    /// <exception cref="PostgresException">PostgreSQL refused an operation.</exception>
-    /// <exception cref="NpgsqlException">The server could not be reached, or the connection to it
-    /// failed.</exception>
-    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
-    public static async Task VerifyLaneAsync(
-        string laneConnection,
-        string exemptRole,
-        CancellationToken cancellationToken = default
-    )
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(laneConnection);
-        TenantRlsMetadata.ValidateRole(exemptRole, nameof(exemptRole));
-
-        await using var connection = new NpgsqlConnection(laneConnection);
-        await connection.OpenAsync(cancellationToken);
-        await VerifyLaneSessionAsync(connection, exemptRole, cancellationToken);
-    }
-
-    /// <summary>Verifies the login's side of a tenantless lane on a connection from the lane
-    /// login's data source.</summary>
-    /// <remarks>The checks are those of
-    /// <see cref="VerifyLaneAsync(string, string, CancellationToken)"/>. It opens one connection
-    /// from the data source and closes it before it returns, and it never disposes the data source.
-    /// It checks the role that connection runs as; a pool may have used the connection
-    /// before.</remarks>
-    /// <param name="laneDataSource">The data source that connects as the lane's login.</param>
-    /// <param name="exemptRole">The exempt role the tenant context's model declares: an unquoted
-    /// lowercase PostgreSQL role name.</param>
-    /// <param name="cancellationToken">Cancels the open and the check.</param>
+    /// lowercase PostgreSQL role name. It is checked before the query is sent.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
     /// <returns>A task that completes when the login has passed.</returns>
     /// <exception cref="ArgumentException"><paramref name="exemptRole"/> is not an unquoted
     /// lowercase role name other than <c>public</c>, <c>none</c> or a <c>pg_</c> role.</exception>
-    /// <exception cref="InvalidOperationException">Verification detects a violation; each names
-    /// the login or role and the rule.</exception>
-    /// <exception cref="PostgresException">PostgreSQL refused an operation.</exception>
-    /// <exception cref="NpgsqlException">The server could not be reached, or the connection to it
-    /// failed.</exception>
+    /// <exception cref="InvalidOperationException">The connection is not open, has a transaction or
+    /// is not an Npgsql connection; an ambient <c>System.Transactions</c> transaction is current;
+    /// or verification detects a violation. Each violation names the login or role and the
+    /// rule.</exception>
+    /// <exception cref="PostgresException">PostgreSQL refused the query, for example because the
+    /// login has no <c>SELECT</c> on <c>pg_stat_activity</c>.</exception>
+    /// <exception cref="NpgsqlException">The connection to the server failed.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     public static async Task VerifyLaneAsync(
-        NpgsqlDataSource laneDataSource,
+        DbConnection laneConnection,
         string exemptRole,
         CancellationToken cancellationToken = default
     )
     {
-        ArgumentNullException.ThrowIfNull(laneDataSource);
+        ArgumentNullException.ThrowIfNull(laneConnection);
         TenantRlsMetadata.ValidateRole(exemptRole, nameof(exemptRole));
 
-        await using var connection = await laneDataSource.OpenConnectionAsync(cancellationToken);
-        await VerifyLaneSessionAsync(connection, exemptRole, cancellationToken);
+        var violations = await CheckLaneSessionAsync(laneConnection, exemptRole, cancellationToken);
+        if (violations.Count > 0)
+            throw new InvalidOperationException(
+                "PostgreSQL row security lane verification failed:"
+                    + string.Concat(violations.Select(violation => "\n- " + violation))
+            );
     }
 
     internal static IReadOnlyList<PolicyTarget> SelectedTargets(DbContext context)
@@ -381,27 +334,8 @@ public static class TenantRls
         return targets;
     }
 
-    private static async Task<IReadOnlyList<TenantRlsTable>> VerifySessionAsync(
-        DbConnection connection,
-        IReadOnlyList<PolicyTarget> targets,
-        CancellationToken cancellationToken
-    )
-    {
-        var (violations, verified) = await CheckSessionAsync(
-            connection,
-            targets,
-            cancellationToken
-        );
-        if (violations.Count > 0)
-            throw new InvalidOperationException(
-                "PostgreSQL tenant row security verification failed:"
-                    + string.Concat(violations.Select(violation => "\n- " + violation))
-            );
-
-        return verified;
-    }
-
-    // The violations before they become the text of one refusal, so that tests compare the list.
+    // What VerifyAsync and the registered storage verification share: the violations before they
+    // become the text of one message.
     internal static async Task<(
         IReadOnlyList<string> Violations,
         IReadOnlyList<TenantRlsTable> Verified
@@ -411,26 +345,14 @@ public static class TenantRls
         CancellationToken cancellationToken
     ) => RlsRules.Apply(await ReadFactsAsync(connection, targets, cancellationToken));
 
-    private static async Task VerifyLaneSessionAsync(
-        DbConnection connection,
-        string exemptRole,
-        CancellationToken cancellationToken
-    )
-    {
-        var violations = await CheckLaneSessionAsync(connection, exemptRole, cancellationToken);
-        if (violations.Count > 0)
-            throw new InvalidOperationException(
-                "PostgreSQL row security lane verification failed:"
-                    + string.Concat(violations.Select(violation => "\n- " + violation))
-            );
-    }
-
     internal static async Task<IReadOnlyList<string>> CheckLaneSessionAsync(
         DbConnection connection,
         string exemptRole,
         CancellationToken cancellationToken
     )
     {
+        await using var transaction = await BeginCatalogReadAsync(connection, cancellationToken);
+
         // Every name is qualified, including the operator, so the login's search path can't
         // substitute its own objects. pg_stat_activity keeps the login that authenticated: SET
         // SESSION AUTHORIZATION moves session_user along with current_user.
@@ -445,7 +367,8 @@ public static class TenantRls
                 ON a.pid OPERATOR(pg_catalog.=) pg_catalog.pg_backend_pid()
             WHERE r.rolname OPERATOR(pg_catalog.=) current_user
             """,
-            connection
+            connection,
+            transaction
         );
         RlsCommands.Parameter(command, "role", exemptRole);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
@@ -532,11 +455,23 @@ public static class TenantRls
         return new(login, tables);
     }
 
+    // Every verification starts here, so that all of them refuse the same connections. Beginning a
+    // transaction is also how Npgsql tells that the caller began one with SQL text.
     private static async Task<DbTransaction> BeginCatalogReadAsync(
         DbConnection connection,
         CancellationToken cancellationToken
     )
     {
+        if (System.Transactions.Transaction.Current is not null)
+            throw new InvalidOperationException(
+                "Verifying tenant row security requires a connection without an ambient transaction; it begins its own."
+            );
+
+        if (connection is not NpgsqlConnection)
+            throw new InvalidOperationException(
+                "Verifying tenant row security needs a native PostgreSQL connection."
+            );
+
         try
         {
             return await connection.BeginTransactionAsync(

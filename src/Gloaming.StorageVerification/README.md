@@ -109,7 +109,8 @@ Two calls stay your own:
 - `VerifyAsync` returns the restrictive policies and the exempt roles of each table for your review.
   The one call accepts restrictive policies without naming them.
 - [`VerifyLaneAsync`](../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#tenantless-lanes)
-  verifies the login of a tenantless lane. A lane has another login and no registration.
+  verifies the login of a tenantless lane, on a connection of that login. A lane has no
+  registration.
 
 The call creates the context to read its model, in a scope of its own where no tenant is current.
 [A context that can't be created
@@ -146,8 +147,8 @@ for it fails the call as if nothing were registered.
 This holds for the one call and for a storage package's own method. The connection is open and has no
 transaction, whether begun through the driver or with SQL text, also by SQL Server's
 `SET IMPLICIT_TRANSACTIONS ON`, and no ambient transaction is current. Each verification checks this
-before it creates anything. It refuses with `InvalidOperationException` and leaves the transaction as it
-was.
+before it creates anything in the database. It refuses with `InvalidOperationException` and leaves
+the transaction as it was.
 
 Use the login that the application runs with, which tenant row security verifies too:
 

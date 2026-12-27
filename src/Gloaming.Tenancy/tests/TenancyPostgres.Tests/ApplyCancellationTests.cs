@@ -28,16 +28,21 @@ public sealed class ApplyCancellationTests(PostgreSqlFixture postgres)
         )
             await hold.ExecuteNonQueryAsync(Token);
 
+        await using var runtime = new NpgsqlConnection(proof.Runtime);
+        await runtime.OpenAsync(Token);
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
 
         Task waiting =
             operation == "apply"
                 ? TenantRls.ApplyAsync(deployment, caller.Token)
-                : TenantRls.VerifyAsync(deployment, proof.Runtime, caller.Token);
+                : TenantRls.VerifyAsync(deployment, runtime, caller.Token);
         await PostgreSqlSessions.WaitForBlockedAsync(proof.Admin, cancellationToken: Token);
         await caller.CancelAsync();
 
         var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
         Assert.Equal(caller.Token, cancelled.CancellationToken);
+        // The connection is the caller's, and still serves it.
+        await holding.RollbackAsync(Token);
+        Assert.Equal(4, (await TenantRls.VerifyAsync(deployment, runtime, Token)).Count);
     }
 }

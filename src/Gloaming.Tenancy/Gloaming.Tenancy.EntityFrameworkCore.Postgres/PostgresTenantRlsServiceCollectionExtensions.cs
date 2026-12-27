@@ -20,8 +20,7 @@ public static class PostgresTenantRlsServiceCollectionExtensions
     /// <see cref="PostgresTenantRlsDbContextOptionsBuilderExtensions.UseRls{TContext}"/> does on
     /// options built by hand. Register that context with scoped <c>AddDbContext</c>. The
     /// application begins the transactions.</para>
-    /// <para>It also records the checks of
-    /// <see cref="TenantRls.VerifyAsync(DbContext, string, CancellationToken)"/> under the key
+    /// <para>It also records the checks of <see cref="TenantRls.VerifyAsync"/> under the key
     /// <c>typeof(TContext)</c>, so that <c>VerifyGloamingStorageAsync</c> makes them on the
     /// connection it is given, which must be the runtime login's. That call creates a
     /// <typeparamref name="TContext"/> in a scope of its own to read its model, and fails when the

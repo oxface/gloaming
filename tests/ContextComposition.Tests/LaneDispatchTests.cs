@@ -24,7 +24,7 @@ public sealed class LaneDispatchTests(PostgreSqlFixture postgres)
         await using var outbox = await LaneOutbox.CreateAsync(postgres, Token);
         await outbox.EnqueueBothTenantsAsync(Token);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            TenantRls.VerifyLaneAsync(outbox.Runtime, outbox.Role, Token)
+            outbox.VerifyLaneAsync(outbox.Runtime, Token)
         );
 
         var publisher = new RecordingPublisher();
@@ -71,7 +71,7 @@ public sealed class LaneDispatchTests(PostgreSqlFixture postgres)
         Assert.Equal(0, await outbox.RuntimeCountAsync(null, Token));
         Assert.Equal(1, await outbox.RuntimeCountAsync(LaneOutbox.Alpha, Token));
         Assert.Equal(1, await outbox.RuntimeCountAsync(LaneOutbox.Beta, Token));
-        await TenantRls.VerifyLaneAsync(outbox.Lane, outbox.Role, Token);
+        await outbox.VerifyLaneAsync(outbox.Lane, Token);
 
         var publisher = new RecordingPublisher();
         var dispatcher = Dispatcher(publisher);

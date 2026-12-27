@@ -24,7 +24,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
         await TenantRls.ApplyAsync(deployment, Token);
 
         Assert.Equal(DeploymentDatabase.Protected, await CatalogAsync(proof));
-        var tables = await TenantRls.VerifyAsync(deployment, proof.Runtime, Token);
+        var tables = await ProofDatabase.VerifyAsync(deployment, proof.Runtime, Token);
         Assert.Equal(
             [
                 ("public.plain_notes", "tenant_key", ""),
@@ -60,7 +60,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
         }
 
         Assert.Equal(DeploymentDatabase.Protected, await CatalogAsync(proof));
-        Assert.Equal(4, (await TenantRls.VerifyAsync(deployment, proof.Runtime, Token)).Count);
+        Assert.Equal(4, (await ProofDatabase.VerifyAsync(deployment, proof.Runtime, Token)).Count);
     }
 
     // Npgsql's own trace of the commands ApplyAsync sends, so a second rendering of the
@@ -105,7 +105,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
 
         Assert.Equal(applied, await CatalogAsync(proof));
         Assert.Equal(DeploymentDatabase.Protected, applied);
-        Assert.Equal(4, (await TenantRls.VerifyAsync(deployment, proof.Runtime, Token)).Count);
+        Assert.Equal(4, (await ProofDatabase.VerifyAsync(deployment, proof.Runtime, Token)).Count);
     }
 
     // The reserved policies are rebuilt from the model whatever state they drifted into; the
@@ -145,7 +145,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
 
         // The refusal names every table to repair, not only the first.
         var drifted = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            TenantRls.VerifyAsync(deployment, proof.Runtime, Token)
+            ProofDatabase.VerifyAsync(deployment, proof.Runtime, Token)
         );
         Assert.All(
             ["workspace.accounts", "workspace.history", "public.plain_notes", Notes],
@@ -162,7 +162,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
             ),
             await CatalogAsync(proof)
         );
-        var tables = await TenantRls.VerifyAsync(deployment, proof.Runtime, Token);
+        var tables = await ProofDatabase.VerifyAsync(deployment, proof.Runtime, Token);
         Assert.Equal(
             ["consumer_review"],
             tables.Single(table => table.Table == Notes).RestrictivePolicies
@@ -198,7 +198,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
             catalog,
             StringComparison.Ordinal
         );
-        var tables = await TenantRls.VerifyAsync(second, proof.Runtime, Token);
+        var tables = await ProofDatabase.VerifyAsync(second, proof.Runtime, Token);
         Assert.Equal(
             ["public.plain_notes", "workspace.\"Deployed {Notes}\"", "workspace.accounts"],
             tables.Select(table => table.Table).Order()
@@ -285,7 +285,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
         await TenantRls.ApplyAsync(deployment, Token);
 
         Assert.Equal(DeploymentDatabase.Protected, await CatalogAsync(proof));
-        Assert.Equal(4, (await TenantRls.VerifyAsync(deployment, proof.Runtime, Token)).Count);
+        Assert.Equal(4, (await ProofDatabase.VerifyAsync(deployment, proof.Runtime, Token)).Count);
     }
 
     // The README's cleanup for a table the model stops selecting replays on a fresh database,
@@ -321,7 +321,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
             StringComparison.Ordinal
         );
         Assert.DoesNotContain("workspace.history gloaming_", catalog, StringComparison.Ordinal);
-        Assert.Equal(3, (await TenantRls.VerifyAsync(second, proof.Runtime, Token)).Count);
+        Assert.Equal(3, (await ProofDatabase.VerifyAsync(second, proof.Runtime, Token)).Count);
     }
 
     [Fact]

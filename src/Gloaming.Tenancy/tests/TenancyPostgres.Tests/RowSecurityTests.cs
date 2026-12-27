@@ -794,7 +794,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
             new DbContextOptionsBuilder<ConsumerDatabase>().UseNpgsql(proof.Admin).Options,
             tenancy
         );
-        Assert.Single(await TenantRls.VerifyAsync(model, proof.Runtime, Token));
+        Assert.Single(await ProofDatabase.VerifyAsync(model, proof.Runtime, Token));
         await proof.PoliciesAsync(false, Token);
         Assert.Equal(
             [
@@ -813,7 +813,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
         }
 
         await proof.PoliciesAsync(true, Token);
-        Assert.Single(await TenantRls.VerifyAsync(model, proof.Runtime, Token));
+        Assert.Single(await ProofDatabase.VerifyAsync(model, proof.Runtime, Token));
         await using var enabled = new Operation(proof.Runtime, ProofDatabase.Alpha);
         await using var read = await enabled.Database.Database.BeginTransactionAsync(Token);
         Assert.Equal(1, await enabled.Database.Notes.IgnoreQueryFilters().CountAsync(Token));

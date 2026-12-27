@@ -320,7 +320,7 @@ public sealed class DeclarationTests
 
     [Theory]
     [MemberData(nameof(OverlongModelNames))]
-    public async Task ModelName_Over63Utf8Bytes_IsRefusedBeforeConnecting(
+    public async Task ModelName_Over63Utf8Bytes_IsRefusedBeforeUsingTheConnection(
         string schema,
         string table,
         string column
@@ -336,12 +336,10 @@ public sealed class DeclarationTests
         );
         // The consumer acts on the name: a model selects many tables.
         Assert.Contains(tooLong, refusal.Message, StringComparison.Ordinal);
+        // Closed: a verification that used it first would fail for that reason instead.
+        await using var closed = new NpgsqlConnection();
         await Assert.ThrowsAsync<ArgumentException>("context", () =>
-            TenantRls.VerifyAsync(
-                context,
-                "Host=127.0.0.1;Port=1;Database=unused",
-                TestContext.Current.CancellationToken
-            )
+            TenantRls.VerifyAsync(context, closed, TestContext.Current.CancellationToken)
         );
     }
 

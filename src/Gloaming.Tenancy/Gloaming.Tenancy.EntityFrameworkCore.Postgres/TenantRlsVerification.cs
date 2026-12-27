@@ -1,9 +1,7 @@
 using System.Data.Common;
-using System.Transactions;
 using Gloaming.StorageVerification.StorageAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
 
 namespace Gloaming.Tenancy.EntityFrameworkCore.Postgres;
 
@@ -21,18 +19,13 @@ internal sealed class TenantRlsVerification<TContext>(IServiceScopeFactory scope
     )
     {
         ArgumentNullException.ThrowIfNull(connection);
-        if (Transaction.Current is not null)
-            throw new InvalidOperationException(
-                "Verifying tenant row security requires a connection without an ambient transaction; it begins its own."
-            );
-
-        if (connection is not NpgsqlConnection native)
-            throw new InvalidOperationException(
-                "Verifying tenant row security needs a native PostgreSQL connection."
-            );
 
         var targets = await ReadTargetsAsync();
-        var (violations, _) = await TenantRls.CheckSessionAsync(native, targets, cancellationToken);
+        var (violations, _) = await TenantRls.CheckSessionAsync(
+            connection,
+            targets,
+            cancellationToken
+        );
         return violations;
     }
 

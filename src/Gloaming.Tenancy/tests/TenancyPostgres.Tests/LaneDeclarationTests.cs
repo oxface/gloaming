@@ -2,6 +2,7 @@ using Gloaming.Tenancy.EntityFrameworkCore;
 using Gloaming.Tenancy.EntityFrameworkCore.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Npgsql;
 
 namespace Gloaming.Tenancy.Postgres.Tests;
 
@@ -35,13 +36,11 @@ public sealed class LaneDeclarationTests
         Assert.Throws<ArgumentException>(() =>
             entity.HasRlsPolicy(nameof(Account.TenantId), [role])
         );
-        // The lane verifier refuses it before connecting.
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            TenantRls.VerifyLaneAsync(
-                "Host=127.0.0.1;Port=1;Database=unused",
-                role,
-                TestContext.Current.CancellationToken
-            )
+        // The lane verifier refuses it before it uses the connection, whose being closed it would
+        // refuse otherwise.
+        await using var closed = new NpgsqlConnection();
+        await Assert.ThrowsAsync<ArgumentException>("exemptRole", () =>
+            TenantRls.VerifyLaneAsync(closed, role, TestContext.Current.CancellationToken)
         );
         Assert.Null(entity.Metadata.FindAnnotation("Gloaming:PostgresTenantRls"));
     }
