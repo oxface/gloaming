@@ -1,18 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["github>oxface/workflows"],
-  "ignorePaths": ["**/node_modules/**"],
-  "customManagers": [
-    {
-      "description": "Testcontainers builders and the Wholesale AppHosts name their image as a tag plus digest literal; updating them together keeps one reference per image name.",
-      "customType": "regex",
-      "managerFilePatterns": ["/\\.cs$/"],
-      "matchStrings": [
-        "\"(?<depName>[a-z0-9][a-z0-9._/-]*):(?<currentValue>[A-Za-z0-9._-]+)@(?<currentDigest>sha256:[0-9a-f]{64})\""
-      ],
-      "datasourceTemplate": "docker"
-    }
-  ],
   "packageRules": [
     {
       "description": "A transitive security pin (Directory.Packages.props) takes patches only: Aspire.Hosting, its one user, is built against this minor.",

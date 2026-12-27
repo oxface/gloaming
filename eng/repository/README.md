@@ -117,7 +117,7 @@ the images of the repository commands, in [`compose.yaml`](compose.yaml), are wr
 only; a resource left on Aspire's default image would pass unchecked, so give it a pinned image.
 They use one reference per image name. Renovate updates the tag and digest together, in one pull
 request for every file that names the image: its docker-compose manager reads `compose.yaml`, and a
-custom manager in `.github/renovate.json` reads each quoted `name:tag@sha256:digest` literal in C#
+custom manager in the shared preset reads each quoted `name:tag@sha256:digest` literal in C#
 sources. SQL Server majors are not proposed: 2022 is the
 oldest version Gloaming supports. The Testcontainers package pins its own Ryuk image by digest. To
 move an image by hand, choose the tag, take the `Digest` line from the following command, and
