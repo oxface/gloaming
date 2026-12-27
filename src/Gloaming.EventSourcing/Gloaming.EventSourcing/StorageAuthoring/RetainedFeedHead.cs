@@ -1,4 +1,4 @@
-namespace Gloaming.EventSourcing;
+namespace Gloaming.EventSourcing.StorageAuthoring;
 
 /// <summary>The stored feed head, as a database package's step returns it to
 /// <see cref="EventFeed"/>.</summary>

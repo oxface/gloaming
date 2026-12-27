@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Gloaming.EventSourcing.EntityFrameworkCore;
+using Gloaming.EventSourcing.StorageAuthoring;
 
 namespace Gloaming.EventSourcing.Tests;
 

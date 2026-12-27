@@ -1,4 +1,4 @@
-namespace Gloaming.EventSourcing;
+namespace Gloaming.EventSourcing.StorageAuthoring;
 
 /// <summary>One stored feed entry, as a database package's read step returns it to
 /// <see cref="EventFeed"/>.</summary>

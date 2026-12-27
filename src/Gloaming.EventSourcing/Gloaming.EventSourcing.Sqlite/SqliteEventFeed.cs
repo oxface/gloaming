@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.EventSourcing.StorageAuthoring;
 using Microsoft.Data.Sqlite;
 
 namespace Gloaming.EventSourcing.Sqlite;

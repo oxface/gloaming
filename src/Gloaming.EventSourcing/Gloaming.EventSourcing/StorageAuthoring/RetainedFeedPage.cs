@@ -1,4 +1,4 @@
-namespace Gloaming.EventSourcing;
+namespace Gloaming.EventSourcing.StorageAuthoring;
 
 /// <summary>The head and entries that a database package's read step returns to
 /// <see cref="EventFeed"/>.</summary>

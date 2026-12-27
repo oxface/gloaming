@@ -3,6 +3,7 @@ using System.Data;
 using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Gloaming.EventSourcing.StorageAuthoring;
 using Npgsql;
 
 namespace Gloaming.EventSourcing.Postgres;

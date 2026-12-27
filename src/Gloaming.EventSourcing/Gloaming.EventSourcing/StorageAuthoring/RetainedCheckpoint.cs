@@ -1,4 +1,4 @@
-namespace Gloaming.EventSourcing;
+namespace Gloaming.EventSourcing.StorageAuthoring;
 
 /// <summary>A generation's stored checkpoint, as a database package's step returns it to
 /// <see cref="EventFeed"/>.</summary>
