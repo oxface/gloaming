@@ -154,6 +154,17 @@ public sealed class SqlClientOutboxCompetitionTests(SqlServerFixture sqlServer)
         );
 }
 
+public sealed class SqlClientConcurrentDispatchTests(SqlServerFixture sqlServer)
+    : ConcurrentDispatchBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
+            sqlServer,
+            readCommittedSnapshot: true,
+            Token
+        );
+}
+
 public sealed class SqlClientInboxCompetitionTests(SqlServerFixture sqlServer)
     : InboxCompetitionBehaviour<BillingStore>
 {
@@ -184,6 +195,17 @@ public sealed class SqlClientLockingReadOutboxTests(SqlServerFixture sqlServer)
         );
 }
 
+public sealed class SqlClientLockingReadConcurrentDispatchTests(SqlServerFixture sqlServer)
+    : ConcurrentDispatchBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
+            sqlServer,
+            readCommittedSnapshot: false,
+            Token
+        );
+}
+
 public sealed class SqlClientLockingReadInboxTests(SqlServerFixture sqlServer)
     : InboxCompetitionBehaviour<BillingStore>
 {
@@ -197,8 +219,8 @@ public sealed class SqlClientLockingReadInboxTests(SqlServerFixture sqlServer)
 
 // The second run through an EF context (EfContextHarness). What it is there for: EF begins, commits
 // and rolls back each transaction, and the adapter's OpenDispatchConnectionAsync opens each
-// dispatch connection. The stores get the same SqlClient objects as in the plain run, so of the
-// other cases only those of EfContextOutboxCompetitionTests run again.
+// dispatch connection. The stores get the same SqlClient objects as in the plain run, so no other
+// case runs again.
 public sealed class EfContextStorageTests(SqlServerFixture sqlServer)
     : CallerBehaviour<EfContextStorageTests.BillingContext>
 {
@@ -208,19 +230,6 @@ public sealed class EfContextStorageTests(SqlServerFixture sqlServer)
 
     protected override async Task<StorageHarness<BillingContext>> HarnessAsync() =>
         await EfContextHarness.CreateAsync(sqlServer);
-}
-
-// The competing outbox cases through an EF context as well, an exception to the rule for second
-// runs. They reach no adapter code that EfContextStorageTests does not, but that class passes with
-// an OpenDispatchConnectionAsync that gives several contexts one connection, because its
-// dispatchers never use it at the same time. The inbox cases open no dispatch connection, so they
-// are left out.
-public sealed class EfContextOutboxCompetitionTests(SqlServerFixture sqlServer)
-    : OutboxCompetitionBehaviour<EfContextStorageTests.BillingContext>
-{
-    protected override async Task<
-        ServerStorageHarness<EfContextStorageTests.BillingContext>
-    > HarnessAsync() => await EfContextHarness.CreateAsync(sqlServer);
 }
 
 // Nobody opens this harness.

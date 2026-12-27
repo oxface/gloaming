@@ -1,8 +1,8 @@
 namespace Gloaming.Messaging.StorageBehaviour;
 
-// What dispatchers do to each other and beside another open transaction on the outbox: they skip a
-// row, wait for it or are fenced. Only a database with concurrent writers can run these, so SQL
-// Server's and PostgreSQL's suites derive this class; what a second writer meets on SQLite is in
+// What a dispatcher does beside another open transaction on the outbox: it skips a row, waits for
+// it or is fenced. Only a database with concurrent writers can run these, so SQL Server's and
+// PostgreSQL's suites derive this class; what a second writer meets on SQLite is in
 // SingleWriterTests. A suite can run this class alone in a mode that changes nothing for one
 // session at a time.
 public abstract class OutboxCompetitionBehaviour<TStore> : StorageSuite<TStore>
@@ -48,14 +48,6 @@ public abstract class OutboxCompetitionBehaviour<TStore> : StorageSuite<TStore>
             [committed.MessageId, pending.MessageId],
             publisher.Messages.Select(message => message.MessageId)
         );
-    }
-
-    [Fact]
-    public async Task Dispatchers_ConcurrentOnOneBacklog_ShareItAndPublishEachMessageOnce()
-    {
-        await using var harness = await HarnessAsync();
-
-        await DispatchConcurrentlyAsync(harness);
     }
 
     // Completion and failure accounting are fenced by the lease token alone. A finishing statement
