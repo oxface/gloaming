@@ -99,7 +99,7 @@ public static class TenantRlsEntityTypeBuilderExtensions
         if (exemptRoles.Length > 0)
             entity.HasAnnotation(TenantRlsMetadata.ExemptRolesAnnotation, exemptRoles);
 
-        entity.Metadata.Model.HasSaveCapability(
+        entity.Metadata.Model.SetSaveCapability(
             TenantRlsMetadata.CapabilityKey,
             nameof(PostgresTenantRlsServiceCollectionExtensions.AddPostgresTenantRls)
         );

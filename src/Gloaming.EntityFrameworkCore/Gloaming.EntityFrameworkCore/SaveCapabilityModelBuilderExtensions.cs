@@ -23,7 +23,7 @@ public static class SaveCapabilityModelBuilderExtensions
     {
         ArgumentNullException.ThrowIfNull(model);
 
-        model.Model.HasSaveCapability(key, registration);
+        model.Model.SetSaveCapability(key, registration);
         return model;
     }
 }

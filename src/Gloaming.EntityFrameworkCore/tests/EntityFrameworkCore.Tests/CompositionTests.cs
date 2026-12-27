@@ -216,7 +216,7 @@ public sealed class CompositionTests
     {
         var model = new ModelBuilder().Model;
 
-        Assert.Same(model, model.HasSaveCapability("probe", "AddProbe"));
+        Assert.Same(model, model.SetSaveCapability("probe", "AddProbe"));
     }
 
     [Theory]
