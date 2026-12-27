@@ -257,6 +257,9 @@ await TenantRls.VerifyAsync(migrations, runtime, cancellationToken);
   example through `GRANT ALL`, and tables that are partitioned or inherit
   ([verify the deployment](../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)).
 - A schema, table or policy column whose name is longer than 63 bytes throws `ArgumentException`.
+- **Catch `OperationCanceledException` for a cancelled `BeginTransactionAsync`** of a context with
+  row security. When setting the tenant fails after you cancelled, the exception of PostgreSQL is
+  the inner one. 0.3.0 threw it as it was.
 
 ### HTTP tenancy
 
