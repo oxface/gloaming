@@ -22,6 +22,7 @@ public sealed class EfOutboxConnectionSource<TContext> : IOutboxConnectionSource
     public EfOutboxConnectionSource(TContext database)
     {
         ArgumentNullException.ThrowIfNull(database);
+
         _database = database;
     }
 

@@ -26,6 +26,7 @@ public sealed class EfInboxTransactionSource<TContext> : IInboxTransactionSource
     public EfInboxTransactionSource(TContext database)
     {
         ArgumentNullException.ThrowIfNull(database);
+
         _database = database;
     }
 
