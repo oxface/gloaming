@@ -33,7 +33,10 @@ public static class SqliteEventFeedSchema
     /// <returns>The installation script.</returns>
     /// <exception cref="ArgumentException">The selection is empty, too large, holds a null source,
     /// repeats a name or table, or names a source in another database.</exception>
-    public static string Create(EventFeedLocation location, IEnumerable<EventFeedSource> sources)
+    public static string CreateFeedSql(
+        EventFeedLocation location,
+        IEnumerable<EventFeedSource> sources
+    )
     {
         ArgumentNullException.ThrowIfNull(location);
         ArgumentNullException.ThrowIfNull(sources);

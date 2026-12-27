@@ -21,7 +21,10 @@ public static class PostgresEventFeedSchema
     /// <returns>The installation script.</returns>
     /// <exception cref="ArgumentException">The selection is empty, too large, holds a null source
     /// or repeats a name or table.</exception>
-    public static string Create(EventFeedLocation location, IEnumerable<EventFeedSource> sources)
+    public static string CreateFeedSql(
+        EventFeedLocation location,
+        IEnumerable<EventFeedSource> sources
+    )
     {
         ArgumentNullException.ThrowIfNull(location);
         ArgumentNullException.ThrowIfNull(sources);

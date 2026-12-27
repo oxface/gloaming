@@ -187,7 +187,10 @@ public sealed class PostgresCompetingWriterTests(PostgreSqlFixture postgres)
             "stream_version",
             ["event_id"]
         );
-        string script = PostgresEventFeedSchema.Create(new("feed", Guid.NewGuid()), [source]);
+        string script = PostgresEventFeedSchema.CreateFeedSql(
+            new("feed", Guid.NewGuid()),
+            [source]
+        );
         await ExecuteAsync(Provider, connection, $"BEGIN; CREATE SCHEMA feed; {script} COMMIT;");
     }
 

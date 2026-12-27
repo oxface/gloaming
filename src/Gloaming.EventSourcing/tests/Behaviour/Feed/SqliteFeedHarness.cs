@@ -15,7 +15,7 @@ public sealed class SqliteFeedHarness(SqliteFixture sqlite)
     public override EventFeed Feed { get; } = new SqliteEventFeed(FeedLocation);
 
     public override string InstallSql(IEnumerable<EventFeedSource> sources) =>
-        SqliteEventFeedSchema.Create(FeedLocation, sources);
+        SqliteEventFeedSchema.CreateFeedSql(FeedLocation, sources);
 
     protected override string SchemaSql => """
         CREATE TABLE ledger(id TEXT NOT NULL PRIMARY KEY, stream_id TEXT NOT NULL, version INTEGER NOT NULL,

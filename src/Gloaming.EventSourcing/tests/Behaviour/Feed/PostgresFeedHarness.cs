@@ -14,7 +14,7 @@ public sealed class PostgresFeedHarness(PostgreSqlFixture postgres)
     public override EventFeed Feed { get; } = new PostgresEventFeed(FeedLocation);
 
     public override string InstallSql(IEnumerable<EventFeedSource> sources) =>
-        PostgresEventFeedSchema.Create(FeedLocation, sources);
+        PostgresEventFeedSchema.CreateFeedSql(FeedLocation, sources);
 
     protected override string SchemaSql => PostgresSchema;
 

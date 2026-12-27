@@ -123,13 +123,48 @@ differently, its README lists the [differences](../src/Gloaming.Messaging/Gloami
 intakes of distinct identities that can deadlock and handler errors that end the whole
 transaction going uncharged. Keys, failure codes and payload comparison follow one rule on all
 three databases. The [SQLite package](../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md#limits)
-states what one database writer changes. Workflows have their own
+states what one database writer changes. Due intents, contribution sets and recurrence exist on
+PostgreSQL and SQLite, not on SQL Server, and the storage behaviour suite proves them on both.
+Workflows have their own
 [behaviour suite](../src/Gloaming.Messaging/tests/Behaviour/Workflow) on the three storage
 packages, whose READMEs list what differs. PostgreSQL and SQL Server alone prove the refusal of
 another isolation level and two equal starts that both found no row; SQL Server alone the deadlock
 between transactions that each start several workflows; SQLite alone a deferred transaction beside
 an open turn; PostgreSQL alone turns under tenant row security, stored rows continued by a replaced
 deployment and a turn killed before commit.
+
+**Command receipts.** The receipt store is one ADO.NET package per database:
+[`Gloaming.CommandReceipts.Postgres`](../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.Postgres/README.md),
+[`Gloaming.CommandReceipts.SqlServer`](../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.SqlServer/README.md) and
+[`Gloaming.CommandReceipts.Sqlite`](../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.Sqlite/README.md).
+One [shared receipt suite](../src/Gloaming.CommandReceipts/tests/Behaviour) proves each of them with the
+plain driver: replay and conflict, one execution under concurrent attempts, rollback, keys that differ
+only in case or Unicode form, the text rule and size budgets, the refusal of a transaction that was
+committed or runs beside an ambient one, and the registration and verification of the table. The same
+suite proves that a migration from each EF mapping package creates the table of the DDL text.
+PostgreSQL and SQL Server alone prove the refusal of another isolation level and cancelling a store
+call while its statement waits on a lock. SQL Server alone proves one lock for every spelling of a
+table's name; SQLite alone the refusals that a deferred transaction meets beside another writer, and
+that the table refuses an operation ID in another form. Receipts that commit and roll back with
+changes saved by an EF context are proven on PostgreSQL only.
+
+**Storage verification.** [`Gloaming.StorageVerification`](../src/Gloaming.StorageVerification/README.md)
+has one package per database that compares a live table with the DDL text. The suites of the families
+that ship the tables prove the comparison. The Messaging storage suite does so in full on PostgreSQL,
+SQL Server and SQLite, with [shared classes](../src/Gloaming.Messaging/tests/Behaviour/Storage/TableVerificationSuite.cs)
+that break each column, key, check and index of every Messaging table that the database's package has;
+SQL Server has none for due intents, contribution sets and recurrence. The receipt suite proves on all
+three that the receipt table is compared too. Both prove that a registration records its tables for the
+one call, and the
+[storage composition suite](../tests/StorageComposition.IntegrationTests/RegisteredStorageBehaviour.cs)
+proves that call over an outbox and receipts together. PostgreSQL alone proves the
+[registration of tenant row security](../src/Gloaming.Tenancy/tests/TenancyPostgres.Tests/RegisteredRowSecurityTests.cs),
+which no other database has. PostgreSQL and SQL Server alone prove what a login without the needed right
+gets, and cancelling a comparison that waits on a lock; SQLite alone that a file opened read-only is
+enough. The other cases of how the one call
+[orders and combines several verifications](../src/Gloaming.StorageVerification/tests/StorageVerificationSqlite.Tests),
+such as two tables with one name, are proven on SQLite only, because they depend on nothing the
+database does.
 
 The SQL Server suites start one SQL Server 2022 container each, from the image digest that
 [`SqlServerFixture`](../tests/Support/SqlServer/SqlServerFixture.cs) pins, and create every database
@@ -227,7 +262,7 @@ as this Renovate package rule:
 | Obligation | Review and consumer responsibility |
 | --- | --- |
 | Public interfaces | The package smoke must restore and build against the selected archives. Record removed or breaking interfaces in the release's change notes. |
-| Native checkpoints | Restore unchanged owned fixtures with the same graph/executor/agent/port identities, closed message types, state scopes/keys and serializer metadata. Native MAF version changes require restoration evidence. |
+| Native checkpoints | Yours to check, because Gloaming executes no retained fixture. Keep checkpoints that your application stored, and before you deploy another MAF version, restore them unchanged with the same graph/executor/agent/port identities, closed message types, state scopes/keys and serializer metadata. |
 | Stored payloads | Keep retained readers for application envelopes, visible transcript payloads, audit details and native messages. Gloaming does not choose business payload schemas or convert native formats. |
 | EF mappings | Review native final models and migration SQL, provider behavior, save enforcement, runtime grants and atomic rollback. Consumers retain and deploy their migrations. |
 
@@ -248,8 +283,8 @@ library change does not justify a cosmetic application checkpoint-contract bump.
 ## Native history and checkpoint guarantees
 
 The [history provider](../src/Gloaming.Agents/Gloaming.Agents.EntityFrameworkCore/README.md)
-stores native session state under `gloaming:history:` plus the caller's agent key. Its
-`HistoryState` retains a session key and exact immutable snapshot head. Reads include the
+stores native session state under `gloaming:history:` plus the caller's agent key. That
+state retains a session key and exact immutable snapshot head. Reads include the
 partition, conversation, agent, session and selected snapshot; missing references fail.
 The [checkpoint store](../src/Gloaming.Agents/Gloaming.Agents.Workflows.EntityFrameworkCore/README.md)
 reads the selected partition/conversation/session/checkpoint and retains raw native JSON text.

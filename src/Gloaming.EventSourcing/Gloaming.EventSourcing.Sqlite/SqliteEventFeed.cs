@@ -126,7 +126,7 @@ public sealed class SqliteEventFeed : EventFeed
     }
 
     /// <inheritdoc />
-    protected override async Task<bool> StartCheckpointAsync(
+    protected override async Task StartCheckpointAsync(
         DbTransaction transaction,
         string name,
         string generation,
@@ -146,7 +146,7 @@ public sealed class SqliteEventFeed : EventFeed
         SqliteFeedSql.Parameter(command, "generation", generation);
         SqliteFeedSql.Parameter(command, "definition", definitionId);
         SqliteFeedSql.Parameter(command, "cursor", cursor);
-        return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
+        await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
     /// <inheritdoc />

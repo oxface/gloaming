@@ -193,7 +193,7 @@ What the compiler doesn't tell you:
   [options built by hand](../src/Gloaming.EntityFrameworkCore/README.md#options-that-you-build-yourself)
   without `UseGloamingSaveCoordinator`, such as those of a test or of a context on another context's
   connection. So check every context and every place that builds options.
-- **A save from inside a capability or a reaction handler fails,** on the context being saved, and so
+- **A save from inside a capability or a reaction fails,** on the context being saved, and so
   does every later save of it. Continue with a fresh context. After any other failure of a guard the
   same context can save again. With event reactions, take a fresh scope after any failure: the events
   are gone, and after a failed write nothing tells you.
@@ -236,7 +236,7 @@ await TenantRls.VerifyAsync(migrations, runtimeConnection, cancellationToken);
 | 0.3.0 | 0.4.0 |
 | --- | --- |
 | `UseTenantSubdomainHosts(baseDomain)` returned nothing | It returns the options |
-| `TenantContextMiddleware.InvokeAsync(context, resolver, initializer)` | `InvokeAsync(context)`. Use `UseHttpTenantContext()` instead of constructing the middleware |
+| `TenantContextMiddleware` | It isn't public: add it with `UseHttpTenantContext()` |
 | The holder and the resolver registered by hand | `AddHttpTenantContext()`, `AddHttpTenantContext<TResolver>()` or one of the presets; without HTTP, `AddTenantContext()` |
 
 - **Pipeline order is checked.** `UseRouting()`, `UseExceptionHandler()` or
@@ -254,7 +254,7 @@ await TenantRls.VerifyAsync(migrations, runtimeConnection, cancellationToken);
 | --- | --- |
 | `RequireIdentifiedActor()` returns `Actor` | It returns `IdentifiedActor`, whose `Id` is never null: drop the `!`. For an `Actor`, read `ActorContext.Actor` |
 | `AddHttpActorContext<TResolver>(innerEvaluatorFactory)` | `AddHttpActorContext<TResolver>()`, then register [your own evaluator](../src/Gloaming.ActorIdentity/Gloaming.ActorIdentity.AspNetCore/README.md#your-own-policy-evaluator) in an `ActorContextPolicyEvaluator` |
-| `ActorContextMiddleware.InvokeAsync(context, resolver, initializer)` | `InvokeAsync(context)` |
+| `ActorContextMiddleware` | It isn't public: add it with `UseHttpActorContext()` |
 
 A missing resolver now fails the first request that needs it, not every request.
 
@@ -323,14 +323,15 @@ policies that name a column.
 | 0.3.0 | 0.4.0 |
 | --- | --- |
 | `CollectSources((provider, db) => …)` | `CollectSources<TSource>()`, with a class that implements `IPendingEventSource` |
-| `AddReaction<TEvent, THandler>(factory)` | Register `THandler` in the container with your factory, and call `AddReaction<TEvent, THandler>()` |
+| `AddReaction<TEvent, THandler>(factory)` | Register the reaction in the container with your factory, and call `AddReaction<TEvent, TReaction>()` |
 | `Dispatch(() => …)`, `DispatchAsync(() => …)` | The same methods with an `IPendingEventSource` |
+| Named arguments `fact:` of `Handle`, `HandleAsync` and `Raise`, and `handler:` of `EventReactionRegistry.Add` | `eventData:` and `reaction:` |
 
 - **Save the context that the operation's scope provides,** registered with a scoped `AddDbContext`. A
   save on a context from a pool or a singleton factory
   [throws](../src/Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md#one-instance-of-the-context).
 - **`IEventSink.Raise` throws** when the model lacks `ConfigureEventReactions()`.
-- **The same event and handler added twice throws.**
+- **The same event and reaction added twice throws.**
 
 ### Event sourcing
 
@@ -346,6 +347,7 @@ policies that name a column.
 | `AggregateRegenerationStatus.Cancelled`, `.Failed`, `.Indeterminate` | Removed: catch `OperationCanceledException`, the failure itself, or `CommitNotConfirmedException` |
 | `AggregateRegenerationResult.Error` | `CleanupFailure`, a failure after the outcome was decided |
 | `EventHistoryException.Failure`, `EventDecodingException.Failure` | `Reason` |
+| Named argument `@event:` of `JsonEventCodec.Serialize` | `eventData:` |
 
 - **Add a `catch` for `StreamVersionMismatchException`, don't replace yours.** A race for a stream that
   is lost at the save is still a `DbUpdateException` ([classifying a lost
@@ -356,6 +358,10 @@ policies that name a column.
   on a context that tracks nothing, and move a `catch` for the save around the call.
 - **`RegenerateAsync` needs a closed connection,** and throws `InvalidOperationException` when the
   context that it gets from its scope has an open one.
+- **An inline state row with an owned type is refused,** because later appends don't save it. Map it with
+  `ComplexProperty`, then [regenerate the
+  streams](../src/Gloaming.EventSourcing/docs/maintenance.md#regenerate-one-stream), whose stored state
+  can be old. `ToRow` leaves the row's navigations empty and sets a reference's foreign key property.
 - **A clock behind the stream no longer throws.** The append records the header's `UpdatedAt`.
 - **Two different `ConfigureEventSourcingStorage` calls in one model throw.**
 
@@ -371,7 +377,7 @@ The feed types are in `Gloaming.EventSourcing`, `PostgresEventFeed` is in
 
 | 0.3.0 | 0.4.0 |
 | --- | --- |
-| `EventFeedInstallation.Create(location, sources)` | `PostgresEventFeedSchema.Create(location, sources)` |
+| `EventFeedInstallation.Create(location, sources)` | `PostgresEventFeedSchema.CreateFeedSql(location, sources)` |
 | `new EventFeedSource(name, schema, table, streamKeyColumns, versionColumn, eventKeyColumns)` | `new EventFeedSource(name, schema, table, columns, streamKeyColumns, versionColumn, eventKeyColumns)`. `columns` lists every column to copy, as `EventFeedColumn(name, type)` with an `EventFeedColumnType` |
 | `new PostgresEventFeed<TContext>(scopes, location)` | `new PostgresEventFeed(location)` |
 | `feed.ReadAsync(after, limits, token)` | `feed.ReadAsync(connection, transaction, after, limits, token)` on your open connection; `transaction` can be null |
@@ -604,6 +610,11 @@ scaffolds a `DropTable` for each. Put the text of `PostgresMessagingSchema.Creat
   `destination` to `route_key` in the outbox and the due intents, `quarantined_at` to `dead_lettered_at`
   in the inbox, and every workflow column to `snake_case`. Update raw SQL, grants and policies that name
   one.
+- **It also changes the type** of `route_key` in the outbox and the due intents, and of
+  `subscription_key` and `producer_key` in the inbox, from `text` to
+  `character varying(256) COLLATE "C"`. That fails while a row holds a route, subscription or producer
+  key of more than 256 characters. It also fails while a policy or a view names one of these columns: drop
+  that first, and create it again after the migration.
 - **Tenant ownership or a query filter on these tables has no effect** on Gloaming's SQL. Use
   [row security](#tenant-ownership-and-row-security).
 - **An inbox intake login with column grants needs more columns.** Without `SELECT` on `failure_count`,

@@ -145,7 +145,7 @@ public sealed class PostgresEventFeed : EventFeed
     }
 
     /// <inheritdoc />
-    protected override async Task<bool> StartCheckpointAsync(
+    protected override async Task StartCheckpointAsync(
         DbTransaction transaction,
         string name,
         string generation,
@@ -165,7 +165,7 @@ public sealed class PostgresEventFeed : EventFeed
         PostgresFeedSql.Parameter(command, "generation", generation);
         PostgresFeedSql.Parameter(command, "definition", definitionId);
         PostgresFeedSql.Parameter(command, "cursor", cursor);
-        return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
+        await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
     /// <inheritdoc />

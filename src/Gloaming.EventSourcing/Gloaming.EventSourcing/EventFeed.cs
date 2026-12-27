@@ -147,7 +147,7 @@ public abstract class EventFeed
         )
             return new(ProjectionTurnStatus.Busy);
 
-        bool created = await StartCheckpointAsync(
+        await StartCheckpointAsync(
             transaction,
             generation.Name,
             generation.Generation,
@@ -167,8 +167,9 @@ public abstract class EventFeed
             );
 
         var page = await PageAsync(connection, transaction, after, limits, cancellationToken);
-        // An idle turn has nothing to retain, so it writes nothing.
-        if (!created && page.Events.Count == 0 && page.Next.Equals(after))
+        // An idle turn has nothing to retain, so it writes nothing. A first turn is never idle: its
+        // checkpoint starts at position 0, and an installed feed's head is at least 1.
+        if (page.Events.Count == 0 && page.Next.Equals(after))
             return new(ProjectionTurnStatus.NoWork, page);
 
         await GuardTransactionAsync(transaction, cancellationToken);
@@ -320,8 +321,8 @@ public abstract class EventFeed
     /// <param name="definitionId">The reducer's definition identifier.</param>
     /// <param name="cursor">The starting cursor value.</param>
     /// <param name="cancellationToken">Cancels the step.</param>
-    /// <returns>True when the step inserted the checkpoint.</returns>
-    protected abstract Task<bool> StartCheckpointAsync(
+    /// <returns>A task that completes when the checkpoint exists.</returns>
+    protected abstract Task StartCheckpointAsync(
         DbTransaction transaction,
         string name,
         string generation,

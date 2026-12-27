@@ -2,4 +2,4 @@
 Gloaming.EventSourcing.Postgres.PostgresEventFeed
 Gloaming.EventSourcing.Postgres.PostgresEventFeed.PostgresEventFeed(Gloaming.EventSourcing.EventFeedLocation! location) -> void
 Gloaming.EventSourcing.Postgres.PostgresEventFeedSchema
-static Gloaming.EventSourcing.Postgres.PostgresEventFeedSchema.Create(Gloaming.EventSourcing.EventFeedLocation! location, System.Collections.Generic.IEnumerable<Gloaming.EventSourcing.EventFeedSource!>! sources) -> string!
+static Gloaming.EventSourcing.Postgres.PostgresEventFeedSchema.CreateFeedSql(Gloaming.EventSourcing.EventFeedLocation! location, System.Collections.Generic.IEnumerable<Gloaming.EventSourcing.EventFeedSource!>! sources) -> string!
