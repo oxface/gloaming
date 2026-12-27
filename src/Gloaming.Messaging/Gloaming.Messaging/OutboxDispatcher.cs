@@ -24,7 +24,7 @@ namespace Gloaming.Messaging;
 /// </para>
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
-public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStore>
+public abstract class OutboxDispatcher<TStore> : IOutboxDispatcher<TStore>
 {
     // The longest delay a CancellationTokenSource accepts.
     private static readonly TimeSpan TimerLimit = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
@@ -159,7 +159,12 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
                 // A durable outcome is known, so this is a result: the failure was recorded under
                 // the claim's fence, or the claim was lost and the row is unchanged.
                 attempt.Fail(publicationFailure);
-                AttemptFailed(_logger, "dispatch", message.MessageId, publicationFailure);
+                AttemptLog.AttemptFailed(
+                    _logger,
+                    "dispatch",
+                    message.MessageId,
+                    publicationFailure
+                );
 
                 return recorded
                     ? OutboxDispatchResult.FailureRecorded
@@ -263,17 +268,6 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
         AccountedFailure failure
     );
 
-    [LoggerMessage(
-        Level = LogLevel.Error,
-        Message = "Message {MessageId} {Operation} attempt failed."
-    )]
-    private static partial void AttemptFailed(
-        ILogger logger,
-        string operation,
-        Guid messageId,
-        Exception? failure
-    );
-
     // Publication may use three quarters of the lease. The rest leaves time to record the outcome
     // before the row can be claimed again, so a slow publisher is charged instead of republished.
     private CancellationTokenSource PublicationExpiry(long claimStarted)
@@ -339,8 +333,13 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
         }
 
         attempt.Fail(rebuildFailure);
-        // Validation messages can describe stored values; log the identity only.
-        AttemptFailed(_logger, "dispatch", retained.MessageId, null);
+        AttemptLog.EnvelopeUnreadable(
+            _logger,
+            "dispatch",
+            retained.MessageId,
+            rebuildFailure.GetType().FullName,
+            deadLettered: recorded
+        );
 
         return recorded;
     }

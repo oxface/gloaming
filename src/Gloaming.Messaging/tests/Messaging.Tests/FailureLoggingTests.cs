@@ -10,7 +10,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.Tests;
 
-// What the dispatcher, the inbox step and their workers log when an attempt throws. The step and the
+// What the dispatcher, the inbox step and their workers log about a failed attempt. The step and the
 // worker are the shipped ones over storage steps that fail on demand, so no database is needed.
 [Collection(typeof(AttemptsOutsideInstrumentationTests))]
 public sealed class FailureLoggingTests
@@ -39,6 +39,49 @@ public sealed class FailureLoggingTests
         Assert.True(critical.Names(MessageId));
         Assert.Equal("System.Text.Json.JsonReaderException", critical.Values["FailureType"]);
         Assert.Same(storage.Refused, critical.Exception);
+    }
+
+    // Such a row is dead-lettered at once and no failure policy hears of it, so the entry is the
+    // only report. A dispatcher that lost its claim meanwhile changed nothing.
+    [Theory]
+    [InlineData("outbox", true)]
+    [InlineData("outbox", false)]
+    [InlineData("inbox", true)]
+    public async Task UnreadableStoredPayload_WhoseFailureIsAccounted_IsLoggedByTypeWithTheRowsOutcome(
+        string role,
+        bool recorded
+    )
+    {
+        var storage = new Storage { Payload = Unreadable, Recorded = recorded };
+        using var logs = new RecordingLogs();
+
+        if (role == "outbox")
+            Assert.Equal(
+                recorded ? OutboxDispatchResult.FailureRecorded : OutboxDispatchResult.ClaimLost,
+                await new Dispatcher(storage, new Logger<Dispatcher>(logs)).DispatchNextAsync(
+                    new Connection(),
+                    Token
+                )
+            );
+        else
+            Assert.Equal(
+                InboxProcessingResult.FailureRecorded,
+                await new Processor(storage, new Logger<Processor>(logs)).ProcessNextAsync(
+                    new Transaction(),
+                    "orders",
+                    storage,
+                    Token
+                )
+            );
+
+        var entry = Assert.Single(logs.Entries);
+        Assert.Equal(LogLevel.Error, entry.Level);
+        Assert.True(entry.Names(MessageId));
+        Assert.Equal(role == "outbox" ? "dispatch" : "process", entry.Values["Operation"]);
+        Assert.Equal("System.Text.Json.JsonReaderException", entry.Values["FailureType"]);
+        Assert.Equal(recorded, entry.Values["DeadLettered"]);
+        Assert.Null(entry.Exception);
+        AssertNoSecret([entry]);
     }
 
     [Theory]
@@ -218,7 +261,7 @@ public sealed class FailureLoggingTests
 
     private sealed class Store;
 
-    // One retained message and what happens to it. Recording a failure is always refused.
+    // One retained message and what happens to it.
     private sealed class Storage : IMessagePublisher, IInboxHandler<Store>
     {
         private readonly TaskCompletionSource _handling = new(
@@ -231,6 +274,9 @@ public sealed class FailureLoggingTests
         // completion is refused.
         public Exception? ConsumerFailure { get; init; }
 
+        // Whether recording a failure changes the row; without it the recording is refused.
+        public bool? Recorded { get; init; }
+
         public IOException Refused { get; } = new("accounting refused");
 
         public Exception? DisposalFailure { get; init; }
@@ -242,6 +288,11 @@ public sealed class FailureLoggingTests
         public bool HandlerWaits { get; init; }
 
         public Task Handling => _handling.Task;
+
+        public Task<bool> RecordFailureAsync() =>
+            Recorded is { } recorded
+                ? Task.FromResult(recorded)
+                : Task.FromException<bool>(Refused);
 
         public Task PublishAsync(OutgoingMessage message, CancellationToken cancellationToken) =>
             ConsumerFailure is null ? Task.CompletedTask : Task.FromException(ConsumerFailure);
@@ -322,7 +373,7 @@ public sealed class FailureLoggingTests
             Guid messageId,
             Guid leaseToken,
             AccountedFailure failure
-        ) => Task.FromException<bool>(storage.Refused);
+        ) => storage.RecordFailureAsync();
     }
 
     private sealed class Processor(Storage storage, ILogger<Processor> logger)
@@ -363,7 +414,7 @@ public sealed class FailureLoggingTests
             string subscriptionKey,
             RetainedIncoming delivery,
             AccountedFailure failure
-        ) => Task.FromException<bool>(storage.Refused);
+        ) => storage.RecordFailureAsync();
     }
 
     private sealed class Source(Storage storage)
