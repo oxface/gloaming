@@ -119,7 +119,14 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
 
             // The delivery lock predates this savepoint, so rollback of local effects keeps
             // exclusion through failure accounting. Never schedule through a later transaction.
-            await transaction.SaveAsync(Savepoint, cancellationToken);
+            await DatabaseCancellation.RunAsync(
+                async token =>
+                {
+                    await transaction.SaveAsync(Savepoint, token);
+                    return true;
+                },
+                cancellationToken
+            );
             attempt = MessagingInstrumentation.StartProcess(delivery);
 
             // The caller's token governs the handler. Once its outcome is known, rollback to the

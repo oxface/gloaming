@@ -334,7 +334,7 @@ public sealed class SqlServerWorkflowIsolationTests(SqlServerFixture sqlServer)
     : ServerWorkflowBehaviour(new SqlServerWorkflowHarness(sqlServer));
 
 public sealed class SqlServerWorkflowCancellationTests(SqlServerFixture sqlServer)
-    : ServerWorkflowCancellationBehaviour(new SqlServerWorkflowHarness(sqlServer));
+    : WorkflowCancellationBehaviour(new SqlServerWorkflowHarness(sqlServer));
 
 // The shared verification of a table's columns. The other verification classes have cases of their
 // own and are in their own files.

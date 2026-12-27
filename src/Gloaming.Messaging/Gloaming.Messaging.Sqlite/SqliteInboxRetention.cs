@@ -66,6 +66,6 @@ public static class SqliteInboxRetention
         SqliteSql.Parameter(command, "producer", producerKey);
         SqliteSql.Parameter(command, "cutoff", processedBefore);
         SqliteSql.Parameter(command, "batch", batchSize);
-        return await command.ExecuteNonQueryAsync(cancellationToken);
+        return await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
     }
 }

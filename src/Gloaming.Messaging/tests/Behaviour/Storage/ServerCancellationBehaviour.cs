@@ -1,8 +1,10 @@
+using System.Data.Common;
+
 namespace Gloaming.Messaging.StorageBehaviour;
 
-// Cancelling a statement that already runs on the server: it waits for a lock that another session
-// holds, and the token is cancelled once the server shows the wait. A single-writer database has no
-// such wait.
+// The shared cancellations on a server, which shows from another session that a statement waits.
+// The handler's and the publisher's own statements wait for the table that another writer holds;
+// beside a handler or publisher on a single-writer database there is no such writer.
 public abstract class ServerCancellationBehaviour<TStore> : CancellationBehaviour<TStore>
 {
     protected abstract Task<ServerStorageHarness<TStore>> ServerHarnessAsync();
@@ -14,22 +16,18 @@ public abstract class ServerCancellationBehaviour<TStore> : CancellationBehaviou
     // the table waits.
     protected abstract string LockTableSql(string table);
 
-    [Theory]
-    [MemberData(nameof(CancelledOperations.All), MemberType = typeof(CancelledOperations))]
-    public async Task Operation_CancelledWhileItsStatementWaits_ThrowsOperationCanceled(
-        string operation
-    )
-    {
-        await using var harness = await ServerHarnessAsync();
+    protected sealed override async Task<IAsyncDisposable> HoldTableAsync(
+        StorageHarness<TStore> harness,
+        DbConnection waiter,
+        string table
+    ) => await LockTableAsync(harness, table);
 
-        var (caller, cancelled) = await CancelledWhileWaitingAsync(
-            harness,
-            TableOf(harness, operation),
-            token => RunAsync(harness, operation, token)
-        );
-
-        Assert.Equal(caller, cancelled);
-    }
+    protected sealed override Task CancelOnceItWaitsAsync(
+        StorageHarness<TStore> harness,
+        DbConnection waiter,
+        Func<Task> operation,
+        CancellationTokenSource caller
+    ) => CancelOnceItWaitsAsync((ServerStorageHarness<TStore>)harness, operation, caller);
 
     // The handler's own statement waits, so the driver's exception comes out of consumer code.
     [Fact]
@@ -40,21 +38,22 @@ public abstract class ServerCancellationBehaviour<TStore> : CancellationBehaviou
             harness.Inbox.ReceiveAsync(transaction, Subscription, Incoming(), Token)
         );
 
-        await CancelledWhileWaitingAsync(harness, harness.InvoiceTable, caller =>
+        await AssertCancelledWhileWaitingAsync(harness, caller =>
             StepAsync(harness, harness.Processor(), new CountingHandler(harness), caller)
         );
 
         await AssertDeliveryUnchargedAsync(harness);
     }
 
-    // The same for a publisher that uses the database.
+    // The same for a publisher that uses the database. Its statement gets the dispatcher's own
+    // token, which ends with the caller's; the exception carries the caller's.
     [Fact]
     public async Task Publisher_CancelledWhileItsStatementWaits_IsNotChargedAsAFailure()
     {
         await using var harness = await ServerHarnessAsync();
         await EnqueueCommittedAsync(harness, Message());
 
-        await CancelledWhileWaitingAsync(harness, harness.InvoiceTable, async caller =>
+        await AssertCancelledWhileWaitingAsync(harness, async caller =>
             await harness
                 .Dispatcher(new CountingPublisher(harness))
                 .DispatchNextAsync(await harness.DispatchConnectionAsync(), caller)
@@ -63,37 +62,49 @@ public abstract class ServerCancellationBehaviour<TStore> : CancellationBehaviou
         await AssertMessageUnchargedAsync(harness);
     }
 
-    // Returns the caller's token and the one its exception carries.
-    private async Task<(
-        CancellationToken Caller,
-        CancellationToken Cancelled
-    )> CancelledWhileWaitingAsync(
+    // While another session holds the invoices table.
+    private async Task AssertCancelledWhileWaitingAsync(
         ServerStorageHarness<TStore> harness,
-        string table,
         Func<CancellationToken, Task> operation
     )
     {
-        await using var holder = await harness.BeginAsync();
-        await using (var hold = holder.Transaction.Connection!.CreateCommand())
-        {
-            hold.Transaction = holder.Transaction;
-            hold.CommandText = LockTableSql(table);
-            await hold.ExecuteNonQueryAsync(Token);
-        }
-
+        await using var holder = await LockTableAsync(harness, harness.InvoiceTable);
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
 
-        var waiting = operation(caller.Token);
+        var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            CancelOnceItWaitsAsync(harness, () => operation(caller.Token), caller)
+        );
+        Assert.Equal(caller.Token, cancelled.CancellationToken);
+    }
+
+    private async Task<StorageTransaction> LockTableAsync(
+        StorageHarness<TStore> harness,
+        string table
+    )
+    {
+        var holder = await harness.BeginAsync();
+        await using var hold = holder.Transaction.Connection!.CreateCommand();
+        hold.Transaction = holder.Transaction;
+        hold.CommandText = LockTableSql(table);
+        await hold.ExecuteNonQueryAsync(Token);
+        return holder;
+    }
+
+    private static async Task CancelOnceItWaitsAsync(
+        ServerStorageHarness<TStore> harness,
+        Func<Task> operation,
+        CancellationTokenSource caller
+    )
+    {
+        var waiting = operation();
         await harness.WaitForBlockedSessionAsync();
         await caller.CancelAsync();
-
-        var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
-        return (caller.Token, cancelled.CancellationToken);
+        await waiting;
     }
 
     private static async Task CountInvoicesAsync(
-        System.Data.Common.DbConnection connection,
-        System.Data.Common.DbTransaction? transaction,
+        DbConnection connection,
+        DbTransaction? transaction,
         string table,
         CancellationToken cancellationToken
     )

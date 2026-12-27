@@ -53,7 +53,7 @@ public sealed class SqliteRecurringIntents<TStore> : RecurringIntents<TStore>
         IdentityParameters(command, key);
         ProgressParameters(command, generation);
         SqliteSql.Parameter(command, "definition", generation.Definition);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -71,8 +71,11 @@ public sealed class SqliteRecurringIntents<TStore> : RecurringIntents<TStore>
             $"SELECT definition, progress, state FROM {_table} WHERE {Identity}"
         );
         IdentityParameters(command, key);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        return await reader.ReadAsync(cancellationToken)
+        await using var reader = await DatabaseCancellation.RunAsync(
+            command.ExecuteReaderAsync,
+            cancellationToken
+        );
+        return await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken)
             ? new(
                 reader.GetString(0),
                 reader.GetString(1),
@@ -95,7 +98,7 @@ public sealed class SqliteRecurringIntents<TStore> : RecurringIntents<TStore>
         );
         IdentityParameters(command, key);
         ProgressParameters(command, generation);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
     }
 
     private static void IdentityParameters(DbCommand command, RecurringIntentKey key)

@@ -106,7 +106,7 @@ public sealed class SqliteCommandReceipts : CommandReceiptStore
         await using var command = transaction.Connection!.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = $"UPDATE {QuotedTable} SET scope_key = scope_key WHERE 0";
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
     }
 
     // The ID is bound as text the package chooses, not in the driver's GUID format.

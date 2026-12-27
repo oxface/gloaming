@@ -65,8 +65,11 @@ public static class SqliteOutboxDiagnostics
             """
         );
         SqliteSql.Parameter(command, "route", routeKey);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        await reader.ReadAsync(cancellationToken);
+        await using var reader = await DatabaseCancellation.RunAsync(
+            command.ExecuteReaderAsync,
+            cancellationToken
+        );
+        await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken);
         var observed = SqliteSql.Time(reader, 0);
         TimeSpan? age = reader.IsDBNull(6) ? null : observed - SqliteSql.Time(reader, 6);
         return new(

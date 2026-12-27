@@ -119,6 +119,47 @@ public abstract class TestDatabase
         CancellationToken cancellationToken
     ) => throw new NotSupportedException($"{Provider} has no concurrent writer to block.");
 
+    // Begins a caller's transaction that holds no lock yet.
+    public virtual async Task<DbTransaction> BeginUnlockedAsync(
+        DbConnection connection,
+        CancellationToken cancellationToken
+    ) => await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+
+    // Another session that holds the table until it is disposed, so that every statement of the
+    // waiter that needs the table waits.
+    public virtual async Task<DbConnection> HoldTableAsync(
+        DbConnection waiter,
+        string connection,
+        string schema,
+        string table,
+        CancellationToken cancellationToken
+    )
+    {
+        var holder = Connect(connection);
+        await holder.OpenAsync(cancellationToken);
+        await using var hold = holder.CreateCommand();
+        hold.Transaction = await holder.BeginTransactionAsync(cancellationToken);
+        hold.CommandText = LockTableSql(schema, table);
+        await hold.ExecuteNonQueryAsync(cancellationToken);
+        return holder;
+    }
+
+    // Runs the operation on the waiter, which another session's lock keeps waiting, and cancels the
+    // caller during that wait. Ends as the operation does.
+    public virtual async Task CancelOnceItWaitsAsync(
+        DbConnection waiter,
+        string connection,
+        Func<Task> operation,
+        CancellationTokenSource caller,
+        CancellationToken cancellationToken
+    )
+    {
+        var waiting = operation();
+        await WaitForBlockedSessionAsync(connection, cancellationToken);
+        await caller.CancelAsync();
+        await waiting;
+    }
+
     // A connection string to the same database whose BEGIN waits at most the given seconds for
     // another writer. Only a single-writer database's BEGIN waits; elsewhere it is unchanged.
     public virtual string WithWriterWait(string connection, int seconds) => connection;
