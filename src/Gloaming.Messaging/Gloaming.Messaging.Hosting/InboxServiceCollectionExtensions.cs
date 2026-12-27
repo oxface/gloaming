@@ -42,14 +42,13 @@ public static class InboxServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
         ArgumentNullException.ThrowIfNull(options);
-
-        var delays = PollingDelays.Create(options.IdleDelay, options.FailureDelay, nameof(options));
+        options.Admit(nameof(options));
 
         services.AddSingleton<IHostedService>(provider => new InboxWorker<TStore>(
             provider.GetRequiredService<IServiceScopeFactory>(),
             provider.GetRequiredService<ILogger<InboxWorker<TStore>>>(),
             subscriptionKey,
-            delays,
+            options,
             provider.GetService<TimeProvider>() ?? TimeProvider.System
         ));
 
