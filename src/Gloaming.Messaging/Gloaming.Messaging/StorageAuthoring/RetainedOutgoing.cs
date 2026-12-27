@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Gloaming.Messaging;
+namespace Gloaming.Messaging.StorageAuthoring;
 
 /// <summary>The stored values of one claimed outbox row, as an
 /// <see cref="OutboxDispatcher{TStore}"/> step reads them.</summary>

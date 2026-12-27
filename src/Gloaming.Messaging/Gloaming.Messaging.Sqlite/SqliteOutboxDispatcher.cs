@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using System.Text.Json;
+using Gloaming.Messaging.StorageAuthoring;
 using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.Sqlite;

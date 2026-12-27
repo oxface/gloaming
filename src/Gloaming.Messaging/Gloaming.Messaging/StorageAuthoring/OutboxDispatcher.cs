@@ -5,7 +5,7 @@ using System.Transactions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
-namespace Gloaming.Messaging;
+namespace Gloaming.Messaging.StorageAuthoring;
 
 /// <summary>Dispatches one message at a time from one outbox table, holding no transaction while it
 /// publishes.</summary>

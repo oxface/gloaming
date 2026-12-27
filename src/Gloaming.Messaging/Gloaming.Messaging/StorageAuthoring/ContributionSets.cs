@@ -1,7 +1,7 @@
 using System.Data.Common;
 using Gloaming.Json;
 
-namespace Gloaming.Messaging;
+namespace Gloaming.Messaging.StorageAuthoring;
 
 /// <summary>Keeps contribution sets in one pair of tables, on the caller's transaction.</summary>
 /// <remarks>

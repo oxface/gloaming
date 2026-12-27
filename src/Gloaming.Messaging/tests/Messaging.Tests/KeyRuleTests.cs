@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Gloaming.Messaging.StorageAuthoring;
 
 namespace Gloaming.Messaging.Tests;
 

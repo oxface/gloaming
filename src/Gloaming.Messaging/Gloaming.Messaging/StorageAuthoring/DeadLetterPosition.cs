@@ -1,4 +1,4 @@
-namespace Gloaming.Messaging;
+namespace Gloaming.Messaging.StorageAuthoring;
 
 /// <summary>The keyset position of one dead letter, which a page query reads strictly
 /// after.</summary>

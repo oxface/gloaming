@@ -1,4 +1,4 @@
-namespace Gloaming.Messaging;
+namespace Gloaming.Messaging.StorageAuthoring;
 
 /// <summary>The stored state of a contribution set.</summary>
 /// <remarks>The numbers are the stored values.</remarks>

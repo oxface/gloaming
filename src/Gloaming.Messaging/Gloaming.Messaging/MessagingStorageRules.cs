@@ -11,11 +11,12 @@ namespace Gloaming.Messaging;
 /// registration per service.
 /// </summary>
 /// <remarks>
-/// <see cref="OutboxDispatcher{TStore}"/> applies the option rules when it is constructed, and each
-/// database package's registration applies them too, so invalid options fail at registration. The
-/// rules never call back into storage; each store keeps its own SQL, locking and type mapping.
+/// <see cref="StorageAuthoring.OutboxDispatcher{TStore}"/> applies the option rules when it is
+/// constructed, and each database package's registration applies them too, so invalid options fail
+/// at registration. The rules never call back into storage; each store keeps its own SQL, locking
+/// and type mapping.
 /// <see cref="MessagingFailureRules"/> holds the rules for recorded failures and
-/// <see cref="DeadLetterPageRequest"/> those for dead-letter queries.
+/// <see cref="StorageAuthoring.DeadLetterPageRequest"/> those for dead-letter queries.
 /// </remarks>
 public static class MessagingStorageRules
 {

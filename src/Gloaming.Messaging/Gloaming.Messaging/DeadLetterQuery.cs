@@ -5,8 +5,7 @@ namespace Gloaming.Messaging;
 public sealed record DeadLetterQuery
 {
     /// <summary>The most items the page returns.</summary>
-    /// <remarks>From 1 through <see cref="DeadLetterPageRequest.MaxPageSize"/>; 50 by
-    /// default.</remarks>
+    /// <remarks>From 1 through 100; 50 by default.</remarks>
     public int PageSize { get; init; } = 50;
 
     /// <summary>The exact failure code to filter on, or null, the default, for every code.</summary>

@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.Messaging.StorageAuthoring;
 using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.SqlServer;

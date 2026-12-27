@@ -1,3 +1,4 @@
+using Gloaming.Messaging.StorageAuthoring;
 using Gloaming.Messaging.StorageBehaviour;
 using Gloaming.Tests.Infrastructure;
 

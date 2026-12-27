@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Globalization;
+using Gloaming.Messaging.StorageAuthoring;
 
 namespace Gloaming.Messaging.Sqlite;
 
