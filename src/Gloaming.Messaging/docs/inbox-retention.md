@@ -63,7 +63,7 @@ Authorize the subscription and producer in your own code. EF query filters don't
 security do, where the database has them.
 
 On PostgreSQL the login needs `USAGE` on the schema, `DELETE` on the table, and `SELECT` on
-`subscription_key`, `producer_key`, `message_id`, `receipt_id`, `processed_at` and `dead_lettered_at`. Use a
+`subscription_key`, `producer_key`, `message_id`, `processed_at` and `dead_lettered_at`. Use a
 login of its own: intake, processing and redrive need no `DELETE`. That grant covers the whole table, so the
 login could delete waiting deliveries with SQL of its own; row security can prevent that. Enabling it
 affects every role that uses the table, so review what it does to intake, processing and redrive first. Run

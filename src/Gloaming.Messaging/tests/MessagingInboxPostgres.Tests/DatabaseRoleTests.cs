@@ -72,7 +72,7 @@ public sealed class DatabaseRoleTests(PostgreSqlFixture postgres)
             $"""
             CREATE ROLE "{role}" LOGIN PASSWORD 'proof' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
             GRANT USAGE ON SCHEMA receiver TO "{role}";
-            GRANT SELECT(subscription_key, producer_key, message_id, receipt_id, processed_at, dead_lettered_at), DELETE
+            GRANT SELECT(subscription_key, producer_key, message_id, processed_at, dead_lettered_at), DELETE
                 ON receiver.inbox TO "{role}";
             ALTER TABLE receiver.inbox ENABLE ROW LEVEL SECURITY;
             ALTER TABLE receiver.inbox FORCE ROW LEVEL SECURITY;
