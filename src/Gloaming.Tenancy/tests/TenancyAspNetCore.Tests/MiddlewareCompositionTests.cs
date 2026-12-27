@@ -17,28 +17,15 @@ public sealed class MiddlewareCompositionTests
         ScopedFactory = 4,
     }
 
-    public static TheoryData<Registration, bool> Compositions =>
-        new()
-        {
-            { Registration.Route, false },
-            { Registration.Route, true },
-            { Registration.Subdomain, false },
-            { Registration.Subdomain, true },
-            { Registration.CustomResolver, false },
-            { Registration.CustomResolver, true },
-            { Registration.ScopedFactory, false },
-            { Registration.ScopedFactory, true },
-        };
-
     [Theory]
-    [MemberData(nameof(Compositions))]
-    public async Task Registration_WithEitherMiddlewareEntryPoint_AdmitsTheTenant(
-        Registration registration,
-        bool useNativeMiddleware
-    )
+    [InlineData(Registration.Route)]
+    [InlineData(Registration.Subdomain)]
+    [InlineData(Registration.CustomResolver)]
+    [InlineData(Registration.ScopedFactory)]
+    public async Task Registration_WithTheMiddleware_AdmitsTheTenant(Registration registration)
     {
         var observations = new RequestObservations();
-        await using var app = await StartAsync(registration, observations, useNativeMiddleware);
+        await using var app = await StartAsync(registration, observations);
         using var client = app.GetTestClient();
         client.BaseAddress = new Uri("http://acme.example.test");
         Assert.Equal(
@@ -61,7 +48,7 @@ public sealed class MiddlewareCompositionTests
         builder.Services.AddScoped<IHttpTenantContextResolver, FixedTenantResolver>();
 
         await using var app = builder.Build();
-        app.UseMiddleware<TenantContextMiddleware>();
+        app.UseHttpTenantContext();
         app.MapGet(path, (ITenantContextAccessor accessor) =>
         {
             observations.EndpointCalls.AddOrUpdate(path, 1, (_, count) => count + 1);
@@ -127,12 +114,8 @@ public sealed class MiddlewareCompositionTests
         }
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task TenantMiddleware_WithoutTheTenancyRegistration_IsRejectedOnStartup(
-        bool useNativeMiddleware
-    )
+    [Fact]
+    public async Task TenantMiddleware_WithoutTheTenancyRegistration_IsRejectedOnStartup()
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -141,7 +124,7 @@ public sealed class MiddlewareCompositionTests
         builder.Services.AddScoped<IHttpTenantContextResolver, FixtureResolver>();
         builder.Services.AddScoped<ITenantContextInitializer, TenantContextAccessor>();
         await using var app = builder.Build();
-        UseTenantMiddleware(app, useNativeMiddleware);
+        app.UseHttpTenantContext();
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             app.StartAsync(TestContext.Current.CancellationToken)
@@ -151,8 +134,7 @@ public sealed class MiddlewareCompositionTests
 
     private static async Task<WebApplication> StartAsync(
         Registration registration,
-        RequestObservations observations,
-        bool useNativeMiddleware
+        RequestObservations observations
     )
     {
         var builder = WebApplication.CreateBuilder();
@@ -183,7 +165,7 @@ public sealed class MiddlewareCompositionTests
 
         var app = builder.Build();
         app.UseRouting();
-        UseTenantMiddleware(app, useNativeMiddleware);
+        app.UseHttpTenantContext();
 
         app.MapGet("/regular/{workspace}", (HttpContext context, ITenantContextAccessor accessor) =>
         {
@@ -222,13 +204,5 @@ public sealed class MiddlewareCompositionTests
                 TenantContext.ForTenant(new TenantId("tenant-alpha"))
             );
         }
-    }
-
-    private static void UseTenantMiddleware(WebApplication app, bool useNativeMiddleware)
-    {
-        if (useNativeMiddleware)
-            app.UseMiddleware<TenantContextMiddleware>();
-        else
-            app.UseHttpTenantContext();
     }
 }
