@@ -133,7 +133,9 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
                         {
                             LeaseDuration = TimeSpan.FromSeconds(30),
                             RetryDelay = TimeSpan.Zero,
-                            RouteKeys = routed ? routes : null,
+                            Routes = routed
+                                ? new OutboxRoutes.Only(routes)
+                                : new OutboxRoutes.Every(),
                         }
                     )
                     .DispatchNextAsync(Token)

@@ -235,7 +235,7 @@ internal static class BrokerHost
             SalesDbContext.Outbox,
             dispatch with
             {
-                RouteKeys = ReservationRoutes.SalesCommands,
+                Routes = new OutboxRoutes.Only(ReservationRoutes.SalesCommands),
             }
         );
         services.AddPostgresOutboxDispatcher<InventoryDbContext, InventoryReplyPublisher>(

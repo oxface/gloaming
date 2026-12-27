@@ -7,72 +7,54 @@ public sealed class StorageRulesTests
     [Fact]
     public void DispatchOptions_LeftUnset_LeaseForThirtySecondsRetryAfterFiveAndSelectEveryRoute()
     {
-        var options = MessagingStorageRules.AdmitDispatchOptions(new());
+        var options = new OutboxDispatchOptions();
 
+        MessagingStorageRules.AdmitDispatchOptions(options);
         Assert.Equal(TimeSpan.FromSeconds(30), options.LeaseDuration);
         Assert.Equal(TimeSpan.FromSeconds(5), options.RetryDelay);
-        Assert.Null(options.RouteKeys);
+        Assert.IsType<OutboxRoutes.Every>(options.Routes);
     }
 
     [Fact]
-    public void DispatchOptions_OnAdmission_RejectInvalidValuesAndCopyTheRouteSelection()
+    public void DispatchOptions_WithAnInvalidValue_AreRejected()
     {
-        List<string> routes = ["billing.invoiced"];
-        var admitted = MessagingStorageRules.AdmitDispatchOptions(
-            new()
-            {
-                LeaseDuration = TimeSpan.FromSeconds(30),
-                RetryDelay = TimeSpan.Zero,
-                RouteKeys = routes,
-            }
+        Assert.Throws<ArgumentOutOfRangeException>("options", () =>
+            MessagingStorageRules.AdmitDispatchOptions(new() { LeaseDuration = TimeSpan.Zero })
         );
-        routes.Add("billing.refunded");
-        Assert.Equal(["billing.invoiced"], admitted.RouteKeys!);
+        Assert.Throws<ArgumentOutOfRangeException>("options", () =>
+            MessagingStorageRules.AdmitDispatchOptions(
+                new() { RetryDelay = TimeSpan.FromSeconds(-1) }
+            )
+        );
+        Assert.Throws<ArgumentException>("options", () =>
+            MessagingStorageRules.AdmitDispatchOptions(new() { Routes = null! })
+        );
+        Assert.Throws<ArgumentException>("options", () =>
+            MessagingStorageRules.AdmitDispatchOptions(new() { Routes = new UnknownRoutes() })
+        );
+    }
 
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
-            MessagingStorageRules.AdmitDispatchOptions(
-                new() { LeaseDuration = TimeSpan.Zero, RetryDelay = TimeSpan.Zero }
-            )
+    // A list that came out empty by mistake must not claim every route. KeyRuleTests has the keys
+    // that the text rule refuses.
+    [Fact]
+    public void RouteSelection_WithoutAKeyOrWithANullKey_IsRejected()
+    {
+        Assert.Throws<ArgumentNullException>("routeKeys", () => new OutboxRoutes.Only(null!));
+        Assert.Throws<ArgumentException>("routeKeys", () => new OutboxRoutes.Only([]));
+        Assert.Throws<ArgumentException>("routeKeys", () =>
+            new OutboxRoutes.Only(["billing.invoiced", null!])
         );
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
-            MessagingStorageRules.AdmitDispatchOptions(
-                new()
-                {
-                    LeaseDuration = TimeSpan.FromSeconds(1),
-                    RetryDelay = TimeSpan.FromSeconds(-1),
-                }
-            )
-        );
-        Assert.Throws<ArgumentException>(() =>
-            MessagingStorageRules.AdmitDispatchOptions(
-                new()
-                {
-                    LeaseDuration = TimeSpan.FromSeconds(1),
-                    RetryDelay = TimeSpan.Zero,
-                    RouteKeys = [],
-                }
-            )
-        );
-        Assert.Throws<ArgumentException>(() =>
-            MessagingStorageRules.AdmitDispatchOptions(
-                new()
-                {
-                    LeaseDuration = TimeSpan.FromSeconds(1),
-                    RetryDelay = TimeSpan.Zero,
-                    RouteKeys = [" "],
-                }
-            )
-        );
-        Assert.Throws<ArgumentException>(() =>
-            MessagingStorageRules.AdmitDispatchOptions(
-                new()
-                {
-                    LeaseDuration = TimeSpan.FromSeconds(1),
-                    RetryDelay = TimeSpan.Zero,
-                    RouteKeys = [null!],
-                }
-            )
-        );
+    }
+
+    [Fact]
+    public void RouteSelection_WhoseListChangesLater_KeepsItsKeys()
+    {
+        List<string> keys = ["billing.invoiced", "billing.refunded"];
+        var selection = new OutboxRoutes.Only(keys);
+
+        keys.Clear();
+
+        Assert.Equal(["billing.invoiced", "billing.refunded"], selection.RouteKeys);
     }
 
     [Theory]
@@ -103,4 +85,7 @@ public sealed class StorageRulesTests
         if (!admitted)
             Assert.IsType<ArgumentOutOfRangeException>(failure);
     }
+
+    // What another assembly can write although the constructor without arguments is closed to it.
+    private sealed record UnknownRoutes() : OutboxRoutes(new Every());
 }

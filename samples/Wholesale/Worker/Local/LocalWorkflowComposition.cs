@@ -33,7 +33,7 @@ public static class LocalWorkflowComposition
             SalesDbContext.Outbox,
             options with
             {
-                RouteKeys = ReservationRoutes.SalesCommands,
+                Routes = new OutboxRoutes.Only(ReservationRoutes.SalesCommands),
             }
         );
         services.AddPostgresOutboxDispatcher<InventoryDbContext, ReservationOutcomePublisher>(

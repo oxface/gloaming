@@ -75,7 +75,7 @@ five.
 
 ### Dispatch some routes
 
-One outbox can hold messages for several publishers. `OutboxDispatchOptions.RouteKeys` limits a dispatcher
+One outbox can hold messages for several publishers. `OutboxDispatchOptions.Routes` limits a dispatcher
 to the routes that its publisher handles, on every database:
 
 ```csharp
@@ -83,16 +83,16 @@ services.AddPostgresOutboxDispatcher<SalesDbContext, InventoryPublisher>(
     SalesDbContext.Outbox,
     new()
     {
-        RouteKeys = ["inventory.reserve-stock", "inventory.release-reservation"],
+        Routes = new OutboxRoutes.Only(["inventory.reserve-stock", "inventory.release-reservation"]),
     });
 ```
 
 - A service container holds one dispatcher per store, so run each publisher in a container of its own, such
   as a separate worker process, or construct the dispatchers yourself.
-- Null, the default, claims every route. An empty list throws `ArgumentException`, because a list that came
-  out empty by mistake must not claim everything. The keys follow the [key
-  rule](../Gloaming.Messaging/README.md#shared-storage-rules), are compared exactly, and are copied when the
-  dispatcher is registered or constructed.
+- `OutboxRoutes.Every`, the default, claims every route. `OutboxRoutes.Only` throws `ArgumentException` for
+  an empty list, because a list that came out empty by mistake must not claim everything. The keys follow
+  the [key rule](../Gloaming.Messaging/README.md#shared-storage-rules), are compared exactly, and are copied
+  when you construct the selection.
 - Messages of other routes stay untouched, so a message whose route no dispatcher claims waits forever.
   Watch the [backlog](outbox-observability.md) of every route.
 - On PostgreSQL and SQL Server, dispatchers of different routes work at the same time. On SQLite they wait

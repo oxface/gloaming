@@ -188,7 +188,9 @@ public sealed class ClaimLockingTests(SqlServerFixture sqlServer) : SqlServerPro
             {
                 LeaseDuration = TimeSpan.FromSeconds(30),
                 RetryDelay = TimeSpan.Zero,
-                RouteKeys = routeKeys,
+                Routes = routeKeys is null
+                    ? new OutboxRoutes.Every()
+                    : new OutboxRoutes.Only(routeKeys),
             }
         );
 }

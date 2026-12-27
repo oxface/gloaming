@@ -45,13 +45,13 @@ public abstract class OutboxClaimBehaviour<TStore> : StorageSuite<TStore>
     }
 
     [Fact]
-    public async Task RouteKeys_LeftNull_SelectEveryRoute()
+    public async Task Routes_LeftUnset_SelectEveryRoute()
     {
         await using var harness = await HarnessAsync();
         await EnqueueCommittedAsync(harness, Message("billing.first"));
         await EnqueueCommittedAsync(harness, Message("billing.second"));
         var publisher = new RecordingPublisher();
-        var dispatcher = harness.Dispatcher(publisher, options: new() { RouteKeys = null });
+        var dispatcher = harness.Dispatcher(publisher, options: new());
         var connection = await harness.DispatchConnectionAsync();
 
         await dispatcher.DispatchNextAsync(connection, Token);
@@ -387,7 +387,7 @@ public abstract class OutboxClaimBehaviour<TStore> : StorageSuite<TStore>
             {
                 LeaseDuration = TimeSpan.FromSeconds(30),
                 RetryDelay = TimeSpan.Zero,
-                RouteKeys = routeKeys,
+                Routes = new OutboxRoutes.Only(routeKeys),
             }
         );
 }

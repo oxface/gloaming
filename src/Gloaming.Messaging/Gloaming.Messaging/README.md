@@ -211,7 +211,7 @@ The same rules apply on every database, before any SQL:
 | A route, subscription, producer or scope key (`MessagingStorageRules.AdmitKey`) | Not blank, at most 256 UTF-16 code units, no NUL, no unpaired surrogate, no trailing space. SQL Server's `=` ignores trailing spaces, so this keeps a key the same everywhere. | `ArgumentException` |
 | `StorageTable(schema, name)`, which names one Messaging table | Neither name blank or containing NUL. Each database package quotes the names as given and can refuse more. | `ArgumentException` |
 | `OutboxDispatchOptions` | A positive lease and a nonnegative retry delay. | `ArgumentOutOfRangeException` |
-| `OutboxDispatchOptions.RouteKeys` | Null for every route, or at least one valid key. The keys are copied, so changing your collection later has no effect. | `ArgumentException` |
+| `new OutboxRoutes.Only(keys)`, a dispatcher's route selection | At least one key, each valid. The keys are copied, so changing your collection later has no effect. | `ArgumentException` |
 | An inbox processor's retry delay | Not negative. | `ArgumentOutOfRangeException` |
 | A retention batch | From 1 through 1000 rows. | `ArgumentOutOfRangeException` |
 | A dead-letter page | From 1 through 100 items, a valid code and a continuation of the same query ([queries](../docs/outbox-recovery.md#dead-letter-queries)). | `ArgumentOutOfRangeException` for the size, otherwise `ArgumentException` |

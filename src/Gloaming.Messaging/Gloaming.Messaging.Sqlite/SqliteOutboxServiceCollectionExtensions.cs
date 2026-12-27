@@ -80,10 +80,8 @@ public static class SqliteOutboxServiceCollectionExtensions
     /// acceptance.</typeparam>
     /// <param name="services">The service collection.</param>
     /// <param name="table">The outbox table.</param>
-    /// <param name="options">The lease, default retry delay and optional route selection.</param>
+    /// <param name="options">The lease, the default retry delay and the routes to claim.</param>
     /// <returns>The same service collection.</returns>
-    /// <exception cref="ArgumentException">The route selection is empty or holds a key that
-    /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or the retry delay is
     /// negative.</exception>
     /// <exception cref="InvalidOperationException">A dispatcher is already registered for
@@ -97,7 +95,7 @@ public static class SqliteOutboxServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        options = MessagingStorageRules.AdmitDispatchOptions(options);
+        MessagingStorageRules.AdmitDispatchOptions(options);
         MessagingStorageRules.AdmitRegistration<IOutboxDispatcher<TStore>>(services);
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),

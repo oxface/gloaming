@@ -76,14 +76,18 @@ public sealed class RegistrationTests
         );
 
     [Fact]
-    public Task RouteSelection_ChangedAfterTheRegistration_DoesNotChangeTheDispatcher() =>
-        RouteSelection.IsFixedAtRegistrationAsync<Billing>(
-            (services, options) =>
-                services.AddSqliteOutboxDispatcher<Billing, RecordingPublisher>(
-                    new StorageTable("billing", "outbox"),
-                    options
-                )
+    public void DispatcherRegistration_WithAZeroLease_IsRejectedAndAddsNothing()
+    {
+        var services = new ServiceCollection();
+
+        Assert.Throws<ArgumentOutOfRangeException>("options", () =>
+            services.AddSqliteOutboxDispatcher<Billing, RecordingPublisher>(
+                SqliteBilling.Outbox,
+                new() { LeaseDuration = TimeSpan.Zero }
+            )
         );
+        Assert.Empty(services);
+    }
 
     // A workflow is registered for its start input and state; the store only names its outbox.
     [Fact]

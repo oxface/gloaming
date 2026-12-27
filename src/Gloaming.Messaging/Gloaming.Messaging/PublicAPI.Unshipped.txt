@@ -21,6 +21,7 @@ abstract Gloaming.Messaging.OutboxDispatcher<TStore>.BeginTransactionAsync(Syste
 abstract Gloaming.Messaging.OutboxDispatcher<TStore>.ClaimAsync(System.Data.Common.DbTransaction! transaction, System.Guid leaseToken, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.RetainedOutgoing?>!
 abstract Gloaming.Messaging.OutboxDispatcher<TStore>.CompleteAsync(System.Data.Common.DbTransaction! transaction, System.Guid messageId, System.Guid leaseToken) -> System.Threading.Tasks.Task<bool>!
 abstract Gloaming.Messaging.OutboxDispatcher<TStore>.RecordFailureAsync(System.Data.Common.DbTransaction! transaction, System.Guid messageId, System.Guid leaseToken, Gloaming.Messaging.AccountedFailure failure) -> System.Threading.Tasks.Task<bool>!
+abstract Gloaming.Messaging.OutboxRoutes.<Clone>$() -> Gloaming.Messaging.OutboxRoutes!
 abstract Gloaming.Messaging.StorageAuthoring.RecurringIntents<TStore>.InsertAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.RecurringIntentKey! key, Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent! generation, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 abstract Gloaming.Messaging.StorageAuthoring.RecurringIntents<TStore>.LockAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.RecurringIntentKey! key, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent?>!
 abstract Gloaming.Messaging.StorageAuthoring.RecurringIntents<TStore>.UpdateAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.RecurringIntentKey! key, Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent! generation, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
@@ -418,8 +419,8 @@ Gloaming.Messaging.OutboxDispatchOptions.LeaseDuration.init -> void
 Gloaming.Messaging.OutboxDispatchOptions.OutboxDispatchOptions() -> void
 Gloaming.Messaging.OutboxDispatchOptions.RetryDelay.get -> System.TimeSpan
 Gloaming.Messaging.OutboxDispatchOptions.RetryDelay.init -> void
-Gloaming.Messaging.OutboxDispatchOptions.RouteKeys.get -> System.Collections.Generic.IReadOnlyCollection<string!>?
-Gloaming.Messaging.OutboxDispatchOptions.RouteKeys.init -> void
+Gloaming.Messaging.OutboxDispatchOptions.Routes.get -> Gloaming.Messaging.OutboxRoutes!
+Gloaming.Messaging.OutboxDispatchOptions.Routes.init -> void
 Gloaming.Messaging.OutboxDispatchResult
 Gloaming.Messaging.OutboxDispatchResult.ClaimLost = 3 -> Gloaming.Messaging.OutboxDispatchResult
 Gloaming.Messaging.OutboxDispatchResult.FailureRecorded = 4 -> Gloaming.Messaging.OutboxDispatchResult
@@ -444,6 +445,15 @@ Gloaming.Messaging.OutboxFailureAccountingException.MessageId.get -> System.Guid
 Gloaming.Messaging.OutboxFailureAccountingException.OutboxFailureAccountingException(System.Guid messageId, System.Exception! publicationFailure, System.Exception! accountingFailure, bool retainedEnvelopeUnreadable = false) -> void
 Gloaming.Messaging.OutboxFailureAccountingException.PublicationFailure.get -> System.Exception!
 Gloaming.Messaging.OutboxFailureAccountingException.RetainedEnvelopeUnreadable.get -> bool
+Gloaming.Messaging.OutboxRoutes
+Gloaming.Messaging.OutboxRoutes.Every
+Gloaming.Messaging.OutboxRoutes.Every.Equals(Gloaming.Messaging.OutboxRoutes.Every? other) -> bool
+Gloaming.Messaging.OutboxRoutes.Every.Every() -> void
+Gloaming.Messaging.OutboxRoutes.Only
+Gloaming.Messaging.OutboxRoutes.Only.Equals(Gloaming.Messaging.OutboxRoutes.Only? other) -> bool
+Gloaming.Messaging.OutboxRoutes.Only.Only(System.Collections.Generic.IEnumerable<string!>! routeKeys) -> void
+Gloaming.Messaging.OutboxRoutes.Only.RouteKeys.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Gloaming.Messaging.OutboxRoutes.OutboxRoutes(Gloaming.Messaging.OutboxRoutes! original) -> void
 Gloaming.Messaging.OutgoingMessage
 Gloaming.Messaging.OutgoingMessage.CausationId.get -> string?
 Gloaming.Messaging.OutgoingMessage.CorrelationId.get -> string?
@@ -744,6 +754,17 @@ override Gloaming.Messaging.OutboxFailure.Equals(object? obj) -> bool
 override Gloaming.Messaging.OutboxFailure.GetHashCode() -> int
 override Gloaming.Messaging.OutboxFailure.ToString() -> string!
 override Gloaming.Messaging.OutboxFailureAccountingException.ToString() -> string!
+override Gloaming.Messaging.OutboxRoutes.Equals(object? obj) -> bool
+override Gloaming.Messaging.OutboxRoutes.Every.<Clone>$() -> Gloaming.Messaging.OutboxRoutes.Every!
+override Gloaming.Messaging.OutboxRoutes.Every.Equals(object? obj) -> bool
+override Gloaming.Messaging.OutboxRoutes.Every.GetHashCode() -> int
+override Gloaming.Messaging.OutboxRoutes.Every.ToString() -> string!
+override Gloaming.Messaging.OutboxRoutes.GetHashCode() -> int
+override Gloaming.Messaging.OutboxRoutes.Only.<Clone>$() -> Gloaming.Messaging.OutboxRoutes.Only!
+override Gloaming.Messaging.OutboxRoutes.Only.Equals(object? obj) -> bool
+override Gloaming.Messaging.OutboxRoutes.Only.GetHashCode() -> int
+override Gloaming.Messaging.OutboxRoutes.Only.ToString() -> string!
+override Gloaming.Messaging.OutboxRoutes.ToString() -> string!
 override Gloaming.Messaging.RecurrencePlan.Equals(object? obj) -> bool
 override Gloaming.Messaging.RecurrencePlan.GetHashCode() -> int
 override Gloaming.Messaging.RecurrencePlan.ToString() -> string!
@@ -788,6 +809,8 @@ override Gloaming.Messaging.WorkflowSnapshot<TState>.GetHashCode() -> int
 override Gloaming.Messaging.WorkflowSnapshot<TState>.ToString() -> string!
 override sealed Gloaming.Messaging.FailureDecision.DeadLetter.Equals(Gloaming.Messaging.FailureDecision? other) -> bool
 override sealed Gloaming.Messaging.FailureDecision.RetryAfter.Equals(Gloaming.Messaging.FailureDecision? other) -> bool
+override sealed Gloaming.Messaging.OutboxRoutes.Every.Equals(Gloaming.Messaging.OutboxRoutes? other) -> bool
+override sealed Gloaming.Messaging.OutboxRoutes.Only.Equals(Gloaming.Messaging.OutboxRoutes? other) -> bool
 static Gloaming.Messaging.AccountedFailure.operator !=(Gloaming.Messaging.AccountedFailure left, Gloaming.Messaging.AccountedFailure right) -> bool
 static Gloaming.Messaging.AccountedFailure.operator ==(Gloaming.Messaging.AccountedFailure left, Gloaming.Messaging.AccountedFailure right) -> bool
 static Gloaming.Messaging.ContributionSetKey.operator !=(Gloaming.Messaging.ContributionSetKey? left, Gloaming.Messaging.ContributionSetKey? right) -> bool
@@ -819,7 +842,7 @@ static Gloaming.Messaging.MessagingFailureRules.AdmitCode(string? code, string! 
 static Gloaming.Messaging.MessagingServiceCollectionExtensions.AddInboxFailurePolicy<TStore, TPolicy>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.MessagingServiceCollectionExtensions.AddInboxHandler<TStore, THandler>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! subscriptionKey) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.MessagingServiceCollectionExtensions.AddOutboxFailurePolicy<TStore, TPolicy>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
-static Gloaming.Messaging.MessagingStorageRules.AdmitDispatchOptions(Gloaming.Messaging.OutboxDispatchOptions! options) -> Gloaming.Messaging.OutboxDispatchOptions!
+static Gloaming.Messaging.MessagingStorageRules.AdmitDispatchOptions(Gloaming.Messaging.OutboxDispatchOptions! options) -> void
 static Gloaming.Messaging.MessagingStorageRules.AdmitKey(string? key, string! paramName) -> void
 static Gloaming.Messaging.MessagingStorageRules.AdmitRegistration<TService>(Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> void
 static Gloaming.Messaging.MessagingStorageRules.AdmitRetentionBatchSize(int batchSize) -> void
@@ -834,6 +857,12 @@ static Gloaming.Messaging.OutboxDispatchOptions.operator !=(Gloaming.Messaging.O
 static Gloaming.Messaging.OutboxDispatchOptions.operator ==(Gloaming.Messaging.OutboxDispatchOptions? left, Gloaming.Messaging.OutboxDispatchOptions? right) -> bool
 static Gloaming.Messaging.OutboxFailure.operator !=(Gloaming.Messaging.OutboxFailure? left, Gloaming.Messaging.OutboxFailure? right) -> bool
 static Gloaming.Messaging.OutboxFailure.operator ==(Gloaming.Messaging.OutboxFailure? left, Gloaming.Messaging.OutboxFailure? right) -> bool
+static Gloaming.Messaging.OutboxRoutes.Every.operator !=(Gloaming.Messaging.OutboxRoutes.Every? left, Gloaming.Messaging.OutboxRoutes.Every? right) -> bool
+static Gloaming.Messaging.OutboxRoutes.Every.operator ==(Gloaming.Messaging.OutboxRoutes.Every? left, Gloaming.Messaging.OutboxRoutes.Every? right) -> bool
+static Gloaming.Messaging.OutboxRoutes.Only.operator !=(Gloaming.Messaging.OutboxRoutes.Only? left, Gloaming.Messaging.OutboxRoutes.Only? right) -> bool
+static Gloaming.Messaging.OutboxRoutes.Only.operator ==(Gloaming.Messaging.OutboxRoutes.Only? left, Gloaming.Messaging.OutboxRoutes.Only? right) -> bool
+static Gloaming.Messaging.OutboxRoutes.operator !=(Gloaming.Messaging.OutboxRoutes? left, Gloaming.Messaging.OutboxRoutes? right) -> bool
+static Gloaming.Messaging.OutboxRoutes.operator ==(Gloaming.Messaging.OutboxRoutes? left, Gloaming.Messaging.OutboxRoutes? right) -> bool
 static Gloaming.Messaging.OutgoingMessage.FromPayload<TPayload>(System.Guid messageId, string! routeKey, string! messageName, int schemaVersion, TPayload payload, System.Text.Json.JsonSerializerOptions! serializerOptions, string? tenantKey = null, string? correlationId = null, string? causationId = null, string? traceParent = null, string? traceState = null) -> Gloaming.Messaging.OutgoingMessage!
 static Gloaming.Messaging.RecurrencePlan.operator !=(Gloaming.Messaging.RecurrencePlan? left, Gloaming.Messaging.RecurrencePlan? right) -> bool
 static Gloaming.Messaging.RecurrencePlan.operator ==(Gloaming.Messaging.RecurrencePlan? left, Gloaming.Messaging.RecurrencePlan? right) -> bool
@@ -867,6 +896,9 @@ static Gloaming.Messaging.WorkflowTurn.WaitForInput<TState>(TState! state, strin
 virtual Gloaming.Messaging.FailureDecision.EqualityContract.get -> System.Type!
 virtual Gloaming.Messaging.FailureDecision.Equals(Gloaming.Messaging.FailureDecision? other) -> bool
 virtual Gloaming.Messaging.FailureDecision.PrintMembers(System.Text.StringBuilder! builder) -> bool
+virtual Gloaming.Messaging.OutboxRoutes.EqualityContract.get -> System.Type!
+virtual Gloaming.Messaging.OutboxRoutes.Equals(Gloaming.Messaging.OutboxRoutes? other) -> bool
+virtual Gloaming.Messaging.OutboxRoutes.PrintMembers(System.Text.StringBuilder! builder) -> bool
 virtual Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>.GuardTransactionAsync(System.Data.Common.DbTransaction! transaction, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 virtual Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>.WaitForOpenStartAsync(System.Data.Common.DbTransaction! transaction, string! workflowType, Gloaming.Messaging.WorkflowKey! key, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
 ~Gloaming.Messaging.WorkflowSnapshot<TState>.<Clone>$() -> Gloaming.Messaging.WorkflowSnapshot<TState>!

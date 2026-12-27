@@ -48,16 +48,6 @@ public sealed class RegistrationTests
             );
     }
 
-    [Fact]
-    public Task RouteSelection_ChangedAfterTheRegistration_DoesNotChangeTheDispatcher() =>
-        RouteSelection.IsFixedAtRegistrationAsync<Billing>(
-            (services, options) =>
-                services.AddPostgresOutboxDispatcher<Billing, RecordingPublisher>(
-                    new StorageTable("billing", "outbox"),
-                    options
-                )
-        );
-
     // A workflow is registered for its start input and state; the store only names its outbox.
     [Fact]
     public void Workflow_RegisteredTwiceForOneStartAndState_IsRefusedNamingThem()

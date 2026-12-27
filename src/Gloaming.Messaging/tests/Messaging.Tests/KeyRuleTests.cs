@@ -37,19 +37,8 @@ public sealed class KeyRuleTests
                 .ParamName
         );
         Assert.Equal(
-            "options",
-            Assert
-                .Throws<ArgumentException>(() =>
-                    MessagingStorageRules.AdmitDispatchOptions(
-                        new()
-                        {
-                            LeaseDuration = TimeSpan.FromSeconds(1),
-                            RetryDelay = TimeSpan.Zero,
-                            RouteKeys = ["a", key],
-                        }
-                    )
-                )
-                .ParamName
+            "routeKeys",
+            Assert.Throws<ArgumentException>(() => new OutboxRoutes.Only(["a", key])).ParamName
         );
     }
 

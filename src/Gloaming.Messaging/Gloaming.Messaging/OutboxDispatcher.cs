@@ -37,15 +37,12 @@ public abstract class OutboxDispatcher<TStore> : IOutboxDispatcher<TStore>
     /// <summary>Called by a database package's dispatcher; see the class remarks.</summary>
     /// <param name="publisher">The consumer's publisher, which interprets route keys and defines
     /// transport acceptance.</param>
-    /// <param name="options">The lease, default retry delay and optional route selection. The route
-    /// keys are copied here.</param>
+    /// <param name="options">The lease, the default retry delay and the routes to claim.</param>
     /// <param name="failurePolicy">The consumer's policy for publication failures, or null to retry
     /// after <see cref="OutboxDispatchOptions.RetryDelay"/> indefinitely.</param>
     /// <param name="logger">Records each failure returned as a result, while its activity is
     /// current, or null. A thrown failure is left to the caller to log.</param>
     /// <param name="timeProvider">Times the publication deadline; the system provider when null.</param>
-    /// <exception cref="ArgumentException">The route selection is empty or holds a key that
-    /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or the retry delay is
     /// negative.</exception>
     protected OutboxDispatcher(
@@ -58,14 +55,16 @@ public abstract class OutboxDispatcher<TStore> : IOutboxDispatcher<TStore>
     {
         ArgumentNullException.ThrowIfNull(publisher);
 
-        Options = MessagingStorageRules.AdmitDispatchOptions(options);
+        MessagingStorageRules.AdmitDispatchOptions(options);
+
+        Options = options;
         _publisher = publisher;
         _failurePolicy = failurePolicy;
         _logger = logger ?? NullLogger.Instance;
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
-    /// <summary>The admitted options, with the route keys copied at construction.</summary>
+    /// <summary>The admitted options.</summary>
     protected OutboxDispatchOptions Options { get; }
 
     /// <inheritdoc />
@@ -216,7 +215,7 @@ public abstract class OutboxDispatcher<TStore> : IOutboxDispatcher<TStore>
     /// <paramref name="transaction"/>, without waiting for a row another claim holds.</summary>
     /// <remarks>
     /// A message is eligible when it is neither dispatched nor dead-lettered, is available, carries
-    /// no live lease and matches <see cref="Options"/>' route selection. The claim writes
+    /// no live lease and is of a route that <see cref="Options"/> select. The claim writes
     /// <paramref name="leaseToken"/>, a lease until the database clock plus
     /// <see cref="OutboxDispatchOptions.LeaseDuration"/>, and adds one to the attempts and the
     /// revision. The dispatcher commits the claim before it rebuilds the envelope.
