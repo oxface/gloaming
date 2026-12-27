@@ -77,6 +77,27 @@ When command receipts are selected, prove replay of the original result after un
 input conflict and current authorization. Do not repeat a business decision because decoding an
 old retained result fails.
 
+## Test suites and CI
+
+Let the name of a test project select its suite. Choose `.Tests`, `.IntegrationTests` or
+`.SystemTests` by what the suite starts, not by how long it takes. A new test project then needs no
+change in CI. A project with another name, or one that is missing from the solution, runs in no
+suite and CI stays green, so verify that a test rejects both, as
+[`ProjectNameTests`](https://github.com/oxface/gloaming/blob/main/tests/Architecture.Tests/ProjectNameTests.cs)
+does. What each suffix stands for, and the command that runs it, is in the
+[adoption guide](https://github.com/oxface/workflows/blob/v2.0.0/docs/adoption.md#test-suites-and-shards)
+of the [shared CI workflow](libraries.md#when-to-share-a-ci-workflow).
+
+Run every suite on every pull request until a measured full run is too slow. Selecting tests by
+change then earns its place by the [same measure as Nx](libraries.md#when-to-add-nx). Set a time
+budget for the full run from measured runs, and let a change that exceeds it say what it will cut.
+Do not retry a failed test automatically, because a retry hides the test that needs repair.
+
+Gloaming's [test strategy](https://github.com/oxface/gloaming/blob/main/tests/STRATEGY.md) is an
+example. Gloaming's container fixtures, such as
+[`PostgreSqlFixture`](https://github.com/oxface/gloaming/blob/main/tests/Support/PostgreSql/PostgreSqlFixture.cs),
+are in no package: copy what you need.
+
 ## Handoff
 
 Update the consuming application's architecture and setup docs: link to the module map, and
