@@ -1,4 +1,3 @@
-using Gloaming.ActorIdentity;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Hosting;
@@ -6,8 +5,8 @@ using Gloaming.Messaging.Postgres;
 using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Sales;
+using Gloaming.Samples.Wholesale.Worker.Broker;
 using Gloaming.Samples.Wholesale.Worker.Local.Delivery;
-using Gloaming.Tenancy;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.Worker.Local;
@@ -23,16 +22,7 @@ public static class LocalWorkflowComposition
         TimeSpan? leaseDuration = null
     )
     {
-        ArgumentNullException.ThrowIfNull(organizations);
-
-        services.AddSingleton(organizations);
-        services.AddTenantContext();
-        services.AddActorContext();
-        services.AddInventoryDatabase(inventoryConnection);
-        services.AddStockReservationOrders();
-        services.AddStockPositionCommands();
-        services.AddStockPositionQueries();
-        services.AddStockReservationInbox();
+        services.AddWorkflowDemo(inventoryConnection, organizations);
         services.AddStockReservationIntake();
         services.AddStockReservationOutcomeIntake();
         var options = new OutboxDispatchOptions

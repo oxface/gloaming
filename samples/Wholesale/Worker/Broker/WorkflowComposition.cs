@@ -10,7 +10,7 @@ namespace Gloaming.Samples.Wholesale.Worker.Broker;
 /// <summary>Editable composition; module contexts remain distinct even when hosted together. The
 /// host registers Sales first: <see cref="SalesDatabase.AddSalesDatabase"/> for setup and the
 /// cross-Organization <c>run</c> role, <see cref="SalesDatabase.AddSalesOperatorDatabase"/> for
-/// one-Organization operator roles.</summary>
+/// one-Organization operator roles. The local transport starts from the same registrations.</summary>
 public static class WorkflowComposition
 {
     public static IServiceCollection AddWorkflowDemo(
