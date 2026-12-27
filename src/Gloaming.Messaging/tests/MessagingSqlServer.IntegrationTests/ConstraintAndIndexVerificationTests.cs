@@ -112,15 +112,15 @@ public sealed class ConstraintAndIndexVerificationTests(SqlServerFixture sqlServ
     [Theory]
     [InlineData(
         "outbox",
-        "ck_work_attempts ck_work_failure_metadata ck_work_lease ck_work_payload_json ck_work_recovery_counts ck_work_recovery_state ck_work_redrive_metadata ck_work_schema df_work_available_at df_work_failure_count df_work_failures_since_redrive df_work_queued_at df_work_redrive_count df_work_revision pk_work"
+        "ck_work_attempts ck_work_failure_metadata ck_work_lease ck_work_payload ck_work_recovery_counts ck_work_recovery_state ck_work_redrive_metadata ck_work_schema df_work_available_at df_work_failure_count df_work_failures_since_redrive df_work_queued_at df_work_redrive_count df_work_revision pk_work"
     )]
     [InlineData(
         "inbox",
-        "ck_work_failure_metadata ck_work_payload_json ck_work_receipt ck_work_recovery_counts ck_work_recovery_state ck_work_redrive_metadata ck_work_schema df_work_available_at df_work_failure_count df_work_failures_since_redrive df_work_receipt_id df_work_received_at df_work_redrive_count df_work_revision pk_work"
+        "ck_work_failure_metadata ck_work_payload ck_work_receipt ck_work_recovery_counts ck_work_recovery_state ck_work_redrive_metadata ck_work_schema df_work_available_at df_work_failure_count df_work_failures_since_redrive df_work_receipt_id df_work_received_at df_work_redrive_count df_work_revision pk_work"
     )]
     [InlineData(
         "workflows",
-        "ck_work_continuation ck_work_definition ck_work_initial_input_json ck_work_operations_json ck_work_pending_command ck_work_state_json ck_work_version pk_work"
+        "ck_work_continuation ck_work_json ck_work_pending_command ck_work_versions pk_work"
     )]
     public async Task Constraints_OfATableFromTheText_HaveNamesThatDeriveFromTheTables(
         string role,

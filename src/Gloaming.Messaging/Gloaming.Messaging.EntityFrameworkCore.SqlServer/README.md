@@ -59,7 +59,7 @@ names.
   migration fails with error 2714 when the constraint names of two tables are equal. Compare the two table
   names without any `]`, as the database compares names. They clash if they are equal, if both name an outbox
   or inbox and share their first 102 UTF-16 code units, or if both name a workflow table and share their
-  first 106. If the cut splits a surrogate pair in both names, one fewer common unit is enough. Choose other
+  first 109. If the cut splits a surrogate pair in both names, one fewer common unit is enough. Choose other
   names.
 - **Your conventions.** A precision, length, collation or converter that your `ConfigureConventions`
   gives every property of a type doesn't change these tables, and neither does
