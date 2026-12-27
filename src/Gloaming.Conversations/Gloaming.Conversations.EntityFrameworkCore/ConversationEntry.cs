@@ -9,6 +9,8 @@ namespace Gloaming.Conversations.EntityFrameworkCore;
 /// </remarks>
 public sealed class ConversationEntry : IPartitionedRecord
 {
+    internal const int MaxTypeLength = 100;
+
     /// <summary>The key of the partition that the entry belongs to, such as a tenant's.</summary>
     public string PartitionKey { get; init; } = "";
 

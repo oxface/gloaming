@@ -186,14 +186,6 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
         return ContributionTimeoutResult.TimedOut;
     }
 
-    /// <summary>Refuses, before any statement, a transaction this database cannot lock a set
-    /// with.</summary>
-    /// <remarks>Refused are an ambient <c>System.Transactions</c> transaction beside it and an
-    /// isolation the locking depends on.</remarks>
-    /// <param name="transaction">The caller's transaction.</param>
-    /// <exception cref="InvalidOperationException">The transaction is refused.</exception>
-    protected abstract void RequireLocking(DbTransaction transaction);
-
     /// <summary>Inserts one set, with a plain insert whose unique violation propagates.</summary>
     /// <remarks>Refuses an ambient <c>System.Transactions</c> transaction first; any isolation is
     /// accepted.</remarks>
@@ -211,10 +203,14 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
 
     /// <summary>Locks the set until the caller's transaction ends, waiting for another holder, and
     /// reads the values that holder committed.</summary>
+    /// <remarks>Refuses first, before any statement, a transaction this database cannot do that
+    /// with: an ended one, an ambient <c>System.Transactions</c> transaction beside it, or an
+    /// isolation the locking depends on.</remarks>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="key">The set's identity.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>The locked set's stored values, or null when none is visible.</returns>
+    /// <exception cref="InvalidOperationException">The transaction is refused.</exception>
     protected abstract Task<RetainedContributionSet?> LockSetAsync(
         DbTransaction transaction,
         ContributionSetKey key,
@@ -282,7 +278,6 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
         CancellationToken cancellationToken
     )
     {
-        RequireLocking(transaction);
         var retained = await LockSetAsync(transaction, key, cancellationToken)
             ?? throw new InvalidOperationException("The contribution set does not exist.");
         return (retained, retained.Rebuild());

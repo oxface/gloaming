@@ -68,7 +68,7 @@ the model:
   [messaging tables](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#row-security)
   and for the
   [receipts table](https://github.com/oxface/gloaming/blob/main/src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md#row-security).
-  The module can also map the receipts table itself, as Sales does in Wholesale.
+  Sales maps its receipts table with the second one in Wholesale.
 
 Mapping alone protects nothing. Either way:
 

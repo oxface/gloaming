@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Text.Json;
+using System.Transactions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
@@ -270,6 +271,45 @@ public abstract class WorkflowTurnBehaviour(WorkflowHarness harness) : WorkflowS
 
         await using var observer = Context(connection);
         Assert.Equal(0, await Stored(observer));
+    }
+
+    // The caller's transaction is no part of an ambient one, so no turn and no read runs beside it.
+    // The outbox would refuse it too, but only after the turn wrote its row, so the stored rows show
+    // that the workflow refused.
+    [Fact]
+    public async Task WorkflowOperations_BesideAnAmbientTransaction_AreRejected()
+    {
+        var connection = await Database();
+        var methods = new WorkspaceMethods();
+        var first = await Start(connection, methods, new(Guid.NewGuid()));
+        var paused = await Start(connection, methods, new(Guid.NewGuid()));
+        foreach (bool success in new[] { true, false, false })
+            paused = await Continue(connection, methods, paused, success);
+
+        var runner = Runner(methods);
+        await using (var db = Context(connection))
+        {
+            await using var owned = await db.Database.BeginTransactionAsync(Token);
+            var tx = owned.GetDbTransaction();
+            using (new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
+                foreach (
+                    var operation in new Func<Task>[]
+                    {
+                        () => runner.StartAsync(tx, new(Guid.NewGuid()), new("workspace"), Token),
+                        () => runner.HandleReplyAsync(tx, first.Key, Reply(first, true), Token),
+                        () => runner.SignalAsync(tx, paused.Key, new RetryRelease(), Token),
+                        () => runner.ReadAsync(tx, first.Key, Token),
+                    }
+                )
+                    await Assert.ThrowsAsync<InvalidOperationException>(operation);
+
+            await owned.CommitAsync(Token);
+        }
+
+        await using var observer = Context(connection);
+        Assert.Equal(first, await Read(observer, runner, first.Key));
+        Assert.Equal(paused, await Read(observer, runner, paused.Key));
+        Assert.Equal(2, await Stored(observer));
     }
 
     // A waiting workflow (status 1) has a pending command and a continuation; no change below keeps

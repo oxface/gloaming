@@ -44,7 +44,9 @@ public static class EventReactionServiceCollectionExtensions
 
         if (services.Any(service => service.ServiceType == typeof(ContextRegistration<TContext>)))
             throw new InvalidOperationException(
-                $"Register event reactions only once for {typeof(TContext).Name}; combine its reactions and sources in that registration."
+                $"{typeof(ISaveCapability<TContext>)} is already registered for event reactions; "
+                    + "register event reactions only once for a context and combine its "
+                    + "reactions and sources in that registration."
             );
 
         if (
@@ -54,7 +56,8 @@ public static class EventReactionServiceCollectionExtensions
             )
         )
             throw new InvalidOperationException(
-                $"Use a distinct event-reaction tag for each context; {typeof(TModule).Name} is already registered."
+                $"{typeof(EventReactionDispatcher<TModule>)} is already registered; "
+                    + "use a distinct event-reaction tag for each context."
             );
 
         var registration = new EventReactionRegistration<TContext, TModule>(services);

@@ -13,8 +13,8 @@ public sealed class PostgresTableVerification : TableVerification
     /// session's temporary schema.</summary>
     public const string ExpectedSchema = "pg_temp";
 
-    // Types and functions outside pg_catalog stay qualified, whatever the login's search path, and a
-    // temporary table never stands in for a catalog of the same name.
+    // Types, functions and collations outside pg_catalog stay qualified, whatever the login's search
+    // path, and a temporary table never stands in for a catalog of the same name.
     private const string Rendering = "SET LOCAL search_path = pg_catalog, pg_temp;\n";
 
     private const string Table = """
@@ -36,7 +36,7 @@ public sealed class PostgresTableVerification : TableVerification
     private const string Description = $"""
         {Table}SELECT a.attname::text,
             concat(format_type(a.atttypid, a.atttypmod),
-                CASE WHEN a.attcollation <> y.typcollation THEN ' COLLATE ' || quote_ident(l.collname) END,
+                CASE WHEN a.attcollation <> y.typcollation THEN ' COLLATE ' || a.attcollation::regcollation::text END,
                 CASE WHEN a.attidentity <> '' THEN ' IDENTITY' WHEN a.attgenerated <> '' THEN ' GENERATED' END),
             NOT a.attnotnull,
             pg_get_expr(d.adbin, d.adrelid),
@@ -44,7 +44,6 @@ public sealed class PostgresTableVerification : TableVerification
         FROM t
         JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum > 0 AND NOT a.attisdropped
         JOIN pg_type y ON y.oid = a.atttypid
-        LEFT JOIN pg_collation l ON l.oid = a.attcollation
         LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
         ORDER BY a.attnum;
 

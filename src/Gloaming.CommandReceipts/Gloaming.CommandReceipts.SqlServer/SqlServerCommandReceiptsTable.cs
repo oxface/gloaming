@@ -8,7 +8,7 @@ namespace Gloaming.CommandReceipts.SqlServer;
 internal static class SqlServerCommandReceiptsTable
 {
     private const string Expected = "#gloaming_expected_table";
-    private const int MaxIdentifierLength = 128;
+    internal const int MaxIdentifierLength = 128;
 
     // SQL Server keeps constraint names unique in a schema, so each holds the table's.
     // Gloaming.CommandReceipts.EntityFrameworkCore.SqlServer has the same rule. The table's name is

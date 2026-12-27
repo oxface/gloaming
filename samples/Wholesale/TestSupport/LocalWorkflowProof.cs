@@ -98,7 +98,7 @@ internal sealed class LocalWorkflowProof(ServiceProvider services, string sales,
     internal async Task<Guid> SeedAsync(CancellationToken token, string organization = Alpha)
     {
         Guid id = Guid.NewGuid();
-        await LocalWorkflowSetup.SeedAsync(services, id, organization, token);
+        await ReservationStockSeed.SeedAsync(services, id, organization, token);
         return id;
     }
 

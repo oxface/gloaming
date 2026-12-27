@@ -1,29 +1,30 @@
 using System.Data.Common;
 
-namespace Gloaming.Messaging.Postgres;
+namespace Gloaming.Messaging.Sqlite;
 
-// PostgreSQL keyset paging for inbox and outbox dead letters, after the lane predicate a store adds.
-// DeadLetterPageRequest admits the query and encodes continuations; this adds the SQL.
-internal static class DeadLetterPager
+// The SQL half of dead-letter keyset paging, shared by the inbox and outbox readers. The rules
+// half (admission, scope, continuation) is DeadLetterPageRequest.
+internal static class SqliteDeadLetterPager
 {
-    // The filter, order and limit after a store's lane predicate.
+    // The filter, order and limit after a store's lane predicate. Message ids are lowercase text,
+    // whose order is the order of the GUID's bytes as PostgreSQL compares them.
     internal static string Page(DbCommand command, DeadLetterPageRequest request)
     {
         string sql = "";
         if (request.FailureCode is { } code)
         {
             sql += " AND last_failure_code = @code";
-            PostgresSql.Parameter(command, "code", code);
+            SqliteSql.Parameter(command, "code", code);
         }
 
         if (request.After is { } after)
         {
             sql += " AND (dead_lettered_at, message_id) > (@afterAt, @afterId)";
-            PostgresSql.Parameter(command, "afterAt", after.DeadLetteredAt);
-            PostgresSql.Parameter(command, "afterId", after.MessageId);
+            SqliteSql.Parameter(command, "afterAt", after.DeadLetteredAt);
+            SqliteSql.Parameter(command, "afterId", after.MessageId);
         }
 
-        PostgresSql.Parameter(command, "limit", request.ReadLimit);
+        SqliteSql.Parameter(command, "limit", request.ReadLimit);
         return sql + " ORDER BY dead_lettered_at, message_id LIMIT @limit";
     }
 

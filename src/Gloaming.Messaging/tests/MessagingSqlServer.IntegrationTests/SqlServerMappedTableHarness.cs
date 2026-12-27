@@ -33,9 +33,8 @@ internal sealed class SqlServerMappedTableHarness(SqlServerFixture sqlServer)
             ),
         ];
 
-    // The first name has brackets, and reads like a constraint that the DDL text has yet to name. A
-    // name of 128 characters is cut in every constraint's name, in some between the two code units
-    // of one character.
+    // The first name has brackets and reads like a part of the DDL text. A name of 128 characters is
+    // cut in every constraint's name, in some between the two code units of one character.
     public override IReadOnlyList<string> TableNames =>
         [
             "Work [in] CONSTRAINT ck_*_x progress",

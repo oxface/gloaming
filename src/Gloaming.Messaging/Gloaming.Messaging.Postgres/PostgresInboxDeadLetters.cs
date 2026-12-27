@@ -53,8 +53,8 @@ public sealed class PostgresInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
         PostgresSql.RequireTransaction(transaction, Operation, readCommitted: false);
 
         await using var command = DeadLetters(transaction, subscriptionKey, producerKey);
-        command.CommandText += DeadLetterPager.Page(command, request);
-        return await DeadLetterPager.ReadAsync(command, request, Read, cancellationToken);
+        command.CommandText += PostgresDeadLetterPager.Page(command, request);
+        return await PostgresDeadLetterPager.ReadAsync(command, request, Read, cancellationToken);
     }
 
     /// <inheritdoc />

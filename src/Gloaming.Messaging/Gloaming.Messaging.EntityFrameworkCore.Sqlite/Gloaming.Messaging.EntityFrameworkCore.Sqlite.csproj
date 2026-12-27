@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <Description>An EF Core mapping of the SQLite Messaging tables, for migrations only: your EF migrations create and change the tables that Gloaming.Messaging.Sqlite writes.</Description>
-    <PackageTags>messaging;outbox;inbox;sqlite;efcore;migrations</PackageTags>
+    <PackageTags>messaging;outbox;inbox;due-intents;recurrence;workflows;sqlite;efcore;migrations</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.Sqlite/Gloaming.EntityFrameworkCore.Sqlite.csproj" />

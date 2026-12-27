@@ -175,7 +175,7 @@ public sealed class SqlServerCommandReceipts : CommandReceiptStore
         if (
             string.IsNullOrWhiteSpace(identifier)
             || identifier.Contains('\0', StringComparison.Ordinal)
-            || identifier.Length > 128
+            || identifier.Length > SqlServerCommandReceiptsTable.MaxIdentifierLength
         )
             throw new ArgumentException(
                 "Use a nonblank SQL Server identifier of at most 128 characters with no NUL character.",

@@ -46,10 +46,6 @@ public sealed class SqlServerWorkflow<TStore, TStart, TState> : Workflow<TStore,
     }
 
     /// <inheritdoc />
-    protected override void RequireLocking(DbTransaction transaction) =>
-        SqlServerSql.RequireTransaction(transaction, "A workflow turn", readCommitted: true);
-
-    /// <inheritdoc />
     protected override async Task<RetainedWorkflow?> FindAsync(
         DbTransaction transaction,
         string workflowType,
@@ -58,10 +54,15 @@ public sealed class SqlServerWorkflow<TStore, TStart, TState> : Workflow<TStore,
         CancellationToken cancellationToken
     )
     {
-        SqlServerSql.RequireTransaction(transaction, "A workflow read", readCommitted: false);
+        SqlServerSql.RequireTransaction(
+            transaction,
+            forTurn ? "A workflow turn" : "A workflow read",
+            readCommitted: forTurn
+        );
 
         // UPDLOCK waits for a competing turn, also under READ_COMMITTED_SNAPSHOT, and then reads the
-        // row it committed.
+        // row it committed. It waits for an uncommitted start's row too, so WaitForOpenStartAsync
+        // has nothing to do.
         await using var command = SqlServerSql.Command(
             transaction,
             $"""
@@ -91,15 +92,6 @@ public sealed class SqlServerWorkflow<TStore, TStart, TState> : Workflow<TStore,
             reader.GetString(10)
         );
     }
-
-    // The locking read already waited: UPDLOCK waits for an uncommitted row.
-    /// <inheritdoc />
-    protected override Task<bool> WaitForOpenStartAsync(
-        DbTransaction transaction,
-        string workflowType,
-        WorkflowKey key,
-        CancellationToken cancellationToken
-    ) => Task.FromResult(false);
 
     /// <inheritdoc />
     protected override async Task<bool> TryInsertAsync(

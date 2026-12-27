@@ -5,6 +5,9 @@ namespace Gloaming.CommandReceipts;
 /// </summary>
 public sealed record CommandReceiptKey
 {
+    private const int MaxScopeKeyLength = 256;
+    private const int MaxOperationLength = 128;
+
     /// <summary>Creates an immutable key from a scope, a command kind and an action's ID.</summary>
     /// <remarks>
     /// The scope records whose action this is; the key neither authenticates the caller nor checks
@@ -29,8 +32,8 @@ public sealed record CommandReceiptKey
     /// </exception>
     public CommandReceiptKey(string scopeKey, string operation, Guid operationId)
     {
-        ValidateText(scopeKey, 256, nameof(scopeKey));
-        ValidateText(operation, 128, nameof(operation));
+        ValidateText(scopeKey, MaxScopeKeyLength, nameof(scopeKey));
+        ValidateText(operation, MaxOperationLength, nameof(operation));
         ArgumentOutOfRangeException.ThrowIfEqual(operationId, Guid.Empty);
 
         ScopeKey = scopeKey;

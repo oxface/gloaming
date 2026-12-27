@@ -36,9 +36,7 @@ public static class SqlServerMessagingSchema
     public static string CreateOutboxTableSql(StorageTable table)
     {
         string quoted = SqlServerSql.Quote(table);
-        return SqlServerSql.NameConstraints(
-            table,
-            $"""
+        return $"""
             CREATE TABLE {quoted} (
                 message_id uniqueidentifier NOT NULL,
                 route_key nvarchar(256) COLLATE {SqlServerSql.KeyCollation} NOT NULL,
@@ -50,35 +48,58 @@ public static class SqlServerMessagingSchema
                 causation_id nvarchar(max) NULL,
                 trace_parent nvarchar(max) NULL,
                 trace_state nvarchar(max) NULL,
-                queued_at datetimeoffset(7) NOT NULL CONSTRAINT df_*_queued_at DEFAULT {SqlServerSql.Now},
-                available_at datetimeoffset(7) NOT NULL CONSTRAINT df_*_available_at DEFAULT {SqlServerSql.Now},
+                queued_at datetimeoffset(7) NOT NULL {Default(
+                table,
+                "queued_at"
+            )}DEFAULT {SqlServerSql.Now},
+                available_at datetimeoffset(7) NOT NULL {Default(
+                table,
+                "available_at"
+            )}DEFAULT {SqlServerSql.Now},
                 dispatched_at datetimeoffset(7) NULL,
                 lease_token uniqueidentifier NULL,
                 lease_until datetimeoffset(7) NULL,
                 attempts bigint NOT NULL,
-                revision bigint NOT NULL CONSTRAINT df_*_revision DEFAULT 0,
-                failure_count bigint NOT NULL CONSTRAINT df_*_failure_count DEFAULT 0,
-                failures_since_redrive bigint NOT NULL CONSTRAINT df_*_failures_since_redrive DEFAULT 0,
+                revision bigint NOT NULL {Default(table, "revision")}DEFAULT 0,
+                failure_count bigint NOT NULL {Default(table, "failure_count")}DEFAULT 0,
+                failures_since_redrive bigint NOT NULL {Default(
+                table,
+                "failures_since_redrive"
+            )}DEFAULT 0,
                 last_failed_at datetimeoffset(7) NULL,
                 last_failure_code nvarchar(128) COLLATE {SqlServerSql.KeyCollation} NULL,
                 dead_lettered_at datetimeoffset(7) NULL,
-                redrive_count bigint NOT NULL CONSTRAINT df_*_redrive_count DEFAULT 0,
+                redrive_count bigint NOT NULL {Default(table, "redrive_count")}DEFAULT 0,
                 last_redriven_at datetimeoffset(7) NULL,
-                CONSTRAINT pk_* PRIMARY KEY (message_id),
-                CONSTRAINT ck_*_attempts CHECK (attempts >= 0),
-                CONSTRAINT ck_*_payload_json CHECK (ISJSON(payload, VALUE) = 1),
-                CONSTRAINT ck_*_schema CHECK (schema_version > 0),
-                CONSTRAINT ck_*_failure_metadata CHECK ((failure_count = 0 AND last_failed_at IS NULL AND last_failure_code IS NULL AND dead_lettered_at IS NULL) OR (failure_count > 0 AND last_failed_at IS NOT NULL AND last_failure_code IS NOT NULL AND LEN(last_failure_code) > 0)),
-                CONSTRAINT ck_*_lease CHECK ((lease_token IS NULL AND lease_until IS NULL) OR (lease_token IS NOT NULL AND lease_until IS NOT NULL)),
-                CONSTRAINT ck_*_recovery_counts CHECK (revision >= 0 AND failure_count >= 0 AND failures_since_redrive >= 0 AND failures_since_redrive <= failure_count AND failure_count <= attempts AND redrive_count >= 0),
-                CONSTRAINT ck_*_recovery_state CHECK ((dispatched_at IS NULL OR dead_lettered_at IS NULL) AND ((dispatched_at IS NULL AND dead_lettered_at IS NULL) OR lease_token IS NULL)),
-                CONSTRAINT ck_*_redrive_metadata CHECK ((redrive_count = 0 AND last_redriven_at IS NULL) OR (redrive_count > 0 AND last_redriven_at IS NOT NULL))
+                {Key(table)}PRIMARY KEY (message_id),
+                {Check(table, "attempts")}CHECK (attempts >= 0),
+                {Check(table, "payload")}CHECK (ISJSON(payload, VALUE) = 1),
+                {Check(table, "schema")}CHECK (schema_version > 0),
+                {Check(
+                table,
+                "failure_metadata"
+            )}CHECK ((failure_count = 0 AND last_failed_at IS NULL AND last_failure_code IS NULL AND dead_lettered_at IS NULL) OR (failure_count > 0 AND last_failed_at IS NOT NULL AND last_failure_code IS NOT NULL AND LEN(last_failure_code) > 0)),
+                {Check(
+                table,
+                "lease"
+            )}CHECK ((lease_token IS NULL AND lease_until IS NULL) OR (lease_token IS NOT NULL AND lease_until IS NOT NULL)),
+                {Check(
+                table,
+                "recovery_counts"
+            )}CHECK (revision >= 0 AND failure_count >= 0 AND failures_since_redrive >= 0 AND failures_since_redrive <= failure_count AND failure_count <= attempts AND redrive_count >= 0),
+                {Check(
+                table,
+                "recovery_state"
+            )}CHECK ((dispatched_at IS NULL OR dead_lettered_at IS NULL) AND ((dispatched_at IS NULL AND dead_lettered_at IS NULL) OR lease_token IS NULL)),
+                {Check(
+                table,
+                "redrive_metadata"
+            )}CHECK ((redrive_count = 0 AND last_redriven_at IS NULL) OR (redrive_count > 0 AND last_redriven_at IS NOT NULL))
             );
             CREATE INDEX [ix_pending] ON {quoted} (available_at, queued_at, message_id) INCLUDE (lease_until, route_key, dispatched_at, dead_lettered_at) WHERE dispatched_at IS NULL AND dead_lettered_at IS NULL;
             CREATE INDEX [ix_dead_letters] ON {quoted} (route_key, dead_lettered_at, message_id) INCLUDE (dispatched_at) WHERE dispatched_at IS NULL AND dead_lettered_at IS NOT NULL;
             CREATE INDEX [ix_dispatched] ON {quoted} (route_key, dispatched_at, message_id) WHERE dispatched_at IS NOT NULL;
-            """
-        );
+            """;
     }
 
     /// <summary>Verifies that a live outbox table has everything the DDL of
@@ -114,14 +135,12 @@ public static class SqlServerMessagingSchema
     public static string CreateInboxTableSql(StorageTable table)
     {
         string quoted = SqlServerSql.Quote(table);
-        return SqlServerSql.NameConstraints(
-            table,
-            $"""
+        return $"""
             CREATE TABLE {quoted} (
                 subscription_key nvarchar(256) COLLATE {SqlServerSql.KeyCollation} NOT NULL,
                 producer_key nvarchar(256) COLLATE {SqlServerSql.KeyCollation} NOT NULL,
                 message_id uniqueidentifier NOT NULL,
-                receipt_id uniqueidentifier NOT NULL CONSTRAINT df_*_receipt_id DEFAULT NEWID(),
+                receipt_id uniqueidentifier NOT NULL {Default(table, "receipt_id")}DEFAULT NEWID(),
                 message_name nvarchar(max) NOT NULL,
                 schema_version int NOT NULL,
                 payload nvarchar(max) NOT NULL,
@@ -130,32 +149,55 @@ public static class SqlServerMessagingSchema
                 causation_id nvarchar(max) NULL,
                 trace_parent nvarchar(max) NULL,
                 trace_state nvarchar(max) NULL,
-                received_at datetimeoffset(7) NOT NULL CONSTRAINT df_*_received_at DEFAULT {SqlServerSql.Now},
-                available_at datetimeoffset(7) NOT NULL CONSTRAINT df_*_available_at DEFAULT {SqlServerSql.Now},
+                received_at datetimeoffset(7) NOT NULL {Default(
+                table,
+                "received_at"
+            )}DEFAULT {SqlServerSql.Now},
+                available_at datetimeoffset(7) NOT NULL {Default(
+                table,
+                "available_at"
+            )}DEFAULT {SqlServerSql.Now},
                 processed_at datetimeoffset(7) NULL,
-                revision bigint NOT NULL CONSTRAINT df_*_revision DEFAULT 0,
-                failure_count bigint NOT NULL CONSTRAINT df_*_failure_count DEFAULT 0,
-                failures_since_redrive bigint NOT NULL CONSTRAINT df_*_failures_since_redrive DEFAULT 0,
+                revision bigint NOT NULL {Default(table, "revision")}DEFAULT 0,
+                failure_count bigint NOT NULL {Default(table, "failure_count")}DEFAULT 0,
+                failures_since_redrive bigint NOT NULL {Default(
+                table,
+                "failures_since_redrive"
+            )}DEFAULT 0,
                 last_failed_at datetimeoffset(7) NULL,
                 last_failure_code nvarchar(128) COLLATE {SqlServerSql.KeyCollation} NULL,
                 dead_lettered_at datetimeoffset(7) NULL,
-                redrive_count bigint NOT NULL CONSTRAINT df_*_redrive_count DEFAULT 0,
+                redrive_count bigint NOT NULL {Default(table, "redrive_count")}DEFAULT 0,
                 last_redriven_at datetimeoffset(7) NULL,
-                CONSTRAINT pk_* PRIMARY KEY NONCLUSTERED (subscription_key, producer_key, message_id),
-                CONSTRAINT ck_*_receipt CHECK (receipt_id <> '00000000-0000-0000-0000-000000000000'),
-                CONSTRAINT ck_*_payload_json CHECK (ISJSON(payload, VALUE) = 1),
-                CONSTRAINT ck_*_schema CHECK (schema_version > 0),
-                CONSTRAINT ck_*_failure_metadata CHECK ((failure_count = 0 AND last_failed_at IS NULL AND last_failure_code IS NULL AND dead_lettered_at IS NULL) OR (failure_count > 0 AND last_failed_at IS NOT NULL AND last_failure_code IS NOT NULL AND LEN(last_failure_code) > 0)),
-                CONSTRAINT ck_*_recovery_counts CHECK (revision >= 0 AND failure_count >= 0 AND failures_since_redrive >= 0 AND failures_since_redrive <= failure_count AND redrive_count >= 0),
-                CONSTRAINT ck_*_recovery_state CHECK (processed_at IS NULL OR dead_lettered_at IS NULL),
-                CONSTRAINT ck_*_redrive_metadata CHECK ((redrive_count = 0 AND last_redriven_at IS NULL) OR (redrive_count > 0 AND last_redriven_at IS NOT NULL))
+                {Key(table)}PRIMARY KEY NONCLUSTERED (subscription_key, producer_key, message_id),
+                {Check(
+                table,
+                "receipt"
+            )}CHECK (receipt_id <> '00000000-0000-0000-0000-000000000000'),
+                {Check(table, "payload")}CHECK (ISJSON(payload, VALUE) = 1),
+                {Check(table, "schema")}CHECK (schema_version > 0),
+                {Check(
+                table,
+                "failure_metadata"
+            )}CHECK ((failure_count = 0 AND last_failed_at IS NULL AND last_failure_code IS NULL AND dead_lettered_at IS NULL) OR (failure_count > 0 AND last_failed_at IS NOT NULL AND last_failure_code IS NOT NULL AND LEN(last_failure_code) > 0)),
+                {Check(
+                table,
+                "recovery_counts"
+            )}CHECK (revision >= 0 AND failure_count >= 0 AND failures_since_redrive >= 0 AND failures_since_redrive <= failure_count AND redrive_count >= 0),
+                {Check(
+                table,
+                "recovery_state"
+            )}CHECK (processed_at IS NULL OR dead_lettered_at IS NULL),
+                {Check(
+                table,
+                "redrive_metadata"
+            )}CHECK ((redrive_count = 0 AND last_redriven_at IS NULL) OR (redrive_count > 0 AND last_redriven_at IS NOT NULL))
             );
             CREATE UNIQUE CLUSTERED INDEX [ix_received] ON {quoted} (received_at, receipt_id);
             CREATE INDEX [ix_pending] ON {quoted} (subscription_key, available_at, received_at, producer_key, message_id) INCLUDE (processed_at, dead_lettered_at) WHERE processed_at IS NULL AND dead_lettered_at IS NULL;
             CREATE INDEX [ix_dead_letters] ON {quoted} (subscription_key, producer_key, dead_lettered_at, message_id) WHERE processed_at IS NULL AND dead_lettered_at IS NOT NULL;
             CREATE INDEX [ix_processed] ON {quoted} (subscription_key, producer_key, processed_at, message_id) WHERE processed_at IS NOT NULL AND dead_lettered_at IS NULL;
-            """
-        );
+            """;
     }
 
     /// <summary>Verifies that a live inbox table has everything the DDL of
@@ -188,32 +230,32 @@ public static class SqlServerMessagingSchema
     /// <returns>A CREATE TABLE statement.</returns>
     /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
     public static string CreateWorkflowTableSql(StorageTable table) =>
-        SqlServerSql.NameConstraints(
+        $"""
+        CREATE TABLE {SqlServerSql.Quote(table)} (
+            workflow_type nvarchar(256) COLLATE {SqlServerSql.KeyCollation} NOT NULL,
+            id uniqueidentifier NOT NULL,
+            tenant_key nvarchar(256) COLLATE {SqlServerSql.KeyCollation} NULL,
+            definition_version int NOT NULL,
+            version bigint NOT NULL,
+            status int NOT NULL,
+            continuation_name nvarchar(max) NULL,
+            pending_command_id uniqueidentifier NULL,
+            initial_input nvarchar(max) NOT NULL,
+            state nvarchar(max) NOT NULL,
+            operations nvarchar(max) NOT NULL,
+            {Key(table)}PRIMARY KEY (workflow_type, id),
+            {Check(table, "versions")}CHECK (definition_version > 0 AND version > 0),
+            {Check(table, "json")}CHECK (ISJSON(initial_input, VALUE) = 1 AND ISJSON(state, VALUE) = 1 AND ISJSON(operations, VALUE) = 1),
+            {Check(
             table,
-            $"""
-            CREATE TABLE {SqlServerSql.Quote(table)} (
-                workflow_type nvarchar(256) COLLATE {SqlServerSql.KeyCollation} NOT NULL,
-                id uniqueidentifier NOT NULL,
-                tenant_key nvarchar(256) COLLATE {SqlServerSql.KeyCollation} NULL,
-                definition_version int NOT NULL,
-                version bigint NOT NULL,
-                status int NOT NULL,
-                continuation_name nvarchar(max) NULL,
-                pending_command_id uniqueidentifier NULL,
-                initial_input nvarchar(max) NOT NULL,
-                state nvarchar(max) NOT NULL,
-                operations nvarchar(max) NOT NULL,
-                CONSTRAINT pk_* PRIMARY KEY (workflow_type, id),
-                CONSTRAINT ck_*_definition CHECK (definition_version > 0),
-                CONSTRAINT ck_*_version CHECK (version > 0),
-                CONSTRAINT ck_*_initial_input_json CHECK (ISJSON(initial_input, VALUE) = 1),
-                CONSTRAINT ck_*_state_json CHECK (ISJSON(state, VALUE) = 1),
-                CONSTRAINT ck_*_operations_json CHECK (ISJSON(operations, VALUE) = 1),
-                CONSTRAINT ck_*_continuation CHECK ((status = 2 AND continuation_name IS NULL) OR (status IN (1, 3) AND continuation_name IS NOT NULL)),
-                CONSTRAINT ck_*_pending_command CHECK ((status = 1 AND pending_command_id IS NOT NULL) OR (status <> 1 AND pending_command_id IS NULL))
-            );
-            """
+            "continuation"
+        )}CHECK ((status = 2 AND continuation_name IS NULL) OR (status IN (1, 3) AND continuation_name IS NOT NULL)),
+            {Check(
+            table,
+            "pending_command"
+        )}CHECK ((status = 1 AND pending_command_id IS NOT NULL) OR (status <> 1 AND pending_command_id IS NULL))
         );
+        """;
 
     /// <summary>Verifies that a live workflow table has everything the DDL of
     /// <see cref="CreateWorkflowTableSql"/> gives it.</summary>
@@ -239,4 +281,13 @@ public static class SqlServerMessagingSchema
             connection,
             cancellationToken
         );
+
+    // The clauses that name the constraints in the DDL text.
+    private static string Key(StorageTable table) => SqlServerSql.Constraint("pk_", table);
+
+    private static string Check(StorageTable table, string subject) =>
+        SqlServerSql.Constraint("ck_", table, "_" + subject);
+
+    private static string Default(StorageTable table, string column) =>
+        SqlServerSql.Constraint("df_", table, "_" + column);
 }

@@ -166,13 +166,11 @@ public partial class InitialSales : Migration
             {
                 scope_key = table.Column<string>(
                     type: "character varying(256)",
-                    maxLength: 256,
                     nullable: false,
                     collation: "C"
                 ),
                 operation = table.Column<string>(
                     type: "character varying(128)",
-                    maxLength: 128,
                     nullable: false,
                     collation: "C"
                 ),
@@ -183,13 +181,16 @@ public partial class InitialSales : Migration
             },
             constraints: table =>
             {
-                table.PrimaryKey("PK_command_receipts", x => new
+                table.PrimaryKey("command_receipts_pkey", x => new
                 {
                     x.scope_key,
                     x.operation,
                     x.operation_id,
                 });
-                table.CheckConstraint("ck_command_receipt_format", "format_version > 0");
+                table.CheckConstraint(
+                    "command_receipts_format_version_check",
+                    "format_version > 0"
+                );
             }
         );
 

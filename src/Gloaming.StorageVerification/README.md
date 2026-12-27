@@ -211,7 +211,7 @@ earlier version, and no verification reports it. Drop what a changed definition 
 | --- | --- |
 | Reported | A missing table or column; another type, length, collation, nullability or default; a missing or different primary key, foreign key, check or index; a check that is `NOT VALID` or `NOT ENFORCED`; an invalid index; a column of your own that is `NOT NULL` without a default, because the stores' inserts leave it out |
 | Accepted | Your other columns, indexes and constraints; other names for constraints and indexes; a unique constraint in place of a unique index, unless it is deferrable; storage parameters such as `fillfactor` |
-| Not seen | Grants, row-level security and policies (only [a registration of tenant row security](#tenant-row-security) checks them, for the tables its model selects), triggers and rules, rows, whether a table is `UNLOGGED`, and a column of your own whose domain is `NOT NULL` without a default, which PostgreSQL's catalog calls nullable |
+| Not seen | Grants, row-level security and policies (only [a registration of tenant row security](#tenant-row-security) checks them, for the tables its model selects), triggers and rules, rows, whether a table is `UNLOGGED`, whether a `NOT NULL` constraint is `NOT VALID`, and a column of your own whose domain is `NOT NULL` without a default, which PostgreSQL's catalog calls nullable |
 
 ### SQL Server
 
@@ -230,7 +230,7 @@ whatever `tempdb` uses.
 | --- | --- |
 | Reported | A missing table or column; another type, collation, nullability or default; a missing or different primary key, foreign key, check or index; a primary key or unique constraint declared `ON CONFLICT` with another action than `ABORT`, which changes what a duplicate does; a table that isn't `STRICT` or is `WITHOUT ROWID`; a column of your own that is `NOT NULL` without a default, because the stores' inserts leave it out |
 | Accepted | Your other columns, indexes and constraints; other names for constraints and indexes; a unique index in place of a unique constraint, because SQLite can't add a unique constraint to an existing table |
-| Not seen | Triggers, rows, an `ON CONFLICT` clause on `NOT NULL`, and `PRAGMA` settings such as `foreign_keys` and `journal_mode` |
+| Not seen | Triggers, rows, whether a foreign key is deferrable, an `ON CONFLICT` clause on `NOT NULL`, and `PRAGMA` settings such as `foreign_keys` and `journal_mode` |
 
 SQLite stores a check or an index predicate only as the text it was written in. The verification compares
 that text without regard to case, quotes, spacing and comments. A check rewritten to mean the same in other

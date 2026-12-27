@@ -106,6 +106,12 @@ public sealed class RegistrationTests
             {
                 var error = Assert.Throws<ArgumentOutOfRangeException>(() => register(services));
                 Assert.Equal("options", error.ParamName);
+                Assert.Contains(
+                    idleMilliseconds == 1
+                        ? nameof(options.FailureDelay)
+                        : nameof(options.IdleDelay),
+                    error.Message
+                );
                 Assert.Empty(services);
                 continue;
             }

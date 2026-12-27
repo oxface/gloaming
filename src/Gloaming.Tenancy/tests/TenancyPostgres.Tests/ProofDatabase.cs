@@ -99,7 +99,7 @@ internal sealed class ProofDatabase(string admin, string role, string runtime) :
         await connection.OpenAsync(token);
         var (violations, _) = await TenantRls.CheckSessionAsync(
             connection,
-            TenantRlsModelBuilderExtensions.Targets(model.Model),
+            TenantRlsMetadata.Targets(model.Model),
             token
         );
         return violations;

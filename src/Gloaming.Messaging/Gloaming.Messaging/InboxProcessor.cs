@@ -23,7 +23,7 @@ namespace Gloaming.Messaging;
 /// </para>
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
-public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
+public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
 {
     private const string Savepoint = "gloaming_inbox_work";
 
@@ -101,8 +101,13 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
                     materializationFailure
                 );
                 attempt.Fail(materializationFailure);
-                // Validation messages can describe stored values; log the identity only.
-                AttemptFailed(_logger, "process", locked.MessageId, null);
+                AttemptLog.EnvelopeUnreadable(
+                    _logger,
+                    "process",
+                    locked.MessageId,
+                    materializationFailure.GetType().FullName,
+                    deadLettered: true
+                );
 
                 return InboxProcessingResult.FailureRecorded;
             }
@@ -154,7 +159,7 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
                 // The recorded failure is an outcome the caller's commit makes durable: a
                 // result, not an exception.
                 attempt.Fail(processingFailure);
-                AttemptFailed(_logger, "process", delivery.MessageId, processingFailure);
+                AttemptLog.AttemptFailed(_logger, "process", delivery.MessageId, processingFailure);
 
                 return InboxProcessingResult.FailureRecorded;
             }
@@ -303,15 +308,4 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
                 )
             );
     }
-
-    [LoggerMessage(
-        Level = LogLevel.Error,
-        Message = "Message {MessageId} {Operation} attempt failed."
-    )]
-    private static partial void AttemptFailed(
-        ILogger logger,
-        string operation,
-        Guid messageId,
-        Exception? failure
-    );
 }

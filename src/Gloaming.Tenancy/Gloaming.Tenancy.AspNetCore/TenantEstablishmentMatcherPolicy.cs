@@ -12,8 +12,6 @@ internal sealed class TenantEstablishmentMatcherPolicy : MatcherPolicy, IEndpoin
 
     public TenantEstablishmentMatcherPolicy(IOptions<HttpTenantContextOptions> options)
     {
-        ArgumentNullException.ThrowIfNull(options);
-
         _defaultRequirement = options.Value.DefaultRequirement;
     }
 
@@ -25,9 +23,6 @@ internal sealed class TenantEstablishmentMatcherPolicy : MatcherPolicy, IEndpoin
 
     public Task ApplyAsync(HttpContext httpContext, CandidateSet candidates)
     {
-        ArgumentNullException.ThrowIfNull(httpContext);
-        ArgumentNullException.ThrowIfNull(candidates);
-
         bool downstream = httpContext.Features.Get<TenantEstablishmentDownstream>() is not null;
         int? selectedScore = null;
         for (int i = 0; i < candidates.Count; i++)

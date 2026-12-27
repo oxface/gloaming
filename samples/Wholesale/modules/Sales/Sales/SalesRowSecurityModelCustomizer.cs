@@ -23,6 +23,8 @@ internal sealed class SalesRowSecurityModelCustomizer(ModelCustomizerDependencie
         modelBuilder.Entity<DraftOrderGrantRow>().HasRls();
         modelBuilder.Entity<OrderAllowanceRow>().HasRls();
         modelBuilder.Entity<AuditRecord>().HasRls();
-        modelBuilder.Entity<SalesCommandReceiptRow>().HasRls();
+        modelBuilder
+            .Entity("Gloaming.CommandReceipt:sales.command_receipts")
+            .HasRlsPolicy("ScopeKey");
     }
 }

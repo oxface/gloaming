@@ -336,7 +336,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
 
     private static string? Setting(DbContext? context) =>
         context is TContext database
-            ? TenantRlsModelBuilderExtensions.Setting(database.Model)
+            ? TenantRlsMetadata.Setting(database.Model)
             : throw new InvalidOperationException("Use context-specific PostgreSQL RLS options.");
 
     private string? SessionSetting(DbContext? context) =>

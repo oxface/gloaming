@@ -99,6 +99,10 @@ internal sealed class PostgresHarness(PostgreSqlFixture postgres) : ReceiptHarne
             ),
         ];
 
+    // PostgreSQL text can't hold NUL, so the version is what can't be read, past its check.
+    public override string UnreadableReceiptSql =>
+        $"ALTER TABLE {ReceiptTable} DROP CONSTRAINT results_format_version_check; UPDATE {ReceiptTable} SET format_version = 0";
+
     public override Task VerifyTableAsync(
         DbConnection connection,
         CancellationToken cancellationToken

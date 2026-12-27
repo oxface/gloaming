@@ -1,14 +1,16 @@
 using System.Text.Json;
 using Gloaming.Messaging;
 using Gloaming.Messaging.Postgres;
+using Gloaming.Tenancy.EntityFrameworkCore.Postgres;
 using Gloaming.Tests.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
 namespace Gloaming.ContextCompositionTests;
 
-// One outbox table from the package DDL under tenant row security, with the policies
-// TenantRls.ApplyAsync deploys for a text tenant column that names one exempt
-// role. Also the exempt role, a lane login that inherits it and a runtime login that doesn't.
+// One outbox table from the package DDL under tenant row security, with the policies that
+// TenantRls deploys and verifies for a model that names one exempt role. Also the exempt role, a
+// lane login that inherits it and a runtime login that doesn't.
 // Roles are cluster-wide, so every name is unique to the instance; disposal drops the database
 // first, so the roles hold no privileges when they are dropped.
 internal sealed class LaneOutbox : IAsyncDisposable
@@ -83,8 +85,6 @@ internal sealed class LaneOutbox : IAsyncDisposable
     )
     {
         string table = $"\"{Table.Schema}\".\"{Table.Name}\"";
-        string predicate =
-            $"\"tenant_key\" COLLATE \"C\" = NULLIF(current_setting('{Setting}', true), '')";
         await AdminSqlAsync(
             $"""
             DROP ROLE IF EXISTS "{RuntimeLogin}";
@@ -98,17 +98,21 @@ internal sealed class LaneOutbox : IAsyncDisposable
                 NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE INHERIT;
             CREATE SCHEMA "{Table.Schema}";
             {PostgresMessagingSchema.CreateOutboxTableSql(Table)}
-            ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;
-            ALTER TABLE {table} FORCE ROW LEVEL SECURITY;
-            CREATE POLICY gloaming_tenant ON {table} FOR ALL TO PUBLIC
-                USING ({predicate}) WITH CHECK ({predicate});
-            CREATE POLICY gloaming_tenant_exempt ON {table} FOR ALL TO "{Role}"
-                USING (true) WITH CHECK (true);
             GRANT USAGE ON SCHEMA "{Table.Schema}" TO "{Role}", "{RuntimeLogin}";
             GRANT SELECT, INSERT, UPDATE, DELETE ON {table} TO "{Role}", "{RuntimeLogin}";
             """,
             token
         );
+
+        await using var deployment = new LaneOutboxDatabase(
+            new DbContextOptionsBuilder<LaneOutboxDatabase>()
+                .UseNpgsql(_admin)
+                .EnableServiceProviderCaching(false)
+                .Options,
+            Role
+        );
+        await TenantRls.ApplyAsync(deployment, token);
+        await TenantRls.VerifyAsync(deployment, Runtime, token);
     }
 
     // One message for each tenant, enqueued through the package on an administrator transaction.
