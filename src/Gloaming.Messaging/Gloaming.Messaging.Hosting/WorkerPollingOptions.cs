@@ -18,7 +18,8 @@ public sealed record WorkerPollingOptions
     public TimeSpan FailureDelay { get; init; } = TimeSpan.FromSeconds(1);
 
     // Checks both delays for a registration's argument. A positive delay keeps the loop from
-    // spinning, and Task.Delay takes no more than the upper bound.
+    // spinning. The upper bound is below the longest delay that Task.Delay accepts, so Task.Delay
+    // never refuses an admitted delay.
     internal void Admit(string paramName)
     {
         Admit(IdleDelay, nameof(IdleDelay), paramName);

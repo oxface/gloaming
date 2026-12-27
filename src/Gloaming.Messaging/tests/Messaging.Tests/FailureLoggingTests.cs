@@ -41,8 +41,8 @@ public sealed class FailureLoggingTests
         Assert.Same(storage.Refused, critical.Exception);
     }
 
-    // Such a row is dead-lettered at once and no failure policy hears of it, so the entry is the
-    // only report. A dispatcher that lost its claim meanwhile changed nothing.
+    // Such a row is dead-lettered at once, and no failure policy hears of it. A dispatcher that lost
+    // its claim meanwhile changed nothing.
     [Theory]
     [InlineData("outbox", true)]
     [InlineData("outbox", false)]
