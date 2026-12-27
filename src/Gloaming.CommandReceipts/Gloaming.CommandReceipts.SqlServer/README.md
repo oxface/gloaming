@@ -64,9 +64,11 @@ CREATE TABLE [orders].[command_results] (
 
 The key and the check have names that hold the table's, so a later migration can drop one by name.
 SQL Server allows a constraint name once per schema and at most 128 characters, so a long table name
-is cut in them. Two tables in one schema whose names differ only after 110 characters get equal
-constraint names, and the second `CREATE TABLE` fails with error 2714. The verification accepts
-other constraint names.
+is cut in them, and a `]` of the table's name is a `)` in them. Compare the names of two tables in one
+schema with every `]` read as `)`, as the database compares names. If they are then equal, or share
+their first 110 UTF-16 code units, the second `CREATE TABLE` fails with error 2714. If the cut splits a
+surrogate pair in both names, one fewer common unit is enough. The verification accepts other
+constraint names.
 
 The binary collation keeps key equality ordinal; under a database's default case-insensitive
 collation, `Tenant` and `tenant` would be one key. SQL Server ignores trailing spaces when it compares

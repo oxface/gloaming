@@ -53,13 +53,15 @@ public sealed class ConstraintNameTests(SqlServerFixture sqlServer)
         await using var connection = await DatabaseAsync();
 
         foreach (string table in new[] { "work", "work]" })
-            await ExecuteAsync(
-                connection,
-                new SqlServerCommandReceipts("dbo", table).CreateTableSql()
-            );
+        {
+            var store = new SqlServerCommandReceipts("dbo", table);
+            await ExecuteAsync(connection, store.CreateTableSql());
+
+            await store.VerifyTableAsync(connection, Token);
+        }
 
         Assert.Equal(
-            ["ck_work]_format_version", "ck_work_format_version", "pk_work", "pk_work]"],
+            ["ck_work)_format_version", "ck_work_format_version", "pk_work", "pk_work)"],
             await NamesAsync(connection)
         );
     }

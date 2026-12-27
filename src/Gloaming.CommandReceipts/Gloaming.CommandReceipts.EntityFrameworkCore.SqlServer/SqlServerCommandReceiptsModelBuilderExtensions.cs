@@ -27,7 +27,6 @@ public static class SqlServerCommandReceiptsModelBuilderExtensions
     // With a new property name EF pairs the column with any new one of its type, or drops it with its
     // data and adds another.
 
-    private const int MaxIdentifierLength = 128;
     private const string KeyCollation = "Latin1_General_100_BIN2";
 
     /// <summary>Maps one command receipts table.</summary>
@@ -56,7 +55,7 @@ public static class SqlServerCommandReceiptsModelBuilderExtensions
         );
         row.ToTable(table, schema, mapped =>
             mapped.HasCheckConstraint(
-                ConstraintName("ck_", table, "_format_version"),
+                SqlServerConstraintName.Of("ck_", table, "_format_version"),
                 "format_version > 0"
             )
         );
@@ -66,7 +65,8 @@ public static class SqlServerCommandReceiptsModelBuilderExtensions
         Column<int>(row, "FormatVersion", "format_version", "int");
         Column<string>(row, "Input", "input", "nvarchar(max)");
         Column<string>(row, "Result", "result", "nvarchar(max)");
-        row.HasKey("ScopeKey", "Operation", "OperationId").HasName(ConstraintName("pk_", table));
+        row.HasKey("ScopeKey", "Operation", "OperationId")
+            .HasName(SqlServerConstraintName.Of("pk_", table));
         return model;
     }
 
@@ -85,18 +85,6 @@ public static class SqlServerCommandReceiptsModelBuilderExtensions
             .HasConversion((ValueConverter?)null)
             .UseCollation(null);
 
-    // The DDL text's rule, so that a later migration finds the constraint in a table that was created
-    // from the text. The table's name is cut where the whole would be too long, and never inside a
-    // character of two code units.
-    private static string ConstraintName(string start, string table, string end = "")
-    {
-        int length = Math.Min(table.Length, MaxIdentifierLength - start.Length - end.Length);
-        if (length < table.Length && char.IsHighSurrogate(table[length - 1]))
-            length--;
-
-        return start + table[..length] + end;
-    }
-
     // The store's rule.
     private static void ValidateIdentifier(string identifier, string paramName)
     {
@@ -105,7 +93,7 @@ public static class SqlServerCommandReceiptsModelBuilderExtensions
         if (
             string.IsNullOrWhiteSpace(identifier)
             || identifier.Contains('\0', StringComparison.Ordinal)
-            || identifier.Length > MaxIdentifierLength
+            || identifier.Length > SqlServerConstraintName.MaxIdentifierLength
         )
             throw new ArgumentException(
                 "Use a nonblank SQL Server identifier of at most 128 characters with no NUL character.",

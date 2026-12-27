@@ -50,9 +50,11 @@ The migration creates the same columns and constraints as the DDL text, under th
 - **One database.** Call only the mapping method for the database that this context uses: EF does not
   report one for another database, and can then write SQL that yours refuses, or a table that differs
   from the DDL text.
-- **Long names.** A constraint's name holds the table's name, cut where the whole would be longer than
-  128 characters. If two tables in one schema have names that share their first 110 characters, their
-  checks get equal names and the migration fails with error 2714; choose other names.
+- **Names that clash.** A constraint's name holds the table's name, with a `)` for every `]`, cut where the
+  whole would be longer than 128 UTF-16 code units, and never inside a surrogate pair. Compare the names of
+  two tables in one schema with every `]` read as `)`, as the database compares names. If they are then
+  equal, or share their first 110 UTF-16 code units, the migration fails with error 2714. If the cut splits a
+  surrogate pair in both names, one fewer common unit is enough. Choose other names.
 - **Your conventions.** A precision, length, collation or converter that your `ConfigureConventions`
   gives every property of a type doesn't change this table. `HaveAnnotation` does, so set such an
   annotation per entity instead. A convention class or a loop of your own that sets every column does
