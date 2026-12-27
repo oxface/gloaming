@@ -277,47 +277,6 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
             );
     }
 
-    // A feed command is a plain ADO.NET command on the caller's connection, so the connection
-    // records each one it creates and the timeout is read without waiting for one.
-    [Fact]
-    public async Task FeedCommand_InATurnActivationOrRead_HasTheConnectionStringsCommandTimeout()
-    {
-        string connection = await _harness.CreateAsync();
-        await _harness.LedgerAsync(connection, 1, 10);
-        await using var session = new RecordingConnection(
-            new SqliteConnectionStringBuilder(connection) { DefaultTimeout = 77 }.ConnectionString
-        );
-        await session.OpenAsync(Token);
-        await using (var transaction = await session.BeginTransactionAsync(Token))
-        {
-            var turn = await _harness.Feed.ProjectNextAsync(
-                transaction,
-                Ledger(),
-                new NoOutput(),
-                Limits,
-                Token
-            );
-            Assert.Equal(ProjectionTurnStatus.Applied, turn.Status);
-            var activation = await _harness.Feed.ActivateAsync(
-                transaction,
-                "ledger",
-                "v1",
-                null,
-                Token
-            );
-            Assert.Equal(ActivationStatus.Activated, activation.Status);
-            await transaction.CommitAsync(Token);
-        }
-
-        await _harness.Feed.ReadAsync(session, null, _harness.Start, Limits, Token);
-
-        // Every feed command names a table in "main"; the driver's BEGIN and COMMIT do not. The turn
-        // makes 5, the activation 6 and the read 1: a command this connection did not create or a
-        // step that stopped running changes the count.
-        var feed = session.Commands.Where(x => x.CommandText.Contains("\"main\"."));
-        Assert.Equal(Enumerable.Repeat(77, 12), feed.Select(x => x.CommandTimeout));
-    }
-
     // EF's SQLite provider makes its configured timeout the default of a connection passed to
     // UseSqlite, not of one set with SetDbConnection, and a feed command takes its connection's
     // default.
@@ -333,7 +292,7 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
     {
         string connection = await _harness.CreateAsync();
         await _harness.LedgerAsync(connection, 1, 10);
-        await using var session = new RecordingConnection(
+        await using var session = new RecordingSqliteConnection(
             new SqliteConnectionStringBuilder(connection) { DefaultTimeout = 77 }.ConnectionString
         );
         await using var services = new ServiceCollection()
@@ -390,20 +349,6 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
         await Assert.ThrowsAsync<ArgumentException>(() =>
             _harness.Runner(services).ActivateAsync(name, generation, null, Token)
         );
-    }
-
-    // Keeps every command the connection creates, the driver's own BEGIN and COMMIT included.
-    private sealed class RecordingConnection(string connectionString)
-        : SqliteConnection(connectionString)
-    {
-        internal List<SqliteCommand> Commands { get; } = [];
-
-        public override SqliteCommand CreateCommand()
-        {
-            var command = base.CreateCommand();
-            Commands.Add(command);
-            return command;
-        }
     }
 
     private sealed class NoOutput : IProjection
@@ -516,11 +461,9 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
         );
     }
 
+    // SQLite types values per row, so a row that was there before the feed can hold what the declared
+    // type doesn't allow.
     [Theory]
-    [InlineData("ALTER TABLE ledger RENAME COLUMN payload TO body")]
-    [InlineData(
-        "CREATE TABLE swap(id TEXT NOT NULL, stream_id TEXT NOT NULL, version INTEGER NOT NULL, name TEXT NOT NULL, schema INTEGER NOT NULL, recorded_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(id, version)); DROP TABLE ledger; ALTER TABLE swap RENAME TO ledger"
-    )]
     [InlineData(
         "INSERT INTO ledger VALUES('not-a-uuid', 'F0E1D2C3-B4A5-4968-8776-655443322110', 1, 'ledger.adjusted', 1, '2026-01-01 00:00:00+00:00', '{}')"
     )]
@@ -538,22 +481,16 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
     [InlineData(
         "INSERT INTO ledger VALUES('0A1B2C3D-4E5F-4A6B-8C7D-9E0FA1B2C3D4', 'F0E1D2C3-B4A5-4968-8776-655443322110', 1, 'ledger.adjusted', 1, '2026-01-01T24:30:00Z', '{}')"
     )]
-    [InlineData(
-        "INSERT INTO ledger VALUES('0A1B2C3D-4E5F-4A6B-8C7D-9E0FA1B2C3D4', 'F0E1D2C3-B4A5-4968-8776-655443322110', 2, 'ledger.adjusted', 1, '2026-01-01 00:00:00+00:00', '{}')"
-    )]
-    // A retained row's keys obey capture's limits: 512 bytes and one row per rendered event key.
-    [InlineData(
-        "INSERT INTO reviews VALUES('a', '0A1B2C3D-4E5F-4A6B-8C7D-9E0FA1B2C3D4', replace(hex(zeroblob(505)), '00', 'b'), 1, 'review.contributed', 1, '{}')"
-    )]
+    // Two ids that differ only in case would share one rendered event key.
     [InlineData(
         "INSERT INTO reviews VALUES('a', '0A1B2C3D-4E5F-4A6B-8C7D-9E0FA1B2C3D4', 'one', 1, 'review.contributed', 1, '{}'), ('a', '0a1b2c3d-4e5f-4a6b-8c7d-9e0fa1b2c3d4', 'two', 1, 'review.contributed', 1, '{}')"
     )]
-    public async Task Source_WithAnUnsupportedShapeOrRows_IsRejectedOnInstallationLeavingNoFeed(
-        string change
+    public async Task SourceRow_WithAValueThatItsTypeOrKeyCannotRender_IsRejectedOnInstallationLeavingNoFeed(
+        string row
     )
     {
         string connection = await _harness.CreateAsync(install: false);
-        await _harness.SqlAsync(connection, change);
+        await _harness.SqlAsync(connection, row);
         var refused = await Assert.ThrowsAsync<SqliteException>(() =>
             _harness.InstallAsync(connection)
         );

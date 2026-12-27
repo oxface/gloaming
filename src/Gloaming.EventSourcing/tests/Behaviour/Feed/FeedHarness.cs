@@ -53,6 +53,12 @@ public abstract class FeedHarness(TestDatabase database)
     // database has roles.
     public virtual Task<string> ObserverAsync(string connection) => Task.FromResult(connection);
 
+    // Whether the feed's own checks refused a source or a row, and not something else in the database.
+    public abstract bool IsFeedRefusal(DbException exception);
+
+    // Opens a session whose connection string gives its commands this timeout.
+    public abstract Task<RecordedSession> RecordAsync(string connection, int timeoutSeconds);
+
     public async Task<string> CreateAsync(bool install = true)
     {
         string connection = await database.CreateDatabaseAsync(Token);

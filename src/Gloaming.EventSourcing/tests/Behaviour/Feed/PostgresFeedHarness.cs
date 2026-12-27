@@ -1,5 +1,9 @@
+using System.Collections.Concurrent;
+using System.Data.Common;
+using System.Diagnostics;
 using Gloaming.EventSourcing.Postgres;
 using Gloaming.Tests.Infrastructure;
+using Npgsql;
 using static Gloaming.EventSourcing.FeedProof.FeedConsumer;
 
 namespace Gloaming.EventSourcing.FeedBehaviour;
@@ -34,6 +38,39 @@ public sealed class PostgresFeedHarness(PostgreSqlFixture postgres)
             ON c.name = requested.name AND c.generation = requested.generation
         """;
 
+    // A check of the installation raises an exception, and one of the entries table is a constraint.
+    public override bool IsFeedRefusal(DbException exception) =>
+        exception.SqlState
+            is PostgresErrorCodes.RaiseException
+                or PostgresErrorCodes.CheckViolation;
+
+    // Npgsql's tracing hands each command it executes on this data source to the callback.
+    public override async Task<RecordedSession> RecordAsync(string connection, int timeoutSeconds)
+    {
+        var timeouts = new ConcurrentQueue<int>();
+        var builder = new NpgsqlDataSourceBuilder(
+            new NpgsqlConnectionStringBuilder(connection)
+            {
+                CommandTimeout = timeoutSeconds,
+            }.ConnectionString
+        );
+        builder.ConfigureTracing(tracing =>
+            tracing.ConfigureCommandEnrichmentCallback(
+                (_, command) => timeouts.Enqueue(command.CommandTimeout)
+            )
+        );
+        var source = builder.Build();
+        var listener = new ActivityListener
+        {
+            ShouldListenTo = activities => activities.Name == "Npgsql",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) =>
+                ActivitySamplingResult.AllData,
+        };
+        ActivitySource.AddActivityListener(listener);
+        var session = await source.OpenConnectionAsync(TestContext.Current.CancellationToken);
+        return new(session, () => [.. timeouts], source, listener);
+    }
+
     // A login granted only the README's observer privileges.
     public override async Task<string> ObserverAsync(string connection)
     {
@@ -49,7 +86,7 @@ public sealed class PostgresFeedHarness(PostgreSqlFixture postgres)
             GRANT SELECT (name, generation, definition, cursor) ON "feed".projection_checkpoints TO {role};
             """
         );
-        return new Npgsql.NpgsqlConnectionStringBuilder(connection)
+        return new NpgsqlConnectionStringBuilder(connection)
         {
             Username = role,
             Password = password,

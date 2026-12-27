@@ -118,19 +118,6 @@ Messaging:
   `RetentionTests` of the inbox suite and in `SqlClientCancellationTests`, because SqlClient itself
   reports the cancellation without the caller's token.
 
-EventSourcing:
-
-- On PostgreSQL and SQLite:
-  `FeedCommand_InATurnActivationOrRead_HasTheConnectionStringsCommandTimeout`, because each driver
-  shows a command's timeout in a way of its own.
-- On PostgreSQL and SQLite: a source that a feed cannot be installed over
-  (`Source_WithAnUnsupportedShapeOrHistory_IsRejectedOnInstallationLeavingNoFeed` and
-  `Source_WithAnUnsupportedShapeOrRows_IsRejectedOnInstallationLeavingNoFeed`), because each changes
-  the source with SQL of its own database.
-- On PostgreSQL and SQL Server: writers of two streams in opposite order, and checks of each other's
-  streams (`PostgresCompetingWriterTests` and `SqlServerCompetingWriterTests`), because the
-  exceptions that report the deadlock differ.
-
 ### Second runs
 
 Run a shared body in full once per database, through the plain driver where the package has one.

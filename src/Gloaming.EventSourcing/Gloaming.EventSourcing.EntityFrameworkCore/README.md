@@ -131,7 +131,7 @@ This holds at read committed, the only isolation level that its tests run at, on
 checks the streams that it writes. A stream that the transaction only loaded can change before the commit, and the
 append [still commits](../tests/Behaviour/EventStore/CompetingWriterBehaviour.cs). When a decision depends on such a
 stream, update its header before you save the append, because with the PostgreSQL feed the statement
-[can deadlock](../tests/EventSourcingPostgres.Tests/PostgresCompetingWriterTests.cs) with that stream's writer after
+[can deadlock](../tests/EventSourcingPostgres.Tests/PostgresDeadlockTests.cs) with that stream's writer after
 the save:
 
 ```csharp
@@ -158,9 +158,9 @@ a retrying strategy, the victim throws, from the outermost exception to the inne
 
 | Deadlock victim | Exceptions |
 | --- | --- |
-| A save on [PostgreSQL](../tests/EventSourcingPostgres.Tests/PostgresCompetingWriterTests.cs) | `DbUpdateException`, `PostgresException` `40P01` |
+| A save on [PostgreSQL](../tests/EventSourcingPostgres.Tests/PostgresDeadlockTests.cs) | `DbUpdateException`, `PostgresException` `40P01` |
 | The header statement above on PostgreSQL | `PostgresException` `40P01` |
-| A save on [SQL Server](../tests/EventSourcingSqlServer.IntegrationTests/SqlServerCompetingWriterTests.cs) | `InvalidOperationException`, `DbUpdateException`, `SqlException` 1205 |
+| A save on [SQL Server](../tests/EventSourcingSqlServer.IntegrationTests/SqlServerDeadlockTests.cs) | `InvalidOperationException`, `DbUpdateException`, `SqlException` 1205 |
 | The header statement above on SQL Server | `InvalidOperationException`, `SqlException` 1205 |
 
 On SQL Server, `EnableRetryOnFailure` removes the `InvalidOperationException` inside the strategy's delegate. Look for

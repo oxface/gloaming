@@ -6,7 +6,7 @@ using Gloaming.Tests.Infrastructure;
 namespace Gloaming.EventSourcing.Sqlite.Tests;
 
 // SQLite admits one writer, so the classes whose proofs need a second one beside the first are not
-// derived here: CompetingWriterBehaviour, VersionedReadRepairBehaviour,
+// derived here: CompetingWriterBehaviour, DeadlockBehaviour, VersionedReadRepairBehaviour,
 // RegenerationContentionBehaviour and RebuildCancellationBehaviour. SqliteSingleWriterTests proves
 // what happens instead.
 public sealed class SqliteAppendTests(SqliteFixture sqlite)
@@ -52,6 +52,12 @@ public sealed class SqliteFeedReadTests(SqliteFixture sqlite)
 
 public sealed class SqliteFeedProjectionTests(SqliteFixture sqlite)
     : FeedProjectionBehaviour(new SqliteFeedHarness(sqlite));
+
+public sealed class SqliteFeedSourceTests(SqliteFixture sqlite)
+    : FeedSourceBehaviour(new SqliteFeedHarness(sqlite));
+
+public sealed class SqliteFeedTimeoutTests(SqliteFixture sqlite)
+    : FeedTimeoutBehaviour(new SqliteFeedHarness(sqlite));
 
 public sealed class SqliteFeedCheckpointTests(SqliteFixture sqlite)
     : FeedCheckpointBehaviour(new SqliteFeedHarness(sqlite));
