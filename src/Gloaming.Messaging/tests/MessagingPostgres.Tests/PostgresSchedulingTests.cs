@@ -275,43 +275,6 @@ public sealed class PostgresSchedulingTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public void Registration_OfDueIntentsAndContributionSets_BindsBothOncePerStore()
-    {
-        var services = new ServiceCollection()
-            .AddPostgresOutbox<Billing>(PostgresBilling.Outbox)
-            .AddPostgresDueIntents<Billing>(PostgresScheduling.DueIntents, PostgresBilling.Outbox)
-            .AddPostgresContributionSets<Billing>(
-                PostgresScheduling.Sets,
-                PostgresScheduling.Contributions
-            );
-        using var provider = services.BuildServiceProvider(
-            new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
-        );
-        using var scope = provider.CreateScope();
-        Assert.IsType<PostgresDueIntents<Billing>>(
-            scope.ServiceProvider.GetRequiredService<IDueIntents<Billing>>()
-        );
-        Assert.IsType<PostgresContributionSets<Billing>>(
-            scope.ServiceProvider.GetRequiredService<IContributionSets<Billing>>()
-        );
-
-        int registered = services.Count;
-        Assert.Throws<InvalidOperationException>(() =>
-            services.AddPostgresDueIntents<Billing>(
-                PostgresScheduling.DueIntents,
-                PostgresBilling.Outbox
-            )
-        );
-        Assert.Throws<InvalidOperationException>(() =>
-            services.AddPostgresContributionSets<Billing>(
-                PostgresScheduling.Sets,
-                PostgresScheduling.Contributions
-            )
-        );
-        Assert.Equal(registered, services.Count);
-    }
-
-    [Fact]
     public void TableName_TooLongOrUsedForBothContributionTables_IsRejectedBeforeConnecting()
     {
         var truncated = new StorageTable("billing", new string('a', 64));

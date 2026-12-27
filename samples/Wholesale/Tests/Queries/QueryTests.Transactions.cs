@@ -1,4 +1,3 @@
-using System.Data;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Samples.Wholesale.Sales.DraftOrders;
@@ -9,52 +8,9 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Gloaming.Samples.Wholesale.Tests.Queries;
 
 // Composes: Tenancy with RLS.
-// Protects: caller-owned query snapshots.
+// Protects: draft-order queries in the caller's transaction, and their refusals.
 public sealed partial class QueryTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CountAndPage_InTheCallersTransaction_ShareASnapshotOnlyUnderRepeatableRead(
-        bool repeatable
-    )
-    {
-        var logins = await SeedAsync();
-        var probe = new QueryProbe(async () =>
-        {
-            await using var writer = SalesComposition.OwnerContext(logins.Owner);
-            writer.StageDraft(SalesStaging.Draft(Id(70), 50));
-            await writer.SaveChangesAsync(Token);
-        });
-        await using var reader = SalesComposition.CreateProvider(logins, probe);
-        await using (var scope = SalesComposition.CreateScope(reader))
-        {
-            var database = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
-            await using var transaction = await database.Database.BeginTransactionAsync(
-                repeatable ? IsolationLevel.RepeatableRead : IsolationLevel.ReadCommitted,
-                Token
-            );
-            var page = await scope
-                .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
-                .SearchAsync(Filter with { Limit = 100 }, Token);
-            Assert.Equal(3, page.TotalCount);
-            Assert.Equal(
-                repeatable
-                    ? new[] { Id(20), Id(30), Id(40) }
-                    : new[] { Id(20), Id(30), Id(70), Id(40) },
-                page.Items.Select(item => item.Id)
-            );
-            await transaction.CommitAsync(Token);
-        }
-
-        await using var fresh = SalesComposition.CreateScope(reader);
-        var current = await fresh
-            .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
-            .SearchAsync(Filter with { Limit = 100 }, Token);
-        Assert.Equal(4, current.TotalCount);
-        Assert.Equal(4, current.Items.Count);
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

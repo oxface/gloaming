@@ -15,7 +15,7 @@ migrations.
 | [E2E.AppHost](AppHost/README.md#isolated-run) | The same graph without the data volume, for the system tests. |
 | [Orchestration](Orchestration/WholesaleResourceExtensions.cs) | The resources that both AppHosts add. |
 | [ServiceDefaults](ServiceDefaults/README.md) | Native telemetry and liveness wiring shared by the API and Worker. |
-| [Tests](IntegrationTests/README.md#start-reading-here) | In-process tests on one PostgreSQL container. The three journey tests are the place to start reading. |
+| [Tests](IntegrationTests/README.md#start-reading-here) | In-process tests on one PostgreSQL container. Its guide names three tests, one for each module, to start reading with. |
 | [IntegrationTests](IntegrationTests/README.md) | Tests that start processes or use RabbitMQ, and the guide to both test projects. |
 | [TestSupport](TestSupport/Wholesale.TestSupport.csproj) | Helpers that both test projects use. |
 | SystemTests | Aspire, Logto and Chromium runtime and browser tests. |

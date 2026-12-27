@@ -5,7 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Postgres.Tests;
 
-// What recurrence asks of its table name, its registration and the caller's transaction.
+// What recurrence asks of its table name and the caller's transaction.
 public sealed class RecurrenceSetupTests(PostgreSqlFixture postgres) : RecurrenceProof(postgres)
 {
     [Fact]
@@ -29,22 +29,6 @@ public sealed class RecurrenceSetupTests(PostgreSqlFixture postgres) : Recurrenc
             Assert.Equal("table", Assert.Throws<ArgumentException>(call).ParamName);
 
         Assert.Empty(services);
-    }
-
-    [Fact]
-    public void Registration_OfRecurrence_ResolvesItsStore()
-    {
-        using var provider = new ServiceCollection()
-            .AddScoped<IDueIntents<RecurrenceDatabase>>(_ => RecurrenceDatabase.DueIntents)
-            .AddPostgresRecurrence<RecurrenceDatabase>(RecurrenceDatabase.GenerationTable)
-            .BuildServiceProvider(
-                new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
-            );
-        using var scope = provider.CreateScope();
-
-        Assert.NotNull(
-            scope.ServiceProvider.GetRequiredService<PostgresRecurringIntents<RecurrenceDatabase>>()
-        );
     }
 
     // Registration only inserts. Planning and stopping decide on what a transaction they waited for

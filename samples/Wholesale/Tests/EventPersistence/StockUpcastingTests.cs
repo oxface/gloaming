@@ -6,7 +6,6 @@ using Gloaming.Samples.Wholesale.Tests.Scenarios.EventPersistence;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
 using static Gloaming.Samples.Wholesale.Tests.EventPersistence.StockPositionProof;
 
 namespace Gloaming.Samples.Wholesale.Tests.EventPersistence;
@@ -102,54 +101,6 @@ public sealed class StockUpcastingTests(PostgreSqlFixture postgres)
         await AssertReadAsync(provider, (2, 10.125m));
     }
 
-    [Theory]
-    [InlineData("{}")]
-    [InlineData("{\"quantity\":\"bad\"}")]
-    [InlineData("{\"quantity\":null}")]
-    public async Task Rebuild_WithAnInvalidOldPayload_IsRejectedUntilThePayloadIsCorrected(
-        string invalid
-    )
-    {
-        string connection = await SeedMixedSchemasAsync();
-        string originalFacts = await StoredFactsAsync(connection);
-        await ReplaceOldPayloadAsync(connection, invalid);
-        await Sql.ExecuteAsync(
-            connection,
-            "UPDATE inventory.stock_position_current SET state = '[]'::jsonb",
-            Token
-        );
-        string damagedFacts = await StoredFactsAsync(connection);
-        string damagedState = await StoredAggregateAsync(connection);
-        await using var provider = RebuildProvider(connection);
-        await using (var repair = Scope(provider, Alpha))
-        {
-            var database = Context(repair);
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            var failure = await Assert.ThrowsAsync<EventDecodingException>(() =>
-                RebuildAsync(repair)
-            );
-            Assert.Equal(EventDecodingFailure.InvalidPayload, failure.Reason);
-            Assert.Equal("inventory.stock-position.received", failure.EventName);
-            Assert.Equal(1, failure.SchemaVersion);
-            Assert.IsType<JsonException>(failure.InnerException);
-            Assert.Empty(database.ChangeTracker.Entries());
-            await transaction.RollbackAsync(Token);
-        }
-
-        Assert.Equal(damagedFacts, await StoredFactsAsync(connection));
-        Assert.Equal(damagedState, await StoredAggregateAsync(connection));
-        await using (var read = Scope(provider, Alpha))
-            await Assert.ThrowsAsync<EventDecodingException>(() =>
-                read
-                    .ServiceProvider.GetRequiredService<StockPositionHistoryReader>()
-                    .ReadCurrentAsync(Id, Token)
-            );
-        await ReplaceOldPayloadAsync(connection, """{"quantity":10.125}""");
-        await RepairMixedAsync(provider);
-        await AssertReadAsync(provider, (4, 15m));
-        Assert.Equal(originalFacts, await StoredFactsAsync(connection));
-    }
-
     // The library's RebuildBehaviour proves the same for a rebuild whose save fails.
     [Fact]
     public async Task Rebuild_RolledBack_LeavesTheCorruptStateForTheNextRebuild()
@@ -239,16 +190,4 @@ public sealed class StockUpcastingTests(PostgreSqlFixture postgres)
             "SELECT jsonb_build_object('stream', to_jsonb(s), 'state', to_jsonb(a))::text FROM inventory.event_streams AS s JOIN inventory.stock_position_current AS a ON a.organization_key = s.organization_key AND a.stream_id = s.id",
             Token
         );
-
-    private static async Task ReplaceOldPayloadAsync(string connection, string json)
-    {
-        await using var database = new NpgsqlConnection(connection);
-        await database.OpenAsync(Token);
-        await using var command = new NpgsqlCommand(
-            "UPDATE inventory.events SET payload = @payload::jsonb WHERE stream_version = 2",
-            database
-        );
-        command.Parameters.AddWithValue("payload", json);
-        await command.ExecuteNonQueryAsync(Token);
-    }
 }

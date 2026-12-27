@@ -31,8 +31,10 @@ public static class PostgresScheduling
     }
 
     public sealed class Harness<TStore>(ServerStorageHarness<TStore> storage)
-        : ServerSchedulingHarness<TStore>(storage)
+        : SchedulingHarness<TStore>(storage)
     {
+        private readonly ServerStorageHarness<TStore> _server = storage;
+
         public override string DueIntentTable => "billing.due_intents";
         public override string GenerationTable => "billing.recurring_intents";
         public override string SetTable => "billing.contribution_sets";
@@ -53,6 +55,12 @@ public static class PostgresScheduling
                 PostgresBilling.Outbox,
                 maxPayloadBytes
             );
+
+        public override async Task WaitUntilBlockedAsync(Task competitor)
+        {
+            await _server.WaitForBlockedSessionAsync();
+            Assert.False(competitor.IsCompleted);
+        }
 
         public override Task<int> DeleteClosedAsync(
             DbTransaction transaction,

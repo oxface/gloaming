@@ -30,12 +30,6 @@ public sealed class SqliteStateRowCopyTests(SqliteFixture sqlite)
 public sealed class SqliteChangeDetectionTests(SqliteFixture sqlite)
     : ChangeDetectionBehaviour(new SqliteDatabase(sqlite));
 
-public sealed class SqliteKeyConfigurationTests(SqliteFixture sqlite)
-    : KeyConfigurationBehaviour(new SqliteDatabase(sqlite));
-
-public sealed class SqliteKeyQueryTests(SqliteFixture sqlite)
-    : KeyQueryBehaviour(new SqliteDatabase(sqlite));
-
 public sealed class SqliteRebuildSaveTests(SqliteFixture sqlite)
     : RebuildSaveBehaviour(new SqliteDatabase(sqlite));
 

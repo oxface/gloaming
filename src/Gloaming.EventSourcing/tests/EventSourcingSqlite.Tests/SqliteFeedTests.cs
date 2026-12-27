@@ -376,6 +376,22 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
         Assert.Equal(77, command.CommandTimeout);
     }
 
+    // The feed checks both names before its first statement, so one database proves it.
+    [Theory]
+    [InlineData(" ", "v1")]
+    [InlineData("ledger", "")]
+    public async Task ActivationIdentity_WithABlankNameOrGeneration_IsRejected(
+        string name,
+        string generation
+    )
+    {
+        string connection = await _harness.CreateAsync();
+        await using var services = _harness.Services(connection);
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            _harness.Runner(services).ActivateAsync(name, generation, null, Token)
+        );
+    }
+
     // Keeps every command the connection creates, the driver's own BEGIN and COMMIT included.
     private sealed class RecordingConnection(string connectionString)
         : SqliteConnection(connectionString)

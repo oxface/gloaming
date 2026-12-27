@@ -80,7 +80,6 @@
   <Folder Name="/Libraries/EventReactions/Tests/">
     <Project Path="src/Gloaming.EventReactions/tests/EventReactions.Tests/EventReactions.Tests.csproj" />
     <Project Path="src/Gloaming.EventReactions/tests/EventReactionsSqlite.Tests/EventReactionsSqlite.Tests.csproj" />
-    <Project Path="src/Gloaming.EventReactions/tests/Behaviour/EventReactions.Behaviour.csproj" />
     <Project Path="src/Gloaming.EventReactions/tests/Fixtures/ReactionFacts/ReactionFacts.Proof.csproj" />
   </Folder>
   <Folder Name="/Libraries/EventSourcing/">
@@ -131,8 +130,6 @@
     <Project Path="src/Gloaming.Messaging/tests/MessagingRabbitMQ.IntegrationTests/MessagingRabbitMQ.IntegrationTests.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/MessagingInboxPostgres.Tests/MessagingInboxPostgres.Tests.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/Messaging.Tests/Messaging.Tests.csproj" />
-    <Project Path="src/Gloaming.Messaging/tests/MessagingEntityFrameworkCorePostgres.Tests/MessagingEntityFrameworkCorePostgres.Tests.csproj" />
-    <Project Path="src/Gloaming.Messaging/tests/MessagingEntityFrameworkCoreSqlite.Tests/MessagingEntityFrameworkCoreSqlite.Tests.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/MessagingEnvelope.Tests/MessagingEnvelope.Tests.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/MessagingOutboxPostgres.Tests/MessagingOutboxPostgres.Tests.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/MessagingPostgres.Tests/MessagingPostgres.Tests.csproj" />

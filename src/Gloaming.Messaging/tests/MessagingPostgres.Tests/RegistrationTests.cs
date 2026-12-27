@@ -3,7 +3,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Postgres.Tests;
 
-// The rule for a repeated registration on each registration method of the package.
+// What the registration of a scheduling store resolves to, and the rule for a repeated registration
+// on each registration method of the package.
 public sealed class RegistrationTests
 {
     [Fact]
@@ -71,6 +72,45 @@ public sealed class RegistrationTests
                 ),
             (services, table) => services.AddPostgresRecurrence<Billing>(table)
         );
+
+    [Fact]
+    public void Registration_OfDueIntentsAndContributionSets_ResolvesBothForTheirStore()
+    {
+        using var provider = new ServiceCollection()
+            .AddPostgresOutbox<Billing>(PostgresBilling.Outbox)
+            .AddPostgresDueIntents<Billing>(PostgresScheduling.DueIntents, PostgresBilling.Outbox)
+            .AddPostgresContributionSets<Billing>(
+                PostgresScheduling.Sets,
+                PostgresScheduling.Contributions
+            )
+            .BuildServiceProvider(
+                new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
+            );
+        using var scope = provider.CreateScope();
+
+        Assert.IsType<PostgresDueIntents<Billing>>(
+            scope.ServiceProvider.GetRequiredService<IDueIntents<Billing>>()
+        );
+        Assert.IsType<PostgresContributionSets<Billing>>(
+            scope.ServiceProvider.GetRequiredService<IContributionSets<Billing>>()
+        );
+    }
+
+    [Fact]
+    public void Registration_OfRecurrence_ResolvesItsStore()
+    {
+        using var provider = new ServiceCollection()
+            .AddScoped<IDueIntents<RecurrenceDatabase>>(_ => RecurrenceDatabase.DueIntents)
+            .AddPostgresRecurrence<RecurrenceDatabase>(RecurrenceDatabase.GenerationTable)
+            .BuildServiceProvider(
+                new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
+            );
+        using var scope = provider.CreateScope();
+
+        Assert.NotNull(
+            scope.ServiceProvider.GetRequiredService<PostgresRecurringIntents<RecurrenceDatabase>>()
+        );
+    }
 
     private sealed class Billing;
 

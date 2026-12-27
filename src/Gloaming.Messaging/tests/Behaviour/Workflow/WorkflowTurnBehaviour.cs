@@ -334,9 +334,10 @@ public abstract class WorkflowTurnBehaviour(WorkflowHarness harness) : WorkflowS
         await AssertStored(connection, methods, first.Key, first, 1);
     }
 
-    // A second definition would otherwise be dropped, or replace the first, without a sign.
+    // A second definition would otherwise be dropped, or replace the first, without a sign. Each
+    // database's RegistrationTests has the same definition registered twice.
     [Fact]
-    public void Registration_RepeatedForOneStartInputAndState_IsRejected()
+    public void Workflow_RegisteredWithAnotherDefinitionForItsStartAndState_IsRejected()
     {
         var services = new ServiceCollection();
         Harness.AddWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(

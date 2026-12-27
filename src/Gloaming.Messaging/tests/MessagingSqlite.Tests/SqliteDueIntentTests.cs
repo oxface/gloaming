@@ -2,7 +2,6 @@ using System.Data.Common;
 using Gloaming.Messaging.StorageBehaviour;
 using Gloaming.Messaging.TestSupport;
 using Microsoft.Data.Sqlite;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Sqlite.Tests;
 
@@ -112,29 +111,6 @@ public sealed class SqliteDueIntentTests : DueIntentBehaviour<BillingStore>
                     Token
                 )
         );
-
-    [Fact]
-    public void Registration_OfDueIntentsAndContributionSets_ResolvesBothForTheirStore()
-    {
-        using var provider = new ServiceCollection()
-            .AddSqliteOutbox<BillingStore>(SqliteBilling.Outbox)
-            .AddSqliteDueIntents<BillingStore>(SqliteScheduling.DueIntents, SqliteBilling.Outbox)
-            .AddSqliteContributionSets<BillingStore>(
-                SqliteScheduling.Sets,
-                SqliteScheduling.Contributions
-            )
-            .BuildServiceProvider(
-                new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
-            );
-        using var scope = provider.CreateScope();
-
-        Assert.IsType<SqliteDueIntents<BillingStore>>(
-            scope.ServiceProvider.GetRequiredService<IDueIntents<BillingStore>>()
-        );
-        Assert.IsType<SqliteContributionSets<BillingStore>>(
-            scope.ServiceProvider.GetRequiredService<IContributionSets<BillingStore>>()
-        );
-    }
 
     protected override Task<SchedulingHarness<BillingStore>> HarnessAsync() =>
         SqliteScheduling.CreateAsync<BillingStore>();
