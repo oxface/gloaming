@@ -10,8 +10,6 @@ namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
 // finds them in a table that was created from the text.
 internal sealed class MappedTable
 {
-    private const int MaxIdentifierBytes = 63;
-
     private readonly StorageTable _table;
     private readonly EntityTypeBuilder<Dictionary<string, object>> _row;
 
@@ -47,7 +45,7 @@ internal sealed class MappedTable
     }
 
     internal void Key(params string[] properties) =>
-        _row.HasKey(properties).HasName(DefaultName("", "pkey"));
+        _row.HasKey(properties).HasName(PostgresDefaultName.Of(_table.Name, "", "pkey"));
 
     internal void Check(string name, string sql) =>
         _row.ToTable(table => table.HasCheckConstraint(name, sql));
@@ -56,11 +54,11 @@ internal sealed class MappedTable
     {
         var index = _row.HasIndex(properties);
         string columns = Columns(properties);
-        string name = DefaultName(columns, "idx");
+        string name = PostgresDefaultName.Of(_table.Name, columns, "idx");
         // PostgreSQL numbers a name that the shortening made equal to that of another index of this
         // table.
         for (int number = 1; IsTaken(name, index); number++)
-            name = DefaultName(columns, $"idx{number}");
+            name = PostgresDefaultName.Of(_table.Name, columns, $"idx{number}");
 
         return index.HasDatabaseName(name);
     }
@@ -70,7 +68,7 @@ internal sealed class MappedTable
             .WithMany()
             .HasForeignKey(properties)
             .OnDelete(DeleteBehavior.NoAction)
-            .HasConstraintName(DefaultName(Columns(properties), "fkey"));
+            .HasConstraintName(PostgresDefaultName.Of(_table.Name, Columns(properties), "fkey"));
 
     private string Columns(string[] properties) =>
         string.Join('_', properties.Select(name => _row.Property(name).Metadata.GetColumnName()));
@@ -83,34 +81,10 @@ internal sealed class MappedTable
     // PostgreSQL would cut a longer name, and the stores refuse it.
     private static void Identifier(string identifier, string paramName)
     {
-        if (Encoding.UTF8.GetByteCount(identifier) > MaxIdentifierBytes)
+        if (Encoding.UTF8.GetByteCount(identifier) > PostgresDefaultName.MaxIdentifierBytes)
             throw new ArgumentException(
                 "Use PostgreSQL identifiers of at most 63 UTF-8 bytes.",
                 paramName
             );
-    }
-
-    // PostgreSQL's rule: the longer of the table's name and the column names loses bytes until the
-    // whole fits, and no character is split.
-    private string DefaultName(string columns, string label)
-    {
-        byte[] table = Encoding.UTF8.GetBytes(_table.Name);
-        string separator = columns.Length > 0 ? "_" : "";
-        int available = MaxIdentifierBytes - separator.Length - 1 - label.Length;
-        int tableBytes = table.Length;
-        int columnBytes = columns.Length;
-        while (tableBytes + columnBytes > available)
-        {
-            if (tableBytes > columnBytes)
-                tableBytes--;
-            else
-                columnBytes--;
-        }
-
-        while (tableBytes < table.Length && (table[tableBytes] & 0xC0) == 0x80)
-            tableBytes--;
-
-        string name = Encoding.UTF8.GetString(table, 0, tableBytes);
-        return $"{name}{separator}{columns[..columnBytes]}_{label}";
     }
 }
