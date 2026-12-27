@@ -211,6 +211,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
             Assert.Equal(committed ? 1 : 0, await rows.Set<InboxRow>().CountAsync(Token));
             Assert.Empty(await observer.Set<RenderJob>().ToArrayAsync(Token));
         }
+
         if (channel.IsOpen)
             await channel.CloseAsync(200, "proof requeue", abort: false, cancellationToken: Token);
         await using var recovered = await ChannelAsync(connection);
@@ -260,6 +261,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
             );
             await transaction.CommitAsync(Token);
         }
+
         await SqlAsync(
             sender,
             "ALTER TABLE exports.outgoing_work ADD CONSTRAINT proof_completion CHECK (dispatched_at IS NULL)"
@@ -353,6 +355,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
             Assert.Empty(await observer.Set<RenderJob>().ToArrayAsync(Token));
             Assert.Null((await rows.Set<InboxRow>().SingleAsync(Token)).ProcessedAt);
         }
+
         await SqlAsync(receiver, "ALTER TABLE rendering.jobs DROP CONSTRAINT proof_render");
         await using (var recoveryScope = provider.CreateAsyncScope())
         {

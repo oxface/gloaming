@@ -81,6 +81,7 @@ public static class TenantOwnershipEntityTypeBuilderExtensions
                 "The key expression must read a member of the DbContext instance."
             );
         }
+
         if (
             entity.Metadata.FindAnnotation(TenantOwnershipMetadata.PropertyAnnotation) is not null
             || entity.Metadata.GetDeclaredQueryFilters().Any(filter => filter.Key == filterName)

@@ -20,6 +20,7 @@ public sealed class ValidateAntiforgeryFilter(IAntiforgery antiforgery) : IEndpo
                 title: "Antiforgery validation failed."
             );
         }
+
         return await next(context);
     }
 }

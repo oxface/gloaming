@@ -74,6 +74,7 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
             Assert.Equal("processing-failed", row.LastFailureCode);
             Assert.Null(row.DeadLetteredAt);
         }
+
         scenario.OnHandle = null;
         if (fault == "save")
             await SqlAsync(connection, "ALTER TABLE receiver.handled DROP CONSTRAINT proof_save");
@@ -184,6 +185,7 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
             Assert.Empty(await observer.Set<HandledItem>().ToArrayAsync(Token));
             Assert.Empty(await observer.Set<OutboxRow>().ToArrayAsync(Token));
         }
+
         scenario.OnHandle = null;
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
         await using var recovered = Context(connection);

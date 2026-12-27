@@ -30,6 +30,7 @@ internal sealed class OwnershipGuard<TContext> : ISaveCapability<TContext>
             {
                 continue;
             }
+
             if (!ownerships.TryGetValue(entry.Metadata, out var ownership))
                 continue;
 
@@ -54,6 +55,7 @@ internal sealed class OwnershipGuard<TContext> : ISaveCapability<TContext>
             {
                 throw Failure(TenantOwnershipFailure.MissingOwner, "Supply the owner explicitly.");
             }
+
             if (
                 entry.State != EntityState.Added
                 && !property.GetValueComparer().Equals(current, original)
@@ -64,6 +66,7 @@ internal sealed class OwnershipGuard<TContext> : ISaveCapability<TContext>
                     "Ordinary writes cannot change ownership."
                 );
             }
+
             if (
                 !property.GetValueComparer().Equals(current, tenant)
                 || (

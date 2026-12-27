@@ -63,6 +63,7 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
         {
             await worker.StopAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
         }
+
         Assert.Equal(2, attempts);
         Assert.Equal(2, scenario.Contexts.Distinct().Count());
     }

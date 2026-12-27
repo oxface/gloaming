@@ -87,6 +87,7 @@ public sealed partial class RowSecurityTests(PostgreSqlFixture postgres)
             Assert.Equal(1, ownPage.TotalCount);
             Assert.Equal(40, Assert.Single(ownPage.Items).Total);
         }
+
         using (
             var foreign = proof.App.Request(
                 ProfileTests.ProfilePath(SalesDemoSeed.BetaCustomerId),

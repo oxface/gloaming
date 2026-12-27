@@ -51,6 +51,7 @@ public sealed class JsonEventCodec<TEvent>
                     nameof(registrations)
                 );
         }
+
         ConfigureUpcasting(upcasters ?? []);
         _options = new JsonSerializerOptions(options);
         _options.MakeReadOnly(populateMissingResolver: true);
@@ -122,6 +123,7 @@ public sealed class JsonEventCodec<TEvent>
                     ValidateUpcastPayload(payload, eventName, schemaVersion);
                     payload = payload.Clone();
                 }
+
                 type = path.EventType;
             }
 
@@ -204,6 +206,7 @@ public sealed class JsonEventCodec<TEvent>
                 path.Add(step);
                 current = (step.EventName, step.ToSchemaVersion);
             }
+
             _upcastPaths.Add(source, new DecodePath(_byIdentity[current], path.ToArray()));
         }
     }

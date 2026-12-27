@@ -81,6 +81,7 @@ public sealed class PlanTests(SqlServerFixture sqlServer) : SqlServerProof(sqlSe
                 plans.Add(reader.GetString(0));
             }
         }
+
         string xml = Assert.Single(plans);
         string[] read = Regex
             .Matches(xml, "<Object [^>]*Index=\"([^\"]+)\"")

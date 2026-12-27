@@ -36,6 +36,7 @@ public static class FixtureHistories
             modified["quantity"] = quantity.GetDecimal() * multiplier;
             payload = JsonSerializer.SerializeToElement(modified);
         }
+
         return new SerializedEvent(
             envelope.GetProperty("eventName").GetString()!,
             envelope.GetProperty("schemaVersion").GetInt32(),

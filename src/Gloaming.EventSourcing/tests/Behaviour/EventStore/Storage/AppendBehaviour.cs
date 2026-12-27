@@ -84,11 +84,13 @@ public abstract partial class AppendBehaviour(TestDatabase provider) : AppendPro
                     entry.Entity.ConcurrencyStamp
                 );
             }
+
             await AssertCounterAsync(connection, 2, 17);
             await write.SaveChangesAsync(Token);
             Assert.Same(transaction, write.Database.CurrentTransaction);
             await transaction.CommitAsync(Token);
         }
+
         await using var fresh = Database(connection);
         var stored = await fresh
             .Events.AsNoTracking()
@@ -146,6 +148,7 @@ public abstract partial class AppendBehaviour(TestDatabase provider) : AppendPro
             await write.SaveChangesAsync(Token);
             await transaction.CommitAsync(Token);
         }
+
         await AssertCounterAsync(connection, 4, 22);
     }
 

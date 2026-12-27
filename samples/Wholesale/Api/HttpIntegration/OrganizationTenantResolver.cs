@@ -38,6 +38,7 @@ internal sealed class OrganizationTenantResolver(
                 cancellationToken
             );
         }
+
         return organization is null
             ? null
             : TenantContext.ForTenant(new TenantId(organization.Value));

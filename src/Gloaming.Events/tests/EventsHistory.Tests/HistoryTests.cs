@@ -134,6 +134,7 @@ public sealed class HistoryTests
             yield return new(1, StartedAt);
             yield return new(2, StartedAt.AddSeconds(10));
         }
+
         EventHistory.ValidateRange(Positions(), 0, 2);
         Assert.Equal(1, enumerations);
     }

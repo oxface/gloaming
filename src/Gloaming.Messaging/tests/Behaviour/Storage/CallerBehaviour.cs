@@ -289,6 +289,7 @@ public abstract class CallerBehaviour<TStore> : StorageSuite<TStore>
             );
             await transaction.CommitAsync();
         }
+
         await using (var transaction = await harness.BeginAsync())
         {
             Assert.Equal(
@@ -318,6 +319,7 @@ public abstract class CallerBehaviour<TStore> : StorageSuite<TStore>
             );
             await transaction.CommitAsync();
         }
+
         await using (var transaction = await harness.BeginAsync())
         {
             Assert.Equal(
@@ -368,6 +370,7 @@ public abstract class CallerBehaviour<TStore> : StorageSuite<TStore>
             );
             await transaction.CommitAsync();
         }
+
         Assert.Equal(0L, await CountAsync(harness, harness.InvoiceTable));
 
         await using (var transaction = await harness.BeginAsync())
@@ -413,6 +416,7 @@ public abstract class CallerBehaviour<TStore> : StorageSuite<TStore>
             );
             await transaction.CommitAsync();
         }
+
         Assert.Equal(1L, await CountAsync(harness, harness.InvoiceTable));
 
         DateTimeOffset cutoff = await harness.CutoffAfterCompletedWorkAsync();

@@ -37,6 +37,7 @@ public static class HttpTenantCandidates
                     return candidate.ToLowerInvariant();
             }
         }
+
         throw InvalidHost();
     }
 

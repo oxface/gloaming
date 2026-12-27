@@ -76,6 +76,7 @@ internal sealed class StockPositionHistoryReader(InventoryDbContext database)
             if (target == 0)
                 throw new InvalidDataException("The stock position creation event is missing.");
         }
+
         var events = await base.ReadAsync(stream, target, cancellationToken);
         var position = StockPositionAggregate.FromHistory(
             id,

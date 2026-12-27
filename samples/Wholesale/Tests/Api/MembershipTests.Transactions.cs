@@ -100,6 +100,7 @@ public sealed partial class MembershipTests
         {
             await barrier.RollbackAsync(CancellationToken.None);
         }
+
         var outcomes = await Task.WhenAll(first, second);
         Assert.Single(outcomes.OfType<MembershipChangeResult.Changed>());
         Assert.Single(outcomes.OfType<MembershipChangeResult.NotFound>());
@@ -242,6 +243,7 @@ public sealed partial class MembershipTests
                 );
                 await competing.ExecuteNonQueryAsync(cancellationToken);
             }
+
             return result;
         }
     }
