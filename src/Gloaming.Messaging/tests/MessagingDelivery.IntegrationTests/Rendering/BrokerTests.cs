@@ -31,7 +31,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
 
     // One delivery for each place that refuses: the envelope, the sample's own admission and the
     // inbox. What the envelope refuses is EnvelopeBehaviour's, and what the sample refuses is
-    // SchemaCompatibilityTests'.
+    // DeliverySampleReceiverTests'.
     [Theory]
     [InlineData(1, "{not json")]
     [InlineData(

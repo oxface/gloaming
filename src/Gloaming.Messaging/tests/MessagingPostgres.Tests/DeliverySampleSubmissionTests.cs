@@ -1,14 +1,15 @@
 using System.Text.Json;
-using Gloaming.Messaging;
-using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
+using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
-namespace Gloaming.Messaging.Delivery.IntegrationTests.Exports;
+namespace Gloaming.Messaging.Postgres.Tests;
 
-public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
+// What the delivery sample's producer leaves in its outbox. The delivery itself is in
+// MessagingDelivery.IntegrationTests.
+public sealed class DeliverySampleSubmissionTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -59,7 +60,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         }
 
         await using var read = ExportDbContext.Create(connection);
-        await using var rows = DeliveryRows.Create(connection);
+        await using var rows = DeliverySampleRows.Create(connection);
         var row = await rows.Set<OutboxRow>().SingleAsync(Token);
         Assert.Equal(oldMessage, row.MessageId);
         Assert.Equal(1, row.SchemaVersion);
@@ -92,7 +93,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         }
 
         await using var read = ExportDbContext.Create(connection);
-        await using var rows = DeliveryRows.Create(connection);
+        await using var rows = DeliverySampleRows.Create(connection);
         var row = await rows.Set<OutboxRow>().SingleAsync(Token);
         Assert.Equal("exports.render", row.MessageName);
         Assert.Equal("exports.render", row.RouteKey);
