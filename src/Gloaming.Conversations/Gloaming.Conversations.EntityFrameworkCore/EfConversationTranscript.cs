@@ -17,6 +17,8 @@ namespace Gloaming.Conversations.EntityFrameworkCore;
 public sealed class EfConversationTranscript<TContext>
     where TContext : DbContext
 {
+    private const int MaxPageSize = 1000;
+
     private readonly TContext _database;
     private readonly IDbContextFactory<TContext> _contexts;
     private readonly string _partitionKey;
@@ -103,7 +105,7 @@ public sealed class EfConversationTranscript<TContext>
     )
     {
         ArgumentOutOfRangeException.ThrowIfNegative(afterSequence);
-        if (maxCount is < 1 or > 1000)
+        if (maxCount is < 1 or > MaxPageSize)
             throw new ArgumentOutOfRangeException(nameof(maxCount));
 
         // A read may run without a transaction, but not outside the one the caller believes it is in.
@@ -179,7 +181,7 @@ public sealed class EfConversationTranscript<TContext>
 
         ArgumentException.ThrowIfNullOrWhiteSpace(type);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(schemaVersion);
-        if (type.Length > 100)
+        if (type.Length > ConversationEntry.MaxTypeLength)
             throw new ArgumentException("An entry type has at most 100 characters.", nameof(type));
 
         if (payload.ValueKind == JsonValueKind.Undefined)
