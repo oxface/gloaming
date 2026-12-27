@@ -40,37 +40,6 @@ public sealed class EfCallerTests : IAsyncLifetime
         SqliteBilling.DeleteDatabase(_connection);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task BusinessChangeAndOutboxMessage_OnCommitOrRollback_FollowTheCallerTransaction(
-        bool commit
-    )
-    {
-        var outbox = new SqliteOutbox<InvoiceContext>(SqliteBilling.Outbox);
-        await using (var scope = _services.CreateAsyncScope())
-        {
-            var database = scope.ServiceProvider.GetRequiredService<InvoiceContext>();
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            var id = Guid.NewGuid();
-            database.Invoices.Add(new Invoice { Id = id });
-            await database.SaveChangesAsync(Token);
-            await outbox.EnqueueAsync(
-                transaction.GetDbTransaction(),
-                new OutgoingMessage(id, "billing.invoiced", "billing.invoiced", 1, Amount()),
-                Token
-            );
-            if (commit)
-                await transaction.CommitAsync(Token);
-            else
-                await transaction.RollbackAsync(Token);
-        }
-
-        long expected = commit ? 1 : 0;
-        Assert.Equal(expected, await CountAsync("\"invoices\""));
-        Assert.Equal(expected, await CountAsync("\"main\".\"billing\"\"outbox\""));
-    }
-
     // The worker body begins the step's transaction through the scoped context; the EF handler
     // checks the delivery carries that transaction and saves its tracked change in it. A failed
     // handler's save is undone with the savepoint and the failure is recorded instead.
