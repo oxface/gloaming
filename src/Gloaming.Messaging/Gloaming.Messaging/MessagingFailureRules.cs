@@ -45,10 +45,8 @@ public static class MessagingFailureRules
         MessagingStorageRules.RefuseTrailingSpace(code, paramName);
     }
 
-    /// <summary>Whether a delay is a valid retry delay: nonnegative.</summary>
-    /// <param name="delay">The candidate delay.</param>
-    /// <returns>True when the delay is zero or positive.</returns>
-    public static bool AdmitsRetryDelay(TimeSpan delay) => delay >= TimeSpan.Zero;
+    // A policy's decision, the dispatch options and the inbox processor each refuse in their own way.
+    internal static bool AdmitsRetryDelay(TimeSpan delay) => delay >= TimeSpan.Zero;
 
     // Turns a policy's decision into the code and delay a store records; a null retry delay
     // dead-letters. A null or unknown decision, a negative delay or an invalid code throws
