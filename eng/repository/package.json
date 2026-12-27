@@ -6,7 +6,7 @@
     "node": ">=24.21.0 <25"
   },
   "scripts": {
-    "links": "node links.ts",
+    "links": "docker compose run --rm links",
     "test": "node --test *.test.ts",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write '*.ts' '*.json' '*.md'",

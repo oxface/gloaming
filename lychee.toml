@@ -1,8 +1,14 @@
-# Local Markdown links, checked by `npm run check` (eng/repository/links.ts).
+# Local Markdown links, checked by `npm run check` (the `links` service of
+# eng/repository/compose.yaml), which reads the repository's folder. lychee applies the ignore files
+# that it finds there, .gitignore and .ignore, and not Git's settings outside the folder.
+extensions = ["md"]
+# Markdown in hidden folders, such as .github, is checked too, but not Git's own folder.
+hidden = true
+exclude_path = ['(^|/)\.git/']
 # Only files: links to other sites are not checked.
 offline = true
 # A link to this repository's `main` on GitHub is checked as the file in the working tree, which
-# eng/repository/links.ts mounts at /repository.
+# eng/repository/compose.yaml mounts at /repository.
 remap = ["^https://github\\.com/oxface/gloaming/blob/main/(.*)$ file:///repository/$1"]
 # A link to a heading (`file.md#section`, `#section`) must name a heading of the target file.
 include_fragments = "anchor-only"

@@ -8,9 +8,7 @@ pre-commit:
       run: dotnet csharpier check --include-generated {staged_files}
     - name: links
       glob: "*.md"
-      # From the repository root: Git hooks export GIT_DIR, which makes Git treat the working
-      # directory as the top of the work tree.
-      run: node eng/repository/links.ts
+      run: npm --prefix eng/repository run links
 
 commit-msg:
   jobs:
