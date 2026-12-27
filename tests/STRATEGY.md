@@ -114,6 +114,9 @@ Messaging:
   `Planning_BeforeAFailedBusinessSave_RollsBackAndLaterStagesTheSameMessageId` on PostgreSQL,
   `DueIntentAndPlannedOccurrence_BesideASavedEntity_LastOnlyWhenTheSaveSucceeds` on SQLite. Each
   covers calls that the others leave out.
+- On PostgreSQL and SQL Server: a call whose token is already cancelled, in `DeadLetterTests` and
+  `RetentionTests` of the inbox suite and in `SqlClientCancellationTests`, because SqlClient itself
+  reports the cancellation without the caller's token.
 
 CommandReceipts:
 

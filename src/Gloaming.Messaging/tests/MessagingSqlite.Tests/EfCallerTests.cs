@@ -9,8 +9,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Sqlite.Tests;
 
-// An EF caller on SQLite: tracked business changes saved by EF commit and roll back with the
-// message and the delivery, in a transaction begun through the context.
+// An EF caller on SQLite: a tracked business change saved by EF commits and rolls back with the
+// delivery, in a transaction begun through the context.
 public sealed class EfCallerTests : IAsyncLifetime
 {
     private const string Subscription = "billing";
