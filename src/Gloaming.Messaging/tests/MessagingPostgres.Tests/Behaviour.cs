@@ -246,7 +246,7 @@ public sealed class RegisteredStorageTests(PostgreSqlFixture postgres) : Registe
                 ),
                 new(
                     nameof(
-                        PostgresDueIntentServiceCollectionExtensions.AddPostgresContributionSets
+                        PostgresContributionSetServiceCollectionExtensions.AddPostgresContributionSets
                     ),
                     services =>
                         services.AddPostgresContributionSets<TStore>(
