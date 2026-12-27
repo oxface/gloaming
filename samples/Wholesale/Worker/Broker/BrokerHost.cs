@@ -1,11 +1,9 @@
-using Gloaming.ActorIdentity;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Hosting;
 using Gloaming.Messaging.Postgres;
 using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory;
-using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Samples.Wholesale.ServiceDefaults;
@@ -197,43 +195,12 @@ internal static class BrokerHost
     )
     {
         using var operations = builder.Build();
-        await using var scope = operations.Services.CreateAsyncScope();
-        scope
-            .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
-            .Initialize(TenantContext.ForTenant(organization));
-        scope
-            .ServiceProvider.GetRequiredService<IActorContextInitializer>()
-            .Initialize(new ActorContext(Actor.System(new ActorId(OperatorActor))));
-        var database = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
-        await using var transaction = await database.Database.BeginTransactionAsync(
+        await ReservationStockSeed.SeedAsync(
+            operations.Services,
+            stock,
+            organization.Value,
             cancellationToken
         );
-        var commands = scope.ServiceProvider.GetRequiredService<IStockPositionCommands>();
-        var opened = await commands.OpenAsync(
-            new(stock, Guid.NewGuid(), Guid.NewGuid(), "EA"),
-            cancellationToken
-        );
-        if (opened is not StockPositionChangeResult.Changed)
-            throw new InvalidOperationException("Seed needs a new stock identity.");
-
-        await database.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        await using var receiptScope = operations.Services.CreateAsyncScope();
-        receiptScope
-            .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
-            .Initialize(TenantContext.ForTenant(organization));
-        var receiptDatabase = receiptScope.ServiceProvider.GetRequiredService<InventoryDbContext>();
-        await using var receipt = await receiptDatabase.Database.BeginTransactionAsync(
-            cancellationToken
-        );
-        var received = await receiptScope
-            .ServiceProvider.GetRequiredService<IStockPositionCommands>()
-            .ReceiveAsync(new(stock, 1, [new StockReceipt(5)]), cancellationToken);
-        if (received is not StockPositionChangeResult.Changed)
-            throw new InvalidOperationException("The seed receipt did not change stock.");
-
-        await receiptDatabase.SaveChangesAsync(cancellationToken);
-        await receipt.CommitAsync(cancellationToken);
         Console.WriteLine("Stock seeded at version 2 with quantity 5.");
     }
 
@@ -256,10 +223,10 @@ internal static class BrokerHost
             .Services.AddOpenTelemetry()
             .WithTracing(tracing =>
                 tracing
-                    .AddSource("Gloaming.Messaging")
+                    .AddSource(MessagingInstrumentation.ActivitySourceName)
                     .AddSource("RabbitMQ.Client.Publisher", "RabbitMQ.Client.Subscriber")
             )
-            .WithMetrics(metrics => metrics.AddMeter("Gloaming.Messaging"));
+            .WithMetrics(metrics => metrics.AddMeter(MessagingInstrumentation.MeterName));
         AddMessagingWorkers(builder.Services);
         using var host = builder.Build();
         await WorkerStorage.VerifyAsync(host.Services, sales, inventory, startup);

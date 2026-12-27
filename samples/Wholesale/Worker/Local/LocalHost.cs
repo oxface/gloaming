@@ -100,7 +100,7 @@ internal static class LocalHost
         {
             Guid stock = WorkerOptions.Require<Guid>(options.StockId, nameof(options.StockId));
             return (host, token) =>
-                LocalWorkflowSetup.SeedAsync(host.Services, stock, organization, token);
+                ReservationStockSeed.SeedAsync(host.Services, stock, organization, token);
         }
 
         var command = options.Role switch
