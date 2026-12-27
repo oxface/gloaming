@@ -16,7 +16,9 @@ dotnet add package Gloaming.Messaging.Postgres
 ```
 
 It brings `Gloaming.Messaging`, `Gloaming.StorageVerification.Postgres` and Npgsql, and no EF Core,
-transport or workers.
+transport or workers. The server is PostgreSQL 16 or later: the DDL of the
+[recurring generations](#tables) table uses the
+[`IS JSON`](https://www.postgresql.org/docs/16/functions-json.html#FUNCTIONS-SQLJSON-MISC) predicate.
 
 ## Example
 
@@ -106,8 +108,8 @@ has the complete text.
   consistent failure and redrive metadata, and that a row is not both completed and dead-lettered.
 - **JSONB** keeps JSON values, not the original text formatting, property order or numeric spelling.
 - **A recurring generation's definition and progress** are `text`, because planning compares the stored
-  definition character by character. A check casts both to `json`, so PostgreSQL refuses other text with
-  error 22P02, from the cast.
+  definition character by character. The check `ck_recurrence_json` requires both to be JSON, so
+  PostgreSQL refuses other text with error 23514, which names the check.
 - **Grants and row security** stay yours. The stores consult no EF mapping and no EF query filter.
   Write the names in your grants and policies quoted, with the same spelling as in the `StorageTable`.
 

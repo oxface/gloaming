@@ -266,7 +266,8 @@ public static class PostgresMessagingModelBuilderExtensions
     }
 
     /// <summary>Maps one recurring-generation table.</summary>
-    /// <remarks>Its entity is named <c>Gloaming.RecurringIntent:schema.name</c>.</remarks>
+    /// <remarks>Its entity is named <c>Gloaming.RecurringIntent:schema.name</c>. The table needs
+    /// PostgreSQL 16 or later, for the <c>IS JSON</c> predicate of its check.</remarks>
     /// <param name="model">The model of the context whose migrations own the table.</param>
     /// <param name="table">The recurring-generation table.</param>
     /// <returns>The same model builder.</returns>
@@ -285,10 +286,7 @@ public static class PostgresMessagingModelBuilderExtensions
         mapped.Required<int>("State", "state", "integer");
 
         mapped.Key("ScopeKey", "ScheduleId", "GenerationId");
-        mapped.Check(
-            "ck_recurrence_json",
-            "definition::json IS NOT NULL AND progress::json IS NOT NULL"
-        );
+        mapped.Check("ck_recurrence_json", "definition IS JSON AND progress IS JSON");
         mapped.Check("ck_recurrence_state", "state IN (1, 2, 3)");
         return model;
     }
