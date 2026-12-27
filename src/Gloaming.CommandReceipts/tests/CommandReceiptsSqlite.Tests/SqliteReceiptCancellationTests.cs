@@ -87,7 +87,7 @@ public sealed class SqliteReceiptCancellationTests : ReceiptCancellationBehaviou
         DbConnection waiter,
         Func<Task> operation,
         CancellationTokenSource caller
-    ) => SqliteLockWait.CancelOnceItWaitsAsync((SqliteConnection)waiter, operation, caller);
+    ) => SqliteLockWait.CancelOnceItRetriesAsync((SqliteConnection)waiter, operation, caller);
 
     // A write takes the lock of the whole database.
     protected override string LockTableSql => "UPDATE effects SET id = id WHERE 0";

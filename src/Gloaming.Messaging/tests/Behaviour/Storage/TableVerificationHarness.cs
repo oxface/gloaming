@@ -47,6 +47,21 @@ public abstract class TableVerificationHarness : IAsyncDisposable
     // Makes a statement on the connection fail soon if it waits for another connection.
     public abstract Task BoundWaitsAsync();
 
+    // Another session that keeps a verification of the table on Connection waiting until it is
+    // disposed.
+    public abstract Task<DbConnection> HoldVerificationAsync(string quotedTable);
+
+    // Runs the verification on Connection, which that session keeps waiting, and cancels the caller
+    // during the wait. Ends as the verification does.
+    public abstract Task CancelOnceItWaitsAsync(
+        Func<Task> verification,
+        CancellationTokenSource caller
+    );
+
+    // Whether the exception is what the driver throws for the statement that waited, once its
+    // caller has cancelled.
+    public abstract bool IsWaitFailure(Exception? failure);
+
     public abstract ValueTask DisposeAsync();
 
     public IReadOnlyList<StorageTable> NewTables(VerifiedDdl ddl) =>

@@ -1,7 +1,9 @@
+using System.Data.Common;
+
 namespace Gloaming.Messaging.StorageBehaviour;
 
 // A server database's part of the table verification suite. Its catalog can hold a check or an
-// index that is not in force, and another session's lock can make the verification wait.
+// index that is not in force, and another session sees the verification wait.
 public abstract class ServerTableVerificationHarness : TableVerificationHarness
 {
     // For a table from the given outbox text: each statement that takes a check or an index out of
@@ -16,4 +18,34 @@ public abstract class ServerTableVerificationHarness : TableVerificationHarness
 
     // Waits until a session of this database waits for another session's lock.
     public abstract Task WaitForBlockedSessionAsync();
+
+    public sealed override async Task<DbConnection> HoldVerificationAsync(string quotedTable)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var holder = await OpenAsync();
+        try
+        {
+            await using var hold = holder.CreateCommand();
+            hold.Transaction = await holder.BeginTransactionAsync(token);
+            hold.CommandText = HoldVerificationSql(quotedTable);
+            await hold.ExecuteNonQueryAsync(token);
+            return holder;
+        }
+        catch
+        {
+            await holder.DisposeAsync();
+            throw;
+        }
+    }
+
+    public sealed override async Task CancelOnceItWaitsAsync(
+        Func<Task> verification,
+        CancellationTokenSource caller
+    )
+    {
+        var waiting = verification();
+        await WaitForBlockedSessionAsync();
+        await caller.CancelAsync();
+        await waiting;
+    }
 }

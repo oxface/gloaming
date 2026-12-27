@@ -191,6 +191,9 @@ internal sealed partial class PostgresTableVerificationHarness(
     public override Task WaitForBlockedSessionAsync() =>
         PostgreSqlSessions.WaitForBlockedAsync(connectionString, cancellationToken: Token);
 
+    public override bool IsWaitFailure(Exception? failure) =>
+        failure is PostgresException { SqlState: PostgresErrorCodes.QueryCanceled };
+
     public override ValueTask DisposeAsync() => connection.DisposeAsync();
 
     private static (string Type, string Other)[] Others { get; } =
