@@ -68,7 +68,7 @@ internal sealed class LocalWorkflowProof(ServiceProvider services, string sales,
         );
         try
         {
-            await LocalWorkflowSetup.MigrateAsync(provider, token);
+            await WorkflowSetup.MigrateAsync(provider, token);
             var proof = new LocalWorkflowProof(provider, sales, inventory);
             await WorkerLogins.CreateSalesAsync(sales, proof.SalesLogin, token);
             await WorkerLogins.CreateInventoryAsync(inventory, proof.InventoryLogin, token);

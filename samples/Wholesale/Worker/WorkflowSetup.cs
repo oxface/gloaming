@@ -3,10 +3,10 @@ using Gloaming.Samples.Wholesale.Sales;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.Samples.Wholesale.Worker.Local;
+namespace Gloaming.Samples.Wholesale.Worker;
 
-// Finite setup's migrations, run with the owners' connections.
-public static class LocalWorkflowSetup
+// The migrations of finite setup on either transport, run with the owners' connections.
+public static class WorkflowSetup
 {
     public static async Task MigrateAsync(IServiceProvider services, CancellationToken token)
     {

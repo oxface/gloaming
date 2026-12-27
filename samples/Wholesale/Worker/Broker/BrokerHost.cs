@@ -8,7 +8,6 @@ using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Samples.Wholesale.ServiceDefaults;
 using Gloaming.Tenancy;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Npgsql;
@@ -83,16 +82,7 @@ internal static class BrokerHost
         );
         builder.Services.AddSingleton(broker);
         using var setup = builder.Build();
-        await using (var scope = setup.Services.CreateAsyncScope())
-        {
-            await scope
-                .ServiceProvider.GetRequiredService<SalesDbContext>()
-                .Database.MigrateAsync(cancellationToken);
-            await scope
-                .ServiceProvider.GetRequiredService<InventoryDbContext>()
-                .Database.MigrateAsync(cancellationToken);
-        }
-
+        await WorkflowSetup.MigrateAsync(setup.Services, cancellationToken);
         await broker.SetupAsync(cancellationToken);
         await WorkerLogins.CreateSalesAsync(salesSetup, sales, cancellationToken);
         await WorkerLogins.CreateInventoryAsync(inventorySetup, inventory, cancellationToken);
