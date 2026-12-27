@@ -33,7 +33,7 @@ services.AddEventReactions<OrdersContext, OrdersScope>(reactions => reactions
     .AddReaction<OrderSubmitted, ReserveAllowance>());
 
 // In OrdersContext.OnModelCreating:
-modelBuilder.ConfigureEventReactions();
+modelBuilder.HasEventReactions();
 modelBuilder.Entity<Order>().Ignore(order => order.Events);
 
 // In the operation, with the injected OrdersContext:
@@ -69,7 +69,7 @@ any type of yours that names this set. The call also installs the
   resolves `TSource` again, from the provider that the context's options were built with. It is registered as scoped
   unless you registered it.
 - **`IEventSink<TModule>`** can be injected, to raise an event that belongs to no object. It is always collected. When
-  the context's model lacks `ConfigureEventReactions()`, its first `Raise` throws `InvalidOperationException`.
+  the context's model lacks `HasEventReactions()`, its first `Raise` throws `InvalidOperationException`.
 - **`AddReaction<TEvent, TReaction>()`** registers `TReaction` as scoped unless you registered it, and constructs it
   when its first event is handled, so it can inject the context. It handles events of exactly `TEvent`, not of a
   derived type. An event without a reaction fails the save. The same pair twice throws `InvalidOperationException`.
@@ -85,7 +85,7 @@ In these cases the reaction doesn't run, and nothing reports it:
   wave gets a new source with an empty buffer. What counts is the lifetime of the buffer: a transient source that
   returns the buffer of a scoped service works, and a scoped source that returns the buffer of a transient service
   doesn't.
-- **The model lacks `ConfigureEventReactions()`,** and the event is in the buffer of an entity or of a `TSource`.
+- **The model lacks `HasEventReactions()`,** and the event is in the buffer of an entity or of a `TSource`.
 - **The options have no save coordinator.** See
   [saves that no guard checks](../../Gloaming.EntityFrameworkCore/README.md#saves-that-no-guard-checks).
 - **The context that the root provider itself holds is saved,** as with a singleton context or one that a singleton

@@ -41,7 +41,7 @@ services.AddEventReactions<OrdersContext, OrdersModule>(events =>
 ```
 
 The model of the context declares what its saves require, here with the feature packages'
-`HasTenantOwnership` and `ConfigureEventReactions`.
+`HasTenantOwnership` and `HasEventReactions`.
 
 ## Guides
 

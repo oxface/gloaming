@@ -23,7 +23,7 @@ internal sealed class ModuleSink<TContext, TModule>(IServiceProvider provider) :
                     )
             )
                 throw new InvalidOperationException(
-                    $"Call ConfigureEventReactions in {typeof(TContext).Name}'s model; without it no save dispatches the events raised for {typeof(TModule).Name}."
+                    $"Call HasEventReactions in {typeof(TContext).Name}'s model; without it no save dispatches the events raised for {typeof(TModule).Name}."
                 );
 
             _dispatcher = provider.GetRequiredService<EventReactionDispatcher<TModule>>();

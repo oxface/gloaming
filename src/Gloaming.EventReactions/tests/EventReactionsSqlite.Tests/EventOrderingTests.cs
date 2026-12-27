@@ -152,7 +152,7 @@ public sealed class EventOrderingTests(SqliteFixture sqlite)
     {
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
-            modelBuilder.ConfigureEventReactions();
+            modelBuilder.HasEventReactions();
             var batch = modelBuilder.Entity<ReservationBatch>();
             batch.HasBaseType((Type?)null);
             batch.Ignore(row => row.Events);

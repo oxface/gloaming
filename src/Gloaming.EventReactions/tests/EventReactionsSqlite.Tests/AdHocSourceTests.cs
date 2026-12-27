@@ -103,7 +103,7 @@ public sealed class AdHocSourceTests(SqliteFixture sqlite)
     {
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
-            modelBuilder.ConfigureEventReactions();
+            modelBuilder.HasEventReactions();
             modelBuilder.Entity<ImportNote>().HasKey(row => row.Id);
             modelBuilder.Entity<ImportNote>().Property(row => row.Id).ValueGeneratedNever();
         }
