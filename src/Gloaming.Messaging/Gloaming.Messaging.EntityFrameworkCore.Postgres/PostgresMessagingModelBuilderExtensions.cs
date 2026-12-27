@@ -42,7 +42,7 @@ public static class PostgresMessagingModelBuilderExtensions
     {
         var mapped = new MappedTable(model, "Outbox", table);
         mapped.Required<Guid>("MessageId", "message_id", "uuid");
-        mapped.Required<string>("RouteKey", "route_key", "text");
+        mapped.Required<string>("RouteKey", "route_key", KeyText).UseCollation("C");
         mapped.Required<string>("MessageName", "message_name", "text");
         mapped.Required<int>("SchemaVersion", "schema_version", "integer");
         mapped.Required<string>("Payload", "payload", "jsonb");
@@ -114,8 +114,8 @@ public static class PostgresMessagingModelBuilderExtensions
     )
     {
         var mapped = new MappedTable(model, "Inbox", table);
-        mapped.Required<string>("SubscriptionKey", "subscription_key", "text");
-        mapped.Required<string>("ProducerKey", "producer_key", "text");
+        mapped.Required<string>("SubscriptionKey", "subscription_key", KeyText).UseCollation("C");
+        mapped.Required<string>("ProducerKey", "producer_key", KeyText).UseCollation("C");
         mapped.Required<Guid>("MessageId", "message_id", "uuid");
         mapped
             .Required<Guid>("ReceiptId", "receipt_id", "uuid")
@@ -196,7 +196,7 @@ public static class PostgresMessagingModelBuilderExtensions
         mapped.Required<int>("State", "state", "integer");
         mapped.Optional<DateTimeOffset?>("ClosedAt", "closed_at", Time);
         mapped.Required<Guid>("MessageId", "message_id", "uuid");
-        mapped.Required<string>("RouteKey", "route_key", "text");
+        mapped.Required<string>("RouteKey", "route_key", KeyText).UseCollation("C");
         mapped.Required<string>("MessageName", "message_name", "text");
         mapped.Required<int>("SchemaVersion", "schema_version", "integer");
         mapped.Required<string>("Payload", "payload", "jsonb");
