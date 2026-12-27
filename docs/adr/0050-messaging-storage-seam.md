@@ -107,7 +107,8 @@ Protected members are visible to any assembly that derives from a base, so the b
 fact. They are not a supported extension point: their documentation says so, and a step can change in any
 release, together with Gloaming's own packages. Unlike the `.Internal` API that
 [0049](0049-package-boundaries-without-friend-access.md) rejects, such a change is still a public,
-versioned one, recorded as breaking. What the bases withhold is a promise of stability to third parties.
+versioned one, recorded in the public API file. What the bases withhold is a promise of stability to third
+parties.
 
 A prototype that ran one behaviour suite on all three databases showed that the seam needs no provider
 interface. Rejected:
@@ -133,6 +134,8 @@ verification of policies, which one base cannot, so a port to another database w
 
 `TStore` is an unconstrained type parameter that names one registration: its tables, options and policies.
 Gloaming never resolves it. EF consumers use their context type by convention, others any marker type.
+The command receipts use the same type as the service key of a `CommandReceiptStore` instead: the store is
+their only service, so a type parameter would only add a second public type that carries it.
 
 `Gloaming.Messaging` holds the [role contracts](../../src/Gloaming.Messaging/Gloaming.Messaging/README.md#role-contracts)
 with their EF-free types, `StorageTable`, the bases with the records that their steps exchange, the
