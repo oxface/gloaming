@@ -57,7 +57,7 @@ an identifier or reporting a statement that the caller cancelled as a cancellati
 
 Expose a member only for a use the package supports. Applications do not derive from the base
 classes that Gloaming's database packages implement, including `TableVerification`, or implement
-`IStorageVerification`. These types are public so that Gloaming's packages can share them
+`IStorageVerification`. They are open to derivation only so that Gloaming's packages can share them
 ([ADR 0050](../adr/0050-messaging-storage-seam.md#shared-sequences-and-no-provider-interface),
 [ADR 0052](../adr/0052-storage-verification.md#four-packages-and-an-interface-between-them)).
 **Check:** review the public API diff against the package documentation.
