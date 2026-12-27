@@ -78,14 +78,14 @@ use `migrationBuilder.EnsureSchema(...)`. Grants stay yours.
 - **At most 128 characters,** as SQL Server's identifiers. Every constructor, registration method, DDL
   method and static operation rejects a longer name with an `ArgumentException` before any database work.
 - **Constraints hold the table's name,** such as `pk_outbox`, `ck_outbox_lease` and `df_outbox_revision`, so
-  a later migration can drop one by name. Every `]` is taken out of the table's name first. What remains is
+  a later migration can drop one by name. Every `]` of the table's name is a `)` in them. The table's name is
   cut where the whole would be longer than 128 UTF-16 code units, and never inside a surrogate pair.
 - **Two names can clash.** SQL Server allows a constraint name once per schema, so the second `CREATE TABLE`
-  fails with error 2714 when the constraint names are equal. Compare the two table names without any `]`,
-  as the database compares names. They clash if they are equal, if both name an outbox or inbox and share
-  their first 102 UTF-16 code units, if both name a workflow table and share their first 109, or if one names
-  a workflow table, the other an outbox or inbox, and they share their first 125, because every table has a
-  `pk_` name. If the cut splits a surrogate pair in both names, one fewer common unit is enough.
+  fails with error 2714 when the constraint names are equal. Compare the two table names with every `]`
+  read as `)`, as the database compares names. They clash if they are equal, if both name an outbox or inbox
+  and share their first 102 UTF-16 code units, if both name a workflow table and share their first 109, or if
+  one names a workflow table, the other an outbox or inbox, and they share their first 125, because every
+  table has a `pk_` name. If the cut splits a surrogate pair in both names, one fewer common unit is enough.
 - **Indexes have the same names in every table:** `ix_pending`, `ix_dead_letters`, `ix_dispatched`,
   `ix_received` and `ix_processed`. SQL Server needs them unique only within a table.
 

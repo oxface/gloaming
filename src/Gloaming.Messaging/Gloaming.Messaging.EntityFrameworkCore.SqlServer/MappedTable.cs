@@ -10,8 +10,6 @@ namespace Gloaming.Messaging.EntityFrameworkCore.SqlServer;
 // uses of the SQL Server provider; EF's relational API has the rest.
 internal sealed class MappedTable
 {
-    private const int MaxIdentifierLength = 128;
-
     private readonly StorageTable _table;
     private readonly EntityTypeBuilder<Dictionary<string, object>> _row;
 
@@ -43,7 +41,9 @@ internal sealed class MappedTable
         if (defaultSql is not null)
             mapped
                 .HasDefaultValueSql(defaultSql)
-                .Metadata.SetDefaultConstraintName(ConstraintName("df_", $"_{column}"));
+                .Metadata.SetDefaultConstraintName(
+                    SqlServerConstraintName.Of("df_", _table.Name, $"_{column}")
+                );
 
         return mapped;
     }
@@ -59,12 +59,17 @@ internal sealed class MappedTable
             .UseCollation(null);
 
     internal KeyBuilder Key(params string[] properties) =>
-        _row.HasKey(properties).HasName(ConstraintName("pk_"));
+        _row.HasKey(properties).HasName(SqlServerConstraintName.Of("pk_", _table.Name));
 
     internal void NonclusteredKey(params string[] properties) => Key(properties).IsClustered(false);
 
     internal void Check(string subject, string sql) =>
-        _row.ToTable(table => table.HasCheckConstraint(ConstraintName("ck_", $"_{subject}"), sql));
+        _row.ToTable(table =>
+            table.HasCheckConstraint(
+                SqlServerConstraintName.Of("ck_", _table.Name, $"_{subject}"),
+                sql
+            )
+        );
 
     internal void Index(string name, string[] properties, string filter, string[]? included = null)
     {
@@ -79,23 +84,10 @@ internal sealed class MappedTable
     // SQL Server would refuse a longer name, and so do the stores.
     private static void Identifier(string identifier, string paramName)
     {
-        if (identifier.Length > MaxIdentifierLength)
+        if (identifier.Length > SqlServerConstraintName.MaxIdentifierLength)
             throw new ArgumentException(
                 "Use SQL Server identifiers of at most 128 characters.",
                 paramName
             );
-    }
-
-    // The DDL text's rule. A ] is left out, because EF doesn't double it in the name of a default.
-    // The table's name is cut where the whole would be too long, and never inside a character of
-    // two code units.
-    private string ConstraintName(string start, string end = "")
-    {
-        string table = _table.Name.Replace("]", "", StringComparison.Ordinal);
-        int length = Math.Min(table.Length, MaxIdentifierLength - start.Length - end.Length);
-        if (length < table.Length && char.IsHighSurrogate(table[length - 1]))
-            length--;
-
-        return start + table[..length] + end;
     }
 }
