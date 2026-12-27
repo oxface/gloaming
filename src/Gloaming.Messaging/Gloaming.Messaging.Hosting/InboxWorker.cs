@@ -21,7 +21,10 @@ internal sealed partial class InboxWorker<TStore>(
     )
     {
         var (processor, handler, transactions) = Resolve(services);
-        await using var transaction = await transactions.BeginAsync(cancellationToken);
+        await using var transaction = await DatabaseCancellation.RunAsync(
+            transactions.BeginAsync,
+            cancellationToken
+        );
         try
         {
             var result = await processor.ProcessNextAsync(

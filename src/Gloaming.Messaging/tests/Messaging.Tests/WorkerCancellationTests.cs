@@ -26,7 +26,115 @@ public sealed class WorkerCancellationTests
         bool withItsToken
     )
     {
-        var work = new Work(withItsToken);
+        var (alerts, execution) = await StopDuringAsync(
+            role,
+            new(
+                stopping =>
+                    withItsToken
+                        ? new OperationCanceledException(stopping)
+                        : new TaskCanceledException(),
+                inSource: false
+            )
+        );
+
+        Assert.Empty(alerts);
+        Assert.True(execution.IsCompletedSuccessfully);
+    }
+
+    // The driver can report the cancelled open or begin as a failure of the database.
+    [Theory]
+    [InlineData("outbox", false)]
+    [InlineData("outbox", true)]
+    [InlineData("inbox", false)]
+    [InlineData("inbox", true)]
+    public async Task Worker_StoppedWhileItsSourceConnects_EndsWithoutALoggedFailure(
+        string role,
+        bool statement
+    )
+    {
+        var (alerts, execution) = await StopDuringAsync(
+            role,
+            new(
+                _ => statement ? new CancelledStatement() : new TaskCanceledException(),
+                inSource: true
+            )
+        );
+
+        Assert.Empty(alerts);
+        Assert.True(execution.IsCompletedSuccessfully);
+    }
+
+    [Theory]
+    [InlineData("outbox")]
+    [InlineData("inbox")]
+    public async Task Worker_WhoseSourceFailsWithoutADatabaseErrorAfterTheStop_LogsThatFailure(
+        string role
+    )
+    {
+        var failure = new InvalidOperationException("refused by the consumer");
+
+        var (alerts, execution) = await StopDuringAsync(role, new(_ => failure, inSource: true));
+
+        Assert.Same(failure, Assert.Single(alerts).Exception);
+        AssertEndedInTheFailureDelay(execution);
+    }
+
+    // The dispatcher and the processor translate the cancellation of their own calls. What else
+    // they throw tells the operator about an outcome that may not be stored, so the stop hides none
+    // of it.
+    [Theory]
+    [InlineData("outbox", "completion", LogLevel.Critical)]
+    [InlineData("outbox", "accounting", LogLevel.Critical)]
+    [InlineData("outbox", "claim", LogLevel.Error)]
+    [InlineData("outbox", "statement", LogLevel.Error)]
+    [InlineData("inbox", "accounting", LogLevel.Critical)]
+    [InlineData("inbox", "statement", LogLevel.Error)]
+    public async Task Worker_WhoseStepFailsWithADatabaseErrorAfterTheStop_LogsThatFailure(
+        string role,
+        string step,
+        LogLevel level
+    )
+    {
+        var statement = new CancelledStatement();
+        Exception failure = (role, step) switch
+        {
+            (_, "statement") => statement,
+            ("outbox", "completion") => new OutboxCompletionException(Guid.NewGuid(), statement),
+            ("outbox", "accounting") => new OutboxFailureAccountingException(
+                Guid.NewGuid(),
+                statement,
+                statement
+            ),
+            ("outbox", "claim") => new OutboxClaimNotConfirmedException(Guid.NewGuid(), statement),
+            _ => new InboxFailureAccountingException(
+                "orders",
+                "producer",
+                Guid.NewGuid(),
+                statement,
+                statement
+            ),
+        };
+
+        var (alerts, execution) = await StopDuringAsync(role, new(_ => failure, inSource: false));
+
+        var alert = Assert.Single(alerts);
+        Assert.Equal(level, alert.Level);
+        Assert.Same(failure, alert.Exception);
+        AssertEndedInTheFailureDelay(execution);
+    }
+
+    // After a logged failure the worker waits before its next attempt. The stop cancels that wait,
+    // which leaves the worker's task cancelled, and the host takes that as a normal end.
+    private static void AssertEndedInTheFailureDelay(Task execution) =>
+        Assert.True(execution.IsCanceled);
+
+    // Stops the worker while the work waits, and returns the entries at Warning or above and the
+    // worker's ended task.
+    private static async Task<(LogEntry[] Alerts, Task Execution)> StopDuringAsync(
+        string role,
+        Work work
+    )
+    {
         using var logs = new RecordingLogs();
         await using var provider = Services(role, work, logs).BuildServiceProvider();
         var worker = Assert.IsAssignableFrom<BackgroundService>(
@@ -37,8 +145,10 @@ public sealed class WorkerCancellationTests
 
         await worker.StopAsync(Token).WaitAsync(Patience, Token);
 
-        Assert.True(worker.ExecuteTask!.IsCompletedSuccessfully);
-        Assert.DoesNotContain(logs.Entries, entry => entry.Level >= LogLevel.Warning);
+        return (
+            [.. logs.Entries.Where(entry => entry.Level >= LogLevel.Warning)],
+            worker.ExecuteTask!
+        );
     }
 
     private static ServiceCollection Services(string role, Work work, RecordingLogs logs)
@@ -64,8 +174,11 @@ public sealed class WorkerCancellationTests
 
     private sealed class Store;
 
-    // Waits until the worker stops, then throws a cancellation.
-    private sealed class Work(bool withItsToken)
+    private sealed class CancelledStatement() : DbException("Operation cancelled by user.");
+
+    // Waits until the worker stops, then fails: in the consumer's source or in the attempt after
+    // it.
+    private sealed class Work(Func<CancellationToken, Exception> failure, bool inSource)
         : IOutboxDispatcher<Store>,
             IOutboxConnectionSource<Store>,
             IInboxProcessor<Store>,
@@ -82,10 +195,14 @@ public sealed class WorkerCancellationTests
         public DbTransaction Transaction => null!;
 
         public Task<DbConnection> OpenAsync(CancellationToken cancellationToken) =>
-            Task.FromResult<DbConnection>(null!);
+            inSource
+                ? CancelledAsync<DbConnection>(cancellationToken)
+                : Task.FromResult<DbConnection>(null!);
 
         public Task<IInboxTransaction> BeginAsync(CancellationToken cancellationToken) =>
-            Task.FromResult<IInboxTransaction>(this);
+            inSource
+                ? CancelledAsync<IInboxTransaction>(cancellationToken)
+                : Task.FromResult<IInboxTransaction>(this);
 
         public Task<OutboxDispatchResult> DispatchNextAsync(
             DbConnection connection,
@@ -115,9 +232,7 @@ public sealed class WorkerCancellationTests
             await using (cancellationToken.Register(stopped.SetResult))
                 await stopped.Task;
 
-            throw withItsToken
-                ? new OperationCanceledException(cancellationToken)
-                : new TaskCanceledException();
+            throw failure(cancellationToken);
         }
     }
 }

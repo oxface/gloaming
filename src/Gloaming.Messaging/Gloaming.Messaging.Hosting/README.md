@@ -141,9 +141,21 @@ of internal log methods, so a release can change them.
 The worker passes the host's stopping token to the operation and starts no other attempt. Completion or
 failure accounting that has begun still finishes. A message whose claim was committed, but whose publication
 was cancelled or never began, stays leased: it is claimed again when `LeaseDuration` has passed, also by
-another process. An `OperationCanceledException` then ends the worker without a log entry; any other
-exception of that attempt is logged. A publisher or handler that ignores its token holds the shutdown,
-because this package sets no deadline of its own.
+another process.
+
+After the stop, an `OperationCanceledException` of the attempt ends the worker without a log entry.
+For any other exception it depends on who threw it:
+
+- **Your connection or transaction source.** An exception with a `DbException` in its chain counts
+  as the cancelled connect, because a driver can report it so, and is not logged. An outage of the
+  database at that moment is then not logged either. Any other exception of the source is logged.
+- **The dispatcher or the processing step.** Gloaming's own turn the cancelled statements and the
+  cancelled publisher or handler into an `OperationCanceledException` themselves. Whatever else they
+  throw is logged at the level in the table above, also with a `DbException` in it: a claim, an
+  outcome or a failure may not be stored. A dispatcher or processor of your own has to do the same.
+
+The worker doesn't undo what the attempt did: a message can have been published. A publisher or
+handler that ignores its token holds the shutdown, because this package sets no deadline of its own.
 
 ### Other hosted services
 
