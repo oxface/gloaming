@@ -115,7 +115,7 @@ public sealed partial class ReactionTests
                     Id = Guid.NewGuid(),
                     CustomerId = SalesDemoSeed.AlphaCustomerId,
                     OrganizationKey = "wholesale-beta",
-                    AddressLine = "invalid handler work",
+                    AddressLine = "invalid reaction work",
                 }
             )
         );
@@ -135,7 +135,7 @@ public sealed partial class ReactionTests
         await AssertStateAsync(logins, First, false, 0, 1);
     }
 
-    // Inject faults at the actual required-handler read, before the save guards run.
+    // Inject faults when the reaction reads the allowance, before the save guards run.
     private sealed class DuringAllowanceRead(Action<SalesDbContext> action) : DbCommandInterceptor
     {
         public bool Invoked { get; private set; }

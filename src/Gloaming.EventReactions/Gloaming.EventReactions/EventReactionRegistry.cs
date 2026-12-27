@@ -5,56 +5,56 @@ namespace Gloaming.EventReactions;
 /// <typeparam name="TModule">The type that names the consumer's module.</typeparam>
 public sealed class EventReactionRegistry<TModule>
 {
-    private readonly Dictionary<Type, List<Handler>> _handlers = [];
+    private readonly Dictionary<Type, List<Binding>> _bindings = [];
     private bool _frozen;
 
     /// <summary>Adds a reaction to events of exactly one type.</summary>
     /// <remarks>The reactions to a type run in the order they were added.</remarks>
     /// <typeparam name="TEvent">The event's runtime type; a reaction to a base type or interface
     /// does not receive it.</typeparam>
-    /// <param name="handler">The reaction.</param>
+    /// <param name="reaction">The reaction.</param>
     /// <exception cref="InvalidOperationException">A dispatcher has frozen the registry, or this
     /// instance is already added for this event type.</exception>
-    public void Add<TEvent>(IEventReaction<TEvent> handler)
+    public void Add<TEvent>(IEventReaction<TEvent> reaction)
         where TEvent : notnull
     {
-        ArgumentNullException.ThrowIfNull(handler);
+        ArgumentNullException.ThrowIfNull(reaction);
         if (_frozen)
             throw new InvalidOperationException(
                 "Registration is fixed before constructing a dispatcher."
             );
 
-        if (!_handlers.TryGetValue(typeof(TEvent), out var bindings))
+        if (!_bindings.TryGetValue(typeof(TEvent), out var bindings))
         {
             bindings = [];
-            _handlers.Add(typeof(TEvent), bindings);
+            _bindings.Add(typeof(TEvent), bindings);
         }
 
-        if (bindings.Any(binding => ReferenceEquals(binding.Instance, handler)))
+        if (bindings.Any(binding => ReferenceEquals(binding.Instance, reaction)))
             throw new InvalidOperationException(
-                "The same handler instance is already registered for this event."
+                "The same reaction instance is already registered for this event."
             );
 
-        var sync = handler as ISynchronousEventReaction<TEvent>;
+        var sync = reaction as ISynchronousEventReaction<TEvent>;
         bindings.Add(
-            new Handler(
-                handler,
-                sync is null ? null : fact => sync.Handle((TEvent)fact),
-                (fact, token) => handler.HandleAsync((TEvent)fact, token)
+            new Binding(
+                reaction,
+                sync is null ? null : eventData => sync.Handle((TEvent)eventData),
+                (eventData, token) => reaction.HandleAsync((TEvent)eventData, token)
             )
         );
     }
 
     internal void Freeze() => _frozen = true;
 
-    internal IReadOnlyList<Handler> For(object fact) =>
-        _handlers.TryGetValue(fact.GetType(), out var bindings)
+    internal IReadOnlyList<Binding> For(object eventData) =>
+        _bindings.TryGetValue(eventData.GetType(), out var bindings)
             ? bindings
             : throw new InvalidOperationException(
-                $"No handler is registered for {fact.GetType().Name} in this module."
+                $"No reaction is registered for {eventData.GetType().Name} in this module."
             );
 
-    internal sealed record Handler(
+    internal sealed record Binding(
         object Instance,
         Action<object>? Sync,
         Func<object, CancellationToken, Task> Async

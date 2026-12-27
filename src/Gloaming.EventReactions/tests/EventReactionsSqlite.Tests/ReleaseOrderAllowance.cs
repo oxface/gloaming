@@ -7,32 +7,35 @@ internal sealed class ReleaseOrderAllowance(DirectOrdersContext database)
     : IEventReaction<OrderDeleted>,
         ISynchronousEventReaction<OrderDeleted>
 {
-    public void Handle(OrderDeleted fact)
+    public void Handle(OrderDeleted eventData)
     {
-        var allocation = database.Allocations.Single(row => row.OrderId == fact.Id);
-        CheckAmount(fact, allocation);
-        database.Allowances.Single().Release(fact.Amount);
+        var allocation = database.Allocations.Single(row => row.OrderId == eventData.Id);
+        CheckAmount(eventData, allocation);
+        database.Allowances.Single().Release(eventData.Amount);
         database.Allocations.Remove(allocation);
-        database.Receipts.Remove(database.Receipts.Single(row => row.OrderId == fact.Id));
+        database.Receipts.Remove(database.Receipts.Single(row => row.OrderId == eventData.Id));
     }
 
-    public async Task HandleAsync(OrderDeleted fact, CancellationToken cancellationToken)
+    public async Task HandleAsync(OrderDeleted eventData, CancellationToken cancellationToken)
     {
         var allocation = await database.Allocations.SingleAsync(
-            row => row.OrderId == fact.Id,
+            row => row.OrderId == eventData.Id,
             cancellationToken
         );
-        CheckAmount(fact, allocation);
-        (await database.Allowances.SingleAsync(cancellationToken)).Release(fact.Amount);
+        CheckAmount(eventData, allocation);
+        (await database.Allowances.SingleAsync(cancellationToken)).Release(eventData.Amount);
         database.Allocations.Remove(allocation);
         database.Receipts.Remove(
-            await database.Receipts.SingleAsync(row => row.OrderId == fact.Id, cancellationToken)
+            await database.Receipts.SingleAsync(
+                row => row.OrderId == eventData.Id,
+                cancellationToken
+            )
         );
     }
 
-    private static void CheckAmount(OrderDeleted fact, DirectAllocation allocation)
+    private static void CheckAmount(OrderDeleted eventData, DirectAllocation allocation)
     {
-        if (allocation.Amount != fact.Amount)
+        if (allocation.Amount != eventData.Amount)
             throw new InvalidOperationException("Deletion differs from the accepted allocation.");
     }
 }

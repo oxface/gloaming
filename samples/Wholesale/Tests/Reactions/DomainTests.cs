@@ -11,10 +11,10 @@ public sealed class DomainTests
     public void Draft_OnSubmission_ReturnsASubmittedEventAndAcceptsNoSecondSubmitOrLineChange()
     {
         var draft = DraftOrderAggregate.Create(SalesStaging.Draft(Guid.NewGuid(), 40));
-        var (submitted, fact) = draft.Submit();
+        var (submitted, eventData) = draft.Submit();
         Assert.Equal(
             new DraftSubmitted(draft.Id, draft.CustomerId, 2, Money.Create(40, "EUR")),
-            fact
+            eventData
         );
         Assert.False(draft.IsSubmitted);
         Assert.Equal(1, draft.Version);

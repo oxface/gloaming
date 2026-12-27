@@ -16,7 +16,7 @@ internal sealed class Scenario : IAsyncDisposable
     internal Scenario(
         TestDatabase provider,
         string connection,
-        int ceiling = 128,
+        int maxReactionInvocations = 128,
         bool asyncOnly = false,
         params IInterceptor[] interceptors
     )
@@ -26,7 +26,7 @@ internal sealed class Scenario : IAsyncDisposable
             options => provider.Use(options, connection),
             events =>
             {
-                events.MaxReactionInvocations = ceiling;
+                events.MaxReactionInvocations = maxReactionInvocations;
                 if (asyncOnly)
                     events.AddReaction<OrderSubmitted, AsyncOnlyObserver<OrderSubmitted>>();
             }
@@ -99,7 +99,7 @@ internal sealed class Scenario : IAsyncDisposable
     private sealed class AsyncOnlyObserver<TEvent> : IEventReaction<TEvent>
         where TEvent : notnull
     {
-        public Task HandleAsync(TEvent fact, CancellationToken cancellationToken) =>
+        public Task HandleAsync(TEvent eventData, CancellationToken cancellationToken) =>
             Task.CompletedTask;
     }
 }

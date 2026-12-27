@@ -89,12 +89,12 @@ public sealed class AdHocSourceTests(SqliteFixture sqlite)
         : IEventReaction<ImportNoteWritten>,
             ISynchronousEventReaction<ImportNoteWritten>
     {
-        public void Handle(ImportNoteWritten fact) =>
-            database.Add(new ImportNote { Id = fact.Id, Text = fact.Text });
+        public void Handle(ImportNoteWritten eventData) =>
+            database.Add(new ImportNote { Id = eventData.Id, Text = eventData.Text });
 
-        public Task HandleAsync(ImportNoteWritten fact, CancellationToken cancellationToken)
+        public Task HandleAsync(ImportNoteWritten eventData, CancellationToken cancellationToken)
         {
-            Handle(fact);
+            Handle(eventData);
             return Task.CompletedTask;
         }
     }

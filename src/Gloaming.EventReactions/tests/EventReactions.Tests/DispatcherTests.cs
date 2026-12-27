@@ -19,7 +19,7 @@ public sealed class DispatcherTests
     {
         int imported = 0;
         var registry = new EventReactionRegistry<SalesModule>();
-        registry.Add<Imported>(new Handler<Imported>(fact => imported += fact.Count));
+        registry.Add<Imported>(new Reaction<Imported>(eventData => imported += eventData.Count));
         var pending = new PendingEvents();
         var dispatcher = new EventReactionDispatcher<SalesModule>(registry, pending);
         pending.Raise(new Imported(3));
@@ -31,7 +31,7 @@ public sealed class DispatcherTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Cascade_FromHandlersIntoNewSources_DrainsInOrderBeforeReturning(
+    public async Task Cascade_FromReactionsIntoNewSources_DrainsInOrderBeforeReturning(
         bool asynchronous
     )
     {
@@ -40,16 +40,20 @@ public sealed class DispatcherTests
         var sources = new List<PendingEvents>();
         var registry = new EventReactionRegistry<SalesModule>();
         registry.Add<Submitted>(
-            new Handler<Submitted>(fact =>
+            new Reaction<Submitted>(eventData =>
             {
-                trace.Add("reserve-" + fact.Id);
+                trace.Add("reserve-" + eventData.Id);
                 var recipient = new PendingEvents();
-                recipient.Raise(new Allocated(fact.Id));
+                recipient.Raise(new Allocated(eventData.Id));
                 sources.Add(recipient);
             })
         );
-        registry.Add<Submitted>(new Handler<Submitted>(fact => trace.Add("receipt-" + fact.Id)));
-        registry.Add<Allocated>(new Handler<Allocated>(fact => trace.Add("allocation-" + fact.Id)));
+        registry.Add<Submitted>(
+            new Reaction<Submitted>(eventData => trace.Add("receipt-" + eventData.Id))
+        );
+        registry.Add<Allocated>(
+            new Reaction<Allocated>(eventData => trace.Add("allocation-" + eventData.Id))
+        );
         var dispatcher = new EventReactionDispatcher<SalesModule>(registry, sink, 6);
         sink.Raise(new Submitted(1));
         sink.Raise(new Submitted(2));
@@ -80,11 +84,11 @@ public sealed class DispatcherTests
         int calls = 0;
         var source = new PendingEvents();
         var registry = new EventReactionRegistry<SalesModule>();
-        registry.Add<Submitted>(new Handler<Submitted>(_ => calls++));
+        registry.Add<Submitted>(new Reaction<Submitted>(_ => calls++));
         var dispatcher = new EventReactionDispatcher<SalesModule>(registry, source);
-        var fact = new Submitted(1);
-        source.Raise(fact);
-        source.Raise(fact);
+        var submitted = new Submitted(1);
+        source.Raise(submitted);
+        source.Raise(submitted);
         dispatcher.Dispatch(new Sources(() => [source, source]));
         Assert.Equal(2, calls);
         Assert.Equal(0, source.Count);
@@ -100,7 +104,7 @@ public sealed class DispatcherTests
         var first = new PendingEvents();
         var second = new PendingEvents();
         var registry = new EventReactionRegistry<SalesModule>();
-        registry.Add<Submitted>(new Handler<Submitted>(fact => trace.Add(fact.Id)));
+        registry.Add<Submitted>(new Reaction<Submitted>(eventData => trace.Add(eventData.Id)));
         var dispatcher = new EventReactionDispatcher<SalesModule>(registry, sink);
         first.Raise(new Submitted(1));
         second.Raise(new Submitted(2));
@@ -134,20 +138,22 @@ public sealed class DispatcherTests
         var sources = new List<PendingEvents>();
         var registry = new EventReactionRegistry<SalesModule>();
         registry.Add<Submitted>(
-            new Handler<Submitted>(fact =>
+            new Reaction<Submitted>(eventData =>
             {
-                trace.Add("submitted-" + fact.Id);
+                trace.Add("submitted-" + eventData.Id);
                 var first = new PendingEvents();
                 var second = new PendingEvents();
-                first.Raise(new Allocated(fact.Id * 10 + 1));
-                sink.Raise(new Allocated(fact.Id * 10 + 2));
-                second.Raise(new Allocated(fact.Id * 10 + 3));
+                first.Raise(new Allocated(eventData.Id * 10 + 1));
+                sink.Raise(new Allocated(eventData.Id * 10 + 2));
+                second.Raise(new Allocated(eventData.Id * 10 + 3));
                 // Neither source enumeration nor sink priority represents capture order.
                 sources.Insert(0, first);
                 sources.Insert(0, second);
             })
         );
-        registry.Add<Allocated>(new Handler<Allocated>(fact => trace.Add("allocated-" + fact.Id)));
+        registry.Add<Allocated>(
+            new Reaction<Allocated>(eventData => trace.Add("allocated-" + eventData.Id))
+        );
         var dispatcher = new EventReactionDispatcher<SalesModule>(registry, sink);
         sink.Raise(new Submitted(1));
         sink.Raise(new Submitted(2));
@@ -176,14 +182,14 @@ public sealed class DispatcherTests
     }
 
     [Fact]
-    public void SharedEvent_RaisedInOneModule_ReachesOnlyThatModulesHandlers()
+    public void SharedEvent_RaisedInOneModule_ReachesOnlyThatModulesReactions()
     {
         int firstCalls = 0,
             secondCalls = 0;
         var firstRegistry = new EventReactionRegistry<SalesModule>();
         var secondRegistry = new EventReactionRegistry<OtherModule>();
-        firstRegistry.Add<Submitted>(new Handler<Submitted>(_ => firstCalls++));
-        secondRegistry.Add<Submitted>(new Handler<Submitted>(_ => secondCalls++));
+        firstRegistry.Add<Submitted>(new Reaction<Submitted>(_ => firstCalls++));
+        secondRegistry.Add<Submitted>(new Reaction<Submitted>(_ => secondCalls++));
         var first = new EventReactionDispatcher<SalesModule>(firstRegistry, new());
         var second = new EventReactionDispatcher<OtherModule>(secondRegistry, new());
         first.Sink.Raise(new Submitted(1));
@@ -196,12 +202,12 @@ public sealed class DispatcherTests
     }
 
     [Fact]
-    public void Handler_AddedAfterTheDispatcherIsBuilt_IsRejectedAndItsEventFailsDispatch()
+    public void Reaction_AddedAfterTheDispatcherIsBuilt_IsRejectedAndItsEventFailsDispatch()
     {
         var registry = new EventReactionRegistry<SalesModule>();
         var dispatcher = new EventReactionDispatcher<SalesModule>(registry, new());
         Assert.Throws<InvalidOperationException>(() =>
-            registry.Add<Submitted>(new Handler<Submitted>(_ => { }))
+            registry.Add<Submitted>(new Reaction<Submitted>(_ => { }))
         );
         dispatcher.Sink.Raise(new Submitted(1));
         Assert.Throws<InvalidOperationException>(() => dispatcher.Dispatch(Sources.None));
@@ -210,21 +216,21 @@ public sealed class DispatcherTests
     }
 
     [Fact]
-    public void HandlerInstance_AddedTwice_IsRejected()
+    public void ReactionInstance_AddedTwice_IsRejected()
     {
-        var handler = new Handler<Submitted>(_ => { });
+        var reaction = new Reaction<Submitted>(_ => { });
         var registry = new EventReactionRegistry<SalesModule>();
-        registry.Add<Submitted>(handler);
-        Assert.Throws<InvalidOperationException>(() => registry.Add<Submitted>(handler));
+        registry.Add<Submitted>(reaction);
+        Assert.Throws<InvalidOperationException>(() => registry.Add<Submitted>(reaction));
     }
 
     [Fact]
-    public void Batch_WhenAHandlerFails_IsAlreadyClearedAndDispatchStaysFailed()
+    public void Batch_WhenAReactionFails_IsAlreadyClearedAndDispatchStaysFailed()
     {
         var source = new PendingEvents();
         var registry = new EventReactionRegistry<SalesModule>();
         registry.Add<Submitted>(
-            new Handler<Submitted>(_ =>
+            new Reaction<Submitted>(_ =>
             {
                 Assert.Equal(0, source.Count);
                 throw new InvalidOperationException("reject");
@@ -239,16 +245,16 @@ public sealed class DispatcherTests
     }
 
     [Fact]
-    public void CascadingCycle_BeyondTheInvocationCeiling_FailsTheDispatch()
+    public void CascadingCycle_BeyondTheInvocationLimit_FailsTheDispatch()
     {
         int calls = 0;
         var sink = new PendingEvents();
         var registry = new EventReactionRegistry<SalesModule>();
         registry.Add<Submitted>(
-            new Handler<Submitted>(fact =>
+            new Reaction<Submitted>(eventData =>
             {
                 calls++;
-                sink.Raise(fact);
+                sink.Raise(eventData);
             })
         );
         var dispatcher = new EventReactionDispatcher<SalesModule>(registry, sink, 3);
@@ -258,11 +264,11 @@ public sealed class DispatcherTests
     }
 
     [Fact]
-    public void InvocationCount_ExactlyAtTheCeiling_LetsTheDispatchComplete()
+    public void InvocationCount_ExactlyAtTheLimit_LetsTheDispatchComplete()
     {
         var registry = new EventReactionRegistry<SalesModule>();
         int calls = 0;
-        registry.Add<Submitted>(new Handler<Submitted>(_ => calls++));
+        registry.Add<Submitted>(new Reaction<Submitted>(_ => calls++));
         var dispatcher = new EventReactionDispatcher<SalesModule>(registry, new(), 1);
         dispatcher.Sink.Raise(new Submitted(1));
         dispatcher.Dispatch(Sources.None);
@@ -270,12 +276,12 @@ public sealed class DispatcherTests
     }
 
     [Fact]
-    public void NestedDispatch_SwallowedInAHandler_StillFailsTheOuterDispatch()
+    public void NestedDispatch_SwallowedInAReaction_StillFailsTheOuterDispatch()
     {
         EventReactionDispatcher<SalesModule>? dispatcher = null;
         var registry = new EventReactionRegistry<SalesModule>();
         registry.Add<Submitted>(
-            new Handler<Submitted>(_ =>
+            new Reaction<Submitted>(_ =>
                 Assert.Throws<InvalidOperationException>(() => dispatcher!.Dispatch(Sources.None))
             )
         );
@@ -289,14 +295,14 @@ public sealed class DispatcherTests
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public async Task NestedDispatch_SwallowedDuringCollection_FailsTheOuterDispatchBeforeAnyHandler(
+    public async Task NestedDispatch_SwallowedDuringCollection_FailsTheOuterDispatchBeforeAnyReaction(
         bool asynchronous,
         bool hasPendingEvents
     )
     {
         int calls = 0;
         var registry = new EventReactionRegistry<SalesModule>();
-        registry.Add<Submitted>(new Handler<Submitted>(_ => calls++));
+        registry.Add<Submitted>(new Reaction<Submitted>(_ => calls++));
         var dispatcher = new EventReactionDispatcher<SalesModule>(registry, new());
         if (hasPendingEvents)
             dispatcher.Sink.Raise(new Submitted(1));
@@ -324,7 +330,7 @@ public sealed class DispatcherTests
     }
 
     [Fact]
-    public async Task AsyncOnlyHandler_UnderSyncOrAsyncDispatch_RunsOnlyUnderAsync()
+    public async Task AsyncOnlyReaction_UnderSyncOrAsyncDispatch_RunsOnlyUnderAsync()
     {
         int calls = 0;
         var registry = new EventReactionRegistry<SalesModule>();
@@ -365,8 +371,8 @@ public sealed class DispatcherTests
         using var cancellation = new CancellationTokenSource();
         int secondCalls = 0;
         var registry = new EventReactionRegistry<SalesModule>();
-        registry.Add<Submitted>(new Handler<Submitted>(_ => cancellation.Cancel()));
-        registry.Add<Submitted>(new Handler<Submitted>(_ => secondCalls++));
+        registry.Add<Submitted>(new Reaction<Submitted>(_ => cancellation.Cancel()));
+        registry.Add<Submitted>(new Reaction<Submitted>(_ => secondCalls++));
         var dispatcher = new EventReactionDispatcher<SalesModule>(registry, new());
         dispatcher.Sink.Raise(new Submitted(1));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
@@ -402,24 +408,24 @@ public sealed class DispatcherTests
         Assert.Equal(1, calls);
     }
 
-    private sealed class Handler<T>(Action<T> handle)
+    private sealed class Reaction<T>(Action<T> handle)
         : IEventReaction<T>,
             ISynchronousEventReaction<T>
         where T : notnull
     {
-        public void Handle(T fact) => handle(fact);
+        public void Handle(T eventData) => handle(eventData);
 
-        public Task HandleAsync(T fact, CancellationToken cancellationToken)
+        public Task HandleAsync(T eventData, CancellationToken cancellationToken)
         {
-            handle(fact);
+            handle(eventData);
             return Task.CompletedTask;
         }
     }
 
     private sealed class AsyncOnly(Func<Submitted, Task> handle) : IEventReaction<Submitted>
     {
-        public Task HandleAsync(Submitted fact, CancellationToken cancellationToken) =>
-            handle(fact);
+        public Task HandleAsync(Submitted eventData, CancellationToken cancellationToken) =>
+            handle(eventData);
     }
 
     // Test-local source that keeps each case's buffer selection inline.

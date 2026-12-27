@@ -136,7 +136,7 @@ built there, even a save without events fails: give it a provider that doesn't r
 ## Saving and recovery
 
 Begin the transaction first. A save with pending events and no open transaction throws `InvalidOperationException`
-("Begin the owning transaction before handling domain events."); this package never begins or commits one. A save
+("Begin the owning transaction before running event reactions."); this package never begins or commits one. A save
 then:
 
 1. runs all waves of reactions,
