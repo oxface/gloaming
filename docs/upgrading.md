@@ -192,7 +192,7 @@ What the compiler doesn't tell you:
   [options built by hand](../src/Gloaming.EntityFrameworkCore/README.md#options-that-you-build-yourself)
   without `UseGloamingSaveCoordinator`, such as those of a test or of a context on another context's
   connection. So check every context and every place that builds options.
-- **A save from inside a capability or a reaction handler fails,** on the context being saved, and so
+- **A save from inside a capability or a reaction fails,** on the context being saved, and so
   does every later save of it. Continue with a fresh context. After any other failure of a guard the
   same context can save again. With event reactions, take a fresh scope after any failure: the events
   are gone, and after a failed write nothing tells you.
@@ -321,14 +321,15 @@ policies that name a column.
 | 0.3.0 | 0.4.0 |
 | --- | --- |
 | `CollectSources((provider, db) => …)` | `CollectSources<TSource>()`, with a class that implements `IPendingEventSource` |
-| `AddReaction<TEvent, THandler>(factory)` | Register `THandler` in the container with your factory, and call `AddReaction<TEvent, THandler>()` |
+| `AddReaction<TEvent, THandler>(factory)` | Register the reaction in the container with your factory, and call `AddReaction<TEvent, TReaction>()` |
 | `Dispatch(() => …)`, `DispatchAsync(() => …)` | The same methods with an `IPendingEventSource` |
+| Named arguments `fact:` of `Handle`, `HandleAsync` and `Raise`, and `handler:` of `EventReactionRegistry.Add` | `eventData:` and `reaction:` |
 
 - **Save the context that the operation's scope provides,** registered with a scoped `AddDbContext`. A
   save on a context from a pool or a singleton factory
   [throws](../src/Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md#one-instance-of-the-context).
 - **`IEventSink.Raise` throws** when the model lacks `ConfigureEventReactions()`.
-- **The same event and handler added twice throws.**
+- **The same event and reaction added twice throws.**
 
 ### Event sourcing
 
@@ -344,6 +345,7 @@ policies that name a column.
 | `AggregateRegenerationStatus.Cancelled`, `.Failed`, `.Indeterminate` | Removed: catch `OperationCanceledException`, the failure itself, or `CommitNotConfirmedException` |
 | `AggregateRegenerationResult.Error` | `CleanupFailure`, a failure after the outcome was decided |
 | `EventHistoryException.Failure`, `EventDecodingException.Failure` | `Reason` |
+| Named argument `@event:` of `JsonEventCodec.Serialize` | `eventData:` |
 
 - **Add a `catch` for `StreamVersionMismatchException`, don't replace yours.** A race for a stream that
   is lost at the save is still a `DbUpdateException` ([classifying a lost
@@ -369,7 +371,7 @@ The feed types are in `Gloaming.EventSourcing`, `PostgresEventFeed` is in
 
 | 0.3.0 | 0.4.0 |
 | --- | --- |
-| `EventFeedInstallation.Create(location, sources)` | `PostgresEventFeedSchema.Create(location, sources)` |
+| `EventFeedInstallation.Create(location, sources)` | `PostgresEventFeedSchema.CreateFeedSql(location, sources)` |
 | `new EventFeedSource(name, schema, table, streamKeyColumns, versionColumn, eventKeyColumns)` | `new EventFeedSource(name, schema, table, columns, streamKeyColumns, versionColumn, eventKeyColumns)`. `columns` lists every column to copy, as `EventFeedColumn(name, type)` with an `EventFeedColumnType` |
 | `new PostgresEventFeed<TContext>(scopes, location)` | `new PostgresEventFeed(location)` |
 | `feed.ReadAsync(after, limits, token)` | `feed.ReadAsync(connection, transaction, after, limits, token)` on your open connection; `transaction` can be null |
