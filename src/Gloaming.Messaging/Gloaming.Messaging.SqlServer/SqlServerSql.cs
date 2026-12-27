@@ -1,7 +1,6 @@
 using System.Data;
 using System.Data.Common;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Gloaming.Json;
 
 namespace Gloaming.Messaging.SqlServer;
@@ -9,7 +8,7 @@ namespace Gloaming.Messaging.SqlServer;
 // The package's one command, quoting, clock and transaction rule. Commands are built on the base
 // ADO.NET types and never set CommandTimeout, so each inherits the connection string's Command
 // Timeout.
-internal static partial class SqlServerSql
+internal static class SqlServerSql
 {
     // The database clock in UTC. SQL Server evaluates it once per statement, so every reference
     // in one statement sees the same instant. Stored times stay in UTC, which continuations need.
@@ -35,35 +34,23 @@ internal static partial class SqlServerSql
         return Bracket(table.Schema) + "." + Bracket(table.Name);
     }
 
-    // Puts the table's name where a DDL text writes *, as in CONSTRAINT ck_*_lease. A name in
-    // brackets stays as it is, whatever it holds. SQL Server keeps constraint names unique in a
-    // schema. In tempdb the names of one session's temporary table would meet those of another's,
-    // and a contained database refuses them, so the expected table of a verification has none.
-    internal static string NameConstraints(StorageTable table, string sql) =>
-        Constraint()
-            .Replace(sql, constraint =>
-            {
-                if (constraint.Value.StartsWith('['))
-                    return constraint.Value;
-
-                string start = constraint.Groups["start"].Value;
-                string end = constraint.Groups["end"].Value;
-                return table.Name.StartsWith('#')
-                    ? ""
-                    : $"CONSTRAINT [{ConstraintName(start, table.Name, end)}] ";
-            });
-
-    // Gloaming.Messaging.EntityFrameworkCore.SqlServer has the same rule. A ] is left out, because
-    // EF doesn't double it in the name of a default. The table's name is cut where the whole would
-    // be too long, and never inside a character of two code units.
-    private static string ConstraintName(string start, string table, string end)
+    // A named constraint for a table's DDL text, or nothing. SQL Server keeps constraint names unique
+    // in a schema, so each holds the table's. In tempdb the names of one session's temporary table
+    // would meet those of another's, and a contained database refuses them, so the expected table of
+    // a verification has none. Gloaming.Messaging.EntityFrameworkCore.SqlServer has the same rule. A
+    // ] is left out, because EF doesn't double it in the name of a default. The table's name is cut
+    // where the whole would be too long, and never inside a character of two code units.
+    internal static string Constraint(string start, StorageTable table, string end = "")
     {
-        table = table.Replace("]", "", StringComparison.Ordinal);
-        int length = Math.Min(table.Length, MaxIdentifierLength - start.Length - end.Length);
-        if (length < table.Length && char.IsHighSurrogate(table[length - 1]))
+        if (table.Name.StartsWith('#'))
+            return "";
+
+        string name = table.Name.Replace("]", "", StringComparison.Ordinal);
+        int length = Math.Min(name.Length, MaxIdentifierLength - start.Length - end.Length);
+        if (length < name.Length && char.IsHighSurrogate(name[length - 1]))
             length--;
 
-        return start + table[..length] + end;
+        return $"CONSTRAINT [{start}{name[..length]}{end}] ";
     }
 
     private static string Bracket(string identifier) =>
@@ -217,7 +204,4 @@ internal static partial class SqlServerSql
 
     internal static DateTimeOffset? Time(DbDataReader reader, int ordinal) =>
         reader.IsDBNull(ordinal) ? null : reader.GetFieldValue<DateTimeOffset>(ordinal);
-
-    [GeneratedRegex(@"\[(?:[^\]]|\]\])*\]|CONSTRAINT (?<start>\w+_)\*(?<end>\w*) ")]
-    private static partial Regex Constraint();
 }
