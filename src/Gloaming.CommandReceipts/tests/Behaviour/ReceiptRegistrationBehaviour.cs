@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Gloaming.StorageVerification;
+using Gloaming.StorageVerification.StorageAuthoring;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.CommandReceipts.Behaviour;
@@ -121,6 +122,30 @@ public abstract class ReceiptRegistrationBehaviour(ReceiptHarness harness) : IAs
         Assert.Contains(harness.VerifiedName, failure.Message, StringComparison.Ordinal);
     }
 
+    // The registration records its table whatever else is recorded under the key.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RegisteredTable_BesideAnotherFamily_IsVerifiedInEitherOrder(bool otherFirst)
+    {
+        var other = new OtherStorage();
+        var services = new ServiceCollection();
+        if (otherFirst)
+            services.AddKeyedSingleton<IStorageVerification>(typeof(Sales), other);
+
+        harness.Register<Sales>(services, harness.TableName);
+        if (!otherFirst)
+            services.AddKeyedSingleton<IStorageVerification>(typeof(Sales), other);
+
+        await using var provider = services.BuildServiceProvider(validateScopes: true);
+        await using var connection = await harness.OpenAsync(Token);
+
+        Assert.Equal(
+            new[] { other.Name, harness.VerifiedName }.Order(StringComparer.Ordinal),
+            await provider.VerifyGloamingStorageAsync<Sales>(connection, Token)
+        );
+    }
+
     private static async Task ExecuteAsync(DbConnection connection, string sql)
     {
         await using var command = connection.CreateCommand();
@@ -131,6 +156,17 @@ public abstract class ReceiptRegistrationBehaviour(ReceiptHarness harness) : IAs
     private sealed class Sales;
 
     private sealed class Shipping;
+
+    // Another family's storage, of which this one knows nothing.
+    private sealed class OtherStorage : IStorageVerification
+    {
+        public string Name => "another family's table";
+
+        public Task<IReadOnlyList<string>> FindDifferencesAsync(
+            DbConnection connection,
+            CancellationToken cancellationToken
+        ) => Task.FromResult<IReadOnlyList<string>>([]);
+    }
 
     // As an application's handler takes its module's store.
     private sealed class SalesHandler(

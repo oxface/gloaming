@@ -58,10 +58,6 @@ database's suite, derive these classes in one file, `Behaviour.cs`, which is an 
 A derived class with tests of its own is declared in a file of its own, and may keep them in part
 files named after it.
 
-One exception to where a body for several databases is: `StorageComposition.IntegrationTests` holds
-[its own](StorageComposition.IntegrationTests/RegisteredStorageBehaviour.cs), because a root suite
-has no family and this one runs all three databases itself.
-
 These guarantees have a case in several suites instead of a body, some under different names.
 
 Messaging:
