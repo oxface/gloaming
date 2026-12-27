@@ -402,6 +402,9 @@ The feed types are in `Gloaming.EventSourcing`, `PostgresEventFeed` is in
   whole row, so declare each column that a projection reads.
 - **A turn no longer checks the rows that it wrote.** Projection logins need no `SELECT` on them.
 - **The feed's own commands take the connection string's `Command Timeout`,** not EF's.
+- **Catch `OperationCanceledException`, not `PostgresException` or `NpgsqlException`,** for a read, a turn or
+  an activation that you cancel. An error of PostgreSQL that arrives after you cancelled is the inner
+  exception. 0.3.0 threw it from a read, and returned it as `Failed` from the other two.
 
 **Database.** The feed's tables, functions and triggers are different, and nothing alters an installed
 feed. Where the feed has a schema of its own, `DROP SCHEMA … CASCADE` removes it with its triggers on

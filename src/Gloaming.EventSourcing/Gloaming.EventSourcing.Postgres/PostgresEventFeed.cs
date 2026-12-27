@@ -93,23 +93,27 @@ public sealed class PostgresEventFeed : EventFeed
         PostgresFeedSql.Parameter(command, "count", limits.MaxEvents + 1);
         PostgresFeedSql.Parameter(command, "max", limits.MaxEvents);
         PostgresFeedSql.Parameter(command, "bytes", limits.MaxPayloadBytes);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        RetainedFeedHead? retained = null;
-        var rows = new List<RetainedFeedEntry>();
-        while (await reader.ReadAsync(cancellationToken))
-        {
-            // A transaction that captured rows would read its own uncommitted publication.
-            if (reader.GetBoolean(3))
-                throw new InvalidOperationException(
-                    "The read's transaction captured feed rows it has not committed."
-                );
+        var rows = await DriverRows.ReadAsync(command, PageRow, cancellationToken);
+        return new(
+            rows.LastOrDefault().Head,
+            rows.Select(row => row.Entry).OfType<RetainedFeedEntry>().ToList().AsReadOnly()
+        );
+    }
 
-            retained = new(reader.GetInt32(1), reader.GetGuid(2), reader.GetInt64(0));
-            if (reader.IsDBNull(4))
-                continue;
+    // The head, which each row repeats, and the row's entry, if there is one after the cursor.
+    private static (RetainedFeedHead? Head, RetainedFeedEntry? Entry) PageRow(DbDataReader reader)
+    {
+        // A transaction that captured rows would read its own uncommitted publication.
+        if (reader.GetBoolean(3))
+            throw new InvalidOperationException(
+                "The read's transaction captured feed rows it has not committed."
+            );
 
-            rows.Add(
-                new(
+        return (
+            new(reader.GetInt32(1), reader.GetGuid(2), reader.GetInt64(0)),
+            reader.IsDBNull(4)
+                ? null
+                : new(
                     reader.GetInt64(4),
                     reader.GetString(5),
                     reader.GetString(6),
@@ -118,10 +122,7 @@ public sealed class PostgresEventFeed : EventFeed
                     reader.IsDBNull(9) ? null : reader.GetString(9),
                     reader.GetInt64(10)
                 )
-            );
-        }
-
-        return new(retained, rows.AsReadOnly());
+        );
     }
 
     /// <inheritdoc />
@@ -142,7 +143,8 @@ public sealed class PostgresEventFeed : EventFeed
             "SELECT pg_catalog.pg_try_advisory_xact_lock(@key)"
         );
         PostgresFeedSql.Parameter(command, "key", BinaryPrimitives.ReadInt64BigEndian(key));
-        return (bool)(await command.ExecuteScalarAsync(cancellationToken))!;
+        return (bool)
+            (await DriverCallCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken))!;
     }
 
     /// <inheritdoc />
@@ -166,7 +168,7 @@ public sealed class PostgresEventFeed : EventFeed
         PostgresFeedSql.Parameter(command, "generation", generation);
         PostgresFeedSql.Parameter(command, "definition", definitionId);
         PostgresFeedSql.Parameter(command, "cursor", cursor);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        await DriverCallCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -183,17 +185,27 @@ public sealed class PostgresEventFeed : EventFeed
         );
         PostgresFeedSql.Parameter(command, "name", name);
         PostgresFeedSql.Parameter(command, "generation", generation);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        return await reader.ReadAsync(cancellationToken)
-            ? new(reader.GetString(0), reader.GetString(1))
-            : null;
+        var rows = await DriverRows.ReadAsync(
+            command,
+            reader => new RetainedCheckpoint(reader.GetString(0), reader.GetString(1)),
+            cancellationToken
+        );
+        return rows.FirstOrDefault();
     }
 
     /// <inheritdoc />
     protected override Task GuardTransactionAsync(
         DbTransaction transaction,
         CancellationToken cancellationToken
-    ) => transaction.SaveAsync(ReducerSavepoint, cancellationToken);
+    ) =>
+        DriverCallCancellation.RunAsync(
+            async token =>
+            {
+                await transaction.SaveAsync(ReducerSavepoint, token);
+                return true;
+            },
+            cancellationToken
+        );
 
     /// <inheritdoc />
     protected override async Task<bool> AdvanceCheckpointAsync(
@@ -223,18 +235,24 @@ public sealed class PostgresEventFeed : EventFeed
         // Npgsql hands out an ended transaction's object again for the next one on its connection,
         // so the object can't show that the reducer replaced the transaction. The savepoint is gone
         // with it, and PostgreSQL then runs nothing after the failed release.
-        try
-        {
-            return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
-        }
-        catch (PostgresException missing)
-            when (missing.SqlState == PostgresErrorCodes.InvalidSavepointSpecification)
-        {
-            throw new InvalidOperationException(
-                "A reducer must not end the turn's transaction, or release or roll back to a savepoint it did not set.",
-                missing
-            );
-        }
+        return await DriverCallCancellation.RunAsync(
+            async token =>
+            {
+                try
+                {
+                    return await command.ExecuteNonQueryAsync(token) == 1;
+                }
+                catch (PostgresException missing)
+                    when (missing.SqlState == PostgresErrorCodes.InvalidSavepointSpecification)
+                {
+                    throw new InvalidOperationException(
+                        "A reducer must not end the turn's transaction, or release or roll back to a savepoint it did not set.",
+                        missing
+                    );
+                }
+            },
+            cancellationToken
+        );
     }
 
     /// <inheritdoc />
@@ -247,10 +265,16 @@ public sealed class PostgresEventFeed : EventFeed
             transaction,
             $"SELECT protocol, feed_id, position FROM {_head} WHERE singleton FOR UPDATE"
         );
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        return await reader.ReadAsync(cancellationToken)
-            ? new(reader.GetInt32(0), reader.GetGuid(1), reader.GetInt64(2))
-            : null;
+        var rows = await DriverRows.ReadAsync(
+            command,
+            reader => new RetainedFeedHead(
+                reader.GetInt32(0),
+                reader.GetGuid(1),
+                reader.GetInt64(2)
+            ),
+            cancellationToken
+        );
+        return rows.FirstOrDefault();
     }
 
     /// <inheritdoc />
@@ -265,7 +289,8 @@ public sealed class PostgresEventFeed : EventFeed
             $"SELECT generation FROM {_active} WHERE name = @name FOR UPDATE"
         );
         PostgresFeedSql.Parameter(command, "name", name);
-        return await command.ExecuteScalarAsync(cancellationToken) as string;
+        return await DriverCallCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken)
+            as string;
     }
 
     /// <inheritdoc />
@@ -289,7 +314,8 @@ public sealed class PostgresEventFeed : EventFeed
         PostgresFeedSql.Parameter(command, "stream", cursor.StreamKey);
         PostgresFeedSql.Parameter(command, "version", cursor.Version);
         PostgresFeedSql.Parameter(command, "event", cursor.EventKey);
-        return (bool)(await command.ExecuteScalarAsync(cancellationToken))!;
+        return (bool)
+            (await DriverCallCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken))!;
     }
 
     /// <inheritdoc />
@@ -309,6 +335,6 @@ public sealed class PostgresEventFeed : EventFeed
         );
         PostgresFeedSql.Parameter(command, "name", name);
         PostgresFeedSql.Parameter(command, "generation", generation);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        await DriverCallCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
     }
 }

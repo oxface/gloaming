@@ -137,14 +137,21 @@ or a replica, continues the IDs and needs no step.
   collision can return it for no other reason.
 - **A turn doesn't block the source writers.** An activation waits for every transaction that has captured rows and
   then holds new ones until your transaction ends.
+- **Cancelling a call ends its wait for a lock.** It throws `OperationCanceledException` with your token. When the
+  statement ended with another error of PostgreSQL after you cancelled, that is the inner exception; the call can't
+  tell whether your cancellation caused it. A turn can be cancelled after it wrote the generation's first checkpoint,
+  so roll its transaction back.
 - **The timeout** is the connection string's `Command Timeout`. An EF context's command timeout doesn't apply to the
   feed's SQL, so set both.
 
 Just before the reducer runs, the turn sets the savepoint `gloaming_feed_reducer`, and it releases it with the
 statement that advances the checkpoint. When the reducer ended the transaction, also when it began another, released
 this savepoint or an earlier one, or rolled back to an earlier one, the turn throws `InvalidOperationException` and
-the checkpoint doesn't advance. What the reducer committed stays stored. A reducer that rolls back to
-`gloaming_feed_reducer` itself discards its own output, and **the turn doesn't notice that: the checkpoint advances.**
+the checkpoint doesn't advance. When you cancelled before that statement ended, and PostgreSQL refused it for this
+reason, the `InvalidOperationException` is inside the `OperationCanceledException` that you get. After a reducer that
+ended the transaction and began no other, the statement doesn't run, and you get the `InvalidOperationException`
+itself. What the reducer committed stays stored. A reducer that rolls back to `gloaming_feed_reducer` itself discards
+its own output, and **the turn doesn't notice that: the checkpoint advances.**
 After a turn that throws, roll back: the savepoint can still be open.
 
 ### Choose the byte limit
