@@ -285,7 +285,7 @@ public sealed class AppendRefusalTests(SqliteFixture sqlite)
         );
     }
 
-    // Loads the seeded counter and appends one fact to it.
+    // Loads the seeded counter and appends one event to it.
     private static async Task<AggregateProposal> StageAsync(AmountStore store)
     {
         var aggregate = (

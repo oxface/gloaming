@@ -111,7 +111,8 @@ public sealed class AggregateTests
             foreach (var fact in facts)
             {
                 if (fact.Amount == int.MinValue)
-                    throw new InvalidDataException("The later fact cannot evolve.");
+                    throw new InvalidDataException("The later event cannot evolve.");
+
                 value = checked(value + fact.Amount);
             }
 
