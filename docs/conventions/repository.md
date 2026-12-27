@@ -10,8 +10,9 @@ Use [library design conventions](library-design.md) when changing a capability b
 A change that touches every package (public API files, a rename, formatting) is handed over
 alone, with no other pull request ready. While several pull requests are open, the only
 documentation a code pull request edits is its package README and XML documentation; ADRs,
-[package compatibility](../compatibility.md), [upgrading](../upgrading.md) and the changelog are
-changed by a documentation pull request.
+[package compatibility](../compatibility.md) and the changelog are changed by a documentation pull
+request. A pull request with a breaking change also adds its own rows to
+[upgrading](../upgrading.md).
 
 Work on topic branches and integrate through pull requests. Preserve a user's staged review
 snapshot; for authorized PR delivery, stage only task-owned changes in the task's isolated
@@ -63,7 +64,10 @@ known to be false, no draft is older than two days and every rule a review may j
 ## Repository scripts
 
 Use TypeScript for new durable repository scripts and proof harnesses. Document their runtime
-and invocation, and verify types and formatting. Preserve unrelated existing scripts.
+and invocation, and verify types and formatting. Preserve unrelated existing scripts. Check C#
+declarations and their relationships in
+[`Architecture.Tests`](../../tests/STRATEGY.md#where-a-new-test-goes). A script may look for literal
+text such as container image references.
 
 ## Documentation
 

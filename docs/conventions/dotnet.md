@@ -15,14 +15,18 @@ Rules for packages, dependencies, registration, SQL and transactions are in the
 
 Blank lines show where one step ends and the next begins.
 
-Use a blank line after initial argument/exception guards, before the main operation.
-Separate a completed control-flow block from the next independent statement with a blank
-line, including after loops. Keep connected clauses (`else`, `catch`, `finally`) together;
-do not add a blank line before the enclosing block's closing brace or a connected delimiter.
-Use the same separation after an unbraced guard that throws or returns.
+Use a blank line after initial argument/exception guards, before the main operation. Separate a
+completed block from the next independent statement with a blank line, including after loops,
+`using` blocks and local functions. Keep connected clauses (`else`, `catch`, `finally`) together; do
+not add a blank line before the enclosing block's closing brace or a connected delimiter. Use the
+same separation after an unbraced guard that throws or returns.
 
-CSharpier keeps these blank lines but does not add them. Apply the rule to code you edit, not to
-the whole repository. **Check:** review.
+CSharpier keeps these blank lines but does not add them;
+`dotnet format style Gloaming.slnx --diagnostics IDE2003 --severity warn` adds the one after a
+block. **Check:** IDE2003, a build failure, for a statement that follows a block or `switch` at
+once; `csharpier check` for no blank line before a closing brace or a connected clause; review for
+the rest, such as a guard without braces or a comment line after the block. Apply what only review
+holds to code you edit, not to the whole repository.
 
 ### One type per file
 
@@ -43,8 +47,10 @@ and static readonly fields are `PascalCase`. **Check:** IDE1006, a build failure
 
 In library code, use a primary constructor for a record, and for a type that only stores its
 parameters. Any other type has an explicit constructor that assigns readonly fields, because a
-primary constructor's parameters are mutable and cannot carry the field prefix. **Check:**
-review.
+primary constructor's parameters are mutable and cannot carry the field prefix. A record that is a
+key or an ID, such as `DueIntentKey` or `TenantId`, also has an explicit constructor, which refuses
+an invalid value, and its properties have no `init`, so that neither `new` nor `with` makes an
+invalid one. **Check:** review.
 
 ## Types and members
 
@@ -66,15 +72,23 @@ accepting them as valid application state. **Check:** review.
 
 Two enums in tests are exceptions: `GraphShape` starts at 0, and `SqlClientCall` has no numbers.
 
+### Stored JSON names
+
+The property names of a JSON document that Gloaming defines and stores are part of the stored
+format. A test fixes those names independently of the code that writes the document, so a rename
+that changes the stored format fails the test. **Check:** review when a stored format or its writer
+changes.
+
 ### Options
 
-An options type is a `sealed record` without positional parameters. Its settings are `init`
-members with defaults, validated where the type is accepted. Adding a setting then changes no
-constructor and is not a breaking change. A type that the host binds through
-`IOptions<T>` is a class with `set` members instead. A single setting is a parameter, not an
-options type. **Check:**
-[`PublicRecordTests`](../../tests/Architecture.Tests/PublicRecordTests.cs) for the shape; review for
-the rest.
+A type that a caller passes and whose members are all optional is an options type, whatever its
+name: `DeadLetterQuery` is one, and `FeedLimits`, which requires both of its limits, is not. An
+options type is a `sealed record` without positional parameters. Its settings are `init` members
+with defaults, validated where the type is accepted. Adding a setting then changes no constructor
+and is not a breaking change. A type that the host binds through `IOptions<T>` is a class with `set`
+members instead. A single setting is a parameter, not an options type. **Check:**
+[`PublicRecordTests`](../../tests/Architecture.Tests/PublicRecordTests.cs) for the shape of public
+`*Options` types except `HttpTenantContextOptions`, which the host binds. Review the rest.
 
 ### Collections
 
@@ -99,8 +113,9 @@ identifying members only, because the generated one writes every member to a log
 
 ### Limits
 
-A limit is named `Max*`, and a limit that cannot be configured is a `const`. One word for one
-concept lets a reader find every limit. **Check:** review of the public API file's diff.
+Name a limit `Max*`. For a fixed limit use a constant where its type allows one and a static
+readonly field otherwise. One word for one concept lets a reader find every limit. **Check:** review
+names in the public API diff and look for unnamed limits in the implementation.
 
 ### Context type parameter
 
@@ -159,8 +174,9 @@ At 1.0 each package moves its entries into its own shipped file and the two rule
 
 ### Glossary names
 
-A public name uses the [glossary](../../CONTEXT.md) term for its concept, so one concept has one
-word. A new concept gets its glossary entry in the same pull request. **Check:** review.
+A public name uses the [glossary](../../CONTEXT.md) term for its concept, or the word of the
+family's README where the glossary has none, so one concept has one word. A new concept gets its
+glossary entry in the same pull request. **Check:** review.
 
 ### Method verbs
 
@@ -171,9 +187,14 @@ The verb of an extension method tells the reader what it extends:
 - `Has*` and `With*` extend EF model builders, with the meaning EF gives them.
 - `Configure*` extends `ModelBuilder` and maps one Gloaming table, or the tables that one DDL
   function creates together.
+- `Require*` and `Allow*` extend `IEndpointConventionBuilder`, as ASP.NET Core's
+  `RequireAuthorization` and `AllowAnonymous` do.
 
-Each returns the receiver it extends, never `void`, so calls can be chained. **Check:** review of
-the public API file's diff.
+Each returns the receiver it extends, never `void`, so calls can be chained.
+
+A method that returns SQL text for the consumer to run is named `Create…Sql`, as in
+`CreateOutboxTableSql`, because without the suffix the call reads as one that runs the SQL.
+**Check:** review of the public API file's diff.
 
 These methods are exceptions:
 
@@ -182,22 +203,25 @@ These methods are exceptions:
   `ConfigureConversationTranscript` return the table's `EntityTypeBuilder`.
 - `HasSaveCapability` also extends `IMutableModel`.
 - `UseTenantSubdomainHosts` extends `HostFilteringOptions`.
+- On `TenantContext`, `RequireTenant` returns the tenant ID. On `ActorContext`,
+  `RequireIdentifiedActor` returns the identified actor.
+- `TenantRls.GenerateApplyScript` is named for `ApplyAsync`, which runs the script that it returns.
 
 ### Decided names
 
 These names are settled, so that one concept is not named twice. Use them in new code and text.
 
-| Concept | Name | Not |
-| --- | --- | --- |
-| Row-level security in PostgreSQL | The stem `Rls`, as in `AddPostgresTenantRls` and `TenantRlsTable` | `RowSecurity` |
-| Protecting an entity's table with it | `HasRls`, `HasRlsPolicy` | `WithRls`, `WithRlsPolicy` |
-| Registering a save guard | `Add*SaveGuard`, as in `AddAuditSaveGuard` | `Add*Validation` |
-| Installing the save coordinator on a context | `UseGloamingSaveCoordinator` | `ConfigureGloamingCapabilities` |
-| Declaring in the model that a save capability is required | `HasSaveCapability` | `RequireGloamingCapability` |
-| Asking a model whether a save capability is required | `IsSaveCapabilityRequired` | `RequiresGloamingCapability` |
-| Registering a save capability | `AddSaveCapability` | `TryAddGloamingCapability` |
-| The phase in which a save capability runs | `SaveCapabilityPhase` | `CapabilityPhase` |
-| Making a dead letter eligible again | `RedriveAsync`, `DeadLetterRedriveResult` | `RetryAsync`, `*RetryResult` |
+| Concept | Name |
+| --- | --- |
+| Row-level security in PostgreSQL | The stem `Rls`, as in `AddPostgresTenantRls` and `TenantRlsTable` |
+| Protecting an entity's table with it | `HasRls`, `HasRlsPolicy` |
+| Registering a save guard | `Add*SaveGuard`, as in `AddAuditSaveGuard` |
+| Installing the save coordinator on a context | `UseGloamingSaveCoordinator` |
+| Declaring in the model that a save capability is required | `HasSaveCapability` |
+| Asking a model whether a save capability is required | `IsSaveCapabilityRequired` |
+| Registering a save capability | `AddSaveCapability` |
+| The phase in which a save capability runs | `SaveCapabilityPhase` |
+| Making a dead letter eligible again | `RedriveAsync`, `DeadLetterRedriveResult` |
 
 [Limits](#limits) and the [context type parameter](#context-type-parameter) have their own rules.
 **Check:** review of the public API file's diff.

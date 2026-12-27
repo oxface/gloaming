@@ -51,9 +51,16 @@ documented for capability and provider authors. Alternatively it moves into the 
 that uses it, or the two packages merge when they can't change independently. Packages share
 no source, keep no copies and grant `InternalsVisibleTo` only to their own test assemblies
 ([ADR 0049](../adr/0049-package-boundaries-without-friend-access.md)). One kind of copy is
-allowed: any package that needs it may repeat, as non-public code, a helper of a few lines that
+allowed: any package that needs it may repeat, as non-public code, a helper of one short file that
 needs no shared concept, because it deals only with the database, broker or driver, such as quoting
 an identifier or reporting a statement that the caller cancelled as a cancellation.
+
+Expose a member only for a use the package supports. Applications do not derive from the base
+classes that Gloaming's database packages implement, including `TableVerification`, or implement
+`IStorageVerification`. They are open to derivation only so that Gloaming's packages can share them
+([ADR 0050](../adr/0050-messaging-storage-seam.md#shared-sequences-and-no-provider-interface),
+[ADR 0052](../adr/0052-storage-verification.md#four-packages-and-an-interface-between-them)).
+**Check:** review the public API diff against the package documentation.
 
 Account for credentials, schema rollout, old/new writers and readers, stored identities,
 retention and removal. Required gaps remain open until resolved or explicitly deferred.
@@ -113,7 +120,10 @@ the package's own, such as `Gloaming.EntityFrameworkCore.CapabilityAuthoring`. C
 don't meet it in IntelliSense. The existing types for storage authors stay where they are, in
 the `Gloaming.Messaging` namespace (such as `RetainedIncoming`, `AccountedFailure` and
 `MessagingStorageRules`) and the `Gloaming.EventSourcing` namespace (such as `RetainedFeedPage`);
-a new type does not join them. **Check:** review.
+a new type does not join them. `ISaveCapability<TContext>`, `SaveCapabilityPhase` and
+`AddSaveCapability` are in the root namespace because applications
+[write save capabilities](../../src/Gloaming.EntityFrameworkCore/README.md#write-a-capability) too.
+**Check:** review.
 
 ### Declared dependencies
 
@@ -155,7 +165,8 @@ same way under the caller's connection. [ADR 0050](../adr/0050-messaging-storage
 gives the reasons, and the README of each database package the details of its database. **Check:** review.
 
 - **Base types.** Commands come from `DbConnection.CreateCommand()` with `DbParameter`s. Name a
-  driver type only for what the base types cannot express.
+  driver type only for what the base types cannot express. Row security may use Npgsql types even
+  when the base types suffice, because it is specific to PostgreSQL.
 - **Timeouts.** Never set `CommandTimeout`; the consumer's connection default decides.
 - **Quoting.** Each database package quotes identifiers in one function and applies it to a
   validated table identity.
@@ -171,6 +182,10 @@ gives the reasons, and the README of each database package the details of its da
   such as a retention cutoff, is used as given. On SQLite the database's clock is the host's clock,
   and the SQLite packages support a single host.
 - **Type mapping.** How a value is stored on one database is decided in that database's package.
+- **Key columns.** In Gloaming's DDL, a text column in a primary key, unique constraint or index
+  uses `COLLATE "C"` on PostgreSQL, `Latin1_General_100_BIN2` on SQL Server and the default `BINARY`
+  on SQLite. Keys that differ only in case stay apart, and the index order is independent of the
+  host's locale.
 
 ## Transactions and connections
 
@@ -221,8 +236,8 @@ review, for all of them: a reviewer names the decision that a change contradicts
 A contract that claims to be independent of the database has at least two database
 implementations, and both pass the same behaviour suite. The second one exists to prove the
 contract; it does not promise that every capability comes to every database. Row security stays
-PostgreSQL-only, and the SQL Server packages need SQL Server 2022 or later. The
-[database support table](../compatibility.md#database-support) states what is proven where.
+PostgreSQL-only, and the SQL Server packages need SQL Server 2022 or later. See the
+[database support section](../compatibility.md#database-support) for the coverage it lists.
 
 ### Due and recurring work comes to three databases
 
@@ -254,6 +269,11 @@ A sequence that is the same on every database lives once, in the neutral package
 base class with protected steps that the database packages implement. There is no public provider
 interface and no SQL dialect layer, because either would make every storage step a supported
 public operation ([ADR 0050](../adr/0050-messaging-storage-seam.md#shared-sequences-and-no-provider-interface)).
+
+In Messaging, such a sequence also has a role interface when the consumer, a worker or another store
+calls it whole, such as `IOutboxDispatcher<TStore>`, so that the calling code names no database. The
+command receipts and the event feed have none, because their callers take the neutral base class
+itself.
 
 ### Maintained tools before custom ones
 
