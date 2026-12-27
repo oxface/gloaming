@@ -49,6 +49,8 @@ public static class PostgresOutboxRetention
         PostgresSql.RequireTransaction(transaction, "Outbox retention", readCommitted: true);
         completedBefore = completedBefore.ToUniversalTime();
 
+        // Gloaming never changes a dispatched message, so the delete matches the selected keys without
+        // repeating the condition.
         await using var command = PostgresSql.Command(
             transaction,
             $"""
@@ -59,9 +61,7 @@ public static class PostgresOutboxRetention
                 ORDER BY dispatched_at, message_id LIMIT @batch
             )
             DELETE FROM {quoted} AS outgoing USING candidates
-            WHERE outgoing.message_id = candidates.message_id AND outgoing.route_key = @route
-                AND outgoing.dispatched_at < @cutoff AND outgoing.dead_lettered_at IS NULL
-                AND outgoing.lease_token IS NULL AND outgoing.lease_until IS NULL
+            WHERE outgoing.message_id = candidates.message_id
             """
         );
         PostgresSql.Parameter(command, "route", routeKey);

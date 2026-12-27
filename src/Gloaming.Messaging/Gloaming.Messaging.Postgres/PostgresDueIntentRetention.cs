@@ -53,8 +53,7 @@ public static class PostgresDueIntentRetention
         PostgresSql.RequireTransaction(transaction, "Due-intent retention", readCommitted: true);
         closedBefore = closedBefore.ToUniversalTime();
 
-        // Only a released or cancelled occurrence has a closing time (ck_due_intent_closed). No
-        // operation reopens one or changes that time, so the delete matches the selected keys without
+        // Gloaming never changes a closed occurrence, so the delete matches the selected keys without
         // repeating the condition.
         await using var command = PostgresSql.Command(
             transaction,
