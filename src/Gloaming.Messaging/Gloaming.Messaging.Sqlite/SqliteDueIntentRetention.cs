@@ -64,6 +64,6 @@ public static class SqliteDueIntentRetention
         SqliteSql.Parameter(command, "scope", scopeKey);
         SqliteSql.Parameter(command, "cutoff", closedBefore);
         SqliteSql.Parameter(command, "batch", batchSize);
-        return await command.ExecuteNonQueryAsync(cancellationToken);
+        return await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
     }
 }

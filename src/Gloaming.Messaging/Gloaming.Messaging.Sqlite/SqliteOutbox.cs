@@ -55,6 +55,6 @@ public sealed class SqliteOutbox<TStore> : IOutbox<TStore>
             """
         );
         SqliteSql.EnvelopeParameters(insert, message);
-        await insert.ExecuteNonQueryAsync(cancellationToken);
+        await DatabaseCancellation.RunAsync(insert.ExecuteNonQueryAsync, cancellationToken);
     }
 }

@@ -75,7 +75,7 @@ public sealed class SqliteDueIntents<TStore> : DueIntents<TStore>
         KeyParameters(command, key);
         SqliteSql.Parameter(command, "dueAt", SqliteSql.Microseconds(dueAt));
         SqliteSql.EnvelopeParameters(command, message);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -91,7 +91,9 @@ public sealed class SqliteDueIntents<TStore> : DueIntents<TStore>
             $"SELECT state FROM {_table} WHERE {Occurrence}"
         );
         KeyParameters(command, key);
-        return await command.ExecuteScalarAsync(cancellationToken) is long state
+        return
+            await DatabaseCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken)
+                is long state
             ? (DueIntentState)state
             : null;
     }
@@ -108,7 +110,7 @@ public sealed class SqliteDueIntents<TStore> : DueIntents<TStore>
             $"UPDATE {_table} SET state = 2, closed_at = {SqliteSql.Now} WHERE {Occurrence}"
         );
         KeyParameters(command, key);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -135,7 +137,7 @@ public sealed class SqliteDueIntents<TStore> : DueIntents<TStore>
         SqliteSql.Parameter(command, "scope", scopeKey);
         SqliteSql.Parameter(command, "schedule", scheduleId);
         SqliteSql.Parameter(command, "maxCount", maxCount);
-        return await command.ExecuteNonQueryAsync(cancellationToken);
+        return await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -152,7 +154,8 @@ public sealed class SqliteDueIntents<TStore> : DueIntents<TStore>
         );
         SqliteSql.Parameter(command, "scope", scopeKey);
         SqliteSql.Parameter(command, "schedule", scheduleId);
-        return await command.ExecuteScalarAsync(cancellationToken) is 1L;
+        return await DatabaseCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken)
+            is 1L;
     }
 
     /// <inheritdoc />
@@ -191,7 +194,10 @@ public sealed class SqliteDueIntents<TStore> : DueIntents<TStore>
         )
         {
             BatchParameters(insert);
-            await using var reader = await insert.ExecuteReaderAsync(cancellationToken);
+            await using var reader = await DatabaseCancellation.RunAsync(
+                insert.ExecuteReaderAsync,
+                cancellationToken
+            );
             // The envelopes are copied and the lock is held, so nothing below can wait. A token
             // cancelled by now must not leave them beside occurrences that are still pending.
             // The insert returns the message ids it copied from this table.

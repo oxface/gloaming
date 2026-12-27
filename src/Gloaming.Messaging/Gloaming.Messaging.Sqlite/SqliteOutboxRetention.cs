@@ -62,6 +62,6 @@ public static class SqliteOutboxRetention
         SqliteSql.Parameter(command, "route", routeKey);
         SqliteSql.Parameter(command, "cutoff", completedBefore);
         SqliteSql.Parameter(command, "batch", batchSize);
-        return await command.ExecuteNonQueryAsync(cancellationToken);
+        return await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
     }
 }

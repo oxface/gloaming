@@ -311,7 +311,7 @@ public sealed class PostgresWorkflowIsolationTests(PostgreSqlFixture postgres)
     : ServerWorkflowBehaviour(new PostgresWorkflowHarness(postgres));
 
 public sealed class PostgresWorkflowCancellationTests(PostgreSqlFixture postgres)
-    : ServerWorkflowCancellationBehaviour(new PostgresWorkflowHarness(postgres));
+    : WorkflowCancellationBehaviour(new PostgresWorkflowHarness(postgres));
 
 // The EF mapping of each table against the package's DDL text.
 public sealed class MappedTableTests(PostgreSqlFixture postgres)

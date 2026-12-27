@@ -65,8 +65,13 @@ public sealed class SqliteOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStore>
         await using var command = DeadLetters(transaction, routeKey);
         command.CommandText += " AND message_id = @id";
         SqliteSql.Parameter(command, "id", messageId);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        return await reader.ReadAsync(cancellationToken) ? Read(reader) : null;
+        await using var reader = await DatabaseCancellation.RunAsync(
+            command.ExecuteReaderAsync,
+            cancellationToken
+        );
+        return await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken)
+            ? Read(reader)
+            : null;
     }
 
     /// <inheritdoc />
@@ -98,7 +103,10 @@ public sealed class SqliteOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStore>
         SqliteSql.Parameter(command, "route", routeKey);
         SqliteSql.Parameter(command, "id", messageId);
         SqliteSql.Parameter(command, "revision", expectedRevision);
-        int changed = await command.ExecuteNonQueryAsync(cancellationToken);
+        int changed = await DatabaseCancellation.RunAsync(
+            command.ExecuteNonQueryAsync,
+            cancellationToken
+        );
         return changed == 1 ? DeadLetterRedriveResult.Redriven : DeadLetterRedriveResult.NotApplied;
     }
 

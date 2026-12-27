@@ -63,8 +63,11 @@ public sealed class SqliteWorkflow<TStore, TStart, TState> : Workflow<TStore, TS
             $"SELECT {Columns} FROM {_table} WHERE {Identity}"
         );
         IdentityParameters(command, workflowType, key.Id, key.TenantKey);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        if (!await reader.ReadAsync(cancellationToken))
+        await using var reader = await DatabaseCancellation.RunAsync(
+            command.ExecuteReaderAsync,
+            cancellationToken
+        );
+        if (!await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken))
             return null;
 
         return new(
@@ -102,7 +105,8 @@ public sealed class SqliteWorkflow<TStore, TStart, TState> : Workflow<TStore, TS
         ProgressParameters(command, workflow);
         SqliteSql.Parameter(command, "definition", workflow.DefinitionVersion);
         SqliteSql.Parameter(command, "input", workflow.InitialInput);
-        return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
+        return await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken)
+            == 1;
     }
 
     /// <inheritdoc />
@@ -123,7 +127,8 @@ public sealed class SqliteWorkflow<TStore, TStart, TState> : Workflow<TStore, TS
         );
         IdentityParameters(command, workflow.WorkflowType, workflow.Id, workflow.TenantKey);
         ProgressParameters(command, workflow);
-        return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
+        return await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken)
+            == 1;
     }
 
     private static void IdentityParameters(

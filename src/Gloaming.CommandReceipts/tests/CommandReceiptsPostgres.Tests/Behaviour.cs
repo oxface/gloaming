@@ -21,7 +21,7 @@ public sealed class PostgresReceiptTableBehaviour(PostgreSqlFixture postgres)
 public sealed class PostgresMappedTableTests(PostgreSqlFixture postgres)
     : MappedTableBehaviour(new PostgresMappedTableHarness(postgres));
 
-public sealed class PostgresReceiptCancellationTests : ReceiptCancellationBehaviour
+public sealed class PostgresReceiptCancellationTests : ServerReceiptCancellationBehaviour
 {
     private readonly PostgresHarness _harness;
 
