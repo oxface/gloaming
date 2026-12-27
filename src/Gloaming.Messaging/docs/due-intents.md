@@ -155,8 +155,8 @@ do
 - The cutoff is compared with the time of the release or cancellation, on the database's clock, and not with
   the due instant.
 - On PostgreSQL, concurrent calls can wait for each other and delete fewer, so a short batch doesn't prove
-  that none is left. Calls with different batch sizes can also deadlock: PostgreSQL then fails one of them,
-  and you roll it back and repeat it.
+  that none is left. They can also deadlock, for example when their batch sizes or cutoffs differ:
+  PostgreSQL then fails one of them, and you roll it back and repeat it.
 
 With the row goes its protection. The key and the message ID can be staged again, so choose a cutoff older
 than any retry of the transaction that staged it. `SuppressAsync` returns `Missing`.

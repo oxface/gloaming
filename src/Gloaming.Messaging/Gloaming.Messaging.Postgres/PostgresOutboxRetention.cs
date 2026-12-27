@@ -14,7 +14,8 @@ public static class PostgresOutboxRetention
     /// batch by batch. Pending, leased and dead-lettered work is kept. The caller commits;
     /// deletion takes effect then. PostgreSQL grants and row-level security apply, not EF query
     /// filters. Concurrent cleaners can wait and return fewer rows; zero is not an exhaustion
-    /// guarantee. Repetition can remove another batch and is consumer policy.
+    /// guarantee. They can also deadlock, for example when their batch sizes or cutoffs differ, and
+    /// PostgreSQL then fails one of them. Repetition can remove another batch and is consumer policy.
     /// </remarks>
     /// <param name="transaction">The caller's open ReadCommitted transaction.</param>
     /// <param name="table">The outbox table.</param>
@@ -48,6 +49,8 @@ public static class PostgresOutboxRetention
         PostgresSql.RequireTransaction(transaction, "Outbox retention", readCommitted: true);
         completedBefore = completedBefore.ToUniversalTime();
 
+        // Gloaming never changes a dispatched message, so the delete matches the selected keys without
+        // repeating the condition.
         await using var command = PostgresSql.Command(
             transaction,
             $"""
@@ -58,9 +61,7 @@ public static class PostgresOutboxRetention
                 ORDER BY dispatched_at, message_id LIMIT @batch
             )
             DELETE FROM {quoted} AS outgoing USING candidates
-            WHERE outgoing.message_id = candidates.message_id AND outgoing.route_key = @route
-                AND outgoing.dispatched_at < @cutoff AND outgoing.dead_lettered_at IS NULL
-                AND outgoing.lease_token IS NULL AND outgoing.lease_until IS NULL
+            WHERE outgoing.message_id = candidates.message_id
             """
         );
         PostgresSql.Parameter(command, "route", routeKey);

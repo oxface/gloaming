@@ -14,9 +14,6 @@ Gloaming.Tenancy.AspNetCore.IHttpTenantCandidateResolver
 Gloaming.Tenancy.AspNetCore.IHttpTenantCandidateResolver.ResolveAsync(string? candidate, Microsoft.AspNetCore.Http.HttpContext! httpContext, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<Gloaming.Tenancy.TenantContext?>
 Gloaming.Tenancy.AspNetCore.IHttpTenantContextResolver
 Gloaming.Tenancy.AspNetCore.IHttpTenantContextResolver.ResolveAsync(Microsoft.AspNetCore.Http.HttpContext! httpContext, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<Gloaming.Tenancy.TenantContext?>
-Gloaming.Tenancy.AspNetCore.TenantContextMiddleware
-Gloaming.Tenancy.AspNetCore.TenantContextMiddleware.InvokeAsync(Microsoft.AspNetCore.Http.HttpContext! context) -> System.Threading.Tasks.Task!
-Gloaming.Tenancy.AspNetCore.TenantContextMiddleware.TenantContextMiddleware(Microsoft.AspNetCore.Http.RequestDelegate! next, System.Collections.Generic.IEnumerable<Microsoft.AspNetCore.Routing.MatcherPolicy!>! matcherPolicies) -> void
 Gloaming.Tenancy.AspNetCore.TenantRequirement
 Gloaming.Tenancy.AspNetCore.TenantRequirement.Required = 1 -> Gloaming.Tenancy.AspNetCore.TenantRequirement
 Gloaming.Tenancy.AspNetCore.TenantRequirement.TenantlessAllowed = 2 -> Gloaming.Tenancy.AspNetCore.TenantRequirement
