@@ -172,7 +172,7 @@ guard's registration installs on the context's options. For each context:
 | `ValidateOutboxChanges`, `ValidateInboxChanges`, `ValidateDueIntentChanges`, `ValidateContributionChanges`, `ValidateRecurrenceChanges`, `ValidateWorkflowChanges`, `ValidateCommandReceiptChanges`, and `AddOutboxValidation`, `AddInboxValidation`, `AddWorkflowValidation` | Remove. These stores write on your transaction and take no part in a save |
 | `ValidateEventStreamChanges`, `AddEventStreamValidation` | Remove. No guard replaces them ([event sourcing](#event-sourcing)) |
 | `ConfigureGloamingCapabilities<TContext>(provider)` | Remove it from `AddDbContext`: a guard's registration does it. For options that you build by hand, `UseGloamingSaveCoordinator<TContext>(provider)` |
-| `RequireGloamingCapability(key)` | `HasSaveCapability(key, registration)`, with the name of your registration method for the error message |
+| `RequireGloamingCapability(key)` | `HasSaveCapability(key, registration)`, where `registration` is the name of your registration method, for the error message. On an `IMutableModel` it is `SetSaveCapability(key, registration)` |
 | `TryAddGloamingCapability<TContext>(key, phase, execute, executeAsync)` | `AddSaveCapability<TContext, TCapability>(lifetime)`, with a class that implements `ISaveCapability<TContext>`. A second class with the same key is no longer ignored: the save fails |
 | `CapabilityPhase` | `SaveCapabilityPhase` |
 

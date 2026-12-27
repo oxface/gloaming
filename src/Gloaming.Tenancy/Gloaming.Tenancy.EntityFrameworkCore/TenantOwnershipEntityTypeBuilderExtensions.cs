@@ -110,7 +110,7 @@ public static class TenantOwnershipEntityTypeBuilderExtensions
             tenantProperty.Parameters
         );
         entity.HasQueryFilter(filterName, predicate);
-        entity.Metadata.Model.HasSaveCapability(
+        entity.Metadata.Model.SetSaveCapability(
             TenantOwnershipMetadata.CapabilityKey,
             nameof(TenantOwnershipServiceCollectionExtensions.AddTenantOwnershipSaveGuard)
         );

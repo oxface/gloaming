@@ -20,7 +20,7 @@ public static class SaveCapabilityModelExtensions
     /// <returns>The same model, for chaining.</returns>
     /// <exception cref="ArgumentException"><paramref name="key"/> or
     /// <paramref name="registration"/> is blank.</exception>
-    public static IMutableModel HasSaveCapability(
+    public static IMutableModel SetSaveCapability(
         this IMutableModel model,
         string key,
         string registration
@@ -37,8 +37,7 @@ public static class SaveCapabilityModelExtensions
     /// <summary>Returns whether the model declares the save capability.</summary>
     /// <param name="model">The context's model.</param>
     /// <param name="key">The capability's key.</param>
-    /// <returns><see langword="true"/> when
-    /// <see cref="HasSaveCapability(IMutableModel, string, string)"/> declared it.</returns>
+    /// <returns><see langword="true"/> when the model declares it.</returns>
     /// <exception cref="ArgumentException"><paramref name="key"/> is blank.</exception>
     public static bool IsSaveCapabilityRequired(this IReadOnlyModel model, string key)
     {
