@@ -113,6 +113,23 @@ public sealed class EfCallerTests : IAsyncLifetime
         Assert.Same(transaction, database.Database.CurrentTransaction);
     }
 
+    // Dispatchers of two contexts can run at once only on two connections.
+    [Fact]
+    public async Task DispatchConnections_OfTwoContexts_AreEachContextsOwn()
+    {
+        await using var first = _services.CreateAsyncScope();
+        await using var second = _services.CreateAsyncScope();
+        var database = first.ServiceProvider.GetRequiredService<InvoiceContext>();
+        var other = second.ServiceProvider.GetRequiredService<InvoiceContext>();
+
+        var connection = await database.OpenDispatchConnectionAsync(Token);
+        var otherConnection = await other.OpenDispatchConnectionAsync(Token);
+
+        Assert.Same(database.Database.GetDbConnection(), connection);
+        Assert.Same(other.Database.GetDbConnection(), otherConnection);
+        Assert.NotSame(connection, otherConnection);
+    }
+
     // EF begins the transaction on the connection it was given, and the store's command runs on
     // that connection under its default timeout.
     [Theory]

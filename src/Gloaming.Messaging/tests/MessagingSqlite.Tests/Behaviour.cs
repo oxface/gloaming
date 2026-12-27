@@ -14,9 +14,22 @@ namespace Gloaming.Messaging.Sqlite.Tests;
 // EF (or with Dapper, which adds only extension methods on the same connection) calls it: the caller
 // opens each connection, begins and ends each transaction and creates the tables from the package's
 // DDL. Nothing is registered and no DbContext exists. Caller transactions begin deferred, the hardest
-// case: each operation must take the write lock itself. SqliteOutboxClaimTests and
-// SqliteTransactionTests have cases of their own and are in their own files.
+// case: each operation must take the write lock itself. SqliteTransactionTests and
+// SqliteCancellationTests have cases of their own and are in their own files.
 public sealed class SqliteCallerTests : CallerBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqliteCaller.CreateAsync<BillingStore>();
+}
+
+public sealed class SqliteOutboxClaimTests : OutboxClaimBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqliteCaller.CreateAsync<BillingStore>();
+}
+
+// Here the driver polls for the write lock.
+public sealed class SqliteConcurrentDispatchTests : ConcurrentDispatchBehaviour<BillingStore>
 {
     protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
         await SqliteCaller.CreateAsync<BillingStore>();

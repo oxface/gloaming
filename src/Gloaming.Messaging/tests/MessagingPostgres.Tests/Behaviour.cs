@@ -88,6 +88,13 @@ public sealed class NpgsqlOutboxCompetitionTests(PostgreSqlFixture postgres)
         await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
 }
 
+public sealed class NpgsqlConcurrentDispatchTests(PostgreSqlFixture postgres)
+    : ConcurrentDispatchBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
+}
+
 public sealed class NpgsqlInboxCompetitionTests(PostgreSqlFixture postgres)
     : InboxCompetitionBehaviour<BillingStore>
 {
@@ -134,8 +141,8 @@ public sealed class NpgsqlRecurrenceTests(PostgreSqlFixture postgres)
 
 // The second run through an EF context (EfContextHarness). What it is there for: EF begins, commits
 // and rolls back each transaction, and the adapter's OpenDispatchConnectionAsync opens each
-// dispatch connection. The stores get the same Npgsql objects as in the plain run, so of the
-// other cases only those of EfContextOutboxCompetitionTests run again.
+// dispatch connection. The stores get the same Npgsql objects as in the plain run, so no other case
+// runs again.
 public sealed class EfContextStorageTests(PostgreSqlFixture postgres)
     : CallerBehaviour<EfContextStorageTests.BillingContext>
 {
@@ -145,19 +152,6 @@ public sealed class EfContextStorageTests(PostgreSqlFixture postgres)
 
     protected override async Task<StorageHarness<BillingContext>> HarnessAsync() =>
         await EfContextHarness.CreateAsync(postgres);
-}
-
-// The competing outbox cases through an EF context as well, an exception to the rule for second
-// runs. They reach no adapter code that EfContextStorageTests does not, but that class passes with
-// an OpenDispatchConnectionAsync that gives several contexts one connection, because its
-// dispatchers never use it at the same time. The inbox cases open no dispatch connection, so they
-// are left out.
-public sealed class EfContextOutboxCompetitionTests(PostgreSqlFixture postgres)
-    : OutboxCompetitionBehaviour<EfContextStorageTests.BillingContext>
-{
-    protected override async Task<
-        ServerStorageHarness<EfContextStorageTests.BillingContext>
-    > HarnessAsync() => await EfContextHarness.CreateAsync(postgres);
 }
 
 // Nobody opens these harnesses.

@@ -124,12 +124,6 @@ Run a shared body in full once per database, through the plain driver where the 
 Give another driver, mapper or database setting only the cases that reach code or locks of its own,
 and say in a comment on the deriving class which difference it is there for.
 
-One exception: on PostgreSQL and SQL Server, Messaging's run through an EF context repeats the
-[competing outbox cases](../src/Gloaming.Messaging/tests/Behaviour/Storage/OutboxCompetitionBehaviour.cs)
-too, although they reach no code of their own there. The cases about the caller pass with an EF
-adapter that gives several contexts one connection, because their dispatchers never use it at the
-same time.
-
 ### Suite suffixes
 
 A test project's name selects its suite. Give it the suffix for what the suite starts, never for how
