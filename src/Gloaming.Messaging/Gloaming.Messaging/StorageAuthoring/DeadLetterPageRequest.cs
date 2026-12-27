@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 
-namespace Gloaming.Messaging;
+namespace Gloaming.Messaging.StorageAuthoring;
 
 /// <summary>A checked dead-letter page query: the page size, the optional failure-code filter and
 /// the keyset position a storage package reads after.</summary>

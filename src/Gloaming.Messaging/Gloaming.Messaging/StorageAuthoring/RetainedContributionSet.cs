@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Gloaming.Messaging;
+namespace Gloaming.Messaging.StorageAuthoring;
 
 /// <summary>The stored values of one contribution set, as the
 /// <see cref="ContributionSets{TStore}"/> steps write and read them.</summary>

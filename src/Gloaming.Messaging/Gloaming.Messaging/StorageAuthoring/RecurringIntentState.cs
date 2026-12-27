@@ -1,4 +1,4 @@
-namespace Gloaming.Messaging;
+namespace Gloaming.Messaging.StorageAuthoring;
 
 /// <summary>The stored state of a recurring generation.</summary>
 /// <remarks>The numbers are the stored values. Stopping does not recall an occurrence that was

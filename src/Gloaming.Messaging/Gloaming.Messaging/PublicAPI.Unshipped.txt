@@ -1,34 +1,33 @@
 #nullable enable
-abstract Gloaming.Messaging.ContributionSets<TStore>.CountContributionsAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.ContributionSetKey! key, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
-abstract Gloaming.Messaging.ContributionSets<TStore>.InsertContributionAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.ContributionSetKey! key, string! contributorId, Gloaming.Messaging.ContributionValue! value, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
-abstract Gloaming.Messaging.ContributionSets<TStore>.InsertSetAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.ContributionSetKey! key, Gloaming.Messaging.RetainedContributionSet! retained, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
-abstract Gloaming.Messaging.ContributionSets<TStore>.LockSetAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.ContributionSetKey! key, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.RetainedContributionSet?>!
-abstract Gloaming.Messaging.ContributionSets<TStore>.ReadContributionAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.ContributionSetKey! key, string! contributorId, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.RetainedContribution?>!
-abstract Gloaming.Messaging.ContributionSets<TStore>.UpdateSetAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.ContributionSetKey! key, Gloaming.Messaging.ContributionSetState state, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
-abstract Gloaming.Messaging.DueIntents<TStore>.HasPendingAsync(System.Data.Common.DbTransaction! transaction, string! scopeKey, System.Guid scheduleId, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
-abstract Gloaming.Messaging.DueIntents<TStore>.InsertAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.DueIntentKey! key, System.DateTimeOffset dueAt, Gloaming.Messaging.OutgoingMessage! message, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
-abstract Gloaming.Messaging.DueIntents<TStore>.LockAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.DueIntentKey! key, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.DueIntentState?>!
-abstract Gloaming.Messaging.DueIntents<TStore>.MarkSuppressedAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.DueIntentKey! key, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
-abstract Gloaming.Messaging.DueIntents<TStore>.ReleaseBatchAsync(System.Data.Common.DbTransaction! transaction, string! scopeKey, System.DateTimeOffset cutoff, int maxCount, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<System.Guid>!>!
-abstract Gloaming.Messaging.DueIntents<TStore>.RequireLocking(System.Data.Common.DbTransaction! transaction) -> void
-abstract Gloaming.Messaging.DueIntents<TStore>.SuppressBatchAsync(System.Data.Common.DbTransaction! transaction, string! scopeKey, System.Guid scheduleId, int maxCount, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
 abstract Gloaming.Messaging.FailureDecision.<Clone>$() -> Gloaming.Messaging.FailureDecision!
-abstract Gloaming.Messaging.InboxProcessor<TStore>.CompleteAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, Gloaming.Messaging.RetainedIncoming! delivery) -> System.Threading.Tasks.Task<bool>!
-abstract Gloaming.Messaging.InboxProcessor<TStore>.LockNextAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.RetainedIncoming?>!
-abstract Gloaming.Messaging.InboxProcessor<TStore>.RecordFailureAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, Gloaming.Messaging.RetainedIncoming! delivery, Gloaming.Messaging.AccountedFailure failure) -> System.Threading.Tasks.Task<bool>!
-abstract Gloaming.Messaging.InboxProcessor<TStore>.RequireLocking(System.Data.Common.DbTransaction! transaction) -> void
-abstract Gloaming.Messaging.OutboxDispatcher<TStore>.BeginTransactionAsync(System.Data.Common.DbConnection! connection, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<System.Data.Common.DbTransaction!>
-abstract Gloaming.Messaging.OutboxDispatcher<TStore>.ClaimAsync(System.Data.Common.DbTransaction! transaction, System.Guid leaseToken, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.RetainedOutgoing?>!
-abstract Gloaming.Messaging.OutboxDispatcher<TStore>.CompleteAsync(System.Data.Common.DbTransaction! transaction, System.Guid messageId, System.Guid leaseToken) -> System.Threading.Tasks.Task<bool>!
-abstract Gloaming.Messaging.OutboxDispatcher<TStore>.RecordFailureAsync(System.Data.Common.DbTransaction! transaction, System.Guid messageId, System.Guid leaseToken, Gloaming.Messaging.AccountedFailure failure) -> System.Threading.Tasks.Task<bool>!
 abstract Gloaming.Messaging.OutboxRoutes.<Clone>$() -> Gloaming.Messaging.OutboxRoutes!
+abstract Gloaming.Messaging.StorageAuthoring.ContributionSets<TStore>.CountContributionsAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.ContributionSetKey! key, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
+abstract Gloaming.Messaging.StorageAuthoring.ContributionSets<TStore>.InsertContributionAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.ContributionSetKey! key, string! contributorId, Gloaming.Messaging.ContributionValue! value, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+abstract Gloaming.Messaging.StorageAuthoring.ContributionSets<TStore>.InsertSetAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.ContributionSetKey! key, Gloaming.Messaging.StorageAuthoring.RetainedContributionSet! retained, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+abstract Gloaming.Messaging.StorageAuthoring.ContributionSets<TStore>.LockSetAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.ContributionSetKey! key, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.StorageAuthoring.RetainedContributionSet?>!
+abstract Gloaming.Messaging.StorageAuthoring.ContributionSets<TStore>.ReadContributionAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.ContributionSetKey! key, string! contributorId, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.StorageAuthoring.RetainedContribution?>!
+abstract Gloaming.Messaging.StorageAuthoring.ContributionSets<TStore>.UpdateSetAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.ContributionSetKey! key, Gloaming.Messaging.StorageAuthoring.ContributionSetState state, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+abstract Gloaming.Messaging.StorageAuthoring.DueIntents<TStore>.HasPendingAsync(System.Data.Common.DbTransaction! transaction, string! scopeKey, System.Guid scheduleId, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+abstract Gloaming.Messaging.StorageAuthoring.DueIntents<TStore>.InsertAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.DueIntentKey! key, System.DateTimeOffset dueAt, Gloaming.Messaging.OutgoingMessage! message, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+abstract Gloaming.Messaging.StorageAuthoring.DueIntents<TStore>.LockAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.DueIntentKey! key, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.StorageAuthoring.DueIntentState?>!
+abstract Gloaming.Messaging.StorageAuthoring.DueIntents<TStore>.MarkSuppressedAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.DueIntentKey! key, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+abstract Gloaming.Messaging.StorageAuthoring.DueIntents<TStore>.ReleaseBatchAsync(System.Data.Common.DbTransaction! transaction, string! scopeKey, System.DateTimeOffset cutoff, int maxCount, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<System.Guid>!>!
+abstract Gloaming.Messaging.StorageAuthoring.DueIntents<TStore>.RequireLocking(System.Data.Common.DbTransaction! transaction) -> void
+abstract Gloaming.Messaging.StorageAuthoring.DueIntents<TStore>.SuppressBatchAsync(System.Data.Common.DbTransaction! transaction, string! scopeKey, System.Guid scheduleId, int maxCount, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
+abstract Gloaming.Messaging.StorageAuthoring.InboxProcessor<TStore>.CompleteAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, Gloaming.Messaging.StorageAuthoring.RetainedIncoming! delivery) -> System.Threading.Tasks.Task<bool>!
+abstract Gloaming.Messaging.StorageAuthoring.InboxProcessor<TStore>.LockNextAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.StorageAuthoring.RetainedIncoming?>!
+abstract Gloaming.Messaging.StorageAuthoring.InboxProcessor<TStore>.RecordFailureAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, Gloaming.Messaging.StorageAuthoring.RetainedIncoming! delivery, Gloaming.Messaging.StorageAuthoring.AccountedFailure failure) -> System.Threading.Tasks.Task<bool>!
+abstract Gloaming.Messaging.StorageAuthoring.InboxProcessor<TStore>.RequireLocking(System.Data.Common.DbTransaction! transaction) -> void
+abstract Gloaming.Messaging.StorageAuthoring.OutboxDispatcher<TStore>.BeginTransactionAsync(System.Data.Common.DbConnection! connection, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<System.Data.Common.DbTransaction!>
+abstract Gloaming.Messaging.StorageAuthoring.OutboxDispatcher<TStore>.ClaimAsync(System.Data.Common.DbTransaction! transaction, System.Guid leaseToken, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.StorageAuthoring.RetainedOutgoing?>!
+abstract Gloaming.Messaging.StorageAuthoring.OutboxDispatcher<TStore>.CompleteAsync(System.Data.Common.DbTransaction! transaction, System.Guid messageId, System.Guid leaseToken) -> System.Threading.Tasks.Task<bool>!
+abstract Gloaming.Messaging.StorageAuthoring.OutboxDispatcher<TStore>.RecordFailureAsync(System.Data.Common.DbTransaction! transaction, System.Guid messageId, System.Guid leaseToken, Gloaming.Messaging.StorageAuthoring.AccountedFailure failure) -> System.Threading.Tasks.Task<bool>!
 abstract Gloaming.Messaging.StorageAuthoring.RecurringIntents<TStore>.InsertAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.RecurringIntentKey! key, Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent! generation, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 abstract Gloaming.Messaging.StorageAuthoring.RecurringIntents<TStore>.LockAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.RecurringIntentKey! key, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent?>!
 abstract Gloaming.Messaging.StorageAuthoring.RecurringIntents<TStore>.UpdateAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.RecurringIntentKey! key, Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent! generation, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 abstract Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>.FindAsync(System.Data.Common.DbTransaction! transaction, string! workflowType, Gloaming.Messaging.WorkflowKey! key, bool forTurn, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.StorageAuthoring.RetainedWorkflow?>!
 abstract Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>.TryInsertAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.StorageAuthoring.RetainedWorkflow! workflow, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
 abstract Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>.TryUpdateAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.StorageAuthoring.RetainedWorkflow! workflow, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
-const Gloaming.Messaging.DeadLetterPageRequest.MaxPageSize = 100 -> int
 const Gloaming.Messaging.MessagingFailureCodes.MaterializationFailed = "materialization-failed" -> string!
 const Gloaming.Messaging.MessagingFailureCodes.ProcessingFailed = "processing-failed" -> string!
 const Gloaming.Messaging.MessagingFailureCodes.PublicationFailed = "publication-failed" -> string!
@@ -36,15 +35,7 @@ const Gloaming.Messaging.MessagingFailureRules.MaxCodeLength = 128 -> int
 const Gloaming.Messaging.MessagingInstrumentation.ActivitySourceName = "Gloaming.Messaging" -> string!
 const Gloaming.Messaging.MessagingInstrumentation.MeterName = "Gloaming.Messaging" -> string!
 const Gloaming.Messaging.MessagingStorageRules.MaxRetentionBatchSize = 1000 -> int
-Gloaming.Messaging.AccountedFailure
-Gloaming.Messaging.AccountedFailure.AccountedFailure() -> void
-Gloaming.Messaging.AccountedFailure.AccountedFailure(string! Code, System.TimeSpan? RetryDelay) -> void
-Gloaming.Messaging.AccountedFailure.Code.get -> string!
-Gloaming.Messaging.AccountedFailure.Code.init -> void
-Gloaming.Messaging.AccountedFailure.Deconstruct(out string! Code, out System.TimeSpan? RetryDelay) -> void
-Gloaming.Messaging.AccountedFailure.Equals(Gloaming.Messaging.AccountedFailure other) -> bool
-Gloaming.Messaging.AccountedFailure.RetryDelay.get -> System.TimeSpan?
-Gloaming.Messaging.AccountedFailure.RetryDelay.init -> void
+const Gloaming.Messaging.StorageAuthoring.DeadLetterPageRequest.MaxPageSize = 100 -> int
 Gloaming.Messaging.ContributionConflictException
 Gloaming.Messaging.ContributionConflictException.ContributionConflictException(Gloaming.Messaging.ContributionSetKey! key, string! contributorId) -> void
 Gloaming.Messaging.ContributionConflictException.ContributorId.get -> string!
@@ -68,15 +59,6 @@ Gloaming.Messaging.ContributionSetKey.Equals(Gloaming.Messaging.ContributionSetK
 Gloaming.Messaging.ContributionSetKey.GenerationId.get -> System.Guid
 Gloaming.Messaging.ContributionSetKey.ScopeKey.get -> string!
 Gloaming.Messaging.ContributionSetKey.WorkId.get -> System.Guid
-Gloaming.Messaging.ContributionSets<TStore>
-Gloaming.Messaging.ContributionSets<TStore>.AddAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.ContributionSetKey! key, string! contributorId, Gloaming.Messaging.ContributionValue! value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.ContributionResult>!
-Gloaming.Messaging.ContributionSets<TStore>.ContributionSets(Gloaming.Messaging.IOutbox<TStore>! outbox, Gloaming.Messaging.IDueIntents<TStore>! dueIntents, int maxPayloadBytes, int maxExpected) -> void
-Gloaming.Messaging.ContributionSets<TStore>.RegisterAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.ContributionSetKey! key, Gloaming.Messaging.ContributionSetDefinition! definition, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-Gloaming.Messaging.ContributionSets<TStore>.TimeoutAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.ContributionSetKey! key, System.DateTimeOffset observedAt, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.ContributionTimeoutResult>!
-Gloaming.Messaging.ContributionSetState
-Gloaming.Messaging.ContributionSetState.Completed = 2 -> Gloaming.Messaging.ContributionSetState
-Gloaming.Messaging.ContributionSetState.Open = 1 -> Gloaming.Messaging.ContributionSetState
-Gloaming.Messaging.ContributionSetState.TimedOut = 3 -> Gloaming.Messaging.ContributionSetState
 Gloaming.Messaging.ContributionTimeout
 Gloaming.Messaging.ContributionTimeout.ContributionTimeout(System.DateTimeOffset dueAt, Gloaming.Messaging.OutgoingMessage! signal, Gloaming.Messaging.OutgoingMessage! outcome) -> void
 Gloaming.Messaging.ContributionTimeout.DueAt.get -> System.DateTimeOffset
@@ -101,21 +83,6 @@ Gloaming.Messaging.DeadLetterPage<TItem>.Items.get -> System.Collections.Generic
 Gloaming.Messaging.DeadLetterPage<TItem>.Items.init -> void
 Gloaming.Messaging.DeadLetterPage<TItem>.NextCursor.get -> string?
 Gloaming.Messaging.DeadLetterPage<TItem>.NextCursor.init -> void
-Gloaming.Messaging.DeadLetterPageRequest
-Gloaming.Messaging.DeadLetterPageRequest.After.get -> Gloaming.Messaging.DeadLetterPosition?
-Gloaming.Messaging.DeadLetterPageRequest.FailureCode.get -> string?
-Gloaming.Messaging.DeadLetterPageRequest.MaxReadRows.get -> int
-Gloaming.Messaging.DeadLetterPageRequest.Page<TItem>(System.Collections.Generic.IReadOnlyList<TItem>! observed) -> Gloaming.Messaging.DeadLetterPage<TItem>!
-Gloaming.Messaging.DeadLetterPageRequest.PageSize.get -> int
-Gloaming.Messaging.DeadLetterPosition
-Gloaming.Messaging.DeadLetterPosition.DeadLetteredAt.get -> System.DateTimeOffset
-Gloaming.Messaging.DeadLetterPosition.DeadLetteredAt.init -> void
-Gloaming.Messaging.DeadLetterPosition.DeadLetterPosition() -> void
-Gloaming.Messaging.DeadLetterPosition.DeadLetterPosition(System.DateTimeOffset DeadLetteredAt, System.Guid MessageId) -> void
-Gloaming.Messaging.DeadLetterPosition.Deconstruct(out System.DateTimeOffset DeadLetteredAt, out System.Guid MessageId) -> void
-Gloaming.Messaging.DeadLetterPosition.Equals(Gloaming.Messaging.DeadLetterPosition other) -> bool
-Gloaming.Messaging.DeadLetterPosition.MessageId.get -> System.Guid
-Gloaming.Messaging.DeadLetterPosition.MessageId.init -> void
 Gloaming.Messaging.DeadLetterQuery
 Gloaming.Messaging.DeadLetterQuery.<Clone>$() -> Gloaming.Messaging.DeadLetterQuery!
 Gloaming.Messaging.DeadLetterQuery.After.get -> string?
@@ -145,16 +112,6 @@ Gloaming.Messaging.DueIntentKey.Equals(Gloaming.Messaging.DueIntentKey? other) -
 Gloaming.Messaging.DueIntentKey.OccurrenceId.get -> System.Guid
 Gloaming.Messaging.DueIntentKey.ScheduleId.get -> System.Guid
 Gloaming.Messaging.DueIntentKey.ScopeKey.get -> string!
-Gloaming.Messaging.DueIntents<TStore>
-Gloaming.Messaging.DueIntents<TStore>.DueIntents(int maxPayloadBytes) -> void
-Gloaming.Messaging.DueIntents<TStore>.ReleaseAsync(System.Data.Common.DbTransaction! transaction, string! scopeKey, System.DateTimeOffset cutoff, int maxCount, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<System.Guid>!>!
-Gloaming.Messaging.DueIntents<TStore>.StageAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.DueIntentKey! key, System.DateTimeOffset dueAt, Gloaming.Messaging.OutgoingMessage! message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-Gloaming.Messaging.DueIntents<TStore>.SuppressAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.DueIntentKey! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.DueIntentSuppression>!
-Gloaming.Messaging.DueIntents<TStore>.SuppressPendingAsync(System.Data.Common.DbTransaction! transaction, string! scopeKey, System.Guid scheduleId, int maxCount, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.DueIntentBatchSuppression!>!
-Gloaming.Messaging.DueIntentState
-Gloaming.Messaging.DueIntentState.Pending = 1 -> Gloaming.Messaging.DueIntentState
-Gloaming.Messaging.DueIntentState.Released = 3 -> Gloaming.Messaging.DueIntentState
-Gloaming.Messaging.DueIntentState.Suppressed = 2 -> Gloaming.Messaging.DueIntentState
 Gloaming.Messaging.DueIntentSuppression
 Gloaming.Messaging.DueIntentSuppression.AlreadyReleased = 3 -> Gloaming.Messaging.DueIntentSuppression
 Gloaming.Messaging.DueIntentSuppression.AlreadySuppressed = 2 -> Gloaming.Messaging.DueIntentSuppression
@@ -283,9 +240,6 @@ Gloaming.Messaging.InboxProcessingResult
 Gloaming.Messaging.InboxProcessingResult.FailureRecorded = 3 -> Gloaming.Messaging.InboxProcessingResult
 Gloaming.Messaging.InboxProcessingResult.NoWork = 1 -> Gloaming.Messaging.InboxProcessingResult
 Gloaming.Messaging.InboxProcessingResult.Processed = 2 -> Gloaming.Messaging.InboxProcessingResult
-Gloaming.Messaging.InboxProcessor<TStore>
-Gloaming.Messaging.InboxProcessor<TStore>.InboxProcessor(System.TimeSpan retryDelay, Gloaming.Messaging.IInboxFailurePolicy<TStore>? failurePolicy, Microsoft.Extensions.Logging.ILogger? logger) -> void
-Gloaming.Messaging.InboxProcessor<TStore>.ProcessNextAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, Gloaming.Messaging.IInboxHandler<TStore>! handler, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.InboxProcessingResult>!
 Gloaming.Messaging.InboxReceiveResult
 Gloaming.Messaging.InboxReceiveResult.AlreadyReceived = 2 -> Gloaming.Messaging.InboxReceiveResult
 Gloaming.Messaging.InboxReceiveResult.Queued = 1 -> Gloaming.Messaging.InboxReceiveResult
@@ -410,10 +364,6 @@ Gloaming.Messaging.OutboxDeadLetter.RouteKey.get -> string!
 Gloaming.Messaging.OutboxDeadLetter.RouteKey.init -> void
 Gloaming.Messaging.OutboxDeadLetter.SchemaVersion.get -> int
 Gloaming.Messaging.OutboxDeadLetter.SchemaVersion.init -> void
-Gloaming.Messaging.OutboxDispatcher<TStore>
-Gloaming.Messaging.OutboxDispatcher<TStore>.DispatchNextAsync(System.Data.Common.DbConnection! connection, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.OutboxDispatchResult>!
-Gloaming.Messaging.OutboxDispatcher<TStore>.Options.get -> Gloaming.Messaging.OutboxDispatchOptions!
-Gloaming.Messaging.OutboxDispatcher<TStore>.OutboxDispatcher(Gloaming.Messaging.IMessagePublisher! publisher, Gloaming.Messaging.OutboxDispatchOptions! options, Gloaming.Messaging.IOutboxFailurePolicy<TStore>? failurePolicy, Microsoft.Extensions.Logging.ILogger? logger, System.TimeProvider? timeProvider) -> void
 Gloaming.Messaging.OutboxDispatchOptions
 Gloaming.Messaging.OutboxDispatchOptions.<Clone>$() -> Gloaming.Messaging.OutboxDispatchOptions!
 Gloaming.Messaging.OutboxDispatchOptions.Equals(Gloaming.Messaging.OutboxDispatchOptions? other) -> bool
@@ -496,10 +446,6 @@ Gloaming.Messaging.RecurringIntentKey.GenerationId.get -> System.Guid
 Gloaming.Messaging.RecurringIntentKey.RecurringIntentKey(string! scopeKey, System.Guid scheduleId, System.Guid generationId) -> void
 Gloaming.Messaging.RecurringIntentKey.ScheduleId.get -> System.Guid
 Gloaming.Messaging.RecurringIntentKey.ScopeKey.get -> string!
-Gloaming.Messaging.RecurringIntentState
-Gloaming.Messaging.RecurringIntentState.Active = 1 -> Gloaming.Messaging.RecurringIntentState
-Gloaming.Messaging.RecurringIntentState.Stopped = 3 -> Gloaming.Messaging.RecurringIntentState
-Gloaming.Messaging.RecurringIntentState.Stopping = 2 -> Gloaming.Messaging.RecurringIntentState
 Gloaming.Messaging.RecurringOccurrence
 Gloaming.Messaging.RecurringOccurrence.<Clone>$() -> Gloaming.Messaging.RecurringOccurrence!
 Gloaming.Messaging.RecurringOccurrence.Deconstruct(out System.Guid MessageId, out System.Guid OccurrenceId, out System.DateTimeOffset DueAt) -> void
@@ -511,112 +457,166 @@ Gloaming.Messaging.RecurringOccurrence.MessageId.init -> void
 Gloaming.Messaging.RecurringOccurrence.OccurrenceId.get -> System.Guid
 Gloaming.Messaging.RecurringOccurrence.OccurrenceId.init -> void
 Gloaming.Messaging.RecurringOccurrence.RecurringOccurrence(System.Guid MessageId, System.Guid OccurrenceId, System.DateTimeOffset DueAt) -> void
-Gloaming.Messaging.RetainedContribution
-Gloaming.Messaging.RetainedContribution.<Clone>$() -> Gloaming.Messaging.RetainedContribution!
-Gloaming.Messaging.RetainedContribution.Deconstruct(out string! Name, out int SchemaVersion, out string! Payload) -> void
-Gloaming.Messaging.RetainedContribution.Equals(Gloaming.Messaging.RetainedContribution? other) -> bool
-Gloaming.Messaging.RetainedContribution.Name.get -> string!
-Gloaming.Messaging.RetainedContribution.Name.init -> void
-Gloaming.Messaging.RetainedContribution.Payload.get -> string!
-Gloaming.Messaging.RetainedContribution.Payload.init -> void
-Gloaming.Messaging.RetainedContribution.RetainedContribution(string! Name, int SchemaVersion, string! Payload) -> void
-Gloaming.Messaging.RetainedContribution.SchemaVersion.get -> int
-Gloaming.Messaging.RetainedContribution.SchemaVersion.init -> void
-Gloaming.Messaging.RetainedContributionSet
-Gloaming.Messaging.RetainedContributionSet.<Clone>$() -> Gloaming.Messaging.RetainedContributionSet!
-Gloaming.Messaging.RetainedContributionSet.Completion.get -> string!
-Gloaming.Messaging.RetainedContributionSet.Completion.init -> void
-Gloaming.Messaging.RetainedContributionSet.Deconstruct(out string! Expected, out string! Completion, out System.DateTimeOffset? DueAt, out string? TimeoutSignal, out string? TimeoutOutcome, out Gloaming.Messaging.ContributionSetState State) -> void
-Gloaming.Messaging.RetainedContributionSet.DueAt.get -> System.DateTimeOffset?
-Gloaming.Messaging.RetainedContributionSet.DueAt.init -> void
-Gloaming.Messaging.RetainedContributionSet.Equals(Gloaming.Messaging.RetainedContributionSet? other) -> bool
-Gloaming.Messaging.RetainedContributionSet.Expected.get -> string!
-Gloaming.Messaging.RetainedContributionSet.Expected.init -> void
-Gloaming.Messaging.RetainedContributionSet.RetainedContributionSet(string! Expected, string! Completion, System.DateTimeOffset? DueAt, string? TimeoutSignal, string? TimeoutOutcome, Gloaming.Messaging.ContributionSetState State) -> void
-Gloaming.Messaging.RetainedContributionSet.State.get -> Gloaming.Messaging.ContributionSetState
-Gloaming.Messaging.RetainedContributionSet.State.init -> void
-Gloaming.Messaging.RetainedContributionSet.TimeoutOutcome.get -> string?
-Gloaming.Messaging.RetainedContributionSet.TimeoutOutcome.init -> void
-Gloaming.Messaging.RetainedContributionSet.TimeoutSignal.get -> string?
-Gloaming.Messaging.RetainedContributionSet.TimeoutSignal.init -> void
-Gloaming.Messaging.RetainedIncoming
-Gloaming.Messaging.RetainedIncoming.<Clone>$() -> Gloaming.Messaging.RetainedIncoming!
-Gloaming.Messaging.RetainedIncoming.CausationId.get -> string?
-Gloaming.Messaging.RetainedIncoming.CausationId.init -> void
-Gloaming.Messaging.RetainedIncoming.CorrelationId.get -> string?
-Gloaming.Messaging.RetainedIncoming.CorrelationId.init -> void
-Gloaming.Messaging.RetainedIncoming.Deconstruct(out string! ProducerKey, out System.Guid MessageId, out long FailureCount, out long FailuresSinceRedrive, out string! MessageName, out int SchemaVersion, out string! Payload, out string? TenantKey, out string? CorrelationId, out string? CausationId, out string? TraceParent, out string? TraceState) -> void
-Gloaming.Messaging.RetainedIncoming.Equals(Gloaming.Messaging.RetainedIncoming? other) -> bool
-Gloaming.Messaging.RetainedIncoming.FailureCount.get -> long
-Gloaming.Messaging.RetainedIncoming.FailureCount.init -> void
-Gloaming.Messaging.RetainedIncoming.FailuresSinceRedrive.get -> long
-Gloaming.Messaging.RetainedIncoming.FailuresSinceRedrive.init -> void
-Gloaming.Messaging.RetainedIncoming.HasSameContent(Gloaming.Messaging.IncomingMessage! message) -> bool
-Gloaming.Messaging.RetainedIncoming.MessageId.get -> System.Guid
-Gloaming.Messaging.RetainedIncoming.MessageId.init -> void
-Gloaming.Messaging.RetainedIncoming.MessageName.get -> string!
-Gloaming.Messaging.RetainedIncoming.MessageName.init -> void
-Gloaming.Messaging.RetainedIncoming.Payload.get -> string!
-Gloaming.Messaging.RetainedIncoming.Payload.init -> void
-Gloaming.Messaging.RetainedIncoming.ProducerKey.get -> string!
-Gloaming.Messaging.RetainedIncoming.ProducerKey.init -> void
-Gloaming.Messaging.RetainedIncoming.ReceiptId.get -> System.Guid?
-Gloaming.Messaging.RetainedIncoming.ReceiptId.init -> void
-Gloaming.Messaging.RetainedIncoming.ReceivedAt.get -> System.DateTimeOffset?
-Gloaming.Messaging.RetainedIncoming.ReceivedAt.init -> void
-Gloaming.Messaging.RetainedIncoming.RetainedIncoming(string! ProducerKey, System.Guid MessageId, long FailureCount, long FailuresSinceRedrive, string! MessageName, int SchemaVersion, string! Payload, string? TenantKey, string? CorrelationId, string? CausationId, string? TraceParent, string? TraceState) -> void
-Gloaming.Messaging.RetainedIncoming.SchemaVersion.get -> int
-Gloaming.Messaging.RetainedIncoming.SchemaVersion.init -> void
-Gloaming.Messaging.RetainedIncoming.TenantKey.get -> string?
-Gloaming.Messaging.RetainedIncoming.TenantKey.init -> void
-Gloaming.Messaging.RetainedIncoming.TraceParent.get -> string?
-Gloaming.Messaging.RetainedIncoming.TraceParent.init -> void
-Gloaming.Messaging.RetainedIncoming.TraceState.get -> string?
-Gloaming.Messaging.RetainedIncoming.TraceState.init -> void
-Gloaming.Messaging.RetainedOutgoing
-Gloaming.Messaging.RetainedOutgoing.<Clone>$() -> Gloaming.Messaging.RetainedOutgoing!
-Gloaming.Messaging.RetainedOutgoing.CausationId.get -> string?
-Gloaming.Messaging.RetainedOutgoing.CausationId.init -> void
-Gloaming.Messaging.RetainedOutgoing.CorrelationId.get -> string?
-Gloaming.Messaging.RetainedOutgoing.CorrelationId.init -> void
-Gloaming.Messaging.RetainedOutgoing.Deconstruct(out System.Guid MessageId, out string! RouteKey, out string! MessageName, out int SchemaVersion, out string! Payload, out string? TenantKey, out string? CorrelationId, out string? CausationId, out string? TraceParent, out string? TraceState, out long FailureCount, out long FailuresSinceRedrive) -> void
-Gloaming.Messaging.RetainedOutgoing.Equals(Gloaming.Messaging.RetainedOutgoing? other) -> bool
-Gloaming.Messaging.RetainedOutgoing.FailureCount.get -> long
-Gloaming.Messaging.RetainedOutgoing.FailureCount.init -> void
-Gloaming.Messaging.RetainedOutgoing.FailuresSinceRedrive.get -> long
-Gloaming.Messaging.RetainedOutgoing.FailuresSinceRedrive.init -> void
-Gloaming.Messaging.RetainedOutgoing.MessageId.get -> System.Guid
-Gloaming.Messaging.RetainedOutgoing.MessageId.init -> void
-Gloaming.Messaging.RetainedOutgoing.MessageName.get -> string!
-Gloaming.Messaging.RetainedOutgoing.MessageName.init -> void
-Gloaming.Messaging.RetainedOutgoing.Payload.get -> string!
-Gloaming.Messaging.RetainedOutgoing.Payload.init -> void
-Gloaming.Messaging.RetainedOutgoing.RetainedOutgoing(System.Guid MessageId, string! RouteKey, string! MessageName, int SchemaVersion, string! Payload, string? TenantKey, string? CorrelationId, string? CausationId, string? TraceParent, string? TraceState, long FailureCount, long FailuresSinceRedrive) -> void
-Gloaming.Messaging.RetainedOutgoing.RouteKey.get -> string!
-Gloaming.Messaging.RetainedOutgoing.RouteKey.init -> void
-Gloaming.Messaging.RetainedOutgoing.SchemaVersion.get -> int
-Gloaming.Messaging.RetainedOutgoing.SchemaVersion.init -> void
-Gloaming.Messaging.RetainedOutgoing.TenantKey.get -> string?
-Gloaming.Messaging.RetainedOutgoing.TenantKey.init -> void
-Gloaming.Messaging.RetainedOutgoing.TraceParent.get -> string?
-Gloaming.Messaging.RetainedOutgoing.TraceParent.init -> void
-Gloaming.Messaging.RetainedOutgoing.TraceState.get -> string?
-Gloaming.Messaging.RetainedOutgoing.TraceState.init -> void
+Gloaming.Messaging.StorageAuthoring.AccountedFailure
+Gloaming.Messaging.StorageAuthoring.AccountedFailure.AccountedFailure() -> void
+Gloaming.Messaging.StorageAuthoring.AccountedFailure.AccountedFailure(string! Code, System.TimeSpan? RetryDelay) -> void
+Gloaming.Messaging.StorageAuthoring.AccountedFailure.Code.get -> string!
+Gloaming.Messaging.StorageAuthoring.AccountedFailure.Code.init -> void
+Gloaming.Messaging.StorageAuthoring.AccountedFailure.Deconstruct(out string! Code, out System.TimeSpan? RetryDelay) -> void
+Gloaming.Messaging.StorageAuthoring.AccountedFailure.Equals(Gloaming.Messaging.StorageAuthoring.AccountedFailure other) -> bool
+Gloaming.Messaging.StorageAuthoring.AccountedFailure.RetryDelay.get -> System.TimeSpan?
+Gloaming.Messaging.StorageAuthoring.AccountedFailure.RetryDelay.init -> void
+Gloaming.Messaging.StorageAuthoring.ContributionSets<TStore>
+Gloaming.Messaging.StorageAuthoring.ContributionSets<TStore>.AddAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.ContributionSetKey! key, string! contributorId, Gloaming.Messaging.ContributionValue! value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.ContributionResult>!
+Gloaming.Messaging.StorageAuthoring.ContributionSets<TStore>.ContributionSets(Gloaming.Messaging.IOutbox<TStore>! outbox, Gloaming.Messaging.IDueIntents<TStore>! dueIntents, int maxPayloadBytes, int maxExpected) -> void
+Gloaming.Messaging.StorageAuthoring.ContributionSets<TStore>.RegisterAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.ContributionSetKey! key, Gloaming.Messaging.ContributionSetDefinition! definition, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Gloaming.Messaging.StorageAuthoring.ContributionSets<TStore>.TimeoutAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.ContributionSetKey! key, System.DateTimeOffset observedAt, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.ContributionTimeoutResult>!
+Gloaming.Messaging.StorageAuthoring.ContributionSetState
+Gloaming.Messaging.StorageAuthoring.ContributionSetState.Completed = 2 -> Gloaming.Messaging.StorageAuthoring.ContributionSetState
+Gloaming.Messaging.StorageAuthoring.ContributionSetState.Open = 1 -> Gloaming.Messaging.StorageAuthoring.ContributionSetState
+Gloaming.Messaging.StorageAuthoring.ContributionSetState.TimedOut = 3 -> Gloaming.Messaging.StorageAuthoring.ContributionSetState
+Gloaming.Messaging.StorageAuthoring.DeadLetterPageRequest
+Gloaming.Messaging.StorageAuthoring.DeadLetterPageRequest.After.get -> Gloaming.Messaging.StorageAuthoring.DeadLetterPosition?
+Gloaming.Messaging.StorageAuthoring.DeadLetterPageRequest.FailureCode.get -> string?
+Gloaming.Messaging.StorageAuthoring.DeadLetterPageRequest.MaxReadRows.get -> int
+Gloaming.Messaging.StorageAuthoring.DeadLetterPageRequest.Page<TItem>(System.Collections.Generic.IReadOnlyList<TItem>! observed) -> Gloaming.Messaging.DeadLetterPage<TItem>!
+Gloaming.Messaging.StorageAuthoring.DeadLetterPageRequest.PageSize.get -> int
+Gloaming.Messaging.StorageAuthoring.DeadLetterPosition
+Gloaming.Messaging.StorageAuthoring.DeadLetterPosition.DeadLetteredAt.get -> System.DateTimeOffset
+Gloaming.Messaging.StorageAuthoring.DeadLetterPosition.DeadLetteredAt.init -> void
+Gloaming.Messaging.StorageAuthoring.DeadLetterPosition.DeadLetterPosition() -> void
+Gloaming.Messaging.StorageAuthoring.DeadLetterPosition.DeadLetterPosition(System.DateTimeOffset DeadLetteredAt, System.Guid MessageId) -> void
+Gloaming.Messaging.StorageAuthoring.DeadLetterPosition.Deconstruct(out System.DateTimeOffset DeadLetteredAt, out System.Guid MessageId) -> void
+Gloaming.Messaging.StorageAuthoring.DeadLetterPosition.Equals(Gloaming.Messaging.StorageAuthoring.DeadLetterPosition other) -> bool
+Gloaming.Messaging.StorageAuthoring.DeadLetterPosition.MessageId.get -> System.Guid
+Gloaming.Messaging.StorageAuthoring.DeadLetterPosition.MessageId.init -> void
+Gloaming.Messaging.StorageAuthoring.DueIntents<TStore>
+Gloaming.Messaging.StorageAuthoring.DueIntents<TStore>.DueIntents(int maxPayloadBytes) -> void
+Gloaming.Messaging.StorageAuthoring.DueIntents<TStore>.ReleaseAsync(System.Data.Common.DbTransaction! transaction, string! scopeKey, System.DateTimeOffset cutoff, int maxCount, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<System.Guid>!>!
+Gloaming.Messaging.StorageAuthoring.DueIntents<TStore>.StageAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.DueIntentKey! key, System.DateTimeOffset dueAt, Gloaming.Messaging.OutgoingMessage! message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Gloaming.Messaging.StorageAuthoring.DueIntents<TStore>.SuppressAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.DueIntentKey! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.DueIntentSuppression>!
+Gloaming.Messaging.StorageAuthoring.DueIntents<TStore>.SuppressPendingAsync(System.Data.Common.DbTransaction! transaction, string! scopeKey, System.Guid scheduleId, int maxCount, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.DueIntentBatchSuppression!>!
+Gloaming.Messaging.StorageAuthoring.DueIntentState
+Gloaming.Messaging.StorageAuthoring.DueIntentState.Pending = 1 -> Gloaming.Messaging.StorageAuthoring.DueIntentState
+Gloaming.Messaging.StorageAuthoring.DueIntentState.Released = 3 -> Gloaming.Messaging.StorageAuthoring.DueIntentState
+Gloaming.Messaging.StorageAuthoring.DueIntentState.Suppressed = 2 -> Gloaming.Messaging.StorageAuthoring.DueIntentState
+Gloaming.Messaging.StorageAuthoring.InboxProcessor<TStore>
+Gloaming.Messaging.StorageAuthoring.InboxProcessor<TStore>.InboxProcessor(System.TimeSpan retryDelay, Gloaming.Messaging.IInboxFailurePolicy<TStore>? failurePolicy, Microsoft.Extensions.Logging.ILogger? logger) -> void
+Gloaming.Messaging.StorageAuthoring.InboxProcessor<TStore>.ProcessNextAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, Gloaming.Messaging.IInboxHandler<TStore>! handler, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.InboxProcessingResult>!
+Gloaming.Messaging.StorageAuthoring.OutboxDispatcher<TStore>
+Gloaming.Messaging.StorageAuthoring.OutboxDispatcher<TStore>.DispatchNextAsync(System.Data.Common.DbConnection! connection, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.OutboxDispatchResult>!
+Gloaming.Messaging.StorageAuthoring.OutboxDispatcher<TStore>.Options.get -> Gloaming.Messaging.OutboxDispatchOptions!
+Gloaming.Messaging.StorageAuthoring.OutboxDispatcher<TStore>.OutboxDispatcher(Gloaming.Messaging.IMessagePublisher! publisher, Gloaming.Messaging.OutboxDispatchOptions! options, Gloaming.Messaging.IOutboxFailurePolicy<TStore>? failurePolicy, Microsoft.Extensions.Logging.ILogger? logger, System.TimeProvider? timeProvider) -> void
 Gloaming.Messaging.StorageAuthoring.RecurringIntents<TStore>
 Gloaming.Messaging.StorageAuthoring.RecurringIntents<TStore>.PlanAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.RecurringIntentKey! key, Gloaming.Messaging.IRecurrenceCalendar! calendar, Gloaming.Messaging.MissedOccurrences! missed, System.DateTimeOffset observedAt, int maxExamined, Gloaming.Messaging.IRecurrenceEnvelopeFactory! envelopeFactory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.RecurrencePlan!>!
 Gloaming.Messaging.StorageAuthoring.RecurringIntents<TStore>.RecurringIntents(Gloaming.Messaging.IDueIntents<TStore>! dueIntents) -> void
 Gloaming.Messaging.StorageAuthoring.RecurringIntents<TStore>.RegisterAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.RecurringIntentKey! key, Gloaming.Messaging.IRecurrenceCalendar! calendar, Gloaming.Messaging.MissedOccurrences! missed, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Gloaming.Messaging.StorageAuthoring.RecurringIntents<TStore>.StopAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.RecurringIntentKey! key, int maxCount, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.RecurrenceStop!>!
+Gloaming.Messaging.StorageAuthoring.RecurringIntentState
+Gloaming.Messaging.StorageAuthoring.RecurringIntentState.Active = 1 -> Gloaming.Messaging.StorageAuthoring.RecurringIntentState
+Gloaming.Messaging.StorageAuthoring.RecurringIntentState.Stopped = 3 -> Gloaming.Messaging.StorageAuthoring.RecurringIntentState
+Gloaming.Messaging.StorageAuthoring.RecurringIntentState.Stopping = 2 -> Gloaming.Messaging.StorageAuthoring.RecurringIntentState
+Gloaming.Messaging.StorageAuthoring.RetainedContribution
+Gloaming.Messaging.StorageAuthoring.RetainedContribution.<Clone>$() -> Gloaming.Messaging.StorageAuthoring.RetainedContribution!
+Gloaming.Messaging.StorageAuthoring.RetainedContribution.Deconstruct(out string! Name, out int SchemaVersion, out string! Payload) -> void
+Gloaming.Messaging.StorageAuthoring.RetainedContribution.Equals(Gloaming.Messaging.StorageAuthoring.RetainedContribution? other) -> bool
+Gloaming.Messaging.StorageAuthoring.RetainedContribution.Name.get -> string!
+Gloaming.Messaging.StorageAuthoring.RetainedContribution.Name.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedContribution.Payload.get -> string!
+Gloaming.Messaging.StorageAuthoring.RetainedContribution.Payload.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedContribution.RetainedContribution(string! Name, int SchemaVersion, string! Payload) -> void
+Gloaming.Messaging.StorageAuthoring.RetainedContribution.SchemaVersion.get -> int
+Gloaming.Messaging.StorageAuthoring.RetainedContribution.SchemaVersion.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedContributionSet
+Gloaming.Messaging.StorageAuthoring.RetainedContributionSet.<Clone>$() -> Gloaming.Messaging.StorageAuthoring.RetainedContributionSet!
+Gloaming.Messaging.StorageAuthoring.RetainedContributionSet.Completion.get -> string!
+Gloaming.Messaging.StorageAuthoring.RetainedContributionSet.Completion.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedContributionSet.Deconstruct(out string! Expected, out string! Completion, out System.DateTimeOffset? DueAt, out string? TimeoutSignal, out string? TimeoutOutcome, out Gloaming.Messaging.StorageAuthoring.ContributionSetState State) -> void
+Gloaming.Messaging.StorageAuthoring.RetainedContributionSet.DueAt.get -> System.DateTimeOffset?
+Gloaming.Messaging.StorageAuthoring.RetainedContributionSet.DueAt.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedContributionSet.Equals(Gloaming.Messaging.StorageAuthoring.RetainedContributionSet? other) -> bool
+Gloaming.Messaging.StorageAuthoring.RetainedContributionSet.Expected.get -> string!
+Gloaming.Messaging.StorageAuthoring.RetainedContributionSet.Expected.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedContributionSet.RetainedContributionSet(string! Expected, string! Completion, System.DateTimeOffset? DueAt, string? TimeoutSignal, string? TimeoutOutcome, Gloaming.Messaging.StorageAuthoring.ContributionSetState State) -> void
+Gloaming.Messaging.StorageAuthoring.RetainedContributionSet.State.get -> Gloaming.Messaging.StorageAuthoring.ContributionSetState
+Gloaming.Messaging.StorageAuthoring.RetainedContributionSet.State.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedContributionSet.TimeoutOutcome.get -> string?
+Gloaming.Messaging.StorageAuthoring.RetainedContributionSet.TimeoutOutcome.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedContributionSet.TimeoutSignal.get -> string?
+Gloaming.Messaging.StorageAuthoring.RetainedContributionSet.TimeoutSignal.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.<Clone>$() -> Gloaming.Messaging.StorageAuthoring.RetainedIncoming!
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.CausationId.get -> string?
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.CausationId.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.CorrelationId.get -> string?
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.CorrelationId.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.Deconstruct(out string! ProducerKey, out System.Guid MessageId, out long FailureCount, out long FailuresSinceRedrive, out string! MessageName, out int SchemaVersion, out string! Payload, out string? TenantKey, out string? CorrelationId, out string? CausationId, out string? TraceParent, out string? TraceState) -> void
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.Equals(Gloaming.Messaging.StorageAuthoring.RetainedIncoming? other) -> bool
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.FailureCount.get -> long
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.FailureCount.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.FailuresSinceRedrive.get -> long
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.FailuresSinceRedrive.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.HasSameContent(Gloaming.Messaging.IncomingMessage! message) -> bool
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.MessageId.get -> System.Guid
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.MessageId.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.MessageName.get -> string!
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.MessageName.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.Payload.get -> string!
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.Payload.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.ProducerKey.get -> string!
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.ProducerKey.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.ReceiptId.get -> System.Guid?
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.ReceiptId.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.ReceivedAt.get -> System.DateTimeOffset?
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.ReceivedAt.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.RetainedIncoming(string! ProducerKey, System.Guid MessageId, long FailureCount, long FailuresSinceRedrive, string! MessageName, int SchemaVersion, string! Payload, string? TenantKey, string? CorrelationId, string? CausationId, string? TraceParent, string? TraceState) -> void
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.SchemaVersion.get -> int
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.SchemaVersion.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.TenantKey.get -> string?
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.TenantKey.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.TraceParent.get -> string?
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.TraceParent.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.TraceState.get -> string?
+Gloaming.Messaging.StorageAuthoring.RetainedIncoming.TraceState.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedOutgoing
+Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.<Clone>$() -> Gloaming.Messaging.StorageAuthoring.RetainedOutgoing!
+Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.CausationId.get -> string?
+Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.CausationId.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.CorrelationId.get -> string?
+Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.CorrelationId.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.Deconstruct(out System.Guid MessageId, out string! RouteKey, out string! MessageName, out int SchemaVersion, out string! Payload, out string? TenantKey, out string? CorrelationId, out string? CausationId, out string? TraceParent, out string? TraceState, out long FailureCount, out long FailuresSinceRedrive) -> void
+Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.Equals(Gloaming.Messaging.StorageAuthoring.RetainedOutgoing? other) -> bool
+Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.FailureCount.get -> long
+Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.FailureCount.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.FailuresSinceRedrive.get -> long
+Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.FailuresSinceRedrive.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.MessageId.get -> System.Guid
+Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.MessageId.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.MessageName.get -> string!
+Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.MessageName.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.Payload.get -> string!
+Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.Payload.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.RetainedOutgoing(System.Guid MessageId, string! RouteKey, string! MessageName, int SchemaVersion, string! Payload, string? TenantKey, string? CorrelationId, string? CausationId, string? TraceParent, string? TraceState, long FailureCount, long FailuresSinceRedrive) -> void
+Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.RouteKey.get -> string!
+Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.RouteKey.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.SchemaVersion.get -> int
+Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.SchemaVersion.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.TenantKey.get -> string?
+Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.TenantKey.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.TraceParent.get -> string?
+Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.TraceParent.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.TraceState.get -> string?
+Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.TraceState.init -> void
 Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent
 Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.<Clone>$() -> Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent!
-Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.Deconstruct(out string! Definition, out string! Progress, out Gloaming.Messaging.RecurringIntentState State) -> void
+Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.Deconstruct(out string! Definition, out string! Progress, out Gloaming.Messaging.StorageAuthoring.RecurringIntentState State) -> void
 Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.Definition.get -> string!
 Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.Definition.init -> void
 Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.Equals(Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent? other) -> bool
 Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.Progress.get -> string!
 Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.Progress.init -> void
-Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.RetainedRecurringIntent(string! Definition, string! Progress, Gloaming.Messaging.RecurringIntentState State) -> void
-Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.State.get -> Gloaming.Messaging.RecurringIntentState
+Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.RetainedRecurringIntent(string! Definition, string! Progress, Gloaming.Messaging.StorageAuthoring.RecurringIntentState State) -> void
+Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.State.get -> Gloaming.Messaging.StorageAuthoring.RecurringIntentState
 Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.State.init -> void
 Gloaming.Messaging.StorageAuthoring.RetainedWorkflow
 Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.<Clone>$() -> Gloaming.Messaging.StorageAuthoring.RetainedWorkflow!
@@ -706,14 +706,12 @@ Gloaming.Messaging.WorkflowStatus.Completed = 2 -> Gloaming.Messaging.WorkflowSt
 Gloaming.Messaging.WorkflowStatus.Waiting = 1 -> Gloaming.Messaging.WorkflowStatus
 Gloaming.Messaging.WorkflowTurn
 Gloaming.Messaging.WorkflowTurn<TState>
-override Gloaming.Messaging.AccountedFailure.GetHashCode() -> int
 override Gloaming.Messaging.ContributionSetKey.Equals(object? obj) -> bool
 override Gloaming.Messaging.ContributionSetKey.GetHashCode() -> int
 override Gloaming.Messaging.ContributionSetKey.ToString() -> string!
 override Gloaming.Messaging.DeadLetterPage<TItem>.Equals(object? obj) -> bool
 override Gloaming.Messaging.DeadLetterPage<TItem>.GetHashCode() -> int
 override Gloaming.Messaging.DeadLetterPage<TItem>.ToString() -> string!
-override Gloaming.Messaging.DeadLetterPosition.GetHashCode() -> int
 override Gloaming.Messaging.DeadLetterQuery.Equals(object? obj) -> bool
 override Gloaming.Messaging.DeadLetterQuery.GetHashCode() -> int
 override Gloaming.Messaging.DeadLetterQuery.ToString() -> string!
@@ -780,18 +778,20 @@ override Gloaming.Messaging.RecurringIntentKey.ToString() -> string!
 override Gloaming.Messaging.RecurringOccurrence.Equals(object? obj) -> bool
 override Gloaming.Messaging.RecurringOccurrence.GetHashCode() -> int
 override Gloaming.Messaging.RecurringOccurrence.ToString() -> string!
-override Gloaming.Messaging.RetainedContribution.Equals(object? obj) -> bool
-override Gloaming.Messaging.RetainedContribution.GetHashCode() -> int
-override Gloaming.Messaging.RetainedContribution.ToString() -> string!
-override Gloaming.Messaging.RetainedContributionSet.Equals(object? obj) -> bool
-override Gloaming.Messaging.RetainedContributionSet.GetHashCode() -> int
-override Gloaming.Messaging.RetainedContributionSet.ToString() -> string!
-override Gloaming.Messaging.RetainedIncoming.Equals(object? obj) -> bool
-override Gloaming.Messaging.RetainedIncoming.GetHashCode() -> int
-override Gloaming.Messaging.RetainedIncoming.ToString() -> string!
-override Gloaming.Messaging.RetainedOutgoing.Equals(object? obj) -> bool
-override Gloaming.Messaging.RetainedOutgoing.GetHashCode() -> int
-override Gloaming.Messaging.RetainedOutgoing.ToString() -> string!
+override Gloaming.Messaging.StorageAuthoring.AccountedFailure.GetHashCode() -> int
+override Gloaming.Messaging.StorageAuthoring.DeadLetterPosition.GetHashCode() -> int
+override Gloaming.Messaging.StorageAuthoring.RetainedContribution.Equals(object? obj) -> bool
+override Gloaming.Messaging.StorageAuthoring.RetainedContribution.GetHashCode() -> int
+override Gloaming.Messaging.StorageAuthoring.RetainedContribution.ToString() -> string!
+override Gloaming.Messaging.StorageAuthoring.RetainedContributionSet.Equals(object? obj) -> bool
+override Gloaming.Messaging.StorageAuthoring.RetainedContributionSet.GetHashCode() -> int
+override Gloaming.Messaging.StorageAuthoring.RetainedContributionSet.ToString() -> string!
+override Gloaming.Messaging.StorageAuthoring.RetainedIncoming.Equals(object? obj) -> bool
+override Gloaming.Messaging.StorageAuthoring.RetainedIncoming.GetHashCode() -> int
+override Gloaming.Messaging.StorageAuthoring.RetainedIncoming.ToString() -> string!
+override Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.Equals(object? obj) -> bool
+override Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.GetHashCode() -> int
+override Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.ToString() -> string!
 override Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.Equals(object? obj) -> bool
 override Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.GetHashCode() -> int
 override Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.ToString() -> string!
@@ -814,15 +814,10 @@ override sealed Gloaming.Messaging.FailureDecision.DeadLetter.Equals(Gloaming.Me
 override sealed Gloaming.Messaging.FailureDecision.RetryAfter.Equals(Gloaming.Messaging.FailureDecision? other) -> bool
 override sealed Gloaming.Messaging.OutboxRoutes.Every.Equals(Gloaming.Messaging.OutboxRoutes? other) -> bool
 override sealed Gloaming.Messaging.OutboxRoutes.Only.Equals(Gloaming.Messaging.OutboxRoutes? other) -> bool
-static Gloaming.Messaging.AccountedFailure.operator !=(Gloaming.Messaging.AccountedFailure left, Gloaming.Messaging.AccountedFailure right) -> bool
-static Gloaming.Messaging.AccountedFailure.operator ==(Gloaming.Messaging.AccountedFailure left, Gloaming.Messaging.AccountedFailure right) -> bool
 static Gloaming.Messaging.ContributionSetKey.operator !=(Gloaming.Messaging.ContributionSetKey? left, Gloaming.Messaging.ContributionSetKey? right) -> bool
 static Gloaming.Messaging.ContributionSetKey.operator ==(Gloaming.Messaging.ContributionSetKey? left, Gloaming.Messaging.ContributionSetKey? right) -> bool
 static Gloaming.Messaging.DeadLetterPage<TItem>.operator !=(Gloaming.Messaging.DeadLetterPage<TItem>? left, Gloaming.Messaging.DeadLetterPage<TItem>? right) -> bool
 static Gloaming.Messaging.DeadLetterPage<TItem>.operator ==(Gloaming.Messaging.DeadLetterPage<TItem>? left, Gloaming.Messaging.DeadLetterPage<TItem>? right) -> bool
-static Gloaming.Messaging.DeadLetterPageRequest.Admit(string! store, Gloaming.Messaging.StorageTable! table, System.Collections.Generic.IReadOnlyList<string!>! lane, Gloaming.Messaging.DeadLetterQuery! query) -> Gloaming.Messaging.DeadLetterPageRequest!
-static Gloaming.Messaging.DeadLetterPosition.operator !=(Gloaming.Messaging.DeadLetterPosition left, Gloaming.Messaging.DeadLetterPosition right) -> bool
-static Gloaming.Messaging.DeadLetterPosition.operator ==(Gloaming.Messaging.DeadLetterPosition left, Gloaming.Messaging.DeadLetterPosition right) -> bool
 static Gloaming.Messaging.DeadLetterQuery.operator !=(Gloaming.Messaging.DeadLetterQuery? left, Gloaming.Messaging.DeadLetterQuery? right) -> bool
 static Gloaming.Messaging.DeadLetterQuery.operator ==(Gloaming.Messaging.DeadLetterQuery? left, Gloaming.Messaging.DeadLetterQuery? right) -> bool
 static Gloaming.Messaging.DueIntentBatchSuppression.operator !=(Gloaming.Messaging.DueIntentBatchSuppression? left, Gloaming.Messaging.DueIntentBatchSuppression? right) -> bool
@@ -875,14 +870,19 @@ static Gloaming.Messaging.RecurringIntentKey.operator !=(Gloaming.Messaging.Recu
 static Gloaming.Messaging.RecurringIntentKey.operator ==(Gloaming.Messaging.RecurringIntentKey? left, Gloaming.Messaging.RecurringIntentKey? right) -> bool
 static Gloaming.Messaging.RecurringOccurrence.operator !=(Gloaming.Messaging.RecurringOccurrence? left, Gloaming.Messaging.RecurringOccurrence? right) -> bool
 static Gloaming.Messaging.RecurringOccurrence.operator ==(Gloaming.Messaging.RecurringOccurrence? left, Gloaming.Messaging.RecurringOccurrence? right) -> bool
-static Gloaming.Messaging.RetainedContribution.operator !=(Gloaming.Messaging.RetainedContribution? left, Gloaming.Messaging.RetainedContribution? right) -> bool
-static Gloaming.Messaging.RetainedContribution.operator ==(Gloaming.Messaging.RetainedContribution? left, Gloaming.Messaging.RetainedContribution? right) -> bool
-static Gloaming.Messaging.RetainedContributionSet.operator !=(Gloaming.Messaging.RetainedContributionSet? left, Gloaming.Messaging.RetainedContributionSet? right) -> bool
-static Gloaming.Messaging.RetainedContributionSet.operator ==(Gloaming.Messaging.RetainedContributionSet? left, Gloaming.Messaging.RetainedContributionSet? right) -> bool
-static Gloaming.Messaging.RetainedIncoming.operator !=(Gloaming.Messaging.RetainedIncoming? left, Gloaming.Messaging.RetainedIncoming? right) -> bool
-static Gloaming.Messaging.RetainedIncoming.operator ==(Gloaming.Messaging.RetainedIncoming? left, Gloaming.Messaging.RetainedIncoming? right) -> bool
-static Gloaming.Messaging.RetainedOutgoing.operator !=(Gloaming.Messaging.RetainedOutgoing? left, Gloaming.Messaging.RetainedOutgoing? right) -> bool
-static Gloaming.Messaging.RetainedOutgoing.operator ==(Gloaming.Messaging.RetainedOutgoing? left, Gloaming.Messaging.RetainedOutgoing? right) -> bool
+static Gloaming.Messaging.StorageAuthoring.AccountedFailure.operator !=(Gloaming.Messaging.StorageAuthoring.AccountedFailure left, Gloaming.Messaging.StorageAuthoring.AccountedFailure right) -> bool
+static Gloaming.Messaging.StorageAuthoring.AccountedFailure.operator ==(Gloaming.Messaging.StorageAuthoring.AccountedFailure left, Gloaming.Messaging.StorageAuthoring.AccountedFailure right) -> bool
+static Gloaming.Messaging.StorageAuthoring.DeadLetterPageRequest.Admit(string! store, Gloaming.Messaging.StorageTable! table, System.Collections.Generic.IReadOnlyList<string!>! lane, Gloaming.Messaging.DeadLetterQuery! query) -> Gloaming.Messaging.StorageAuthoring.DeadLetterPageRequest!
+static Gloaming.Messaging.StorageAuthoring.DeadLetterPosition.operator !=(Gloaming.Messaging.StorageAuthoring.DeadLetterPosition left, Gloaming.Messaging.StorageAuthoring.DeadLetterPosition right) -> bool
+static Gloaming.Messaging.StorageAuthoring.DeadLetterPosition.operator ==(Gloaming.Messaging.StorageAuthoring.DeadLetterPosition left, Gloaming.Messaging.StorageAuthoring.DeadLetterPosition right) -> bool
+static Gloaming.Messaging.StorageAuthoring.RetainedContribution.operator !=(Gloaming.Messaging.StorageAuthoring.RetainedContribution? left, Gloaming.Messaging.StorageAuthoring.RetainedContribution? right) -> bool
+static Gloaming.Messaging.StorageAuthoring.RetainedContribution.operator ==(Gloaming.Messaging.StorageAuthoring.RetainedContribution? left, Gloaming.Messaging.StorageAuthoring.RetainedContribution? right) -> bool
+static Gloaming.Messaging.StorageAuthoring.RetainedContributionSet.operator !=(Gloaming.Messaging.StorageAuthoring.RetainedContributionSet? left, Gloaming.Messaging.StorageAuthoring.RetainedContributionSet? right) -> bool
+static Gloaming.Messaging.StorageAuthoring.RetainedContributionSet.operator ==(Gloaming.Messaging.StorageAuthoring.RetainedContributionSet? left, Gloaming.Messaging.StorageAuthoring.RetainedContributionSet? right) -> bool
+static Gloaming.Messaging.StorageAuthoring.RetainedIncoming.operator !=(Gloaming.Messaging.StorageAuthoring.RetainedIncoming? left, Gloaming.Messaging.StorageAuthoring.RetainedIncoming? right) -> bool
+static Gloaming.Messaging.StorageAuthoring.RetainedIncoming.operator ==(Gloaming.Messaging.StorageAuthoring.RetainedIncoming? left, Gloaming.Messaging.StorageAuthoring.RetainedIncoming? right) -> bool
+static Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.operator !=(Gloaming.Messaging.StorageAuthoring.RetainedOutgoing? left, Gloaming.Messaging.StorageAuthoring.RetainedOutgoing? right) -> bool
+static Gloaming.Messaging.StorageAuthoring.RetainedOutgoing.operator ==(Gloaming.Messaging.StorageAuthoring.RetainedOutgoing? left, Gloaming.Messaging.StorageAuthoring.RetainedOutgoing? right) -> bool
 static Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.operator !=(Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent? left, Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent? right) -> bool
 static Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.operator ==(Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent? left, Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent? right) -> bool
 static Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.operator !=(Gloaming.Messaging.StorageAuthoring.RetainedWorkflow? left, Gloaming.Messaging.StorageAuthoring.RetainedWorkflow? right) -> bool
@@ -906,9 +906,9 @@ virtual Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>.Gua
 virtual Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>.WaitForOpenStartAsync(System.Data.Common.DbTransaction! transaction, string! workflowType, Gloaming.Messaging.WorkflowKey! key, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
 ~Gloaming.Messaging.WorkflowSnapshot<TState>.<Clone>$() -> Gloaming.Messaging.WorkflowSnapshot<TState>!
 ~Gloaming.Messaging.WorkflowSnapshot<TState>.Equals(Gloaming.Messaging.WorkflowSnapshot<TState>? other) -> bool
-~override Gloaming.Messaging.AccountedFailure.Equals(object obj) -> bool
-~override Gloaming.Messaging.AccountedFailure.ToString() -> string
-~override Gloaming.Messaging.DeadLetterPosition.Equals(object obj) -> bool
-~override Gloaming.Messaging.DeadLetterPosition.ToString() -> string
+~override Gloaming.Messaging.StorageAuthoring.AccountedFailure.Equals(object obj) -> bool
+~override Gloaming.Messaging.StorageAuthoring.AccountedFailure.ToString() -> string
+~override Gloaming.Messaging.StorageAuthoring.DeadLetterPosition.Equals(object obj) -> bool
+~override Gloaming.Messaging.StorageAuthoring.DeadLetterPosition.ToString() -> string
 ~static Gloaming.Messaging.WorkflowSnapshot<TState>.operator !=(Gloaming.Messaging.WorkflowSnapshot<TState>? left, Gloaming.Messaging.WorkflowSnapshot<TState>? right) -> bool
 ~static Gloaming.Messaging.WorkflowSnapshot<TState>.operator ==(Gloaming.Messaging.WorkflowSnapshot<TState>? left, Gloaming.Messaging.WorkflowSnapshot<TState>? right) -> bool

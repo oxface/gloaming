@@ -1,8 +1,8 @@
 namespace Gloaming.Messaging;
 
 /// <summary>A detached live page of dead-letter metadata.</summary>
-/// <remarks><see cref="DeadLetterPageRequest.Page{TItem}"/> cuts it from the rows a store
-/// read.</remarks>
+/// <remarks><see cref="StorageAuthoring.DeadLetterPageRequest.Page{TItem}"/> cuts it from the rows
+/// a store read.</remarks>
 /// <typeparam name="TItem"><see cref="InboxDeadLetter"/> or
 /// <see cref="OutboxDeadLetter"/>.</typeparam>
 /// <param name="Items">At most the requested page size, in dead-letter time then message id

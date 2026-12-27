@@ -1,3 +1,5 @@
+using Gloaming.Messaging.StorageAuthoring;
+
 namespace Gloaming.Messaging.StorageBehaviour;
 
 // Two operations on one occurrence or set, each in its own transaction. The second waits until the

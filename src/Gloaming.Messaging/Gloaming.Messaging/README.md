@@ -192,11 +192,13 @@ exception of your own that wraps an accounting exception: the property is not on
 
 ### Shared sequences
 
-The sequences that are the same on every database are abstract bases in this package: `OutboxDispatcher`,
-`InboxProcessor`, `DueIntents`, `ContributionSets`, `RecurringIntents` and `Workflow`. Each protected step
-is one database's statements, and the `Retained…` records carry stored rows between a step and its base. You
-construct or register the sealed classes of a database package, such as `PostgresOutboxDispatcher<TStore>`,
-and never call a step.
+The sequences that are the same on every database are abstract bases in this package:
+`OutboxDispatcher`, `InboxProcessor`, `DueIntents`, `ContributionSets`, `RecurringIntents` and
+`Workflow`. Each protected step is one database's statements, and the `Retained…` records carry
+stored rows between a step and its base. These types, and the other types that only a storage
+package uses, such as `DeadLetterPageRequest` and `DueIntentState`, are in the
+`Gloaming.Messaging.StorageAuthoring` namespace. You construct or register the sealed classes of a
+database package, such as `PostgresOutboxDispatcher<TStore>`, and never call a step.
 
 The bases are not a supported extension point: only Gloaming's database packages derive them, and their
 steps can change in any release together with those packages ([ADR

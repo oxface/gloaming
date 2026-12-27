@@ -550,6 +550,7 @@ takes the transaction first and writes at once, as for the [outbox](#messaging-o
 | `ReleaseAsync(scope, cutoff, maximum: …)` | `ReleaseAsync(transaction, scope, cutoff, maxCount: …)` |
 | `SuppressAsync(…)`, and `AddAsync(…)`, `TimeoutAsync(…)` of the contribution sets | The same methods with the transaction first |
 | `DueIntentState.Cancelled`, `DueIntentSuppression.AlreadyCancelled` | `DueIntentState.Suppressed`, `DueIntentSuppression.AlreadySuppressed`. The stored number is the same |
+| `DueIntentState`, `ContributionSetState`, `RecurringIntentState` | The namespace `Gloaming.Messaging.StorageAuthoring`. No operation takes or returns them; they name the stored numbers of the state columns |
 | `new PostgresContributionSets<TContext>(db)` | `new PostgresContributionSets<TContext>(sets, contributions, outboxStore, dueIntentStore)` |
 | `AddPostgresContributions<TContext>()` | `AddPostgresContributionSets<TContext>(sets, contributions)` |
 | `sets.Register(key, definition)` | `await sets.RegisterAsync(transaction, key, definition, token)` |

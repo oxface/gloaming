@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Gloaming.Json;
+using Gloaming.Messaging.StorageAuthoring;
 
 namespace Gloaming.Messaging.Sqlite;
 

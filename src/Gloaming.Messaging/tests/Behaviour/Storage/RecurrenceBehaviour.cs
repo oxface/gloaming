@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Text.Json;
 using System.Transactions;
+using Gloaming.Messaging.StorageAuthoring;
 
 namespace Gloaming.Messaging.StorageBehaviour;
 

@@ -24,7 +24,7 @@ public interface IInboxDeadLetters<TStore>
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses, or the query's failure code or
     /// continuation is refused; nothing is read or written.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The query's page size is not from 1 through
-    /// <see cref="DeadLetterPageRequest.MaxPageSize"/>.</exception>
+    /// 100.</exception>
     /// <exception cref="InvalidOperationException">An ambient transaction is current or the
     /// transaction has ended.</exception>
     /// <exception cref="InvalidDataException">The stored message ID or receipt ID of a delivery on

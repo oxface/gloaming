@@ -1,4 +1,4 @@
-namespace Gloaming.Messaging;
+namespace Gloaming.Messaging.StorageAuthoring;
 
 /// <summary>A normalized failure decision, ready for a store's accounting statement.</summary>
 /// <param name="Code">The failure code to store.</param>

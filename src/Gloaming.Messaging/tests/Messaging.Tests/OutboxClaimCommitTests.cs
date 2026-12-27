@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using Gloaming.Messaging.StorageAuthoring;
 
 namespace Gloaming.Messaging.Tests;
 

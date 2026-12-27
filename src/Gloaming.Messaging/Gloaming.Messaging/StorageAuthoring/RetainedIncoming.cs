@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Gloaming.Messaging;
+namespace Gloaming.Messaging.StorageAuthoring;
 
 /// <summary>The stored values of one inbox delivery, as intake compares them with a redelivery and
 /// an <see cref="InboxProcessor{TStore}"/> step reads them.</summary>

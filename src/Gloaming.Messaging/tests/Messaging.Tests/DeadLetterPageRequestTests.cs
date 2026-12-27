@@ -1,3 +1,5 @@
+using Gloaming.Messaging.StorageAuthoring;
+
 namespace Gloaming.Messaging.Tests;
 
 // Dead-letter page admission is database-neutral: each storage package reads the rows with its own
@@ -107,6 +109,20 @@ public sealed class DeadLetterPageRequestTests
             Assert.Null(
                 Assert.Throws<ArgumentException>("after", () => Admit(text)).InnerException
             );
+    }
+
+    // A literal, not MaxPageSize: the documentation of the query says 100.
+    [Fact]
+    public void PageSize_OfOneHundred_IsAdmitted()
+    {
+        var request = DeadLetterPageRequest.Admit(
+            "outbox",
+            Outbox,
+            ["billing.invoiced"],
+            new() { PageSize = 100 }
+        );
+
+        Assert.Equal(100, request.PageSize);
     }
 
     [Theory]

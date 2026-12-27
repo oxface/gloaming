@@ -1,3 +1,5 @@
+using Gloaming.Messaging.StorageAuthoring;
+
 namespace Gloaming.Messaging.Postgres.Tests;
 
 // A read-only view of the stored generations, so proofs can assert them with LINQ.

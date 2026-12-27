@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using System.Text;
+using Gloaming.Messaging.StorageAuthoring;
 using Npgsql;
 
 namespace Gloaming.Messaging.Postgres;

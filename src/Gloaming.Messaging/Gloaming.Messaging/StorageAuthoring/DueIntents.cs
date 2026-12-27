@@ -1,7 +1,7 @@
 using System.Data.Common;
 using Gloaming.Json;
 
-namespace Gloaming.Messaging;
+namespace Gloaming.Messaging.StorageAuthoring;
 
 /// <summary>Keeps messages that are due later in one table, on the caller's transaction.</summary>
 /// <remarks>

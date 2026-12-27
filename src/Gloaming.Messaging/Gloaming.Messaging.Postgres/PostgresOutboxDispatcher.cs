@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using Gloaming.Json;
+using Gloaming.Messaging.StorageAuthoring;
 using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.Postgres;

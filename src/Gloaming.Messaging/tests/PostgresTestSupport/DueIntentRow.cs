@@ -1,3 +1,5 @@
+using Gloaming.Messaging.StorageAuthoring;
+
 namespace Gloaming.Messaging.TestSupport;
 
 public sealed class DueIntentRow

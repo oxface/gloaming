@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.Messaging.StorageAuthoring;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;

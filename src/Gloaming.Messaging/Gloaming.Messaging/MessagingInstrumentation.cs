@@ -9,9 +9,10 @@ namespace Gloaming.Messaging;
 /// <remarks>
 /// Hosts subscribe with <see cref="ActivitySourceName"/> and <see cref="MeterName"/>, for example
 /// through OpenTelemetry's <c>AddSource</c> and <c>AddMeter</c>; Gloaming adds no exporter or SDK.
-/// <see cref="OutboxDispatcher{TStore}"/> and <see cref="InboxProcessor{TStore}"/> instrument each
-/// attempt, so every database package emits the same span names, attributes and metrics. The source
-/// and the meter carry the package version.
+/// <see cref="StorageAuthoring.OutboxDispatcher{TStore}"/> and
+/// <see cref="StorageAuthoring.InboxProcessor{TStore}"/> instrument each attempt, so every database
+/// package emits the same span names, attributes and metrics. The source and the meter carry the
+/// package version.
 /// </remarks>
 public static class MessagingInstrumentation
 {
