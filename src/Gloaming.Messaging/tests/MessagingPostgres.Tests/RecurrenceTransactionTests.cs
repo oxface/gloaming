@@ -163,7 +163,7 @@ public sealed class RecurrenceTransactionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task Stop_DuringOpenPlanning_WaitsAndCancelsTheOccurrenceItCommitted()
+    public async Task Stop_DuringOpenPlanning_WaitsAndSuppressesTheOccurrenceItCommitted()
     {
         var definition = Interval(MissedOccurrences.Skip);
         string connection = await SetupAsync(definition);
@@ -186,7 +186,7 @@ public sealed class RecurrenceTransactionTests(PostgreSqlFixture postgres)
         Assert.Equal(new(0, 0, false), await PlanAsync(connection, definition, Anchor.AddDays(1)));
         await using var read = RecurrenceDatabase.Open(connection);
         Assert.Equal(
-            DueIntentState.Cancelled,
+            DueIntentState.Suppressed,
             (await read.Set<DueIntentRow>().SingleAsync(Token)).State
         );
     }

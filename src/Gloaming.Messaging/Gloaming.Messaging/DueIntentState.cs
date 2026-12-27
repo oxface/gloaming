@@ -8,7 +8,7 @@ public enum DueIntentState
     Pending = 1,
 
     /// <summary>Suppressed before it was released.</summary>
-    Cancelled = 2,
+    Suppressed = 2,
 
     /// <summary>Copied into the outbox; it cannot be recalled.</summary>
     Released = 3,

@@ -38,7 +38,7 @@ public abstract class SchedulingCompetitionBehaviour<TStore> : SchedulingSuite<T
     // The waited-for occurrence is gone when the lock arrives, so the batch takes the next one and
     // reports what is really left.
     [Fact]
-    public async Task BatchSuppression_BesideAnOpenRelease_WaitsAndCancelsTheNextPendingOccurrence()
+    public async Task BatchSuppression_BesideAnOpenRelease_WaitsAndSuppressesTheNextPendingOccurrence()
     {
         await using var harness = await HarnessAsync();
         var schedule = Guid.NewGuid();
@@ -59,7 +59,7 @@ public abstract class SchedulingCompetitionBehaviour<TStore> : SchedulingSuite<T
 
         Assert.Equal(new(1, false), await suppression.WaitAsync(Bound, Token));
         Assert.Equal(1L, await IntentsAsync(harness, DueIntentState.Released));
-        Assert.Equal(1L, await IntentsAsync(harness, DueIntentState.Cancelled));
+        Assert.Equal(1L, await IntentsAsync(harness, DueIntentState.Suppressed));
     }
 
     [Fact]

@@ -5,13 +5,13 @@ abstract Gloaming.Messaging.ContributionSets<TStore>.InsertSetAsync(System.Data.
 abstract Gloaming.Messaging.ContributionSets<TStore>.LockSetAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.ContributionSetKey! key, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.RetainedContributionSet?>!
 abstract Gloaming.Messaging.ContributionSets<TStore>.ReadContributionAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.ContributionSetKey! key, string! contributorId, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.RetainedContribution?>!
 abstract Gloaming.Messaging.ContributionSets<TStore>.UpdateSetAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.ContributionSetKey! key, Gloaming.Messaging.ContributionSetState state, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
-abstract Gloaming.Messaging.DueIntents<TStore>.CancelAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.DueIntentKey! key, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
-abstract Gloaming.Messaging.DueIntents<TStore>.CancelPendingAsync(System.Data.Common.DbTransaction! transaction, string! scopeKey, System.Guid scheduleId, int maxCount, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
 abstract Gloaming.Messaging.DueIntents<TStore>.HasPendingAsync(System.Data.Common.DbTransaction! transaction, string! scopeKey, System.Guid scheduleId, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
 abstract Gloaming.Messaging.DueIntents<TStore>.InsertAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.DueIntentKey! key, System.DateTimeOffset dueAt, Gloaming.Messaging.OutgoingMessage! message, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 abstract Gloaming.Messaging.DueIntents<TStore>.LockAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.DueIntentKey! key, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.DueIntentState?>!
+abstract Gloaming.Messaging.DueIntents<TStore>.MarkSuppressedAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.DueIntentKey! key, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 abstract Gloaming.Messaging.DueIntents<TStore>.ReleaseBatchAsync(System.Data.Common.DbTransaction! transaction, string! scopeKey, System.DateTimeOffset cutoff, int maxCount, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<System.Guid>!>!
 abstract Gloaming.Messaging.DueIntents<TStore>.RequireLocking(System.Data.Common.DbTransaction! transaction) -> void
+abstract Gloaming.Messaging.DueIntents<TStore>.SuppressBatchAsync(System.Data.Common.DbTransaction! transaction, string! scopeKey, System.Guid scheduleId, int maxCount, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
 abstract Gloaming.Messaging.FailureDecision.<Clone>$() -> Gloaming.Messaging.FailureDecision!
 abstract Gloaming.Messaging.InboxProcessor<TStore>.CompleteAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, Gloaming.Messaging.RetainedIncoming! delivery) -> System.Threading.Tasks.Task<bool>!
 abstract Gloaming.Messaging.InboxProcessor<TStore>.LockNextAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.RetainedIncoming?>!
@@ -151,12 +151,12 @@ Gloaming.Messaging.DueIntents<TStore>.StageAsync(System.Data.Common.DbTransactio
 Gloaming.Messaging.DueIntents<TStore>.SuppressAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.DueIntentKey! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.DueIntentSuppression>!
 Gloaming.Messaging.DueIntents<TStore>.SuppressPendingAsync(System.Data.Common.DbTransaction! transaction, string! scopeKey, System.Guid scheduleId, int maxCount, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.DueIntentBatchSuppression!>!
 Gloaming.Messaging.DueIntentState
-Gloaming.Messaging.DueIntentState.Cancelled = 2 -> Gloaming.Messaging.DueIntentState
 Gloaming.Messaging.DueIntentState.Pending = 1 -> Gloaming.Messaging.DueIntentState
 Gloaming.Messaging.DueIntentState.Released = 3 -> Gloaming.Messaging.DueIntentState
+Gloaming.Messaging.DueIntentState.Suppressed = 2 -> Gloaming.Messaging.DueIntentState
 Gloaming.Messaging.DueIntentSuppression
-Gloaming.Messaging.DueIntentSuppression.AlreadyCancelled = 2 -> Gloaming.Messaging.DueIntentSuppression
 Gloaming.Messaging.DueIntentSuppression.AlreadyReleased = 3 -> Gloaming.Messaging.DueIntentSuppression
+Gloaming.Messaging.DueIntentSuppression.AlreadySuppressed = 2 -> Gloaming.Messaging.DueIntentSuppression
 Gloaming.Messaging.DueIntentSuppression.Missing = 4 -> Gloaming.Messaging.DueIntentSuppression
 Gloaming.Messaging.DueIntentSuppression.Suppressed = 1 -> Gloaming.Messaging.DueIntentSuppression
 Gloaming.Messaging.FailureDecision

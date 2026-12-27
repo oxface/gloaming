@@ -65,12 +65,12 @@ public abstract class DueIntents<TStore> : IDueIntents<TStore>
         {
             case null:
                 return DueIntentSuppression.Missing;
-            case DueIntentState.Cancelled:
-                return DueIntentSuppression.AlreadyCancelled;
+            case DueIntentState.Suppressed:
+                return DueIntentSuppression.AlreadySuppressed;
             case DueIntentState.Released:
                 return DueIntentSuppression.AlreadyReleased;
             case DueIntentState.Pending:
-                await CancelAsync(transaction, key, cancellationToken);
+                await MarkSuppressedAsync(transaction, key, cancellationToken);
                 return DueIntentSuppression.Suppressed;
             default:
                 throw new InvalidDataException("The retained occurrence state is invalid.");
@@ -92,7 +92,7 @@ public abstract class DueIntents<TStore> : IDueIntents<TStore>
         ArgumentOutOfRangeException.ThrowIfLessThan(maxCount, 1);
         RequireLocking(transaction);
 
-        int suppressed = await CancelPendingAsync(
+        int suppressed = await SuppressBatchAsync(
             transaction,
             scopeKey,
             scheduleId,
@@ -163,20 +163,20 @@ public abstract class DueIntents<TStore> : IDueIntents<TStore>
         CancellationToken cancellationToken
     );
 
-    /// <summary>Marks the pending occurrence cancelled, with the database's current time as its closing
-    /// time, under the lock <see cref="LockAsync"/> took.</summary>
+    /// <summary>Marks the pending occurrence suppressed, with the database's current time as its
+    /// closing time, under the lock <see cref="LockAsync"/> took.</summary>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="key">The occurrence's identity.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>A task that completes when the row is updated.</returns>
-    protected abstract Task CancelAsync(
+    protected abstract Task MarkSuppressedAsync(
         DbTransaction transaction,
         DueIntentKey key,
         CancellationToken cancellationToken
     );
 
     /// <summary>Marks up to <paramref name="maxCount"/> pending occurrences of one schedule
-    /// cancelled, in order of due instant and occurrence.</summary>
+    /// suppressed, in order of due instant and occurrence.</summary>
     /// <remarks>Their closing time is the database's current time. Waits for rows another
     /// transaction holds.</remarks>
     /// <param name="transaction">The caller's transaction.</param>
@@ -185,7 +185,7 @@ public abstract class DueIntents<TStore> : IDueIntents<TStore>
     /// <param name="maxCount">The most rows to change.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>The number of rows changed.</returns>
-    protected abstract Task<int> CancelPendingAsync(
+    protected abstract Task<int> SuppressBatchAsync(
         DbTransaction transaction,
         string scopeKey,
         Guid scheduleId,
@@ -194,7 +194,7 @@ public abstract class DueIntents<TStore> : IDueIntents<TStore>
     );
 
     /// <summary>Whether the schedule has a pending occurrence, in a statement that sees what
-    /// <see cref="CancelPendingAsync"/> waited for.</summary>
+    /// <see cref="SuppressBatchAsync"/> waited for.</summary>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="scopeKey">The scope.</param>
     /// <param name="scheduleId">The schedule.</param>
