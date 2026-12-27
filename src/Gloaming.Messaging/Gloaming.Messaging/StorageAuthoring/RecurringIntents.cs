@@ -66,7 +66,7 @@ public abstract class RecurringIntents<TStore> : IRecurringIntents<TStore>
         MissedOccurrences missed,
         DateTimeOffset observedAt,
         int maxExamined,
-        Func<RecurringOccurrence, OutgoingMessage> envelope,
+        IRecurrenceEnvelopeFactory envelopeFactory,
         CancellationToken cancellationToken = default
     )
     {
@@ -74,7 +74,7 @@ public abstract class RecurringIntents<TStore> : IRecurringIntents<TStore>
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(calendar);
         ArgumentNullException.ThrowIfNull(missed);
-        ArgumentNullException.ThrowIfNull(envelope);
+        ArgumentNullException.ThrowIfNull(envelopeFactory);
         MessagingStorageRules.AdmitInstant(observedAt, nameof(observedAt));
         ArgumentOutOfRangeException.ThrowIfLessThan(maxExamined, 1);
 
@@ -97,7 +97,7 @@ public abstract class RecurringIntents<TStore> : IRecurringIntents<TStore>
             cancellationToken
         );
         foreach (var dueAt in advance.Due)
-            await StageAsync(transaction, key, dueAt, envelope, cancellationToken);
+            await StageAsync(transaction, key, dueAt, envelopeFactory, cancellationToken);
 
         await UpdateAsync(
             transaction,
@@ -221,12 +221,12 @@ public abstract class RecurringIntents<TStore> : IRecurringIntents<TStore>
         DbTransaction transaction,
         RecurringIntentKey key,
         DateTimeOffset dueAt,
-        Func<RecurringOccurrence, OutgoingMessage> envelope,
+        IRecurrenceEnvelopeFactory envelopeFactory,
         CancellationToken cancellationToken
     )
     {
         var occurrence = key.Occurrence(dueAt);
-        var message = envelope(occurrence);
+        var message = envelopeFactory.Create(occurrence);
         if (message is null || message.MessageId != occurrence.MessageId)
             throw new InvalidOperationException(
                 "The pure envelope factory must retain the supplied recurring delivery identity."

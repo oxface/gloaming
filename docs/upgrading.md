@@ -548,7 +548,7 @@ takes the transaction first and writes at once, as for the [outbox](#messaging-o
 | `RecurrenceDefinition.Every(version, anchor, interval, missed)` | `new IntervalRecurrenceCalendar(version, anchor, interval)`, and `missed` as an argument of its own |
 | `RecurrenceDefinition.Cron(version, …, rulesVersion, missed)` | `new CronRecurrenceCalendar(version, …, rulesVersion)` in `Gloaming.Messaging.Cronos`, and `missed` as an argument of its own |
 | `recurring.Register(key, definition)` | `await recurring.RegisterAsync(transaction, key, calendar, missed, token)` |
-| `recurring.PlanAsync(key, definition, observedAt, maximumExamined: …, envelope)` | `recurring.PlanAsync(transaction, key, calendar, missed, observedAt, maxExamined: …, envelope)` |
+| `recurring.PlanAsync(key, definition, observedAt, maximumExamined: …, envelope)` | `recurring.PlanAsync(transaction, key, calendar, missed, observedAt, maxExamined: …, envelopeFactory)`. Make the `envelope` function the `Create` of a class that implements `IRecurrenceEnvelopeFactory` |
 | `StopAsync(key, maximum: …)`, `CatchUp(maximum: …)` | `StopAsync(transaction, key, maxCount: …)`, `CatchUp(maxCount: …)` |
 | `new ContributionConflictException()` | It takes the key and the contributor ID, and has both as properties |
 | `DueIntentRecord`, `ContributionSetRecord`, `ContributionRecord`, `RecurringIntentRecord` | Removed. Read the tables with SQL |

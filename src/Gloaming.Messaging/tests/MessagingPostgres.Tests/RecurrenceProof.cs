@@ -60,14 +60,16 @@ public abstract class RecurrenceProof(PostgreSqlFixture postgres)
             missed
         );
 
-    protected static OutgoingMessage Maintenance(RecurringOccurrence occurrence) =>
-        new(
-            occurrence.MessageId,
-            "storage-worker",
-            "maintenance.rotate",
-            1,
-            JsonSerializer.SerializeToElement(
-                new { partition = "storage", nominal = occurrence.DueAt }
+    protected static IRecurrenceEnvelopeFactory Maintenance { get; } =
+        new EnvelopeFactory(occurrence =>
+            new(
+                occurrence.MessageId,
+                "storage-worker",
+                "maintenance.rotate",
+                1,
+                JsonSerializer.SerializeToElement(
+                    new { partition = "storage", nominal = occurrence.DueAt }
+                )
             )
         );
 
@@ -75,8 +77,7 @@ public abstract class RecurrenceProof(PostgreSqlFixture postgres)
         string connection,
         PlannedSchedule definition,
         DateTimeOffset observed,
-        int budget = 100,
-        Func<RecurringOccurrence, OutgoingMessage>? envelope = null
+        int budget = 100
     ) =>
         WriteAsync(connection, database =>
             RecurrenceDatabase.Recurrence.PlanAsync(
@@ -86,7 +87,7 @@ public abstract class RecurrenceProof(PostgreSqlFixture postgres)
                 definition.Missed,
                 observed,
                 budget,
-                envelope ?? Maintenance,
+                Maintenance,
                 Token
             )
         );

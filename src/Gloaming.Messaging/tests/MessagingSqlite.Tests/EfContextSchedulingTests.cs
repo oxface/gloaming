@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Text.Json;
 using Gloaming.Messaging.StorageBehaviour;
+using Gloaming.Messaging.TestSupport;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -144,7 +145,7 @@ public sealed class EfContextSchedulingTests : IAsyncLifetime
             MissedOccurrences.Skip,
             Due,
             100,
-            occurrence => Message(occurrence.MessageId),
+            new EnvelopeFactory(occurrence => Message(occurrence.MessageId)),
             Token
         );
 

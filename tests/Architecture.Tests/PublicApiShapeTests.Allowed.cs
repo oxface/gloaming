@@ -10,9 +10,6 @@ public sealed partial class PublicApiShapeTests
     private const string InputFactory =
         "kept: a factory, so each repetition gets a fresh input instead of sharing a mutable one";
 
-    private const string OccurrenceEnvelope =
-        "kept: builds the consumer's envelope for one occurrence";
-
     private const string EndpointMetadata =
         "kept: ASP.NET Core endpoint metadata is attribute-shaped, as AuthorizeAttribute is";
 
@@ -35,13 +32,6 @@ public sealed partial class PublicApiShapeTests
         [
             "Delegates: Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext,TModule>.CollectFrom<TEntity>(selectEvents) parameter selectEvents: delegate"
         ] = Selector + "; the alternative makes domain entities implement a Gloaming interface",
-        // Gloaming.Messaging.*
-        [
-            "Delegates: Gloaming.Messaging.IRecurringIntents<TStore>.PlanAsync(transaction, key, calendar, missed, observedAt, maxExamined, envelope, cancellationToken) parameter envelope: delegate"
-        ] = OccurrenceEnvelope,
-        [
-            "Delegates: Gloaming.Messaging.StorageAuthoring.RecurringIntents<TStore>.PlanAsync(transaction, key, calendar, missed, observedAt, maxExamined, envelope, cancellationToken) parameter envelope: delegate"
-        ] = OccurrenceEnvelope,
         // Gloaming.Tenancy.AspNetCore
         ["Attributes: Gloaming.Tenancy.AspNetCore.TenantRequirementAttribute: custom attribute"] =
             EndpointMetadata,

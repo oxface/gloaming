@@ -83,7 +83,7 @@ public sealed class StoreArgumentTests
                 MissedOccurrences.Skip,
                 Due,
                 0,
-                _ => throw new NotSupportedException(),
+                new EnvelopeFactory(_ => throw new NotSupportedException()),
                 Token
             )
         );
