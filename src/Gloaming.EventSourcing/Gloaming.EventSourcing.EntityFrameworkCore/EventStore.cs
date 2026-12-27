@@ -186,9 +186,10 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
     /// <see cref="CreateStream"/> returned a header without its complete primary key; when the
     /// event mapping returned null, a row that is used twice or already tracked, or a row with a
     /// blank or too long event name, a schema version below 1, no JSON payload or another stream
-    /// key; when the state mapping returned null or a row that is already tracked; and when the
-    /// recorded time, the later of the store's <see cref="TimeProvider"/> and the stream's last
-    /// append, is before 1970-01-01 UTC.</exception>
+    /// key; when the state mapping returned null, a row that is already tracked or a row with a
+    /// filled navigation; and when the recorded time, the later of the store's
+    /// <see cref="TimeProvider"/> and the stream's last append, is before 1970-01-01
+    /// UTC.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled before the events were
     /// added.</exception>
     public Task<EventAppendResult> AppendAsync(

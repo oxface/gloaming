@@ -69,7 +69,8 @@ balance.Property(row => row.State).HasColumnType("jsonb");
   isn't required. SQL Server and SQLite need a [value converter](../../../docs/compatibility.md#database-support) for
   the `JsonElement`.
 - **The inline state row** implements `IInlineStateRecord`, one for each stream. Its primary key is its foreign key to
-  the header's whole primary key.
+  the header's whole primary key. Map a value object in it as a complex type: an owned type is refused. The row can
+  have navigations for your queries, but `ToRow` leaves them empty and sets the foreign key property.
 - **Keys with an owner,** such as a tenant: an overload takes the key expressions. Keys are mapped properties without
   a value converter, and each row type is an ordinary entity in one table.
 - **One configuration for each event row type.** A later call for the same one must give the same header row type,

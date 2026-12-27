@@ -14,7 +14,9 @@ public abstract class AggregateStateMapping<TAggregate, TInlineStateRecord>
     public abstract TAggregate ToAggregate(TInlineStateRecord stateRow);
 
     /// <summary>Returns a new, untracked row that holds the aggregate's state.</summary>
-    /// <remarks>The store sets the row's key, version and recorded time.</remarks>
+    /// <remarks>The store sets the row's key, version and recorded time. Leave the row's navigations
+    /// empty and set the foreign key property of a reference: the store refuses a row with a filled
+    /// one.</remarks>
     /// <param name="aggregate">The aggregate.</param>
     /// <returns>A new row that the context does not track.</returns>
     public abstract TInlineStateRecord ToRow(TAggregate aggregate);
