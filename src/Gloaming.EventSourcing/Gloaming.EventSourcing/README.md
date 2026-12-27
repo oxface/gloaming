@@ -40,7 +40,7 @@ public sealed class Ledger(Guid id, long version, Balance? state)
 
     public void Move(int amount) => ApplyChanges([new Movement(amount)]);
 
-    // Applies facts and asks no business rule: a fact that was accepted once must still load.
+    // Applies events and asks no business rule: an event that was accepted once must still load.
     protected override Balance Evolve(Balance? state, IReadOnlyList<Movement> events) =>
         new((state?.Amount ?? 0) + events.Sum(item => item.Amount));
 

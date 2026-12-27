@@ -46,7 +46,7 @@ internal sealed class StockItemStateMapping : AggregateStateMapping<StockItem, S
 ## Set up the aggregate and its store
 
 Select Gloaming's EventSourcing core and native EF store, then read their exact current contracts.
-Use consumer-owned immutable state/facts and pure evolution. Stable event names/schema versions
+Use consumer-owned immutable state/events and pure evolution. Stable event names/schema versions
 and JSON encoding belong to the module; persisted CLR names are not the event contract.
 
 Configure the complete stream key, event/header mappings and one required inline aggregate
@@ -56,12 +56,12 @@ from editing those rows directly. The store does not save or commit; the module'
 [owns the transaction](modules.md#common-module-steps).
 
 For the initial example, use the named aggregate's smallest create/load lifecycle with an
-explicit creation fact. Add business decisions only from actual requirements.
+explicit creation event. Add business decisions only from actual requirements.
 
 ## Load, decide and append
 
 - **The aggregate owns decisions and evolution.** Its methods check the business rules; loading asks
-  none, because a fact that was accepted once must still load
+  none, because an event that was accepted once must still load
   ([aggregate contract](https://github.com/oxface/gloaming/blob/main/src/Gloaming.EventSourcing/Gloaming.EventSourcing/README.md)).
 - **A decision that depends on a stream you only read** must also update that stream's header, on
   condition of the version you read, because an append checks only the streams it writes. When no
@@ -85,6 +85,6 @@ do not silently rebuild or emit historical side effects. Payload upcasting is in
 selected. After you raise the definition number, a stream is refused until it is
 [regenerated](https://github.com/oxface/gloaming/blob/main/src/Gloaming.EventSourcing/docs/maintenance.md#regenerate-one-stream).
 
-Done: native tests prove contiguous facts, consistent event/head/inline-state versions,
+Done: native tests prove contiguous events, consistent event/head/inline-state versions,
 optimistic conflicts, complete rollback and replay of retained literal data when compatibility
 is promised.

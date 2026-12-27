@@ -4,10 +4,10 @@ Date: 2026-10-24. Status: Implemented.
 
 ## Context
 
-Modules schedule finite future work, such as a reminder, that they must be able to cancel until it
+Modules schedule finite future work, such as a reminder, that they must be able to suppress until it
 is handed off. They repeat the same mechanics (storing occurrences, suppressing them and releasing a bounded
 batch into the outbox), while each keeps its own rules about which occurrence is still relevant. A table of
-its own keeps the cancellation and the identity of an occurrence apart from the outbox's retries and
+its own keeps the suppression and the identity of an occurrence apart from the outbox's retries and
 message ID.
 
 ## Decision

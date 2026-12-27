@@ -9,7 +9,7 @@ An event says that something has happened in the business. Keep two kinds apart:
 | Reaction | In the same transaction; stored ones can also feed a [projection](projections.md) later | In the receiver's own transaction, through [outbox and inbox](messaging.md#outbox-and-inbox) |
 | Change | When the module likes; stored ones must stay readable | Only as described [below](#change-a-public-event) |
 
-An internal event never leaves its module. That includes the facts of an
+An internal event never leaves its module. That includes the events of an
 [event-sourced aggregate](event-sourcing.md). If another module read them, every internal change
 could break it, and it would see data that was never meant for it. When others need to know, the
 module writes a public event of its own.
@@ -28,7 +28,8 @@ run the reaction before the save. Both finish in the transaction of the operatio
 
 ## Write a public event
 
-- **Name a business fact in the past tense:** `OrderPlaced`, not `OrderRowUpdated`.
+- **Name an event for what happened in the business, in the past tense:** `OrderPlaced`, not
+  `OrderRowUpdated`.
 - **Prefer one event with the resulting state** of the public part over several small changes.
   Receivers then need not know the module's steps. An event that only says "order 42 changed" makes
   every receiver call back.
@@ -76,8 +77,8 @@ not know, unless that reader's options disallow unknown members.
 Every other change is a new version: a new type with a new schema version. That includes a new
 required field, a removed or renamed one, and a new meaning for an existing one. Publish it beside
 the old version, as a message with an ID of its own, until the receivers have moved. A receiver that
-reads both versions during the move gets the fact twice, so it checks a business key, here the order
-ID, before it acts.
+reads both versions during the move sees two messages for the same order placement, so it checks a
+business key, here the order ID, before it acts.
 
 Mark each required field with `[JsonRequired]`. Reading a message without that field then fails.
 Without the attribute, the field silently gets its default value: `OrderVersion` becomes 0.

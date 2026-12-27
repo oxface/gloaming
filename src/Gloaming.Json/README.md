@@ -11,9 +11,9 @@ every supported database, so that a value that is accepted can be stored and rea
   starts.
 
 Message envelopes, contribution values, audit entries and event store appends
-[apply the rule themselves](#who-applies-the-rules), so for their values you call nothing. A conversation
-transcript checks only its size budget and refuses invalid UTF-8, and the agent stores and command receipts
-have checks of their own.
+[apply the rule themselves](#who-applies-the-rules). Workflows check the JSON of the start input and each new
+state. Neither has a size budget. A conversation transcript checks only its size budget and refuses invalid
+UTF-8, and the agent stores and command receipts have checks of their own.
 
 ## Install
 
@@ -137,9 +137,10 @@ TextAdmission.Admit(producerKey, nameof(producerKey));
 [Message envelopes](../Gloaming.Messaging/Gloaming.Messaging/README.md#payload-admission),
 [contribution values](../Gloaming.Messaging/docs/contributions.md) and
 [audit entries](../Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md#details-admission)
-apply both rules, and
-[event store appends](../Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#payload-admission)
-the JSON rule. A [conversation transcript](../Gloaming.Conversations/Gloaming.Conversations.EntityFrameworkCore/README.md)
+apply both rules.
+[Event store appends](../Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#payload-admission)
+and the [start input and state of a workflow](../Gloaming.Messaging/docs/workflows.md#errors) follow the JSON
+rule. A [conversation transcript](../Gloaming.Conversations/Gloaming.Conversations.EntityFrameworkCore/README.md)
 applies only the size budget; call `JsonAdmission.Admit` yourself for the rule. Values that your own SQL or
 another program writes, and other columns, are not checked; call the same methods in your own writers. The
 rules assume a database that stores Unicode text.
