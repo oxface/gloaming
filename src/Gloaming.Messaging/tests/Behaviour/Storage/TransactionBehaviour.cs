@@ -9,8 +9,21 @@ public abstract class TransactionBehaviour<TStore> : StorageSuite<TStore>
     // A fresh database with the outbox, inbox and invoices tables.
     protected abstract Task<StorageHarness<TStore>> HarnessAsync();
 
+    // A write on the connection of a committed transaction would commit on its own. SqlClient and
+    // Microsoft.Data.Sqlite clear that connection, and the operation refuses it; Npgsql keeps it
+    // and refuses the transaction itself.
+    [Fact]
+    public async Task StorageOperations_AfterTheirTransactionEnded_AreRefusedWithoutAWrite()
+    {
+        await using var harness = await HarnessAsync();
+        await using var ended = await harness.BeginAsync();
+        await ended.CommitAsync();
+
+        await AssertRefusedAsync(harness, ended.Transaction);
+    }
+
     // Closing its connection ends the caller's transaction, and every driver then clears the
-    // transaction's connection.
+    // transaction's connection. The operation itself refuses that, and says which one it was.
     [Fact]
     public async Task StorageOperations_AfterTheirConnectionClosed_AreRefusedByName()
     {
@@ -18,7 +31,10 @@ public abstract class TransactionBehaviour<TStore> : StorageSuite<TStore>
         await using var ended = await harness.BeginAsync();
         await ended.Transaction.Connection!.CloseAsync();
 
-        await AssertRefusedByNameAsync(harness, ended.Transaction);
+        var (enqueue, intake) = await AssertRefusedAsync(harness, ended.Transaction);
+
+        Assert.Contains("Enqueue", enqueue.Message, StringComparison.Ordinal);
+        Assert.Contains("Inbox intake", intake.Message, StringComparison.Ordinal);
     }
 
     // The savepoint ends with the handler's transaction, so the failure cannot be charged; what the
@@ -186,25 +202,20 @@ public abstract class TransactionBehaviour<TStore> : StorageSuite<TStore>
         Assert.Equal(0L, await CountAsync(harness, harness.InboxTable));
     }
 
-    // The operation itself refuses the transaction, and says which one it was, before any SQL.
-    protected static async Task AssertRefusedByNameAsync(
-        StorageHarness<TStore> harness,
-        DbTransaction ended
-    )
+    private static async Task<(
+        InvalidOperationException Enqueue,
+        InvalidOperationException Intake
+    )> AssertRefusedAsync(StorageHarness<TStore> harness, DbTransaction ended)
     {
-        await RefusedAsync("Enqueue", harness.Outbox.EnqueueAsync(ended, Message(), Token));
-        await RefusedAsync(
-            "Inbox intake",
+        var enqueue = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            harness.Outbox.EnqueueAsync(ended, Message(), Token)
+        );
+        var intake = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             harness.Inbox.ReceiveAsync(ended, Subscription, Incoming(), Token)
         );
 
         Assert.Equal(0L, await CountAsync(harness, harness.OutboxTable));
         Assert.Equal(0L, await CountAsync(harness, harness.InboxTable));
-
-        static async Task RefusedAsync(string operation, Task call) =>
-            Assert.Contains(
-                operation,
-                (await Assert.ThrowsAsync<InvalidOperationException>(() => call)).Message
-            );
+        return (enqueue, intake);
     }
 }
