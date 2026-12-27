@@ -202,6 +202,6 @@ internal static class SqlServerSql
     // triple their length.
     internal static string Payload(JsonElement payload) => JsonText.Compact(payload.GetRawText());
 
-    internal static DateTimeOffset? Time(DbDataReader reader, int ordinal) =>
+    internal static DateTimeOffset? OptionalTime(DbDataReader reader, int ordinal) =>
         reader.IsDBNull(ordinal) ? null : reader.GetFieldValue<DateTimeOffset>(ordinal);
 }

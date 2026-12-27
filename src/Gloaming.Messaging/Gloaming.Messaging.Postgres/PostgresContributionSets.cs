@@ -110,7 +110,7 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
         return new(
             reader.GetString(0),
             JsonText.Compact(reader.GetString(1)),
-            PostgresSql.Time(reader, 2),
+            PostgresSql.OptionalTime(reader, 2),
             Notice(reader, 3),
             Notice(reader, 4),
             (ContributionSetState)reader.GetInt32(5)

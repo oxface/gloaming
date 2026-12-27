@@ -131,6 +131,6 @@ public sealed class PostgresOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStor
             reader.GetString(10),
             reader.GetFieldValue<DateTimeOffset>(11),
             reader.GetInt64(12),
-            PostgresSql.Time(reader, 13)
+            PostgresSql.OptionalTime(reader, 13)
         );
 }
