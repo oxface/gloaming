@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Driver calls and statements that fail on demand, on the ADO.NET base classes alone: the suites
+       without EF use it, and those without a server. -->
+</Project>

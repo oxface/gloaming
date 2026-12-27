@@ -61,3 +61,21 @@ public sealed class SqliteFeedTimeoutTests(SqliteFixture sqlite)
 
 public sealed class SqliteFeedCheckpointTests(SqliteFixture sqlite)
     : FeedCheckpointBehaviour(new SqliteFeedHarness(sqlite));
+
+// A turn takes the lock, starts and reads the checkpoint, reads the page and advances the checkpoint.
+// An activation takes the lock, reads the checkpoint, the head, the active generation and whether
+// entries follow, and writes the generation.
+public sealed class SqliteFeedStatementTests(SqliteFixture sqlite)
+    : FeedStatementBehaviour(
+        new SqliteFeedHarness(sqlite),
+        new Dictionary<string, int>
+        {
+            ["read"] = 1,
+            ["project"] = 5,
+            ["activate"] = 6,
+        }
+    )
+{
+    protected override async Task<FailingSession> OpenFailingAsync(string connection) =>
+        await FailingSqliteSession.OpenAsync(connection, Token);
+}

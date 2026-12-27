@@ -66,7 +66,8 @@ public static class PostgresScheduling
             DbTransaction transaction,
             string scopeKey,
             DateTimeOffset closedBefore,
-            int batchSize
+            int batchSize,
+            CancellationToken? token = null
         ) =>
             PostgresDueIntentRetention.DeleteClosedBatchAsync(
                 transaction,
@@ -74,7 +75,7 @@ public static class PostgresScheduling
                 scopeKey,
                 closedBefore,
                 batchSize,
-                TestContext.Current.CancellationToken
+                token ?? TestContext.Current.CancellationToken
             );
 
         public override IContributionSets<TStore> ContributionSets(

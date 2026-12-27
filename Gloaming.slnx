@@ -213,6 +213,7 @@
     <Project Path="tests/Architecture.Tests/Architecture.Tests.csproj" />
   </Folder>
   <Folder Name="/Tests/Support/">
+    <Project Path="tests/Support/AdoNet/TestSupport.AdoNet.csproj" />
     <Project Path="tests/Support/EntityFrameworkCore/TestSupport.EntityFrameworkCore.csproj" />
     <Project Path="tests/Support/EntityFrameworkCoreSqlite/TestSupport.EntityFrameworkCoreSqlite.csproj" />
     <Project Path="tests/Support/Kafka/TestSupport.Kafka.csproj" />

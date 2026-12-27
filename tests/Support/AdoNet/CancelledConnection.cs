@@ -2,19 +2,23 @@ using System.Collections;
 using System.Data;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
-using Microsoft.Data.SqlClient;
 
 namespace Gloaming.Tests.Infrastructure;
 
 // An open connection without a server. At the chosen call it cancels the caller's token and throws the
-// failure, as SqlClient does for a command cancelled on the server; every call before it succeeds.
-// Without a caller the call only fails, as for a real database error.
-public sealed class CancelledSqlConnection(
+// failure, as a driver does for a command cancelled on the server; every call before it succeeds.
+// Without a caller the call only fails, as for a real database error. With a failure to close, a reader
+// that met the failure can't be closed either.
+public sealed class CancelledConnection(
     CancellationTokenSource? caller,
-    SqlClientCall at,
-    Exception failure
+    DriverCall at,
+    Exception failure,
+    CancelledDriver driver,
+    Exception? closeFailure = null
 ) : DbConnection
 {
+    private bool _failed;
+
     [AllowNull]
     public override string ConnectionString
     {
@@ -39,32 +43,40 @@ public sealed class CancelledSqlConnection(
     protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) =>
         new Transaction(this);
 
-    protected override DbCommand CreateDbCommand() => new Command(this);
+    protected override DbCommand CreateDbCommand() => new Command(this, driver);
 
-    private async Task<T> CallAsync<T>(SqlClientCall call, T result)
+    private Exception? CloseFailure => closeFailure;
+
+    private async Task<T> CallAsync<T>(DriverCall call, T result)
     {
         if (call != at)
             return result;
 
+        _failed = true;
         if (caller is not null)
             await caller.CancelAsync();
         throw failure;
     }
 
-    private sealed class Transaction(CancelledSqlConnection connection) : DbTransaction
+    private sealed class Transaction(CancelledConnection connection) : DbTransaction
     {
         public override IsolationLevel IsolationLevel => IsolationLevel.ReadCommitted;
 
         protected override DbConnection DbConnection => connection;
+
+        public override Task SaveAsync(
+            string savepointName,
+            CancellationToken cancellationToken = default
+        ) => connection.CallAsync(DriverCall.Savepoint, true);
 
         public override void Commit() => throw new NotSupportedException();
 
         public override void Rollback() => throw new NotSupportedException();
     }
 
-    private sealed class Command(CancelledSqlConnection connection) : DbCommand
+    private sealed class Command(CancelledConnection connection, CancelledDriver driver) : DbCommand
     {
-        private readonly SqlCommand _parameters = new();
+        private readonly DbCommand _parameters = driver.CreateCommand();
 
         [AllowNull]
         public override string CommandText { get; set; } = "";
@@ -84,20 +96,17 @@ public sealed class CancelledSqlConnection(
         protected override DbTransaction? DbTransaction { get; set; }
 
         public override Task<object?> ExecuteScalarAsync(CancellationToken cancellationToken) =>
-            connection.CallAsync<object?>(
-                CommandText == "SELECT @@TRANCOUNT"
-                    ? SqlClientCall.TransactionCheck
-                    : SqlClientCall.Scalar,
-                0
-            );
+            CommandText == "SELECT @@TRANCOUNT"
+                ? connection.CallAsync<object?>(DriverCall.TransactionCheck, 0)
+                : connection.CallAsync(DriverCall.Scalar, driver.Scalar);
 
         public override Task<int> ExecuteNonQueryAsync(CancellationToken cancellationToken) =>
-            connection.CallAsync(SqlClientCall.NonQuery, 0);
+            connection.CallAsync(DriverCall.NonQuery, 0);
 
         protected override Task<DbDataReader> ExecuteDbDataReaderAsync(
             CommandBehavior behavior,
             CancellationToken cancellationToken
-        ) => connection.CallAsync<DbDataReader>(SqlClientCall.Reader, new Reader(connection));
+        ) => connection.CallAsync<DbDataReader>(DriverCall.Reader, new Reader(connection));
 
         public override void Cancel() => throw new NotSupportedException();
 
@@ -107,7 +116,7 @@ public sealed class CancelledSqlConnection(
 
         public override void Prepare() => throw new NotSupportedException();
 
-        protected override DbParameter CreateDbParameter() => new SqlParameter();
+        protected override DbParameter CreateDbParameter() => _parameters.CreateParameter();
 
         protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior) =>
             throw new NotSupportedException();
@@ -121,20 +130,29 @@ public sealed class CancelledSqlConnection(
     }
 
     // Has two result sets without rows.
-    private sealed class Reader(CancelledSqlConnection connection) : DbDataReader
+    private sealed class Reader(CancelledConnection connection) : DbDataReader
     {
-        private SqlClientCall _read = SqlClientCall.Read;
+        private DriverCall _read = DriverCall.Read;
 
         public override Task<bool> ReadAsync(CancellationToken cancellationToken) =>
             connection.CallAsync(_read, false);
 
         public override Task<bool> NextResultAsync(CancellationToken cancellationToken)
         {
-            _read = SqlClientCall.ReadNextResult;
-            return connection.CallAsync(SqlClientCall.NextResult, true);
+            _read = DriverCall.ReadNextResult;
+            return connection.CallAsync(DriverCall.NextResult, true);
         }
 
         public override void Close() { }
+
+        public override async ValueTask DisposeAsync()
+        {
+            if (connection is { _failed: true, CloseFailure: { } closeFailure })
+                throw closeFailure;
+
+            await connection.CallAsync(DriverCall.Close, true);
+            await base.DisposeAsync();
+        }
 
         public override int Depth => throw new NotSupportedException();
 

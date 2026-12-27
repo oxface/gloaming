@@ -141,6 +141,49 @@ public sealed class SqlClientCancellationTests(SqlServerFixture sqlServer)
         $"ALTER TABLE {table} SET (LOCK_ESCALATION = TABLE)";
 }
 
+// Nobody opens this harness. A dispatch and a verification begin their own transaction, after a check
+// that the connection has none.
+public sealed class SqlClientDriverCallTests()
+    : CancelledDriverCallBehaviour<BillingStore>(
+        new SqlClientHarness<BillingStore>("Server=unopened", new SqlConnection()),
+        new CancelledSqlClient()
+    )
+{
+    protected override IReadOnlyDictionary<string, DriverCall[]> Calls { get; } =
+        new Dictionary<string, DriverCall[]>
+        {
+            ["dispatch"] = [DriverCall.TransactionCheck, DriverCall.Reader, DriverCall.Read],
+            ["process"] = [DriverCall.Reader, DriverCall.Read],
+            ["enqueue"] = [DriverCall.NonQuery],
+            ["receive"] = [DriverCall.Scalar, DriverCall.Reader, DriverCall.Read],
+            ["list"] = [DriverCall.Reader, DriverCall.Read],
+            ["get inbox"] = [DriverCall.Reader, DriverCall.Read],
+            ["get outbox"] = [DriverCall.Reader, DriverCall.Read],
+            ["backlog"] = [DriverCall.Reader, DriverCall.Read],
+            ["verify"] =
+            [
+                DriverCall.TransactionCheck,
+                DriverCall.NonQuery,
+                DriverCall.Scalar,
+                DriverCall.Reader,
+                DriverCall.Read,
+                DriverCall.NextResult,
+                DriverCall.ReadNextResult,
+                DriverCall.Close,
+            ],
+        };
+
+    protected override Task VerifyOutboxTableAsync(
+        DbConnection connection,
+        CancellationToken cancellationToken
+    ) =>
+        SqlServerMessagingSchema.VerifyOutboxTableAsync(
+            connection,
+            SqlServerBilling.Outbox,
+            cancellationToken
+        );
+}
+
 // Competing writers through plain SqlClient with READ_COMMITTED_SNAPSHOT on: a plain read beside an
 // open write returns the last committed row.
 public sealed class SqlClientOutboxCompetitionTests(SqlServerFixture sqlServer)

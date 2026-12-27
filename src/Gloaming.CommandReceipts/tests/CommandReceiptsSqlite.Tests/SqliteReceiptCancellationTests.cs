@@ -5,7 +5,8 @@ using Microsoft.Data.Sqlite;
 
 namespace Gloaming.CommandReceipts.Sqlite.Tests;
 
-// The shared cancellations, and each statement of a store call by itself.
+// The shared cancellations, and those that only Microsoft.Data.Sqlite has: it steps through the rows
+// itself, and refuses a cancelled token with a cancellation that doesn't carry it.
 public sealed class SqliteReceiptCancellationTests : ReceiptCancellationBehaviour
 {
     private readonly SqliteHarness _harness;
@@ -16,32 +17,16 @@ public sealed class SqliteReceiptCancellationTests : ReceiptCancellationBehaviou
     private SqliteReceiptCancellationTests(SqliteHarness harness)
         : base(harness) => _harness = harness;
 
-    // An acquisition's lock and read, a retention's insert, and a verification's read of the stored
-    // definitions, which follows its BEGIN and its temporary table. The last value: whether the
-    // statement fails after its first row instead of its execution.
-    public static TheoryData<string, int, bool> Statements =>
-        new()
-        {
-            { "acquire", 1, false },
-            { "acquire", 2, false },
-            { "retain", 1, false },
-            { "verify", 3, false },
-            { "verify", 3, true },
-        };
-
-    [Theory]
-    [MemberData(nameof(Statements))]
-    public async Task Operation_CancelledAsAStatementFails_ThrowsTheCallersCancellation(
-        string operation,
-        int statement,
-        bool afterFirstRow
-    )
+    // A verification reads the stored definitions after its BEGIN and its temporary table.
+    [Fact]
+    public async Task Verification_CancelledAsItsSecondRowFails_ThrowsTheCallersCancellation()
     {
         await using var connection = await FailingAsync();
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        connection.FailAt(3, caller, afterFirstRow: true);
 
-        var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            FailAtAsync(connection, operation, statement, afterFirstRow, caller)
+        var cancelled = await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            _harness.VerifyTableAsync(connection, caller.Token)
         );
 
         Assert.Equal(caller.Token, cancelled.CancellationToken);
@@ -49,18 +34,14 @@ public sealed class SqliteReceiptCancellationTests : ReceiptCancellationBehaviou
     }
 
     // A lock timeout is a SqliteException too, and a caller who did not cancel must see it.
-    [Theory]
-    [MemberData(nameof(Statements))]
-    public async Task Operation_FailingAtAStatementWithoutCancellation_ThrowsTheDriversException(
-        string operation,
-        int statement,
-        bool afterFirstRow
-    )
+    [Fact]
+    public async Task Verification_FailingAtItsSecondRowWithoutCancellation_ThrowsTheDriversException()
     {
         await using var connection = await FailingAsync();
+        connection.FailAt(3, caller: null, afterFirstRow: true);
 
         var failure = await Assert.ThrowsAsync<SqliteException>(() =>
-            FailAtAsync(connection, operation, statement, afterFirstRow, caller: null)
+            _harness.VerifyTableAsync(connection, Token)
         );
 
         Assert.True(FailingSqliteConnection.Caused(failure));
@@ -97,25 +78,5 @@ public sealed class SqliteReceiptCancellationTests : ReceiptCancellationBehaviou
         var connection = new FailingSqliteConnection(_harness.ConnectionString());
         await connection.OpenAsync(Token);
         return connection;
-    }
-
-    private async Task FailAtAsync(
-        FailingSqliteConnection connection,
-        string operation,
-        int statement,
-        bool afterFirstRow,
-        CancellationTokenSource? caller
-    )
-    {
-        if (operation == "verify")
-        {
-            connection.FailAt(statement, caller, afterFirstRow);
-            await _harness.VerifyTableAsync(connection, caller?.Token ?? Token);
-            return;
-        }
-
-        await using var transaction = await _harness.BeginAsync(connection, Token);
-        connection.FailAt(statement, caller, afterFirstRow);
-        await RunAsync(transaction, operation, caller?.Token ?? Token);
     }
 }
