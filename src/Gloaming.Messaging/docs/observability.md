@@ -91,9 +91,9 @@ A row that no longer forms an envelope has an entry of its own. It names the exc
 whether the row was dead-lettered: a dispatcher that lost its claim meanwhile leaves the row as it is and
 logs `False`. In the inbox the dead letter lasts only if your transaction commits.
 
-It doesn't log what it throws. The [hosted workers](../Gloaming.Messaging.Hosting/README.md) do that,
-outside the span, and a loop of your own [must do it
-itself](../Gloaming.Messaging/README.md#logging-a-thrown-failure). A publisher's or handler's exception can
+A dispatcher or processor doesn't log what it throws. The [hosted
+workers](../Gloaming.Messaging.Hosting/README.md) do that, outside the span, and a loop of your own [must do
+it itself](../Gloaming.Messaging/README.md#logging-a-thrown-failure). A publisher's or handler's exception can
 hold sensitive text, so filter your logs accordingly.
 
 ## Metrics
