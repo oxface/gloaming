@@ -1,4 +1,4 @@
-using Gloaming.EventReactions.ReactionFacts;
+using Gloaming.EventReactions.ReactionEvents;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.EventReactions.Sqlite.Tests;

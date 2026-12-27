@@ -1,6 +1,6 @@
 using Gloaming.EventReactions;
 using Gloaming.EventReactions.EntityFrameworkCore;
-using Gloaming.EventReactions.ReactionFacts;
+using Gloaming.EventReactions.ReactionEvents;
 
 namespace Gloaming.ArchitectureTests;
 
@@ -28,13 +28,13 @@ public sealed class EventReactionBoundaryTests
         );
     }
 
-    // The reaction tests raise and handle these facts, so a fact needs no marker, base type or
+    // The reaction tests raise and handle these events, so an event needs no marker, base type or
     // infrastructure dependency: the model assembly references only the runtime.
     [Fact]
     public void ReactionEventModel_InItsProjectAndAssembly_HasNoDependencyButTheRuntime()
     {
         var declaration = RepositoryProjects.Load(
-            "src/Gloaming.EventReactions/tests/Fixtures/ReactionFacts/ReactionFacts.Proof.csproj"
+            "src/Gloaming.EventReactions/tests/Fixtures/ReactionEvents/ReactionEvents.Proof.csproj"
         );
         Assert.Empty(declaration.Projects);
         Assert.Empty(declaration.Packages);
