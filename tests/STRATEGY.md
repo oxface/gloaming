@@ -175,10 +175,6 @@ Split first, run cases in parallel second: set
 `[assembly: Parallelization(Mode = ParallelMode.All)]` only for a suite whose cases cannot be
 separated into classes, and measure that it helps.
 
-Two suites are split by subject and keep the setting. `MessagingPostgres.Tests` runs faster with it.
-In `MessagingSqlServer.IntegrationTests`, a long class that starts last would otherwise add its time
-to the suite.
-
 ### A broker or a process is the last choice
 
 Use one only when the broker, or the start, stop or death of a process, is what the test is about.
