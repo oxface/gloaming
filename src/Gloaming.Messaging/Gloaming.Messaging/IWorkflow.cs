@@ -46,9 +46,11 @@ public interface IWorkflow<TStart, TState>
     /// <exception cref="InvalidDataException">The workflow exists and its stored definition version
     /// is another one, or its stored input, state or pending request ID can no longer be read; the
     /// inner exception can then quote a fragment of the stored value.</exception>
-    /// <exception cref="System.Text.Json.JsonException">The state that the start method
-    /// returned can't be written and read back with the definition's JSON options, or the request's
-    /// payload is longer than the outbox's budget, which is found after the row is written.</exception>
+    /// <exception cref="System.Text.Json.JsonException">The input or the state that the start method
+    /// returned breaks the rule of <see cref="Gloaming.Json.JsonAdmission.Admit"/>, or can't be
+    /// written with the definition's JSON options; the state must also be read back with them. Also
+    /// when the request's payload is longer than the outbox's budget, which is found after the row
+    /// is written.</exception>
     Task<WorkflowSnapshot<TState>> StartAsync(
         DbTransaction transaction,
         WorkflowKey key,
@@ -79,9 +81,10 @@ public interface IWorkflow<TStart, TState>
     /// type's remarks describe.</exception>
     /// <exception cref="System.Data.DBConcurrencyException">The turn's own transaction changed the
     /// row while the continuation ran.</exception>
-    /// <exception cref="System.Text.Json.JsonException">The state that the continuation
-    /// returned can't be written and read back with the definition's JSON options, or the request's
-    /// payload is longer than the outbox's budget, which is found after the row is written.</exception>
+    /// <exception cref="System.Text.Json.JsonException">The state that the continuation returned
+    /// breaks the rule of <see cref="Gloaming.Json.JsonAdmission.Admit"/>, or can't be written and
+    /// read back with the definition's JSON options. Also when the request's payload is longer than
+    /// the outbox's budget, which is found after the row is written.</exception>
     Task<WorkflowSnapshot<TState>> HandleReplyAsync(
         DbTransaction transaction,
         WorkflowKey key,
@@ -110,9 +113,10 @@ public interface IWorkflow<TStart, TState>
     /// exception can then quote a fragment of the stored value.</exception>
     /// <exception cref="System.Data.DBConcurrencyException">The turn's own transaction changed the
     /// row while the signal method ran.</exception>
-    /// <exception cref="System.Text.Json.JsonException">The state that the signal method
-    /// returned can't be written and read back with the definition's JSON options, or the request's
-    /// payload is longer than the outbox's budget, which is found after the row is written.</exception>
+    /// <exception cref="System.Text.Json.JsonException">The state that the signal method returned
+    /// breaks the rule of <see cref="Gloaming.Json.JsonAdmission.Admit"/>, or can't be written and
+    /// read back with the definition's JSON options. Also when the request's payload is longer than
+    /// the outbox's budget, which is found after the row is written.</exception>
     Task<WorkflowSnapshot<TState>> SignalAsync<TSignal>(
         DbTransaction transaction,
         WorkflowKey key,
