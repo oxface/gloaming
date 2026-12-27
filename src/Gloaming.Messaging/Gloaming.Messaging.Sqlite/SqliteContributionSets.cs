@@ -9,7 +9,7 @@ namespace Gloaming.Messaging.Sqlite;
 /// SQLite statements. Every operation takes the database write lock before it reads, so a competing
 /// call waits up to the connection's default timeout and then fails with SQLITE_BUSY. The object
 /// opens no connection, so it can be constructed directly or registered with
-/// <see cref="SqliteDueIntentServiceCollectionExtensions.AddSqliteContributionSets{TStore}"/>.
+/// <see cref="SqliteContributionSetServiceCollectionExtensions.AddSqliteContributionSets{TStore}"/>.
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's registration.</typeparam>
 public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>

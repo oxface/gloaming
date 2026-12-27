@@ -211,7 +211,9 @@ public sealed class RegisteredStorageTests : RegisteredStorageBehaviour
                     $"outbox table main.{prefix}_outbox"
                 ),
                 new(
-                    nameof(SqliteDueIntentServiceCollectionExtensions.AddSqliteContributionSets),
+                    nameof(
+                        SqliteContributionSetServiceCollectionExtensions.AddSqliteContributionSets
+                    ),
                     services =>
                         services.AddSqliteContributionSets<TStore>(
                             Table(prefix, "sets"),
