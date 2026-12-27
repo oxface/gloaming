@@ -430,6 +430,9 @@ the namespace `Gloaming.CommandReceipts`.
 - **No EF query filter applies.** Grants and row security do; a mapped table takes its policy
   [another way](#tenant-ownership-and-row-security).
 - **Commands take the connection string's `Command Timeout`,** not the EF context's.
+- **Catch `OperationCanceledException`, not `PostgresException` or `NpgsqlException`,** for an
+  `AcquireAsync` that you cancel. An error of PostgreSQL that arrives after you cancelled is the inner
+  exception. 0.3.0 threw it as it was.
 - **Input and result** are well-formed text without NUL and at most 1 MiB of UTF-8, unless you set
   `maxTextBytes`; others throw `ArgumentException`. Pass a digest of a larger input and a reference to a
   larger result. A scope or operation that ends with a space throws it too.

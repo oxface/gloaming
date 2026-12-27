@@ -112,7 +112,7 @@ public sealed class PostgresCommandReceipts : CommandReceiptStore
         lockKey.ParameterName = "key";
         lockKey.Value = LockKey(key);
         command.Parameters.Add(lockKey);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        await DriverCallCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
     }
 
     // Protocol v1: fixed prefix, then five UTF-8 strings with signed 32-bit BE byte lengths.

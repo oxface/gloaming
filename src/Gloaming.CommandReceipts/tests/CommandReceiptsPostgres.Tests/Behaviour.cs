@@ -40,3 +40,39 @@ public sealed class PostgresReceiptCancellationTests : ServerReceiptCancellation
     protected override string LockTableSql =>
         $"LOCK TABLE {_harness.ReceiptTable} IN ACCESS EXCLUSIVE MODE";
 }
+
+public sealed class PostgresReceiptDriverCallTests()
+    : CancelledDriverCallBehaviour(PostgresHarness.Store, new CancelledNpgsql());
+
+public sealed class PostgresReceiptLockCallTests()
+    : CancelledLockCallBehaviour(
+        PostgresHarness.Store,
+        new CancelledNpgsql(),
+        lockCall: DriverCall.NonQuery
+    );
+
+// An acquisition's advisory lock and read, a retention's insert, and a verification's question for the
+// privilege, its temporary table and the description of each table. Npgsql sends BEGIN with the first
+// statement.
+public sealed class PostgresReceiptStatementTests : CancelledStatementBehaviour
+{
+    private readonly PostgresHarness _harness;
+
+    public PostgresReceiptStatementTests(PostgreSqlFixture postgres)
+        : this(new PostgresHarness(postgres)) { }
+
+    private PostgresReceiptStatementTests(PostgresHarness harness)
+        : base(
+            harness,
+            new Dictionary<string, int>
+            {
+                ["acquire"] = 2,
+                ["retain"] = 1,
+                ["verify"] = 4,
+            },
+            begins: 0
+        ) => _harness = harness;
+
+    protected override async Task<FailingSession> OpenFailingAsync() =>
+        await FailingNpgsqlSession.OpenAsync(_harness.ConnectionString, Token);
+}
