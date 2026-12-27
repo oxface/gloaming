@@ -309,6 +309,7 @@ public static class PostgresMessagingSchema
             progress text NOT NULL,
             state integer NOT NULL,
             PRIMARY KEY (scope_key, schedule_id, generation_id),
+            CONSTRAINT ck_recurrence_json CHECK (definition::json IS NOT NULL AND progress::json IS NOT NULL),
             CONSTRAINT ck_recurrence_state CHECK (state IN (1, 2, 3))
         );
         """;

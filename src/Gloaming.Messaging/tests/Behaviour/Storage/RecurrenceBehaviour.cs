@@ -196,6 +196,53 @@ public abstract class RecurrenceBehaviour<TStore>
         );
     }
 
+    // The operations write JSON alone, so only direct SQL can try to store anything else. SQLite's
+    // check refuses it, and on PostgreSQL the cast inside the check does. The same statement with
+    // the JSON value null succeeds, so nothing but the text refused the first one.
+    [Theory]
+    [InlineData("definition")]
+    [InlineData("progress")]
+    public async Task Generation_ChangedToTextThatIsNotJson_IsRefusedByTheTable(string column)
+    {
+        await using var harness = await RegisteredAsync();
+        string registered = await GenerationAsync(harness);
+
+        await Assert.ThrowsAnyAsync<DbException>(() => ChangeAsync("hourly"));
+
+        Assert.Equal(registered, await GenerationAsync(harness));
+        Assert.Equal(1, await ChangeAsync("null"));
+
+        Task<int> ChangeAsync(string text) =>
+            harness.ExecuteAsync($"UPDATE {harness.GenerationTable} SET {column} = '{text}'");
+    }
+
+    // The definition holds the descriptor as a JSON string, where U+0000 is an escape. The table's
+    // check admits that escape, which PostgreSQL's jsonb does not.
+    [Fact]
+    public async Task Generation_OfACalendarWithANulInItsDescriptor_IsStoredAndPlanned()
+    {
+        await using var harness = await HarnessAsync();
+        var calendar = new DescribedCalendar("hourly\0v1");
+
+        await harness.CommitAsync(transaction =>
+            harness.Recurrence.RegisterAsync(transaction, Key, calendar, Missed, Token)
+        );
+        var plan = await harness.CommitAsync(transaction =>
+            harness.Recurrence.PlanAsync(
+                transaction,
+                Key,
+                calendar,
+                Missed,
+                Anchor.AddHours(2),
+                100,
+                Envelope,
+                Token
+            )
+        );
+
+        Assert.Equal(new(3, 2, false), plan);
+    }
+
     [Fact]
     public async Task RecurrenceOperations_BesideAnAmbientTransaction_AreRejected()
     {
@@ -288,5 +335,13 @@ public abstract class RecurrenceBehaviour<TStore>
         command.CommandText =
             $"SELECT definition || progress || state FROM {harness.GenerationTable}";
         return (string)(await command.ExecuteScalarAsync(Token))!;
+    }
+
+    // A consumer's own calendar: the hourly one under another description.
+    private sealed class DescribedCalendar(string descriptor) : IRecurrenceCalendar
+    {
+        public string Descriptor => descriptor;
+
+        public DateTimeOffset? NextAfter(DateTimeOffset after) => Hourly.NextAfter(after);
     }
 }
