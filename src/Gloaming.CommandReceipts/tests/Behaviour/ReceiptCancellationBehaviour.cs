@@ -30,26 +30,43 @@ public abstract class ReceiptCancellationBehaviour(ReceiptHarness harness) : IAs
     [Theory]
     [InlineData("acquire")]
     [InlineData("retain")]
-    public Task Operation_CancelledWhileItsStatementWaits_ThrowsTheCallersCancellation(
+    public async Task Operation_CancelledWhileItsStatementWaits_ThrowsTheCallersCancellation(
         string operation
-    ) => CancelledWhileWaitingAsync(operation);
-
-    /// <summary>Cancels an operation that the server shows waiting: <c>lock</c> for the key's
-    /// lock, <c>acquire</c> or <c>retain</c> for the receipt table.</summary>
-    protected async Task CancelledWhileWaitingAsync(string operation)
+    )
     {
         await using var holder = await harness.OpenAsync(Token);
         await using var held = await harness.BeginAsync(holder, Token);
-        if (operation == "lock")
-            await harness.Receipts.AcquireAsync(held, Key, "input", Token);
-        else
+        await using var hold = holder.CreateCommand();
+        hold.Transaction = held;
+        hold.CommandText = LockTableSql;
+        await hold.ExecuteNonQueryAsync(Token);
+
+        await AssertCancelledWhileWaitingAsync(operation);
+    }
+
+    [Fact]
+    public async Task Acquire_CancelledWhileItWaitsForTheKeysLock_ThrowsTheCallersCancellationAndTheHolderCommits()
+    {
+        var result = new CommandReceiptContent(1, "held");
+        await using (var holder = await harness.OpenAsync(Token))
         {
-            await using var hold = holder.CreateCommand();
-            hold.Transaction = held;
-            hold.CommandText = LockTableSql;
-            await hold.ExecuteNonQueryAsync(Token);
+            await using var held = await harness.BeginAsync(holder, Token);
+            Assert.Null(await harness.Receipts.AcquireAsync(held, Key, "input", Token));
+
+            await AssertCancelledWhileWaitingAsync("acquire");
+
+            await harness.Receipts.RetainAsync(held, Key, "input", result, Token);
+            await held.CommitAsync(Token);
         }
 
+        await using var connection = await harness.OpenAsync(Token);
+        await using var replay = await harness.BeginAsync(connection, Token);
+        Assert.Equal(result, await harness.Receipts.AcquireAsync(replay, Key, "input", Token));
+    }
+
+    // Cancels the operation once the server shows it waiting.
+    private async Task AssertCancelledWhileWaitingAsync(string operation)
+    {
         await using var connection = await harness.OpenAsync(Token);
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
 

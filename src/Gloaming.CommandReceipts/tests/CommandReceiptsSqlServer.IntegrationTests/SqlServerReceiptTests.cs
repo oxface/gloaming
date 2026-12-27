@@ -1,45 +1,13 @@
-using System.Data;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Data.SqlClient;
 
 namespace Gloaming.CommandReceipts.SqlServer.IntegrationTests;
 
-// What only the SQL Server store does: its isolation and identifier rules, one lock for every
-// spelling of a table, and the plans it shares.
+// What only the SQL Server store does: one lock for every spelling of a table, and the plans it
+// shares.
 public sealed class SqlServerReceiptTests(SqlServerFixture sqlServer)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
-
-    [Theory]
-    [InlineData(IsolationLevel.RepeatableRead)]
-    [InlineData(IsolationLevel.Serializable)]
-    [InlineData(IsolationLevel.Snapshot)]
-    public async Task Transaction_AtRepeatableReadSerializableOrSnapshot_IsRejectedOnAcquire(
-        IsolationLevel isolation
-    )
-    {
-        var harness = new SqlServerHarness(sqlServer, readCommittedSnapshot: false);
-        await harness.CreateDatabaseAsync(Token);
-        await using var connection = (SqlConnection)await harness.OpenAsync(Token);
-        if (isolation == IsolationLevel.Snapshot)
-        {
-            await using var allow = connection.CreateCommand();
-            allow.CommandText = "ALTER DATABASE CURRENT SET ALLOW_SNAPSHOT_ISOLATION ON";
-            await allow.ExecuteNonQueryAsync(Token);
-        }
-
-        var key = new CommandReceiptKey("tenant-a", "publish", Guid.NewGuid());
-        await using var transaction = connection.BeginTransaction(isolation);
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            SqlServerHarness.Store.AcquireAsync(transaction, key, "input", Token)
-        );
-
-        // On the same connection, only the isolation level differs.
-        await transaction.RollbackAsync(Token);
-        await using var accepted = connection.BeginTransaction(IsolationLevel.ReadCommitted);
-        Assert.Null(await SqlServerHarness.Store.AcquireAsync(accepted, key, "input", Token));
-    }
 
     // SQL Server resolves names through the database's collation (case-insensitive by default)
     // and ignores trailing spaces, so each spelling names the one table [dbo].[Results]. The
@@ -92,9 +60,6 @@ public sealed class SqlServerReceiptTests(SqlServerFixture sqlServer)
             await alias.AcquireAsync(replay, key, "input", Token)
         );
     }
-
-    public static TheoryData<string> RejectedNames =>
-        [new string('a', 129), "receipts\0shadow", "", "   "];
 
     // Text parameters are declared nvarchar(4000), or nvarchar(max) past 4,000 characters, never
     // with the value's own length, so keys, inputs and results of different lengths share the
@@ -157,25 +122,5 @@ public sealed class SqlServerReceiptTests(SqlServerFixture sqlServer)
         foreach (int length in new[] { 4001, 9000 })
             await RetainAsync(length);
         Assert.Equal((1, 2), await CachedPlansAsync());
-    }
-
-    [Theory]
-    [MemberData(nameof(RejectedNames))]
-    public void Identifier_BlankOver128CharactersOrWithNul_IsRejected(string name)
-    {
-        Assert.Throws<ArgumentException>("schema", () => new SqlServerCommandReceipts(name));
-        Assert.Throws<ArgumentException>("table", () => new SqlServerCommandReceipts("dbo", name));
-    }
-
-    [Fact]
-    public void Identifier_Of128Characters_IsAccepted()
-    {
-        string name = new('a', 128);
-
-        Assert.Contains(
-            $"[{name}].[{name}]",
-            new SqlServerCommandReceipts(name, name).CreateTableSql(),
-            StringComparison.Ordinal
-        );
     }
 }

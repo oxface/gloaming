@@ -24,7 +24,7 @@ internal sealed class SqlServerMappedTableHarness(SqlServerFixture sqlServer)
         ];
 
     // SQL Server refuses a name of 129 characters.
-    public override IReadOnlyList<string> RejectedNames => [" ", "a\0b", new('a', 129)];
+    public override IReadOnlyList<string> NamesOverTheLimit => [new('a', 129)];
 
     public override ModelBuilder Map(ModelBuilder model, string schema, string table) =>
         model.ConfigureSqlServerCommandReceiptTable(schema, table);

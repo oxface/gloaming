@@ -17,7 +17,7 @@ internal sealed class SqliteMappedTableHarness(SqliteFixture sqlite)
     public override IReadOnlyList<string> TableNames =>
         ["Results \"in\" progress, it's [a] `n\u00e4me`", new('r', 200)];
 
-    public override IReadOnlyList<string> RejectedNames => [" ", "a\0b"];
+    public override IReadOnlyList<string> NamesOverTheLimit => [];
 
     public override ModelBuilder Map(ModelBuilder model, string schema, string table) =>
         model.ConfigureSqliteCommandReceiptTable(schema, table);

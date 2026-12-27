@@ -13,10 +13,6 @@ public sealed class SqlServerReceiptCancellationTests : ReceiptCancellationBehav
     private SqlServerReceiptCancellationTests(SqlServerHarness harness)
         : base(harness) => _harness = harness;
 
-    [Fact]
-    public Task Acquire_CancelledWhileItWaitsForTheKeysLock_ThrowsTheCallersCancellation() =>
-        CancelledWhileWaitingAsync("lock");
-
     // SqlClient itself throws a cancellation without the caller's token here.
     [Theory]
     [InlineData("acquire")]

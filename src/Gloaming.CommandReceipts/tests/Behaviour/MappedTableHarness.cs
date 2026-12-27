@@ -16,11 +16,12 @@ public abstract class MappedTableHarness(TestDatabase database)
 
     public virtual string CreateSchemaSql => "SELECT 1";
 
-    // Table names that this database's quoting and length rules make hard, beside a plain one.
+    // Names that this database's quoting and length rules make hard, beside a plain one; where it
+    // has a length limit, one at the limit.
     public abstract IReadOnlyList<string> TableNames { get; }
 
-    // Names that the store's constructor rejects.
-    public abstract IReadOnlyList<string> RejectedNames { get; }
+    // Names just over the database's identifier limit; none where it has no limit.
+    public abstract IReadOnlyList<string> NamesOverTheLimit { get; }
 
     // The mapping method, and the same without a table name.
     public abstract ModelBuilder Map(ModelBuilder model, string schema, string table);

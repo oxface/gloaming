@@ -118,22 +118,6 @@ Messaging:
   `RetentionTests` of the inbox suite and in `SqlClientCancellationTests`, because SqlClient itself
   reports the cancellation without the caller's token.
 
-CommandReceipts:
-
-- In `PostgresReceiptTests`, `SqlServerReceiptTests` and `SqliteReceiptTests`: the cases about an
-  identifier that is blank, has a NUL or is too long. Each package checks the names itself, for the
-  limit of its own database.
-- On PostgreSQL and SQL Server: a transaction above read committed
-  (`Transaction_AtRepeatableReadOrSerializable_IsRejectedOnAcquire` and
-  `Transaction_AtRepeatableReadSerializableOrSnapshot_IsRejectedOnAcquire`), because a SQL Server
-  database must first allow its snapshot level.
-- On PostgreSQL and SQL Server: a cancelled wait for the key's lock
-  (`WaitingAttempt_WhenCancelled_IsAbortedWhileTheHolderStillCommits` and
-  `Acquire_CancelledWhileItWaitsForTheKeysLock_ThrowsTheCallersCancellation`), because the
-  PostgreSQL case also shows the transaction that PostgreSQL aborts.
-- On SQL Server and SQLite, in `ConstraintNameTests`: a table whose constraints have other names or
-  none passes verification. Each takes the names out of its own package's text.
-
 Agents:
 
 - On SQLite: the two cases of `SqliteDuplicateSequenceTests`, because two appends cannot overlap
