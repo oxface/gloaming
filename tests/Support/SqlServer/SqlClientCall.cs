@@ -4,11 +4,11 @@ namespace Gloaming.Tests.Infrastructure;
 // @@TRANCOUNT, which precedes a transaction of the library's own.
 public enum SqlClientCall
 {
-    TransactionCheck,
-    Scalar,
-    NonQuery,
-    Reader,
-    Read,
-    NextResult,
-    ReadNextResult,
+    TransactionCheck = 1,
+    Scalar = 2,
+    NonQuery = 3,
+    Reader = 4,
+    Read = 5,
+    NextResult = 6,
+    ReadNextResult = 7,
 }

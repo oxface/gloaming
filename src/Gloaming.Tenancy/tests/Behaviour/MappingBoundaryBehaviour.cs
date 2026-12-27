@@ -82,12 +82,12 @@ public abstract class MappingBoundaryBehaviour(TestDatabase provider)
 
     public enum GraphShape
     {
-        Ordinary = 0,
-        OwnedReference = 1,
-        OwnedCollection = 2,
-        Inheritance = 3,
-        Tpt = 4,
-        Tpc = 5,
+        Ordinary = 1,
+        OwnedReference = 2,
+        OwnedCollection = 3,
+        Inheritance = 4,
+        Tpt = 5,
+        Tpc = 6,
     }
 
     private sealed class GraphContext(
