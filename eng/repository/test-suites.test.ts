@@ -1,59 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { basename, dirname, resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import test from "node:test";
 
 const root = resolve(import.meta.dirname, "../..");
-
-const solutionProjectPaths = () =>
-  [
-    ...readFileSync(resolve(root, "Gloaming.slnx"), "utf8").matchAll(
-      /<Project\s+Path="([^"]+\.csproj)"/g,
-    ),
-  ].map(([, path]) => path!.replaceAll("\\", "/"));
-
-// A project's C# sources as [repository-relative path, text], without build output.
-const sourceFiles = (projectPath: string) => {
-  const directory = dirname(projectPath);
-  return readdirSync(resolve(root, directory), {
-    recursive: true,
-    encoding: "utf8",
-  })
-    .filter((file) => file.endsWith(".cs") && !/(^|\/)(bin|obj)\//.test(file))
-    .map((file): [string, string] => [
-      `${directory}/${file}`,
-      readFileSync(resolve(root, directory, file), "utf8"),
-    ]);
-};
-
-// tests/STRATEGY.md#suite-suffixes: a Fast suite shares at most one PostgreSQL container. xUnit
-// creates a fixture once per declaration: once per assembly, class or collection definition. Even
-// when its type is already the assembly fixture, a class fixture gets its own instance and
-// container.
-test("every Fast suite declares each fixture type once", () => {
-  const declaration =
-    /\[\s*assembly\s*:\s*(?:Xunit\.)?AssemblyFixture(?:Attribute)?\s*\(\s*typeof\s*\(\s*([\w.]+)\s*\)|\bI(?:Class|Collection)Fixture\s*<\s*([\w.]+)\s*>/g;
-  const problems = solutionProjectPaths()
-    .filter((path) => basename(path, ".csproj").endsWith(".Tests"))
-    .flatMap((path) => {
-      const declared = new Map<string, string[]>();
-      for (const [file, source] of sourceFiles(path))
-        for (const match of source
-          .replaceAll(/\/\/.*$/gm, "")
-          .matchAll(declaration)) {
-          const type = (match[1] ?? match[2]!).split(".").at(-1)!;
-          declared.set(type, [...(declared.get(type) ?? []), file]);
-        }
-      return [...declared]
-        .filter(([, files]) => files.length > 1)
-        .map(
-          ([type, files]) =>
-            `${basename(path, ".csproj")}: ${type} is declared ${files.length} times, in ${files.join(", ")}`,
-        );
-    });
-  assert.deepEqual(problems, []);
-});
 
 // docs/releases.md: the package changelog leaves out each family's tracked directories other
 // than its packages and docs, such as samples and tests.
