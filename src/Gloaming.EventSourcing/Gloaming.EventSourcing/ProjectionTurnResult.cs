@@ -8,4 +8,12 @@ public sealed record ProjectionTurnResult(
     ProjectionTurnStatus Status,
     FeedPage? Page = null,
     Exception? CleanupFailure = null
-);
+)
+{
+    /// <summary>Names the outcome without the page's events and cursor or the cleanup failure's
+    /// message and stack trace.</summary>
+    /// <returns>The status, the page's event count and observed head, and the cleanup failure's
+    /// type name.</returns>
+    public override string ToString() =>
+        $"{nameof(ProjectionTurnResult)} {{ {nameof(Status)} = {Status}, EventCount = {Page?.Events.Count}, {nameof(Page.ObservedHead)} = {Page?.ObservedHead}, {nameof(CleanupFailure)} = {CleanupFailure?.GetType().FullName} }}";
+}

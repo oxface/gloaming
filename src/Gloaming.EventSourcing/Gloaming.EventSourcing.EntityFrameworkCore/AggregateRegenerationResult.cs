@@ -13,4 +13,11 @@ public sealed record AggregateRegenerationResult(
     int Attempts,
     AggregateRebuildResult? CapturedHead,
     Exception? CleanupFailure
-);
+)
+{
+    /// <summary>Names the outcome without the cleanup failure's message or stack trace.</summary>
+    /// <returns>The status, attempt count, rebuilt stream version and the cleanup failure's type
+    /// name.</returns>
+    public override string ToString() =>
+        $"{nameof(AggregateRegenerationResult)} {{ {nameof(Status)} = {Status}, {nameof(Attempts)} = {Attempts}, {nameof(CapturedHead.Version)} = {CapturedHead?.Version}, {nameof(CleanupFailure)} = {CleanupFailure?.GetType().FullName} }}";
+}
