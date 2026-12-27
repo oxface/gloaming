@@ -76,7 +76,7 @@ public sealed class SampleModuleBoundaryTests
             .. Modules,
             .. Contracts,
             .. Libraries,
-            typeof(Samples.Wholesale.Worker.Broker.WorkflowComposition).Assembly,
+            typeof(Samples.Wholesale.Worker.WorkflowComposition).Assembly,
             typeof(DemoComposition).Assembly,
             typeof(Gloaming.Messaging.RabbitMQ.RabbitMqSession).Assembly,
             typeof(RabbitMQ.Client.IConnection).Assembly,
@@ -177,7 +177,7 @@ public sealed class SampleModuleBoundaryTests
     {
         ReflectionAssembly[] hosts =
         [
-            typeof(Samples.Wholesale.Worker.Broker.WorkflowComposition).Assembly,
+            typeof(Samples.Wholesale.Worker.WorkflowComposition).Assembly,
             typeof(DemoComposition).Assembly,
         ];
         foreach (var host in hosts)
@@ -284,7 +284,7 @@ public sealed class SampleModuleBoundaryTests
             )
         );
 
-    // The two tests above keep the references equal to the map, so the map's cycles are theirs.
+    // Two tests above prove ModuleReferences equal to ModuleMap, so this check covers both.
     [Fact]
     public void ModuleDependencies_InWholesale_HaveNoCycle()
     {
