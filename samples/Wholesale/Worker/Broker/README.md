@@ -54,8 +54,8 @@ defines the snapshot.
 
 Publishers send persistent messages with mandatory routing and publisher confirmation. Intake
 polls each route on its own channel, checks the producer header and admission, commits the inbox
-receipt, then acknowledges. Invalid envelopes, receipt conflicts and payloads the inbox cannot
-store are rejected without requeue; other failures are requeued. Logs carry the route and a
+receipt, then acknowledges. Invalid envelopes, receipt conflicts and payloads beyond the inbox's
+size budget are rejected without requeue; other failures are requeued. Logs carry the route and a
 fixed reason or exception type, not payloads or credentials.
 
 The producer header is not authentication: any holder of the shared demo credentials can claim
