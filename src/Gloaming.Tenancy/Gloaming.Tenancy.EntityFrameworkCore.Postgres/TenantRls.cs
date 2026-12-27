@@ -66,7 +66,7 @@ public static class TenantRls
     )
         where TContext : DbContext
     {
-        string sql = GenerateApplyScript(context);
+        string sql = CreateApplySql(context);
         if (sql.Length == 0)
             return;
 
@@ -155,7 +155,7 @@ public static class TenantRls
     /// <exception cref="InvalidOperationException">The model selects a table without declaring the
     /// setting with <see cref="TenantRlsModelBuilderExtensions.HasRlsSetting"/>, or with a policy
     /// column or mapping that row security doesn't support.</exception>
-    public static string GenerateApplyScript(DbContext context)
+    public static string CreateApplySql(DbContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
 
@@ -214,7 +214,7 @@ public static class TenantRls
     /// <exception cref="ArgumentException">The connection string is blank or malformed, or a
     /// selected table's schema, name or policy column is longer than 63 UTF-8 bytes.</exception>
     /// <exception cref="InvalidOperationException">The context selects no tables or has a selection
-    /// that <see cref="GenerateApplyScript"/> refuses, the login lacks <c>TEMPORARY</c>, or
+    /// that <see cref="CreateApplySql"/> refuses, the login lacks <c>TEMPORARY</c>, or
     /// verification detects a deployment rule violation. Missing <c>TEMPORARY</c> names the
     /// database; each rule violation names the affected object and the rule.</exception>
     /// <exception cref="PostgresException">PostgreSQL refused an operation, such as resolving a
@@ -254,7 +254,7 @@ public static class TenantRls
     /// <exception cref="ArgumentException">A selected table's schema, name or policy column is
     /// longer than 63 UTF-8 bytes.</exception>
     /// <exception cref="InvalidOperationException">The context selects no tables or has a selection
-    /// that <see cref="GenerateApplyScript"/> refuses, the login lacks <c>TEMPORARY</c>, or
+    /// that <see cref="CreateApplySql"/> refuses, the login lacks <c>TEMPORARY</c>, or
     /// verification detects a deployment rule violation.</exception>
     /// <exception cref="PostgresException">PostgreSQL refused an operation.</exception>
     /// <exception cref="NpgsqlException">The server could not be reached, or the connection to it

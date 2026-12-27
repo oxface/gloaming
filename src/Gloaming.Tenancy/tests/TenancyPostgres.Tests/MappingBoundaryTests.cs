@@ -33,7 +33,7 @@ public sealed class MappingBoundaryTests
         options.UseRls<GraphContext>(provider);
         await using var context = new GraphContext(options.Options, collection, selectRlsFirst);
         // Only the model rule refuses here; the save below also lacks a transaction.
-        Assert.Throws<InvalidOperationException>(() => TenantRls.GenerateApplyScript(context));
+        Assert.Throws<InvalidOperationException>(() => TenantRls.CreateApplySql(context));
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             asynchronous
                 ? context.SaveChangesAsync(TestContext.Current.CancellationToken)

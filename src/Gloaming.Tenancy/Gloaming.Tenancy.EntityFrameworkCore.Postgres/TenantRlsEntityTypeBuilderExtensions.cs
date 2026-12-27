@@ -18,7 +18,7 @@ public static class TenantRlsEntityTypeBuilderExtensions
     /// checked while the model is built but at its first use: for example by the first transaction
     /// that EF begins or adopts, by the first connection that EF opens with
     /// <see cref="RlsScope.TransactionOrConnection"/>, or by
-    /// <see cref="TenantRls.GenerateApplyScript"/>.</para>
+    /// <see cref="TenantRls.CreateApplySql"/>.</para>
     /// </remarks>
     /// <typeparam name="TEntity">The tenant-owned entity type.</typeparam>
     /// <param name="entity">The tenant-owned entity.</param>
