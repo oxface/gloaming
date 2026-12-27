@@ -257,8 +257,16 @@ its suite.
 | `app` (Wholesale system) | – |
 | Whole run | 11:00 |
 
-A pull request that takes a stage or the whole run over its budget, or adds time to one that is
-already over it, says what it will cut.
+Compare a budget with the median of the last ten successful runs on `main`, not with one run,
+because one run varies by minutes with the runners. A pull request says what it will cut when it is
+expected to move a median over its budget, or adds time where the median already is over it. This
+command prints the median of the whole run in minutes; `gh run view <run> --json jobs` has the times
+of `integration` in each of those runs.
+
+```sh
+gh run list --workflow CI --branch main --status success --limit 10 --json startedAt,updatedAt \
+  --jq 'map((.updatedAt | fromdate) - (.startedAt | fromdate)) | sort | (.[4] + .[5]) / 120'
+```
 
 A stage runs three suites at a time and starts them in the order in which the platform's file search
 returns them. The platform has no option for another order, so the longest suite may start last.
