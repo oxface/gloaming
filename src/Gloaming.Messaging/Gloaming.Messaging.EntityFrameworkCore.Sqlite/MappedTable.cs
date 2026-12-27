@@ -25,6 +25,7 @@ internal sealed class MappedTable
                 "Use the schema main: EF migrations create SQLite tables in no other database.",
                 nameof(table)
             );
+
         if (table.Name.StartsWith("sqlite_", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException(
                 "Use a table name that does not start with sqlite_, which SQLite reserves.",

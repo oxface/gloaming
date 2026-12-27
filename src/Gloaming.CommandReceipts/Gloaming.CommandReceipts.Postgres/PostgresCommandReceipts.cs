@@ -17,6 +17,7 @@ namespace Gloaming.CommandReceipts.Postgres;
 /// </remarks>
 public sealed class PostgresCommandReceipts : CommandReceiptStore
 {
+    private const int MaxIdentifierBytes = 63;
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private readonly string _schema;
     private readonly string _table;
@@ -158,7 +159,7 @@ public sealed class PostgresCommandReceipts : CommandReceiptStore
         if (
             string.IsNullOrWhiteSpace(identifier)
             || identifier.Contains('\0', StringComparison.Ordinal)
-            || Encoding.UTF8.GetByteCount(identifier) > 63
+            || Encoding.UTF8.GetByteCount(identifier) > MaxIdentifierBytes
         )
             throw new ArgumentException(
                 "Use a nonblank PostgreSQL identifier of at most 63 UTF-8 bytes with no NUL character.",

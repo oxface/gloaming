@@ -93,17 +93,17 @@ public partial class _20261225095241_InitialOrders : Migration
         );
 
         migrationBuilder.CreateIndex(
-            name: "outbox_completed",
-            table: "outbox",
-            columns: ["route_key", "dispatched_at", "message_id"],
-            filter: "dispatched_at IS NOT NULL"
-        );
-
-        migrationBuilder.CreateIndex(
             name: "outbox_dead_letters",
             table: "outbox",
             columns: ["route_key", "dead_lettered_at", "message_id"],
             filter: "dispatched_at IS NULL AND dead_lettered_at IS NOT NULL"
+        );
+
+        migrationBuilder.CreateIndex(
+            name: "outbox_dispatched",
+            table: "outbox",
+            columns: ["route_key", "dispatched_at", "message_id"],
+            filter: "dispatched_at IS NOT NULL"
         );
 
         migrationBuilder.CreateIndex(

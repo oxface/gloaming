@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Samples.Wholesale.Worker;
-using Gloaming.Samples.Wholesale.Worker.Broker;
 using Gloaming.Tests.Infrastructure;
 using Npgsql;
 
@@ -139,7 +138,7 @@ public sealed class WorkerRoleTests(PostgreSqlFixture postgres)
     )]
     [InlineData(
         "sales.command_receipts",
-        "ALTER TABLE sales.command_receipts DROP CONSTRAINT ck_command_receipt_format"
+        "ALTER TABLE sales.command_receipts DROP CONSTRAINT command_receipts_format_version_check"
     )]
     [InlineData(
         "inventory.outbox_messages",

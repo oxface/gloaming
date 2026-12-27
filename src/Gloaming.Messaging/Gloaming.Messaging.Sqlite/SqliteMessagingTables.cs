@@ -71,6 +71,7 @@ internal static class SqliteMessagingTables
     )
     {
         ArgumentNullException.ThrowIfNull(table);
+
         return new(capability, table.Schema, table.Name, createExpectedSql, Expected.Name)
         {
             // A tenant application may require a tenant on every row.

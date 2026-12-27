@@ -43,11 +43,12 @@ module, so the one storage verification that the [API](../../Api/ApiStorage.cs) 
 `retry-compensation`, verify no table. [SalesCommandReceipts](Sales/SalesCommandReceipts.cs) runs the
 store on the transaction the module's command began through `SalesDbContext`, so the tenant setting of
 the row-security transaction applies to its SQL. The Sales model maps `sales.command_receipts` with
-the store's columns and Sales tenant ownership on `scope_key`, only so that the Sales migration
-creates the table and the HTTP row-security selection covers it; no Sales code reads or writes it
-through EF. The API's
+[Gloaming.CommandReceipts.EntityFrameworkCore.Postgres](../../../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md),
+so that the Sales migration creates the table and the HTTP row-security selection covers it with a
+tenant policy on `scope_key`. The mapping is for migrations only: no Sales code reads or writes the
+rows through EF. The API's
 [Sales login](../../Api/README.md#restricted-logins-and-sales-row-security) holds SELECT and
-INSERT on that table under a tenant policy, so it records and replays only its Organization's
+INSERT on that table under that policy, so it records and replays only its Organization's
 results and can't replace or delete them.
 
 Submission checks the current Edit grant before acquiring the receipt, so an inaccessible draft

@@ -5,8 +5,8 @@ using Microsoft.EntityFrameworkCore.Storage;
 namespace Gloaming.CommandReceipts.Sqlite.Tests;
 
 // What only the SQLite store does: its identifier rule, a deterministic deferred contention
-// case, and failing closed when a deferred caller transaction read before acquiring and another
-// writer committed since.
+// case, failing closed when a deferred caller transaction read before acquiring and another
+// writer committed since, and refusing a stored version that only a SQLite column can hold.
 public sealed class SqliteReceiptTests : IAsyncLifetime
 {
     private readonly SqliteHarness _harness = new(deferred: true);
@@ -16,6 +16,31 @@ public sealed class SqliteReceiptTests : IAsyncLifetime
     public async ValueTask InitializeAsync() => await _harness.CreateDatabaseAsync(Token);
 
     public ValueTask DisposeAsync() => _harness.DisposeAsync();
+
+    // SQLite's INTEGER is 64-bit, so the table's check admits a version that the store can't read.
+    [Fact]
+    public async Task StoredFormatVersion_LargerThanInt32_ThrowsInvalidData()
+    {
+        var key = new CommandReceiptKey("tenant-a", "publish", Guid.NewGuid());
+        await using var connection = await _harness.OpenAsync(Token);
+        await using (var written = await _harness.BeginAsync(connection, Token))
+        {
+            await SqliteHarness.Store.RetainAsync(written, key, "input", new(1, "result"), Token);
+            await written.CommitAsync(Token);
+        }
+
+        await using (var damage = connection.CreateCommand())
+        {
+            damage.CommandText = $"UPDATE {_harness.ReceiptTable} SET format_version = 2147483648";
+            await damage.ExecuteNonQueryAsync(Token);
+        }
+
+        await using var reading = await _harness.BeginAsync(connection, Token);
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            SqliteHarness.Store.AcquireAsync(reading, key, "input", Token)
+        );
+        Assert.IsType<OverflowException>(error.InnerException);
+    }
 
     [Fact]
     public async Task DeferredTransaction_ThatReadBeforeAnotherCommit_FailsClosedOnAcquire()

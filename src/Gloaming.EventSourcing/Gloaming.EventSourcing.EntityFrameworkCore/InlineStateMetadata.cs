@@ -16,6 +16,16 @@ internal static class InlineStateMetadata
         )
             throw new InvalidOperationException("Use ordinary independent inline row types.");
 
+        // InlineStateWriter copies the new row's properties onto the row that was read, and EF counts
+        // an owned type as a navigation.
+        var owned = row.GetNavigations()
+            .FirstOrDefault(navigation => navigation.TargetEntityType.IsOwned());
+        if (owned is not null)
+            throw new InvalidOperationException(
+                $"{rowType.Name}.{owned.Name} is an owned type, which a later append does not save. "
+                    + "Map it with ComplexProperty."
+            );
+
         if (!streamForeignKey.Properties.SequenceEqual(row.FindPrimaryKey()?.Properties ?? []))
             throw new InvalidOperationException("Use one inline row per complete stream key.");
 

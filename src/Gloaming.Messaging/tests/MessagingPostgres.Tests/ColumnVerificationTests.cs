@@ -3,7 +3,7 @@ using Gloaming.Tests.Infrastructure;
 
 namespace Gloaming.Messaging.Postgres.Tests;
 
-// Beside the shared cases, a column whose type is a domain.
+// Beside the shared cases, a column whose type is a domain, and a collation of the application's.
 public sealed class ColumnVerificationTests(PostgreSqlFixture postgres)
     : ColumnVerificationBehaviour
 {
@@ -50,6 +50,35 @@ public sealed class ColumnVerificationTests(PostgreSqlFixture postgres)
 
         Assert.Contains(
             "column payload ",
+            Assert.Single(failure.Message.Split('\n')[1..]),
+            StringComparison.Ordinal
+        );
+    }
+
+    // In this session the DDL text's own collation name would find the application's collation.
+    [Fact]
+    public async Task ColumnOfAnotherSchemasCollation_WithTheSameName_FailsVerificationByItsName()
+    {
+        await using var harness = await PostgresTableVerificationHarness.CreateAsync(postgres);
+        var table = new StorageTable("public", "due_intents");
+        await harness.ExecuteAsync(
+            "CREATE COLLATION public.\"C\" FROM pg_catalog.\"C\";"
+                + PostgresMessagingSchema
+                    .CreateDueIntentTableSql(table)
+                    .Replace(
+                        "scope_key character varying(256) COLLATE \"C\"",
+                        "scope_key character varying(256) COLLATE public.\"C\"",
+                        StringComparison.Ordinal
+                    )
+                + "SET search_path = public, pg_catalog;"
+        );
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            PostgresMessagingSchema.VerifyDueIntentTableAsync(harness.Connection, table, Token)
+        );
+
+        Assert.Contains(
+            "column scope_key ",
             Assert.Single(failure.Message.Split('\n')[1..]),
             StringComparison.Ordinal
         );

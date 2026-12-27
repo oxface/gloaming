@@ -24,6 +24,9 @@ public sealed class SqliteMixedSaveUniqueViolationTests(SqliteFixture sqlite)
 public sealed class SqliteEventHistoryReaderTests(SqliteFixture sqlite)
     : EventHistoryReaderBehaviour(new SqliteDatabase(sqlite));
 
+public sealed class SqliteStateRowCopyTests(SqliteFixture sqlite)
+    : StateRowCopyBehaviour(new SqliteDatabase(sqlite));
+
 public sealed class SqliteChangeDetectionTests(SqliteFixture sqlite)
     : ChangeDetectionBehaviour(new SqliteDatabase(sqlite));
 

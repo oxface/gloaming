@@ -20,13 +20,17 @@ internal sealed class TenantInboxDatabase(DbContextOptions<TenantInboxDatabase> 
         MapTenant(modelBuilder.Entity<OutboxTenant>(), TenantInbox.Outbox);
     }
 
-    private static void MapTenant<TRow>(EntityTypeBuilder<TRow> row, StorageTable table)
+    internal static void MapTenant<TRow>(
+        EntityTypeBuilder<TRow> row,
+        StorageTable table,
+        IReadOnlyCollection<string>? exemptRoles = null
+    )
         where TRow : MessageTenant
     {
         row.ToTable(table.Name, table.Schema, mapped => mapped.ExcludeFromMigrations());
         row.HasKey(message => message.MessageId);
         row.Property(message => message.MessageId).HasColumnName("message_id");
         row.Property(message => message.TenantKey).HasColumnName("tenant_key");
-        row.HasRlsPolicy(nameof(MessageTenant.TenantKey));
+        row.HasRlsPolicy(nameof(MessageTenant.TenantKey), exemptRoles);
     }
 }

@@ -53,8 +53,14 @@ public sealed class SqlServerInboxDeadLetters<TStore> : IInboxDeadLetters<TStore
         SqlServerSql.RequireTransaction(transaction, Operation, readCommitted: false);
 
         await using var command = Lane(transaction, subscriptionKey, producerKey);
-        command.CommandText = DeadLetterPager.Page(command, request, Columns, _table, LaneFilter);
-        return await DeadLetterPager.ReadAsync(command, request, Read, cancellationToken);
+        command.CommandText = SqlServerDeadLetterPager.Page(
+            command,
+            request,
+            Columns,
+            _table,
+            LaneFilter
+        );
+        return await SqlServerDeadLetterPager.ReadAsync(command, request, Read, cancellationToken);
     }
 
     /// <inheritdoc />

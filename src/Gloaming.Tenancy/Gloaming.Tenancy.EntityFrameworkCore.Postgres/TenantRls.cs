@@ -159,10 +159,7 @@ public static class TenantRls
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        return string.Join(
-            "\n",
-            NamedTargets(context).Select(TenantRlsModelBuilderExtensions.ApplySql)
-        );
+        return string.Join("\n", NamedTargets(context).Select(RlsPolicySql.ApplySql));
     }
 
     private static async Task ApplyAsync(
@@ -312,7 +309,7 @@ public static class TenantRls
     )
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(laneConnection);
-        TenantRlsModelBuilderExtensions.ValidateRole(exemptRole, nameof(exemptRole));
+        TenantRlsMetadata.ValidateRole(exemptRole, nameof(exemptRole));
 
         await using var connection = new NpgsqlConnection(laneConnection);
         await connection.OpenAsync(cancellationToken);
@@ -346,7 +343,7 @@ public static class TenantRls
     )
     {
         ArgumentNullException.ThrowIfNull(laneDataSource);
-        TenantRlsModelBuilderExtensions.ValidateRole(exemptRole, nameof(exemptRole));
+        TenantRlsMetadata.ValidateRole(exemptRole, nameof(exemptRole));
 
         await using var connection = await laneDataSource.OpenConnectionAsync(cancellationToken);
         await VerifyLaneSessionAsync(connection, exemptRole, cancellationToken);
@@ -367,7 +364,7 @@ public static class TenantRls
     // PostgreSQL.
     private static IReadOnlyList<PolicyTarget> NamedTargets(DbContext context)
     {
-        var targets = TenantRlsModelBuilderExtensions.Targets(context.Model);
+        var targets = TenantRlsMetadata.Targets(context.Model);
         foreach (var target in targets)
         {
             string entity = target.Entity;
@@ -606,17 +603,13 @@ public static class TenantRls
                 )
                 .AppendLine()
                 .AppendLine(
-                    TenantRlsModelBuilderExtensions.CreatePolicy(
+                    RlsPolicySql.CreatePolicy(
                         table,
-                        TenantRlsModelBuilderExtensions.Predicate(
-                            target.Column,
-                            target.Setting,
-                            target.ColumnType
-                        )
+                        RlsPolicySql.Predicate(target.Column, target.Setting, target.ColumnType)
                     )
                 );
             if (RlsRules.ExemptPolicy(facts) is not null)
-                sql.AppendLine(TenantRlsModelBuilderExtensions.CreateExemptPolicy(table, "PUBLIC"));
+                sql.AppendLine(RlsPolicySql.CreateExemptPolicy(table, "PUBLIC"));
         }
 
         sql.Append(
@@ -639,7 +632,7 @@ public static class TenantRls
                 while (await reader.ReadAsync(cancellationToken))
                 {
                     var rendered =
-                        reader.GetString(1) == TenantRlsModelBuilderExtensions.ExemptPolicy
+                        reader.GetString(1) == RlsPolicySql.ExemptPolicy
                             ? expectedExempt
                             : expected;
                     rendered[reader.GetInt32(0) - 1] = reader.GetString(2);

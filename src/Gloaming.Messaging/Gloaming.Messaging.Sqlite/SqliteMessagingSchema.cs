@@ -15,7 +15,7 @@ namespace Gloaming.Messaging.Sqlite;
 /// releases, dead-letter reads and retention. The <c>_id_format</c> checks refuse a GUID in any
 /// other form, such as upper case, because the operations find a row by its text. The indexes are
 /// named after the table with the suffixes <c>_pending</c>, <c>_dead_letters</c> and
-/// <c>_completed</c> (outbox), <c>_processed</c> (inbox) or <c>_closed</c> (due intents). Journal
+/// <c>_dispatched</c> (outbox), <c>_processed</c> (inbox) or <c>_closed</c> (due intents). Journal
 /// mode, such as WAL, stays the consumer's.
 /// <para>
 /// Each <c>Verify…</c> method compares a live table with a temporary one that it creates from the
@@ -81,7 +81,7 @@ public static class SqliteMessagingSchema
             )} ON {name} (route_key, dead_lettered_at, message_id) WHERE dispatched_at IS NULL AND dead_lettered_at IS NOT NULL;
             CREATE INDEX {SqliteSql.Index(
                 table,
-                "completed"
+                "dispatched"
             )} ON {name} (route_key, dispatched_at, message_id) WHERE dispatched_at IS NOT NULL;
             """;
     }
@@ -301,7 +301,7 @@ public static class SqliteMessagingSchema
                 sets.Name
             )},
                 CONSTRAINT ck_contribution_id_format CHECK (work_id GLOB {SqliteSql.IdPattern} AND generation_id GLOB {SqliteSql.IdPattern}),
-                CONSTRAINT ck_contribution_json CHECK (json_valid(payload)),
+                CONSTRAINT ck_contribution_payload CHECK (json_valid(payload)),
                 CONSTRAINT ck_contribution_schema CHECK (schema_version > 0)
             ) STRICT;
             """;

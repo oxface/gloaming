@@ -16,8 +16,6 @@ internal sealed class AuditGuard<TContext> : ISaveCapability<TContext>
     // Reads tracked state only, and doesn't cover raw SQL, bulk writes or omitted staging.
     private static void ValidateAuditChanges(DbContext database)
     {
-        ArgumentNullException.ThrowIfNull(database);
-
         foreach (var tracked in database.ChangeTracker.Entries<AuditRecord>())
         {
             if (tracked.State is EntityState.Modified or EntityState.Deleted)

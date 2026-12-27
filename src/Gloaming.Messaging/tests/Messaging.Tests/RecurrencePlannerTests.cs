@@ -256,6 +256,21 @@ public sealed class RecurrencePlannerTests
         Assert.Equal([anchor.AddHours(16)], generation.Staged);
     }
 
+    // Stored progress is read back by these names, so renaming a member must not change them.
+    [Fact]
+    public void Progress_OfAGeneration_IsWrittenUnderTheFixedNames() =>
+        Assert.Equal(
+            """{"Protocol":1,"Next":"2026-11-04T00:05:00+00:00","Armed":"2026-11-04T00:01:00+00:00","Observed":"2026-11-04T00:04:00+00:00","Window":"2026-11-04T00:03:00+00:00","Candidate":"2026-11-04T00:02:00+00:00"}""",
+            new RecurrenceCursor(
+                Protocol: 1,
+                Next: Anchor.AddMinutes(5),
+                Armed: Anchor.AddMinutes(1),
+                Observed: Anchor.AddMinutes(4),
+                Window: Anchor.AddMinutes(3),
+                Candidate: Anchor.AddMinutes(2)
+            ).Write()
+        );
+
     // Direct SQL can retain progress that planning cannot rebuild.
     [Theory]
     [InlineData("not json")]

@@ -83,7 +83,7 @@ use `migrationBuilder.EnsureSchema(...)`. Grants stay yours.
 - **Two names can clash.** SQL Server allows a constraint name once per schema, so the second `CREATE TABLE`
   fails with error 2714 when the constraint names are equal. Compare the two table names without any `]`,
   as the database compares names. They clash if they are equal, if both name an outbox or inbox and share
-  their first 102 UTF-16 code units, or if both name a workflow table and share their first 106. If the cut
+  their first 102 UTF-16 code units, or if both name a workflow table and share their first 109. If the cut
   splits a surrogate pair in both names, one fewer common unit is enough.
 - **Indexes have the same names in every table:** `ix_pending`, `ix_dead_letters`, `ix_dispatched`,
   `ix_received` and `ix_processed`. SQL Server needs them unique only within a table.

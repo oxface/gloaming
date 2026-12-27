@@ -2,11 +2,9 @@ using System.Data.Common;
 
 namespace Gloaming.Messaging.SqlServer;
 
-// The inbox table and envelope parameters that intake and the processing step share.
-internal sealed class InboxRows(StorageTable table)
+// The parameters and retained columns of an inbox row, for intake and the processing step.
+internal static class SqlServerInboxRows
 {
-    internal string Table { get; } = SqlServerSql.Quote(table);
-
     internal static void EnvelopeParameters(
         DbCommand command,
         string subscriptionKey,

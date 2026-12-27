@@ -80,7 +80,6 @@ public static class SqliteDueIntentServiceCollectionExtensions
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPayloadBytes);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxExpected);
 
-        _ = SqliteSql.QuotePair(sets, contributions);
         MessagingStorageRules.AdmitRegistration<IContributionSets<TStore>>(services);
 
         foreach (var verification in SqliteMessagingTables.ContributionPair(sets, contributions))

@@ -72,7 +72,7 @@ into a migration you own, such as `migrationBuilder.Sql(...)`, a DbUp script or 
 
 | Method | Table | Indexes, named after the table |
 | --- | --- | --- |
-| `CreateOutboxTableSql(table)` | [Outbox](../docs/outbox.md) | `_pending`, `_dead_letters`, `_completed` |
+| `CreateOutboxTableSql(table)` | [Outbox](../docs/outbox.md) | `_pending`, `_dead_letters`, `_dispatched` |
 | `CreateInboxTableSql(table)` | [Inbox](../docs/inbox.md) | `_pending`, `_dead_letters`, `_processed` |
 | `CreateDueIntentTableSql(table)` | [Due intents](../docs/due-intents.md) | `_pending`, `_closed` |
 | `CreateContributionTablesSql(sets, contributions)` | [Contribution sets](../docs/contributions.md) and their contributions | None |

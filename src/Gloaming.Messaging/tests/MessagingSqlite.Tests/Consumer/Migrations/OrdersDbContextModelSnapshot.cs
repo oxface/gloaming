@@ -133,7 +133,7 @@ partial class OrdersDbContextModelSnapshot : ModelSnapshot
                 .HasFilter("dispatched_at IS NULL AND dead_lettered_at IS NOT NULL");
 
             b.HasIndex("RouteKey", "DispatchedAt", "MessageId")
-                .HasDatabaseName("outbox_completed")
+                .HasDatabaseName("outbox_dispatched")
                 .HasFilter("dispatched_at IS NOT NULL");
 
             b.ToTable("outbox", t =>

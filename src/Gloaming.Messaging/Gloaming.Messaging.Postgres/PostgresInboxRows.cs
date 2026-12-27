@@ -3,11 +3,9 @@ using Gloaming.Json;
 
 namespace Gloaming.Messaging.Postgres;
 
-// The inbox table and envelope parameters that intake and the processing step share.
-internal sealed class InboxRows(StorageTable table)
+// The parameters and retained columns of an inbox row, for intake and the processing step.
+internal static class PostgresInboxRows
 {
-    internal string Table { get; } = PostgresSql.Quote(table);
-
     internal static void EnvelopeParameters(
         DbCommand command,
         string subscriptionKey,

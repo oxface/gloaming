@@ -4,8 +4,8 @@ using Gloaming.Tests.Infrastructure;
 
 namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 
-// Beside the shared cases, what only SQL Server has: constraints and indexes that are disabled, an
-// index that a hint names, the clustered index and the names of constraints.
+// Beside the shared cases, what only SQL Server has: constraints and indexes that are disabled, a
+// hypothetical index, an index that a hint names, the clustered index and the names of constraints.
 public sealed class ConstraintAndIndexVerificationTests(SqlServerFixture sqlServer)
     : ConstraintAndIndexVerificationBehaviour
 {
@@ -107,20 +107,44 @@ public sealed class ConstraintAndIndexVerificationTests(SqlServerFixture sqlServ
         Assert.Contains(remedy, difference, StringComparison.Ordinal);
     }
 
+    // A tuning tool leaves such an index behind: the catalog describes it, but it holds no rows.
+    [Fact]
+    public async Task HypotheticalIndex_InPlaceOfTheStoresIndex_FailsVerificationByItsColumns()
+    {
+        await using var harness = await SqlServerTableVerificationHarness.CreateAsync(sqlServer);
+        var ddl = harness.Texts.Single(text => text.Role == "outbox");
+
+        string difference = Assert.Single(
+            await harness.DifferencesAsync(
+                ddl,
+                [Outbox],
+                ddl.Create([Outbox])
+                    + """
+                    DROP INDEX ix_dispatched ON dbo.outbox;
+                    CREATE INDEX ix_dispatched ON dbo.outbox (route_key, dispatched_at, message_id)
+                        WHERE dispatched_at IS NOT NULL WITH STATISTICS_ONLY = -1;
+                    """
+            )
+        );
+
+        Assert.Contains("index is missing", difference, StringComparison.Ordinal);
+        Assert.Contains("dispatched_at", difference, StringComparison.Ordinal);
+    }
+
     // A migration that changes one of these drops it by its name, so a name stays when a later
     // version changes what it stands for.
     [Theory]
     [InlineData(
         "outbox",
-        "ck_work_attempts ck_work_failure_metadata ck_work_lease ck_work_payload_json ck_work_recovery_counts ck_work_recovery_state ck_work_redrive_metadata ck_work_schema df_work_available_at df_work_failure_count df_work_failures_since_redrive df_work_queued_at df_work_redrive_count df_work_revision pk_work"
+        "ck_work_attempts ck_work_failure_metadata ck_work_lease ck_work_payload ck_work_recovery_counts ck_work_recovery_state ck_work_redrive_metadata ck_work_schema df_work_available_at df_work_failure_count df_work_failures_since_redrive df_work_queued_at df_work_redrive_count df_work_revision pk_work"
     )]
     [InlineData(
         "inbox",
-        "ck_work_failure_metadata ck_work_payload_json ck_work_receipt ck_work_recovery_counts ck_work_recovery_state ck_work_redrive_metadata ck_work_schema df_work_available_at df_work_failure_count df_work_failures_since_redrive df_work_receipt_id df_work_received_at df_work_redrive_count df_work_revision pk_work"
+        "ck_work_failure_metadata ck_work_payload ck_work_receipt ck_work_recovery_counts ck_work_recovery_state ck_work_redrive_metadata ck_work_schema df_work_available_at df_work_failure_count df_work_failures_since_redrive df_work_receipt_id df_work_received_at df_work_redrive_count df_work_revision pk_work"
     )]
     [InlineData(
         "workflows",
-        "ck_work_continuation ck_work_definition ck_work_initial_input_json ck_work_operations_json ck_work_pending_command ck_work_state_json ck_work_version pk_work"
+        "ck_work_continuation ck_work_json ck_work_pending_command ck_work_versions pk_work"
     )]
     public async Task Constraints_OfATableFromTheText_HaveNamesThatDeriveFromTheTables(
         string role,

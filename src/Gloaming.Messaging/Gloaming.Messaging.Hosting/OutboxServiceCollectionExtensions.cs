@@ -34,12 +34,12 @@ public static class OutboxServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(options);
-        var delays = PollingDelays.Create(options.IdleDelay, options.FailureDelay, nameof(options));
+        options.Admit(nameof(options));
 
         services.AddSingleton<IHostedService>(provider => new OutboxWorker<TStore>(
             provider.GetRequiredService<IServiceScopeFactory>(),
             provider.GetRequiredService<ILogger<OutboxWorker<TStore>>>(),
-            delays,
+            options,
             provider.GetService<TimeProvider>() ?? TimeProvider.System
         ));
 

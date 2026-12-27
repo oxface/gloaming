@@ -211,17 +211,6 @@ public sealed partial class RunnerTests
             calls++;
             return new(value);
         });
-        foreach (
-            var options in new EvaluationRunOptions[]
-            {
-                new() { CaseIds = ["missing"] },
-                new() { TargetIds = ["missing"] },
-                new() { CaseIds = ["one", "one"] },
-            }
-        )
-            await Assert.ThrowsAsync<ArgumentException>(() =>
-                EvaluationRunner.RunAsync(Suite(), [target], options, cancellationToken: Token)
-            );
 
         var duplicate = Suite() with { Checks = [Contract(), Contract() with { Id = "other" }] };
         await Assert.ThrowsAsync<ArgumentException>(() =>
@@ -235,6 +224,34 @@ public sealed partial class RunnerTests
             )
         );
         Assert.Equal(0, calls);
+    }
+
+    [Theory]
+    [InlineData("blank-tag", $"options.{nameof(EvaluationRunOptions.Tags)}", null)]
+    [InlineData("repeated-selection", $"options.{nameof(EvaluationRunOptions.CaseIds)}", "'one'")]
+    [InlineData("unknown-case", $"options.{nameof(EvaluationRunOptions.CaseIds)}", "'absent'")]
+    [InlineData("unknown-target", $"options.{nameof(EvaluationRunOptions.TargetIds)}", "'absent'")]
+    public async Task RunSetup_WithAnInvalidName_IsRejectedNamingIt(
+        string name,
+        string parameter,
+        string? named
+    )
+    {
+        var options = name switch
+        {
+            "blank-tag" => new EvaluationRunOptions { Tags = [" "] },
+            "repeated-selection" => new() { CaseIds = ["one", "one"] },
+            "unknown-case" => new() { CaseIds = ["absent"] },
+            _ => new() { TargetIds = ["absent"] },
+        };
+
+        var error = await Assert.ThrowsAsync<ArgumentException>(() =>
+            EvaluationRunner.RunAsync(Suite(), [Target("one")], options, cancellationToken: Token)
+        );
+
+        Assert.Equal(parameter, error.ParamName);
+        if (named is not null)
+            Assert.Contains(named, error.Message, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -457,24 +474,36 @@ public sealed partial class RunnerTests
         Assert.Equal(start.AddHours(1), report.CompletedAt);
     }
 
-    [Fact]
-    public async Task Metric_NotDeclaredByItsCheck_MakesTheAttemptAnError()
+    [Theory]
+    [InlineData("Other", "Other", "'Other'")]
+    [InlineData("Expected", "Renamed", "'Renamed'")]
+    public async Task Metric_NotDeclaredByItsCheck_MakesTheAttemptAnErrorNamingIt(
+        string key,
+        string metric,
+        string named
+    )
     {
         var suite = Suite() with
         {
-            Checks =
-            [
-                new InlineCheck<int, int>("wrong", "v1", ["Expected"], (_, _, _) =>
-                    Metrics(Boolean("Other", true))
-                ),
-            ],
+            Checks = [new InlineCheck<int, int>("wrong", "v1", ["Expected"], (_, _, _) =>
+                {
+                    var result = new EvaluationResult();
+                    result.Metrics.Add(key, Boolean(metric, true));
+                    return new(result);
+                })],
         };
+        var observed = new RecordingObserver();
         var report = await EvaluationRunner.RunAsync(
             suite,
             [Target("one")],
+            failureObserver: observed,
             cancellationToken: Token
         );
+
         Assert.Equal(EvaluationStatus.Error, Assert.Single(report.Attempts).Status);
+        var message = Assert.Single(observed.Failures).Exception.Message;
+        Assert.Contains("'wrong'", message, StringComparison.Ordinal);
+        Assert.Contains(named, message, StringComparison.Ordinal);
     }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
