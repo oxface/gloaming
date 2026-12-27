@@ -5,12 +5,12 @@ using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Tenancy;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.Samples.Wholesale.Worker.Broker;
+namespace Gloaming.Samples.Wholesale.Worker;
 
 /// <summary>Editable composition; module contexts remain distinct even when hosted together. The
 /// host registers Sales first: <see cref="SalesDatabase.AddSalesDatabase"/> for setup and the
 /// cross-Organization <c>run</c> role, <see cref="SalesDatabase.AddSalesOperatorDatabase"/> for
-/// one-Organization operator roles. The local transport starts from the same registrations.</summary>
+/// one-Organization operator roles. Both transports start from these registrations.</summary>
 public static class WorkflowComposition
 {
     public static IServiceCollection AddWorkflowDemo(
