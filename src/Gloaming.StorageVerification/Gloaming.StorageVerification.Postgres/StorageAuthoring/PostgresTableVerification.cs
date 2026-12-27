@@ -135,7 +135,10 @@ public sealed class PostgresTableVerification : TableVerification
                         THEN 'a connection that can write; this one is read-only' END
                 """
             );
-            if (await command.ExecuteScalarAsync(cancellationToken) is string missing)
+            if (
+                await DriverCallCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken)
+                is string missing
+            )
                 throw new InvalidOperationException(
                     $"Table verification creates a temporary table and needs {missing}."
                 );
