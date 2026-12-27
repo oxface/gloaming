@@ -12,7 +12,7 @@ internal static class CounterEvolution
                 CounterIncreased increased when value is not null => checked(
                     value.Value + increased.Amount
                 ),
-                _ => throw new InvalidDataException("The counter fact sequence is invalid."),
+                _ => throw new InvalidDataException("The counter event sequence is invalid."),
             };
 
         return value ?? throw new InvalidDataException("The counter has not started.");

@@ -70,12 +70,12 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
         CancellationToken token
     )
     {
-        // The store checked the aggregate against its observation and that there are pending facts.
+        // The store checked the aggregate against its observation and that there are pending events.
         var events = aggregate.PendingEvents.ToArray();
         long nextVersion = checked(streamRecord.Version + events.Length);
         if (aggregate.Version != nextVersion)
             throw new InvalidOperationException(
-                "The aggregate version must include exactly its pending facts."
+                "The aggregate version must include exactly its pending events."
             );
 
         // A loaded header must be UTC, so a clock with another offset is converted here.
@@ -128,7 +128,7 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
                 ?? throw new InvalidOperationException("EventRecordMapping.ToRow returned null.");
             if (!uniqueRows.Add(row) || _database.Entry(row).State != EntityState.Detached)
                 throw new InvalidOperationException(
-                    "Event mapping must return a fresh detached row for each fact."
+                    "Event mapping must return a fresh detached row for each event."
                 );
 
             if (string.IsNullOrWhiteSpace(row.EventName))

@@ -66,7 +66,7 @@ public abstract class AppendProof(TestDatabase provider)
     {
         private StoredEventRecord? _reused;
         public InvalidDataException Failure { get; } =
-            new("The consumer encoder rejected the later fact.");
+            new("The consumer encoder rejected the later event.");
         public override string StreamType => streamType;
 
         public override StoredEventRecord ToRow(AmountFact fact, EventStreamRecord stream)

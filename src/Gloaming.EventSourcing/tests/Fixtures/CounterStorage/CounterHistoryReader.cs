@@ -22,7 +22,7 @@ internal sealed class CounterHistoryReader(StorageDbContext database)
             "proof.counter-increased" when record.StreamVersion > 1 => new CounterIncreased(
                 record.Payload.GetProperty("amount").GetInt32()
             ),
-            _ => throw new InvalidDataException("The counter fact sequence is invalid."),
+            _ => throw new InvalidDataException("The counter event sequence is invalid."),
         };
     }
 }

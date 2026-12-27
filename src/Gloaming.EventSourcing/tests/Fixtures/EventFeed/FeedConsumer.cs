@@ -6,7 +6,7 @@ namespace Gloaming.EventSourcing.FeedProof;
 
 // The feed's native consumer: an ordinary ledger journal and a tenant-qualified review journal,
 // generation-qualified output tables and their reducers. The ledger reducer sums signed amounts;
-// the review reducer counts named facts with complete case-sensitive ownership keys. Both read
+// the review reducer counts named events with complete case-sensitive ownership keys. Both read
 // only the canonical envelope, so the same reducers run on every database. Migrations and
 // business readers stay consumer-owned; this is a disposable library proof. The tests also write
 // to the journals from plain ADO.NET sessions, because capture needs nothing from a writer.

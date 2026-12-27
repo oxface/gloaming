@@ -153,7 +153,7 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
             || rebuiltAggregate.PendingEvents is not { Count: 0 }
         )
             throw new InvalidDataException(
-                "Rebuilt aggregate must represent exactly the captured head without pending facts."
+                "Rebuilt aggregate must represent exactly the captured head without pending events."
             );
 
         var candidate = _stateMapping.ToRow(rebuiltAggregate);

@@ -232,8 +232,9 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
             );
         if (aggregate.PendingEvents.Count == 0)
             throw new InvalidOperationException(
-                "Append requires accepted facts; an empty decision needs no append."
+                "Append requires accepted events; an empty decision needs no append."
             );
+
         var append = _encoder.Encode(loaded.ObservedStream, aggregate, cancellationToken);
         var trackInlineState = EncodeInlineState(
             loaded.ObservedStream,
@@ -259,7 +260,7 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
         _database.Set<TStoredEventRecord>().AddRange(append.Rows);
         trackInlineState?.Invoke();
 
-        // Pending facts remain on the aggregate; this observation must not append them twice.
+        // Pending events remain on the aggregate; this observation must not append them twice.
         loaded.HasAppended = true;
         return Task.FromResult(new EventAppendResult(append.NextVersion, append.RecordedAt));
     }
