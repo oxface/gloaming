@@ -63,10 +63,11 @@ public interface IRecurringIntents<TStore>
     /// where the driver supports it.</param>
     /// <returns>What was staged and whether another call has work left.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
-    /// completed; the driver's exception, if it threw one, is the inner exception. Roll the
-    /// transaction back: occurrences can already be staged in it. SQLite doesn't interrupt a wait
-    /// for a lock: there the call ends only when the lock is released or the command timeout
-    /// passes.</exception>
+    /// completed. What the driver threw because of it is the inner exception, and so is what the
+    /// module's due intents ended with after the cancellation, when that was a cancellation of
+    /// another token or had a <see cref="DbException"/> in its chain. Roll the transaction back:
+    /// occurrences can already be staged in it. SQLite doesn't interrupt a wait for a lock: there
+    /// the call ends only when the lock is released or the command timeout passes.</exception>
     /// <exception cref="ArgumentException"><paramref name="observedAt"/> has an offset or a fraction
     /// of a microsecond.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxExamined"/> is less than
@@ -108,9 +109,11 @@ public interface IRecurringIntents<TStore>
     /// where the driver supports it.</param>
     /// <returns>How many were suppressed and whether pending ones remain.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
-    /// completed; the driver's exception, if it threw one, is the inner exception. Roll the
-    /// transaction back: occurrences can already be suppressed in it. SQLite doesn't interrupt a
-    /// wait for a lock: there the call ends only when the lock is released or the command timeout
+    /// completed. What the driver threw because of it is the inner exception, and so is what the
+    /// module's due intents ended with after the cancellation, when that was a cancellation of
+    /// another token or had a <see cref="DbException"/> in its chain. Roll the transaction back:
+    /// occurrences can already be suppressed in it. SQLite doesn't interrupt a wait for a lock:
+    /// there the call ends only when the lock is released or the command timeout
     /// passes.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxCount"/> is less than
     /// 1.</exception>

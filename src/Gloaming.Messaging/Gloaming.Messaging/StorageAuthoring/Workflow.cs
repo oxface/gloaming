@@ -435,8 +435,15 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
         CancellationToken cancellationToken
     )
     {
-        if (proposal.Request is not null)
-            await _outbox.EnqueueAsync(transaction, proposal.Request, cancellationToken);
+        if (proposal.Request is { } request)
+            await DatabaseCancellation.RunAsync(
+                async token =>
+                {
+                    await _outbox.EnqueueAsync(transaction, request, token);
+                    return true;
+                },
+                cancellationToken
+            );
 
         return Snapshot(proposal.Row, proposal.State);
     }
