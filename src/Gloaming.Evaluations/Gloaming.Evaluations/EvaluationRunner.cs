@@ -68,7 +68,7 @@ public static class EvaluationRunner
 
                 return item with
                 {
-                    Tags = Names(item.Tags, "case tags"),
+                    Tags = Names(item.Tags, "case tag", $"{nameof(suite)}.{nameof(suite.Cases)}"),
                 };
             })
             .ToArray();
@@ -104,7 +104,11 @@ public static class EvaluationRunner
 
                 var version = check.Version;
                 ArgumentException.ThrowIfNullOrWhiteSpace(version);
-                var names = Names(check.EvaluationMetricNames, "check metrics");
+                var names = Names(
+                    check.EvaluationMetricNames,
+                    "check metric name",
+                    $"{nameof(suite)}.{nameof(suite.Checks)}"
+                );
                 if (names.Length == 0)
                     throw new ArgumentException(
                         "Checks must declare their native metrics.",
@@ -114,12 +118,26 @@ public static class EvaluationRunner
                 return new Check<TInput, TOutput>(check, check.Id, version, names, check.IsJudge);
             })
             .ToArray();
-        Names(cases.Select(x => x.Id), "case IDs");
-        Names(variants.Select(x => x.Id), "target IDs");
-        Names(checks.Select(x => x.Id), "check IDs");
-        Names(checks.SelectMany(x => x.MetricNames), "suite metric names");
-        RequireKnown(settings.CaseIds, cases.Select(x => x.Id));
-        RequireKnown(settings.TargetIds, variants.Select(x => x.Id));
+        Names(cases.Select(x => x.Id), "case ID", $"{nameof(suite)}.{nameof(suite.Cases)}");
+        Names(variants.Select(x => x.Id), "target ID", nameof(targets));
+        Names(checks.Select(x => x.Id), "check ID", $"{nameof(suite)}.{nameof(suite.Checks)}");
+        Names(
+            checks.SelectMany(x => x.MetricNames),
+            "metric name",
+            $"{nameof(suite)}.{nameof(suite.Checks)}"
+        );
+        RequireKnown(
+            settings.CaseIds,
+            cases.Select(x => x.Id),
+            "selected case ID",
+            $"{nameof(options)}.{nameof(options.CaseIds)}"
+        );
+        RequireKnown(
+            settings.TargetIds,
+            variants.Select(x => x.Id),
+            "selected target ID",
+            $"{nameof(options)}.{nameof(options.TargetIds)}"
+        );
         cases = cases
             .Where(x =>
                 (
@@ -267,12 +285,14 @@ public static class EvaluationRunner
                 ArgumentNullException.ThrowIfNull(result);
                 foreach (var (name, metric) in result.Metrics)
                 {
-                    if (
-                        !check.MetricNames.Contains(name, StringComparer.Ordinal)
-                        || metric.Name != name
-                    )
+                    if (!check.MetricNames.Contains(name, StringComparer.Ordinal))
                         throw new InvalidOperationException(
-                            "A check returned an undeclared metric identity."
+                            $"Check '{check.Id}' returned the undeclared metric '{name}'."
+                        );
+
+                    if (metric.Name != name)
+                        throw new InvalidOperationException(
+                            $"Check '{check.Id}' returned the metric '{metric.Name}' under the name '{name}'."
                         );
 
                     metrics.Metrics.Add(name, metric);
@@ -329,9 +349,17 @@ public static class EvaluationRunner
 
         return new()
         {
-            CaseIds = Names(options.CaseIds, "selected case IDs"),
-            TargetIds = Names(options.TargetIds, "selected target IDs"),
-            Tags = Names(options.Tags, "selected tags"),
+            CaseIds = Names(
+                options.CaseIds,
+                "selected case ID",
+                $"{nameof(options)}.{nameof(options.CaseIds)}"
+            ),
+            TargetIds = Names(
+                options.TargetIds,
+                "selected target ID",
+                $"{nameof(options)}.{nameof(options.TargetIds)}"
+            ),
+            Tags = Names(options.Tags, "selected tag", $"{nameof(options)}.{nameof(options.Tags)}"),
             Repetitions = options.Repetitions,
             MaxOperations = options.MaxOperations,
             MaxConcurrency = options.MaxConcurrency,
@@ -342,24 +370,32 @@ public static class EvaluationRunner
         };
     }
 
-    private static string[] Names(IEnumerable<string> names, string label)
+    private static string[] Names(IEnumerable<string> names, string label, string paramName)
     {
-        ArgumentNullException.ThrowIfNull(names);
+        ArgumentNullException.ThrowIfNull(names, paramName);
 
         var values = names.ToArray();
-        if (
-            values.Any(string.IsNullOrWhiteSpace)
-            || values.Distinct(StringComparer.Ordinal).Count() != values.Length
-        )
-            throw new ArgumentException($"Nonblank unique {label} are required.");
+        if (values.Any(string.IsNullOrWhiteSpace))
+            throw new ArgumentException($"A {label} is blank.", paramName);
+
+        var repeated = values
+            .GroupBy(value => value, StringComparer.Ordinal)
+            .FirstOrDefault(group => group.Skip(1).Any());
+        if (repeated is not null)
+            throw new ArgumentException($"The {label} '{repeated.Key}' is repeated.", paramName);
 
         return values;
     }
 
-    private static void RequireKnown(IEnumerable<string> selected, IEnumerable<string> available)
+    private static void RequireKnown(
+        IEnumerable<string> selected,
+        IEnumerable<string> available,
+        string label,
+        string paramName
+    )
     {
-        if (selected.Except(available, StringComparer.Ordinal).Any())
-            throw new ArgumentException("Unknown evaluation selection ID.");
+        if (selected.Except(available, StringComparer.Ordinal).FirstOrDefault() is { } unknown)
+            throw new ArgumentException($"Unknown {label}: '{unknown}'.", paramName);
     }
 
     private static EvaluationComparison[] Compare<TOutput>(

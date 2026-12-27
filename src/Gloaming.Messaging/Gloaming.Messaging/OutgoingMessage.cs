@@ -50,29 +50,17 @@ public sealed class OutgoingMessage
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
         ArgumentException.ThrowIfNullOrWhiteSpace(messageName);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(schemaVersion);
-        if (payload.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
-            throw new ArgumentException(
-                "A message requires a non-null JSON payload.",
-                nameof(payload)
-            );
-        if (tenantKey is not null)
-            ArgumentException.ThrowIfNullOrWhiteSpace(tenantKey);
-        if (correlationId is not null)
-            ArgumentException.ThrowIfNullOrWhiteSpace(correlationId);
-        if (causationId is not null)
-            ArgumentException.ThrowIfNullOrWhiteSpace(causationId);
         TextAdmission.Admit(messageName, nameof(messageName));
-        TextAdmission.Admit(tenantKey, nameof(tenantKey));
-        TextAdmission.Admit(correlationId, nameof(correlationId));
-        TextAdmission.Admit(causationId, nameof(causationId));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(schemaVersion);
+        EnvelopeText.AdmitOptional(tenantKey, nameof(tenantKey));
+        EnvelopeText.AdmitOptional(correlationId, nameof(correlationId));
+        EnvelopeText.AdmitOptional(causationId, nameof(causationId));
 
         MessageId = messageId;
         RouteKey = routeKey;
         MessageName = messageName;
         SchemaVersion = schemaVersion;
-        // Own the payload independently of the caller's JsonDocument lifetime.
-        Payload = JsonAdmission.Admit(payload, "message payload");
+        Payload = EnvelopeText.AdmitPayload(payload, "A message requires a non-null JSON payload.");
         TenantKey = tenantKey;
         CorrelationId = correlationId;
         CausationId = causationId;

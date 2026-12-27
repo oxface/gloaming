@@ -40,6 +40,10 @@ public abstract class ReceiptHarness
     /// apart from a missing column and a missing table.</summary>
     public abstract IReadOnlyList<BrokenReceiptTable> BrokenTables { get; }
 
+    /// <summary>SQL that leaves every stored receipt with a value that can no longer be read, which
+    /// no store writes: only SQL from elsewhere does.</summary>
+    public abstract string UnreadableReceiptSql { get; }
+
     /// <summary>Calls the store's own verification of <see cref="ReceiptTable"/>.</summary>
     public abstract Task VerifyTableAsync(
         DbConnection connection,

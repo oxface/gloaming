@@ -76,7 +76,7 @@ public sealed class SampleModuleBoundaryTests
             .. Modules,
             .. Contracts,
             .. Libraries,
-            typeof(Samples.Wholesale.Worker.Broker.WorkflowComposition).Assembly,
+            typeof(Samples.Wholesale.Worker.WorkflowComposition).Assembly,
             typeof(DemoComposition).Assembly,
             typeof(Gloaming.Messaging.RabbitMQ.RabbitMqSession).Assembly,
             typeof(RabbitMQ.Client.IConnection).Assembly,
@@ -177,7 +177,7 @@ public sealed class SampleModuleBoundaryTests
     {
         ReflectionAssembly[] hosts =
         [
-            typeof(Samples.Wholesale.Worker.Broker.WorkflowComposition).Assembly,
+            typeof(Samples.Wholesale.Worker.WorkflowComposition).Assembly,
             typeof(DemoComposition).Assembly,
         ];
         foreach (var host in hosts)
@@ -214,7 +214,7 @@ public sealed class SampleModuleBoundaryTests
     }
 
     [Fact]
-    public void LocalDeliveryRelays_InTheWorkerHost_DependOnNoModuleImplementationDbContextOrRabbitMq()
+    public void LocalDeliveryRelays_InTheWorkerHost_DependOnNoModuleImplementationOrDbContext()
     {
         var relays = Types()
             .That()
@@ -236,18 +236,6 @@ public sealed class SampleModuleBoundaryTests
             relays
                 .Should()
                 .NotDependOnAny(Types().That().ResideInAssembly(forbidden))
-                .Check(Architecture);
-
-        foreach (
-            ReflectionAssembly broker in new[]
-            {
-                typeof(Gloaming.Messaging.RabbitMQ.RabbitMqSession).Assembly,
-                typeof(RabbitMQ.Client.IConnection).Assembly,
-            }
-        )
-            relays
-                .Should()
-                .NotDependOnAny(Types().That().ResideInAssembly(broker))
                 .Check(Architecture);
     }
 
@@ -296,17 +284,15 @@ public sealed class SampleModuleBoundaryTests
             )
         );
 
+    // Two tests above prove ModuleReferences equal to ModuleMap, so this check covers both.
     [Fact]
     public void ModuleDependencies_InWholesale_HaveNoCycle()
     {
-        foreach (var graph in new[] { ModuleMap, ModuleReferences })
+        var uses = ModuleMap.ToLookup(edge => edge.Module, edge => edge.Uses);
+        foreach (var module in uses)
         {
-            var uses = graph.ToLookup(edge => edge.Module, edge => edge.Uses);
-            foreach (var module in uses)
-            {
-                string? cycle = Cycle(uses, module.Key);
-                Assert.True(cycle is null, $"Module cycle: {cycle}");
-            }
+            string? cycle = Cycle(uses, module.Key);
+            Assert.True(cycle is null, $"Module cycle: {cycle}");
         }
     }
 

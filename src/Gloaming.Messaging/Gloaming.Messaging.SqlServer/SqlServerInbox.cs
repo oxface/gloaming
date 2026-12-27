@@ -19,7 +19,7 @@ namespace Gloaming.Messaging.SqlServer;
 /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
 public sealed class SqlServerInbox<TStore> : IInbox<TStore>
 {
-    private readonly InboxRows _storage;
+    private readonly string _table;
     private readonly int _maxPayloadBytes;
 
     /// <summary>Binds intake to one inbox table without opening a connection.</summary>
@@ -34,7 +34,7 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPayloadBytes);
 
-        _storage = new(table);
+        _table = SqlServerSql.Quote(table);
         _maxPayloadBytes = maxPayloadBytes;
     }
 
@@ -64,20 +64,20 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
             var insert = SqlServerSql.Command(
                 transaction,
                 $"""
-                INSERT INTO {_storage.Table}
+                INSERT INTO {_table}
                   (subscription_key, producer_key, message_id, message_name, schema_version, payload,
                    tenant_key, correlation_id, causation_id, trace_parent, trace_state)
                 SELECT @subscription, @producer, @id, @name, @schema, @payload,
                        @tenant, @correlation, @causation, @traceParent, @traceState
                 WHERE NOT EXISTS (
-                    SELECT 1 FROM {_storage.Table} WITH (UPDLOCK, HOLDLOCK)
+                    SELECT 1 FROM {_table} WITH (UPDLOCK, HOLDLOCK)
                     WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id
                 )
                 """
             )
         )
         {
-            InboxRows.EnvelopeParameters(insert, subscriptionKey, message);
+            SqlServerInboxRows.EnvelopeParameters(insert, subscriptionKey, message);
             if (await SqlServerSql.ExecuteCountAsync(insert, cancellationToken) == 1)
                 return InboxReceiveResult.Queued;
         }
@@ -87,12 +87,12 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
         await using var compare = SqlServerSql.Command(
             transaction,
             $"""
-            SELECT {InboxRows.RetainedColumns}
-            FROM {_storage.Table}
+            SELECT {SqlServerInboxRows.RetainedColumns}
+            FROM {_table}
             WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id
             """
         );
-        InboxRows.IdentityParameters(
+        SqlServerInboxRows.IdentityParameters(
             compare,
             subscriptionKey,
             message.ProducerKey,
@@ -111,7 +111,7 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
                     "Inbox intake found a retained receipt that it could not read. Review SELECT visibility for the caller's login."
                 );
 
-            retained = InboxRows.Retained(reader);
+            retained = SqlServerInboxRows.Retained(reader);
         }
 
         return retained.HasSameContent(message)

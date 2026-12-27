@@ -20,7 +20,8 @@ public sealed class EventReactionRegistration<TContext, TModule>
 
     /// <summary>The most reaction calls that one save makes, across all its waves.</summary>
     /// <remarks>128 unless set. It must be positive, and a save that needs more calls fails with
-    /// <see cref="InvalidOperationException"/>.</remarks>
+    /// <see cref="InvalidOperationException"/>. Policy, to stop a cascade that does not end: a
+    /// context whose saves need more calls can set a higher number.</remarks>
     public int MaxReactionInvocations { get; set; } = 128;
 
     /// <summary>Adds a reaction to events of exactly one type.</summary>

@@ -177,7 +177,7 @@ attempt's scope with `GetRequiredKeyedService<IInboxHandler<TStore>>(subscriptio
 ### Logging a thrown failure
 
 `DispatchNextAsync` and `ProcessNextAsync` log a failure they return as `FailureRecorded`, or as `ClaimLost`
-after a failed publication. They log nothing they throw: the [hosted
+after a failed publication or an unreadable row. They log nothing they throw: the [hosted
 workers](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract) do, and a caller with its
 own loop logs each exception itself, with the `MessageId` of `OutboxFailureAccountingException`,
 `OutboxCompletionException` or `InboxFailureAccountingException`. Log it before disposing the transaction of

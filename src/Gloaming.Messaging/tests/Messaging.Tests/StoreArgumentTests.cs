@@ -173,9 +173,6 @@ public sealed class StoreArgumentTests
     private sealed class Sets(int maxExpected)
         : ContributionSets<Billing>(new Outbox(), new Intents(), 1024, maxExpected)
     {
-        protected override void RequireLocking(DbTransaction transaction) =>
-            throw new NotSupportedException();
-
         protected override Task InsertSetAsync(
             DbTransaction transaction,
             ContributionSetKey key,
@@ -292,21 +289,11 @@ public sealed class StoreArgumentTests
                 .Build()
         )
     {
-        protected override void RequireLocking(DbTransaction transaction) =>
-            throw new NotSupportedException();
-
         protected override Task<RetainedWorkflow?> FindAsync(
             DbTransaction transaction,
             string workflowType,
             WorkflowKey key,
             bool forTurn,
-            CancellationToken cancellationToken
-        ) => throw new NotSupportedException();
-
-        protected override Task<bool> WaitForOpenStartAsync(
-            DbTransaction transaction,
-            string workflowType,
-            WorkflowKey key,
             CancellationToken cancellationToken
         ) => throw new NotSupportedException();
 

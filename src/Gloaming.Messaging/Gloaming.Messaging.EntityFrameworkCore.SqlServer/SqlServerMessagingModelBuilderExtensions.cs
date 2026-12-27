@@ -72,7 +72,7 @@ public static class SqlServerMessagingModelBuilderExtensions
 
         mapped.Key("MessageId");
         mapped.Check("attempts", "attempts >= 0");
-        mapped.Check("payload_json", "ISJSON(payload, VALUE) = 1");
+        mapped.Check("payload", "ISJSON(payload, VALUE) = 1");
         mapped.Check("schema", "schema_version > 0");
         mapped.Check(
             "failure_metadata",
@@ -156,7 +156,7 @@ public static class SqlServerMessagingModelBuilderExtensions
 
         mapped.NonclusteredKey("SubscriptionKey", "ProducerKey", "MessageId");
         mapped.Check("receipt", "receipt_id <> '00000000-0000-0000-0000-000000000000'");
-        mapped.Check("payload_json", "ISJSON(payload, VALUE) = 1");
+        mapped.Check("payload", "ISJSON(payload, VALUE) = 1");
         mapped.Check("schema", "schema_version > 0");
         mapped.Check(
             "failure_metadata",
@@ -218,11 +218,11 @@ public static class SqlServerMessagingModelBuilderExtensions
         mapped.Required<string>("Operations", "operations", Text);
 
         mapped.Key("WorkflowType", "Id");
-        mapped.Check("definition", "definition_version > 0");
-        mapped.Check("version", "version > 0");
-        mapped.Check("initial_input_json", "ISJSON(initial_input, VALUE) = 1");
-        mapped.Check("state_json", "ISJSON(state, VALUE) = 1");
-        mapped.Check("operations_json", "ISJSON(operations, VALUE) = 1");
+        mapped.Check("versions", "definition_version > 0 AND version > 0");
+        mapped.Check(
+            "json",
+            "ISJSON(initial_input, VALUE) = 1 AND ISJSON(state, VALUE) = 1 AND ISJSON(operations, VALUE) = 1"
+        );
         mapped.Check(
             "continuation",
             "(status = 2 AND continuation_name IS NULL) OR (status IN (1, 3) AND continuation_name IS NOT NULL)"

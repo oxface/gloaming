@@ -1,4 +1,5 @@
 using Gloaming.Auditing.EntityFrameworkCore;
+using Gloaming.CommandReceipts.EntityFrameworkCore.Postgres;
 using Gloaming.EventReactions.EntityFrameworkCore;
 using Gloaming.Messaging;
 using Gloaming.Samples.Wholesale.Sales.DraftOrders;
@@ -48,7 +49,8 @@ public sealed class SalesDbContext(
         DraftOrderMapping.Configure(modelBuilder, () => RequiredOrganizationKey);
         DraftOrderGrantRow.Configure(modelBuilder, () => RequiredOrganizationKey);
         OrderAllowanceRow.Configure(modelBuilder, () => RequiredOrganizationKey);
-        SalesCommandReceiptRow.Configure(modelBuilder, () => RequiredOrganizationKey);
+        // The store writes receipts with SQL; this puts the table in the Sales migration.
+        modelBuilder.ConfigurePostgresCommandReceiptTable("sales");
         var audit = modelBuilder.ConfigureAudit("sales", "audit_entries");
         audit.Property(row => row.Details).HasColumnType("jsonb");
         audit.HasTenantOwnership(row => row.TenantKey!, () => RequiredOrganizationKey);

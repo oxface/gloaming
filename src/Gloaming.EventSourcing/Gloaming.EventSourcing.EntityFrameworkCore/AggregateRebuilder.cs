@@ -81,8 +81,8 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
     /// exist.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The ID is empty.</exception>
     /// <exception cref="InvalidOperationException">The context has no open transaction or tracks
-    /// entities, in which case nothing is read; or the state mapping returned null or a row that is
-    /// already tracked.</exception>
+    /// entities, in which case nothing is read; or the state mapping returned null, a row that is
+    /// already tracked or a row with a filled navigation.</exception>
     /// <exception cref="InvalidDataException">The stream header is not valid, the state row is
     /// ahead of it, the event times disagree with it, the history reader returned null or a null
     /// event, or <see cref="Rehydrate"/> returned an aggregate that does not match it or whose

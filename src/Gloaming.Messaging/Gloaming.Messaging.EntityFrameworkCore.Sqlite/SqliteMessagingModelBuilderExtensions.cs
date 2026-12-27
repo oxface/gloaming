@@ -116,7 +116,7 @@ public static class SqliteMessagingModelBuilderExtensions
             "MessageId"
         );
         mapped.Index(
-            "completed",
+            "dispatched",
             "dispatched_at IS NOT NULL",
             "RouteKey",
             "DispatchedAt",
@@ -322,7 +322,7 @@ public static class SqliteMessagingModelBuilderExtensions
             "ck_contribution_id_format",
             $"work_id GLOB {Id} AND generation_id GLOB {Id}"
         );
-        contribution.Check("ck_contribution_json", "json_valid(payload)");
+        contribution.Check("ck_contribution_payload", "json_valid(payload)");
         contribution.Check("ck_contribution_schema", "schema_version > 0");
         return model;
     }

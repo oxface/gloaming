@@ -1,3 +1,5 @@
+using System.Text.Unicode;
+
 namespace Gloaming.Json;
 
 /// <summary>
@@ -6,9 +8,6 @@ namespace Gloaming.Json;
 /// </summary>
 public static class TextAdmission
 {
-    private const char SurrogateFirst = '\ud800';
-    private const char SurrogateLast = '\udfff';
-
     /// <summary>
     /// The most UTF-16 code units (<see cref="string.Length"/>) admitted text can have: 256.
     /// </summary>
@@ -53,33 +52,10 @@ public static class TextAdmission
         if (value.Contains('\0', StringComparison.Ordinal))
             throw new ArgumentException("Text cannot contain NUL characters.", paramName);
 
-        if (!IsWellFormed(value))
+        if (!Utf16.IsValid(value))
             throw new ArgumentException(
                 "Text cannot contain an unpaired surrogate, which has no UTF-8 encoding.",
                 paramName
             );
-    }
-
-    private static bool IsWellFormed(string value)
-    {
-        int index = value.AsSpan().IndexOfAnyInRange(SurrogateFirst, SurrogateLast);
-        if (index < 0)
-            return true;
-
-        for (; index < value.Length; index++)
-        {
-            char character = value[index];
-            if (!char.IsSurrogate(character))
-                continue;
-            if (
-                !char.IsHighSurrogate(character)
-                || index + 1 == value.Length
-                || !char.IsLowSurrogate(value[index + 1])
-            )
-                return false;
-            index++;
-        }
-
-        return true;
     }
 }

@@ -17,7 +17,7 @@ partial class SalesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261216131020_InitialSales";
+    public override string LastMigrationId => "20261227012039_InitialSales";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -90,6 +90,36 @@ partial class SalesDbContextModelSnapshot : ModelSnapshot
             b.HasAnnotation("Gloaming:Audit", true)
                 .HasAnnotation("Gloaming:TenantOwnershipFilter", "TenantOwnership")
                 .HasAnnotation("Gloaming:TenantOwnershipProperty", "TenantKey");
+        });
+
+        modelBuilder.Entity("Gloaming.CommandReceipt:sales.command_receipts", b =>
+        {
+            b.Property<string>("ScopeKey")
+                .HasColumnType("character varying(256)")
+                .HasColumnName("scope_key")
+                .UseCollation("C");
+
+            b.Property<string>("Operation")
+                .HasColumnType("character varying(128)")
+                .HasColumnName("operation")
+                .UseCollation("C");
+
+            b.Property<Guid>("OperationId").HasColumnType("uuid").HasColumnName("operation_id");
+
+            b.Property<int>("FormatVersion")
+                .HasColumnType("integer")
+                .HasColumnName("format_version");
+
+            b.Property<string>("Input").IsRequired().HasColumnType("text").HasColumnName("input");
+
+            b.Property<string>("Result").IsRequired().HasColumnType("text").HasColumnName("result");
+
+            b.HasKey("ScopeKey", "Operation", "OperationId").HasName("command_receipts_pkey");
+
+            b.ToTable("command_receipts", "sales", t =>
+            {
+                t.HasCheckConstraint("command_receipts_format_version_check", "format_version > 0");
+            });
         });
 
         modelBuilder.Entity("Gloaming.Samples.Wholesale.Sales.AddressRow", b =>
@@ -327,42 +357,6 @@ partial class SalesDbContextModelSnapshot : ModelSnapshot
                     .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
             }
         );
-
-        modelBuilder.Entity("Gloaming.Samples.Wholesale.Sales.SalesCommandReceiptRow", b =>
-        {
-            b.Property<string>("ScopeKey")
-                .IsConcurrencyToken()
-                .HasMaxLength(256)
-                .HasColumnType("character varying(256)")
-                .HasColumnName("scope_key")
-                .UseCollation("C");
-
-            b.Property<string>("Operation")
-                .HasMaxLength(128)
-                .HasColumnType("character varying(128)")
-                .HasColumnName("operation")
-                .UseCollation("C");
-
-            b.Property<Guid>("OperationId").HasColumnType("uuid").HasColumnName("operation_id");
-
-            b.Property<int>("FormatVersion")
-                .HasColumnType("integer")
-                .HasColumnName("format_version");
-
-            b.Property<string>("Input").IsRequired().HasColumnType("text").HasColumnName("input");
-
-            b.Property<string>("Result").IsRequired().HasColumnType("text").HasColumnName("result");
-
-            b.HasKey("ScopeKey", "Operation", "OperationId");
-
-            b.ToTable("command_receipts", "sales", t =>
-            {
-                t.HasCheckConstraint("ck_command_receipt_format", "format_version > 0");
-            });
-
-            b.HasAnnotation("Gloaming:TenantOwnershipFilter", "TenantOwnership")
-                .HasAnnotation("Gloaming:TenantOwnershipProperty", "ScopeKey");
-        });
 
         modelBuilder.Entity("Gloaming.Samples.Wholesale.Sales.AddressRow", b =>
         {

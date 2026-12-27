@@ -84,12 +84,16 @@ link, correlation or causation.
 
 A dispatcher or processor logs each failure that it returns as a result, as an error with the message ID and
 the operation, while the span is current. It takes an optional `ILogger`; a registered one resolves
-`ILogger<T>` of its own type, such as `ILogger<PostgresOutboxDispatcher<TStore>>`. For a row that no longer
-forms an envelope it logs no exception, because that could quote the stored value.
+`ILogger<T>` of its own type, such as `ILogger<PostgresOutboxDispatcher<TStore>>`.
 
-It doesn't log what it throws. The [hosted workers](../Gloaming.Messaging.Hosting/README.md) do that,
-outside the span, and a loop of your own [must do it
-itself](../Gloaming.Messaging/README.md#logging-a-thrown-failure). A publisher's or handler's exception can
+A row that no longer forms an envelope has an entry of its own. It names the exception's type as
+`FailureType` and carries no exception, because that could quote the stored value. `DeadLettered` says
+whether the row was dead-lettered: a dispatcher that lost its claim meanwhile leaves the row as it is and
+logs `False`. In the inbox the dead letter lasts only if your transaction commits.
+
+A dispatcher or processor doesn't log what it throws. The [hosted
+workers](../Gloaming.Messaging.Hosting/README.md) do that, outside the span, and a loop of your own [must do
+it itself](../Gloaming.Messaging/README.md#logging-a-thrown-failure). A publisher's or handler's exception can
 hold sensitive text, so filter your logs accordingly.
 
 ## Metrics
