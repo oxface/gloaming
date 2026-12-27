@@ -23,6 +23,6 @@ jobs:
     concurrency:
       group: ci-${{ github.event.pull_request.number || github.sha }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    uses: oxface/workflows/.github/workflows/ci.yml@c8b1f75e67e23f1c6d7cd0d7e1563e2ce70a45d6 # v1.0.0
+    uses: oxface/workflows/.github/workflows/ci.yml@28d3c82f5b1ab5482883a28d5be8bb508ba3eafa # v2.0.0
     with:
       package: true

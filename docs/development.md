@@ -105,7 +105,7 @@ commits, which is the only check of a subject edited in the merge dialog.
 | `build` | `npm run build` | Restores and builds `Gloaming.slnx` once, with code style and analyzers enforced and warnings as errors. The test jobs restore its outputs and do not build |
 | `test` | `npm test` | The Fast suite |
 | `integration` | `npm run test:integration` | The Library suite |
-| `app` | `npm run test:app` | The Wholesale system and browser suite, after installing the Aspire CLI and its bundle, trusting the development certificate and installing Chromium |
+| `system tests` | `npm run test:app` | The Wholesale system and browser suite, after installing the Aspire CLI and its bundle, trusting the development certificate and installing Chromium |
 | `package` | `npm run package` | Packs every library and builds the [PackageSmoke consumer](../tests/PackageSmoke/README.md) from those archives |
 | `required` | | Passes only when every other job passed. The `main` ruleset requires this check, reported as `ci / required` |
 
