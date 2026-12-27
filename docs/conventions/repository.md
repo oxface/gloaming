@@ -63,7 +63,9 @@ known to be false, no draft is older than two days and every rule a review may j
 ## Repository scripts
 
 Use TypeScript for new durable repository scripts and proof harnesses. Document their runtime
-and invocation, and verify types and formatting. Preserve unrelated existing scripts.
+and invocation, and verify types and formatting. Preserve unrelated existing scripts. A check that
+has to parse C# is a [test in `Architecture.Tests`](../../tests/STRATEGY.md#where-a-new-test-goes)
+instead; a script may search C# files for text, as the check of the container images does.
 
 ## Documentation
 
