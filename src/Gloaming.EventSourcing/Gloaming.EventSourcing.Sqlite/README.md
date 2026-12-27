@@ -22,7 +22,7 @@ It brings `Gloaming.EventSourcing` and Microsoft.Data.Sqlite, and not EF Core.
 
 ```csharp
 var location = new EventFeedLocation("main", feedId);
-string script = SqliteEventFeedSchema.Create(location, [ledger]); // review it, and run it in a migration
+string script = SqliteEventFeedSchema.CreateFeedSql(location, [ledger]); // review it, and run it in a migration
 
 var feed = new SqliteEventFeed(location);
 await using var connection = new SqliteConnection(connectionString);

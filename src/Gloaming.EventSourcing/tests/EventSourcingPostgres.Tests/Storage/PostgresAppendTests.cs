@@ -118,7 +118,7 @@ public sealed class PostgresAppendTests(PostgreSqlFixture postgres)
         await using var transaction = await session.BeginTransactionAsync(Token);
         string sql =
             "CREATE SCHEMA feed;\n"
-            + PostgresEventFeedSchema.Create(
+            + PostgresEventFeedSchema.CreateFeedSql(
                 JournalFeed,
                 [
                     new(
