@@ -3,7 +3,6 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import * as images from "./images.ts";
 
 const root = resolve(import.meta.dirname, "../..");
 
@@ -12,21 +11,28 @@ const root = resolve(import.meta.dirname, "../..");
 // reference per image name.
 test("tests and repository commands pin every container image to a digest", () => {
   const pinned = /^[^\s@]+:[^\s@]+@sha256:[0-9a-f]{64}$/;
-  const references = Object.entries(images).map(([name, reference]) => ({
-    where: `eng/repository/images.ts ${name}`,
-    reference,
-  }));
+  const references: { where: string; reference: string }[] = [];
+  const files = (pattern: string) =>
+    execFileSync("git", ["ls-files", "-z", pattern], {
+      cwd: root,
+      encoding: "utf8",
+    })
+      .split("\0")
+      .filter(Boolean);
+
+  // The containers of the repository commands (eng/repository/compose.yaml).
+  for (const file of files("*compose*.y*ml"))
+    for (const [, reference] of readFileSync(join(root, file), "utf8").matchAll(
+      /^\s*image:\s*(.*?)\s*$/gm,
+    ))
+      references.push({ where: `${file} image`, reference: reference! });
 
   // Testcontainers module builders take the image as their first argument. A generic
   // ContainerBuilder takes it there too, or names it with WithImage after an empty argument list.
   // The Wholesale AppHosts name their images with WithPinnedImage. Arguments must be literals, so
   // that this check can read them.
   const violations: string[] = [];
-  const sources = execFileSync("git", ["ls-files", "-z", "*.cs"], {
-    cwd: root,
-    encoding: "utf8",
-  });
-  for (const file of sources.split("\0").filter(Boolean)) {
+  for (const file of files("*.cs")) {
     const text = readFileSync(join(root, file), "utf8");
     const calls = [...text.matchAll(/^using Testcontainers\.(\w+);/gm)].map(
       ([, module]) => [`new ${module}Builder`, `new\\s+${module}Builder`],
@@ -55,6 +61,7 @@ test("tests and repository commands pin every container image to a digest", () =
       violations.push(
         `${name} has ${set.size} references: ${[...set].join(", ")}`,
       );
-  assert(references.some(({ where }) => where.includes(".cs ")));
+  for (const source of [".cs ", ".yaml "])
+    assert(references.some(({ where }) => where.includes(source)));
   assert.deepEqual(violations, []);
 });

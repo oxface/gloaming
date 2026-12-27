@@ -2,7 +2,7 @@
 // (`CI` set) it first prepares the runner for the browser journeys. With CI_REPORTS_DIR set it
 // writes the reports and the Wholesale diagnostics there.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -32,16 +32,14 @@ mkdirSync(reports, { recursive: true });
 // The Wholesale host keeps AppHost state and recent logs beside the reports.
 if (process.env.CI_REPORTS_DIR) env.WHOLESALE_RUNTIME_RESULTS = reports;
 
-// A hung AppHost must not hold the job until its timeout; SIGINT lets the host clean up.
 run(
-  "timeout",
+  "dotnet",
   [
-    "--signal=INT",
-    "--kill-after=20s",
-    "20m",
-    "dotnet",
     "test",
     "--test-modules=**/bin/Debug/net11.0/*.SystemTests.dll",
+    // A hung AppHost must not hold the job until its own limit. This limits the running tests, not
+    // the whole command, and cancels them, which lets the host clean up.
+    "--timeout=20m",
     "--no-progress",
     "--no-ansi",
     "--output=Normal",
@@ -85,19 +83,12 @@ function prepareBrowserJourneys(env: NodeJS.ProcessEnv) {
     "--nologo",
   ]);
 
-  const legacy = join(home, ".pki/nssdb");
-  const nssDb = existsSync(legacy)
-    ? legacy
-    : join(
-        process.env.XDG_DATA_HOME || join(home, ".local/share"),
-        "pki/nssdb",
-      );
-  mkdirSync(nssDb, { recursive: true });
-  if (!existsSync(join(nssDb, "cert9.db")))
-    run("certutil", ["-N", "--empty-password", "-d", `sql:${nssDb}`]);
-  env.DOTNET_DEV_CERTS_NSSDB_PATHS = nssDb;
+  // Chromium reads its certificates from this folder when it exists, and so does dev-certs, which
+  // also creates the database. Without SSL_CERT_DIR dev-certs reports the trust as incomplete.
+  mkdirSync(join(home, ".pki/nssdb"), { recursive: true });
   env.SSL_CERT_DIR = `${join(home, ".aspnet/dev-certs/trust")}:${env.SSL_CERT_DIR || "/etc/ssl/certs"}`;
   run("dotnet", ["dev-certs", "https", "--trust"], env);
+  // --trust can succeed although the browser's database did not take the certificate.
   run("dotnet", ["dev-certs", "https", "--check", "--trust"], env);
 
   run("pwsh", [
