@@ -15,4 +15,10 @@ public sealed record OutboxFailure(
     Exception Exception,
     long FailureCount,
     long FailuresSinceRedrive
-);
+)
+{
+    /// <summary>Names the failed publication without its envelope's content or the exception.</summary>
+    /// <returns>The message ID, route key, message name, schema version and failure count.</returns>
+    public override string ToString() =>
+        $"{nameof(OutboxFailure)} {{ {nameof(Message.MessageId)} = {Message.MessageId}, {nameof(Message.RouteKey)} = {Message.RouteKey}, {nameof(Message.MessageName)} = {Message.MessageName}, {nameof(Message.SchemaVersion)} = {Message.SchemaVersion}, {nameof(FailureCount)} = {FailureCount} }}";
+}

@@ -45,4 +45,10 @@ public sealed record EvaluationAttempt<TOutput>(
     int ModelCalls,
     string? ErrorType,
     IReadOnlyDictionary<string, JsonElement> Artifacts
-);
+)
+{
+    /// <summary>Names the attempt without its output, metrics or artifacts.</summary>
+    /// <returns>The case and target IDs, repetition and status.</returns>
+    public override string ToString() =>
+        $"{nameof(EvaluationAttempt<TOutput>)} {{ {nameof(CaseId)} = {CaseId}, {nameof(TargetId)} = {TargetId}, {nameof(Repetition)} = {Repetition}, {nameof(Status)} = {Status} }}";
+}

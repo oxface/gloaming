@@ -12,4 +12,9 @@ public sealed record EvaluationObservation<TInput, TOutput>(
     TInput Input,
     TOutput Actual,
     TOutput Expected
-);
+)
+{
+    /// <summary>Names the type without the input or either outcome.</summary>
+    /// <returns>The type name; an observation has no identifying member.</returns>
+    public override string ToString() => nameof(EvaluationObservation<TInput, TOutput>);
+}

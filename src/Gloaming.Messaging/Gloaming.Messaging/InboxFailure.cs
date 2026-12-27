@@ -13,4 +13,11 @@ public sealed record InboxFailure(
     Exception Exception,
     long FailureCount,
     long FailuresSinceRedrive
-);
+)
+{
+    /// <summary>Names the failed delivery without its envelope's content or the exception.</summary>
+    /// <returns>The subscription and producer keys, message ID and name, schema version and failure
+    /// count.</returns>
+    public override string ToString() =>
+        $"{nameof(InboxFailure)} {{ {nameof(SubscriptionKey)} = {SubscriptionKey}, {nameof(Message.ProducerKey)} = {Message.ProducerKey}, {nameof(Message.MessageId)} = {Message.MessageId}, {nameof(Message.MessageName)} = {Message.MessageName}, {nameof(Message.SchemaVersion)} = {Message.SchemaVersion}, {nameof(FailureCount)} = {FailureCount} }}";
+}

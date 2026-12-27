@@ -451,6 +451,78 @@ public sealed class MessageTests
         });
     }
 
+    [Fact]
+    public void InboxDelivery_AsText_NamesItsMessageAndNoCargo()
+    {
+        var id = Guid.NewGuid();
+        var delivery = new InboxDelivery(CargoIncoming(id), null!);
+
+        Assert.Equal(
+            $"InboxDelivery {{ ProducerKey = producer, MessageId = {id}, MessageName = name, SchemaVersion = 1 }}",
+            delivery.ToString()
+        );
+    }
+
+    [Fact]
+    public void InboxFailure_AsText_NamesItsMessageAndNoCargo()
+    {
+        var id = Guid.NewGuid();
+        var failure = new InboxFailure(
+            "subscription",
+            CargoIncoming(id),
+            new InvalidOperationException("cargo"),
+            3,
+            2
+        );
+
+        Assert.Equal(
+            $"InboxFailure {{ SubscriptionKey = subscription, ProducerKey = producer, MessageId = {id}, MessageName = name, SchemaVersion = 1, FailureCount = 3 }}",
+            failure.ToString()
+        );
+    }
+
+    [Fact]
+    public void OutboxFailure_AsText_NamesItsMessageAndNoCargo()
+    {
+        var id = Guid.NewGuid();
+        var message = new OutgoingMessage(
+            id,
+            "route",
+            "name",
+            1,
+            JsonElement.Parse("\"cargo\""),
+            "cargo-tenant",
+            "cargo-correlation",
+            "cargo-causation",
+            CargoTraceParent,
+            "cargo=state"
+        );
+        var failure = new OutboxFailure(message, new InvalidOperationException("cargo"), 3, 2);
+
+        Assert.Equal(
+            $"OutboxFailure {{ MessageId = {id}, RouteKey = route, MessageName = name, SchemaVersion = 1, FailureCount = 3 }}",
+            failure.ToString()
+        );
+    }
+
+    // Valid, so that the envelope keeps it and the trace state beside it.
+    private const string CargoTraceParent =
+        "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01";
+
+    private static IncomingMessage CargoIncoming(Guid id) =>
+        new(
+            id,
+            "producer",
+            "name",
+            1,
+            JsonElement.Parse("\"cargo\""),
+            "cargo-tenant",
+            "cargo-correlation",
+            "cargo-causation",
+            CargoTraceParent,
+            "cargo=state"
+        );
+
     private sealed record WireItem(string DisplayName);
 
     private sealed class ExtendedItem

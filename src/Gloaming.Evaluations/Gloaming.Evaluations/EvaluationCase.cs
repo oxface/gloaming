@@ -25,4 +25,9 @@ public sealed record EvaluationCase<TInput, TOutput>(
 {
     /// <summary>The case's tags; empty when none were given.</summary>
     public IReadOnlyList<string> Tags { get; init; } = Tags ?? [];
+
+    /// <summary>Names the case without its input factory or expected outcome.</summary>
+    /// <returns>The case ID.</returns>
+    public override string ToString() =>
+        $"{nameof(EvaluationCase<TInput, TOutput>)} {{ {nameof(Id)} = {Id} }}";
 }
