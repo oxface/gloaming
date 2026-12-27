@@ -12,57 +12,6 @@ namespace Gloaming.Messaging.InboxPostgres.Tests;
 // no EF model maps it. These proofs cover the identifier limit and the DDL's shape.
 public sealed class ProvidedTableTests(PostgreSqlFixture postgres)
 {
-    // PostgreSQL truncates longer identifiers, which would silently alias two configured
-    // tables. The limit counts UTF-8 bytes, not characters.
-    [Fact]
-    public async Task Identifier_AtTheLimitOf63Utf8BytesOrOneOver_IsAdmittedOnlyAtTheLimit()
-    {
-        string longest = new string('é', 31) + "a";
-        var admitted = new StorageTable(longest, longest);
-        _ = new PostgresInbox<InboxConsumer>(admitted);
-        _ = new PostgresInboxDeadLetters<InboxConsumer>(admitted);
-        _ = new PostgresInboxProcessor<InboxConsumer>(admitted, TimeSpan.FromSeconds(1));
-        _ = PostgresMessagingSchema.CreateInboxTableSql(admitted);
-
-        string tooLong = new('é', 32);
-        foreach (var table in new[] { new StorageTable(tooLong, "inbox"), new("fixed", tooLong) })
-        {
-            Assert.Throws<ArgumentException>(() => new PostgresInbox<InboxConsumer>(table));
-            Assert.Throws<ArgumentException>(() =>
-                new PostgresInboxDeadLetters<InboxConsumer>(table)
-            );
-            Assert.Throws<ArgumentException>(() =>
-                new PostgresInboxProcessor<InboxConsumer>(table, TimeSpan.FromSeconds(1))
-            );
-            Assert.Throws<ArgumentException>(() =>
-                PostgresMessagingSchema.CreateInboxTableSql(table)
-            );
-            Assert.Throws<ArgumentException>(() =>
-                new ServiceCollection().AddPostgresInbox<InboxConsumer>(table)
-            );
-            Assert.Throws<ArgumentException>(() =>
-                new ServiceCollection().AddPostgresInboxDeadLetters<InboxConsumer>(table)
-            );
-            Assert.Throws<ArgumentException>(() =>
-                new ServiceCollection().AddPostgresInboxProcessor<InboxConsumer>(
-                    table,
-                    TimeSpan.FromSeconds(1)
-                )
-            );
-            await Assert.ThrowsAsync<ArgumentException>(() =>
-                PostgresInboxRetention.DeleteProcessedBatchAsync(
-                    new UntouchableTransaction(),
-                    table,
-                    "render",
-                    "exports",
-                    DateTimeOffset.UnixEpoch,
-                    1,
-                    Token
-                )
-            );
-        }
-    }
-
     [Fact]
     public async Task InboxDdl_OnCreation_HasTheKeyChecksDefaultsAndPartialIndexes()
     {

@@ -15,18 +15,6 @@ public sealed class VerificationConnectionTests(PostgreSqlFixture postgres)
     protected override async Task<TableVerificationHarness> HarnessAsync() =>
         await PostgresTableVerificationHarness.CreateAsync(postgres);
 
-    // The verification of each text, before it uses the connection, which nobody opened.
-    [Fact]
-    public async Task TableName_OverTheIdentifierLimit_IsRejectedBeforeUsingTheConnection()
-    {
-        await using var connection = new NpgsqlConnection();
-        var tooLong = new StorageTable("billing", new string('t', 64));
-        foreach (var ddl in PostgresTableVerificationHarness.Ddl)
-            await Assert.ThrowsAsync<ArgumentException>(() =>
-                ddl.Verify(connection, [tooLong, new("billing", "other")], Token)
-            );
-    }
-
     // An application's own login: it may read and write the table and create nothing in a schema.
     [Fact]
     public async Task RuntimeLogin_WithoutCreateOnAnySchema_PassesVerification()

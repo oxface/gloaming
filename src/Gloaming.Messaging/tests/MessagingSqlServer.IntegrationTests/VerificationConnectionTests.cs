@@ -17,18 +17,6 @@ public sealed class VerificationConnectionTests(SqlServerFixture sqlServer)
     protected override async Task<TableVerificationHarness> HarnessAsync() =>
         await SqlServerTableVerificationHarness.CreateAsync(sqlServer);
 
-    // The verification of each text, before it uses the connection, which nobody opened.
-    [Fact]
-    public async Task TableName_OverTheIdentifierLimit_IsRejectedBeforeUsingTheConnection()
-    {
-        await using var connection = new SqlConnection();
-        var tooLong = new StorageTable("billing", new string('t', 129));
-        foreach (var ddl in SqlServerTableVerificationHarness.Ddl)
-            await Assert.ThrowsAsync<ArgumentException>(() =>
-                ddl.Verify(connection, [tooLong, new("billing", "other")], Token)
-            );
-    }
-
     // Without the right, SQL Server returns the rows and hides their text. Neither "no difference"
     // nor "every check is missing" would be true.
     [Fact]

@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Gloaming.Messaging.StorageBehaviour;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Sqlite.Tests;
 
@@ -77,6 +78,23 @@ public static class SqliteScheduling
                 maxPayloadBytes,
                 maxExpected
             );
+
+        public override void RegisterContributionSets(
+            IServiceCollection services,
+            StorageTable sets,
+            StorageTable contributions,
+            int maxExpected
+        ) =>
+            services.AddSqliteContributionSets<TStore>(
+                sets,
+                contributions,
+                maxExpected: maxExpected
+            );
+
+        public override string CreateContributionTablesSql(
+            StorageTable sets,
+            StorageTable contributions
+        ) => SqliteMessagingSchema.CreateContributionTablesSql(sets, contributions);
 
         // SQLite: outcome only. A waiting writer is inside a driver call, which no query shows, so
         // the shared cases prove what the second operation answers, not that it waited. That it

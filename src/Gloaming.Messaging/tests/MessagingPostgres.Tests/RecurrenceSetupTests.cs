@@ -8,29 +8,6 @@ namespace Gloaming.Messaging.Postgres.Tests;
 // What recurrence asks of its table name and the caller's transaction.
 public sealed class RecurrenceSetupTests(PostgreSqlFixture postgres) : RecurrenceProof(postgres)
 {
-    [Fact]
-    public void TableName_LongerThanPostgresKeeps_IsRejectedBeforeConnecting()
-    {
-        // 32 characters, 64 bytes in UTF-8.
-        var truncated = new StorageTable("maintenance", new string('é', 32));
-        var services = new ServiceCollection();
-        foreach (
-            var call in new Action[]
-            {
-                () => PostgresMessagingSchema.CreateRecurringIntentTableSql(truncated),
-                () => services.AddPostgresRecurrence<RecurrenceDatabase>(truncated),
-                () =>
-                    _ = new PostgresRecurringIntents<RecurrenceDatabase>(
-                        truncated,
-                        RecurrenceDatabase.DueIntents
-                    ),
-            }
-        )
-            Assert.Equal("table", Assert.Throws<ArgumentException>(call).ParamName);
-
-        Assert.Empty(services);
-    }
-
     // Registration only inserts. Planning and stopping decide on what a transaction they waited for
     // committed, which needs ReadCommitted.
     [Theory]

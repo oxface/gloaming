@@ -43,6 +43,30 @@ public sealed class RegistrationTests
     }
 
     [Fact]
+    public void FailurePolicies_ResolvedInTwoScopes_AreOnePerScope()
+    {
+        using var provider = new ServiceCollection()
+            .AddInboxFailurePolicy<Billing, InboxPolicy>()
+            .AddOutboxFailurePolicy<Billing, OutboxPolicy>()
+            .BuildServiceProvider(validateScopes: true);
+        using var first = provider.CreateScope();
+        using var second = provider.CreateScope();
+
+        foreach (
+            var policy in new[]
+            {
+                typeof(IInboxFailurePolicy<Billing>),
+                typeof(IOutboxFailurePolicy<Billing>),
+            }
+        )
+        {
+            object resolved = first.ServiceProvider.GetRequiredService(policy);
+            Assert.Same(resolved, first.ServiceProvider.GetRequiredService(policy));
+            Assert.NotSame(resolved, second.ServiceProvider.GetRequiredService(policy));
+        }
+    }
+
+    [Fact]
     public void Handler_ForAnotherSubscriptionOfTheStore_IsRegisteredBesideTheFirst()
     {
         var services = new ServiceCollection();

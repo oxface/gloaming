@@ -1,0 +1,152 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+
+namespace Gloaming.Messaging.StorageBehaviour;
+
+// What the registration methods of a storage package do before any database exists: the rule for a
+// repeated call, what they refuse, and how long what they add lives.
+public abstract class RegistrationBehaviour(StorageRegistrations package)
+{
+    private static readonly StorageTable Outbox = new("billing", "outbox");
+
+    // Every role is one service for its store. A second call, with the same table or with another
+    // one, names the store and adds nothing.
+    [Fact]
+    public void EachRegistration_RepeatedForOneStore_IsRefusedNamingTheStore()
+    {
+        var registrations = package.Calls<Billing>("first");
+        var others = package.Calls<Billing>("second");
+        Assert.NotEmpty(registrations);
+        for (int index = 0; index < registrations.Count; index++)
+        {
+            var services = new ServiceCollection();
+            registrations[index].Register(services);
+            var registered = services.ToArray();
+
+            foreach (var repeated in new[] { others[index], registrations[index] })
+            {
+                var refusal = Assert.Throws<InvalidOperationException>(() =>
+                    repeated.Register(services)
+                );
+                AssertNamesItsKey(refusal, registered);
+                Assert.Equal(registered, services);
+            }
+        }
+    }
+
+    // A refused dispatcher leaves out its publisher too.
+    [Fact]
+    public void Dispatcher_RepeatedWithAnotherPublisher_IsRefusedNamingTheStoreWithoutThePublisher()
+    {
+        var services = new ServiceCollection();
+        package.AddDispatcher<Billing, IMessagePublisher>(services, Outbox, Options());
+        var registered = services.ToArray();
+
+        foreach (var table in new[] { new StorageTable("billing", "second"), Outbox })
+        {
+            var refusal = Assert.Throws<InvalidOperationException>(() =>
+                package.AddDispatcher<Billing, RecordingPublisher>(services, table, Options())
+            );
+            AssertNamesItsKey(refusal, registered);
+            Assert.Equal(registered, services);
+        }
+    }
+
+    // The other way round for a method that constructs its object first: a repeat whose table is
+    // invalid too is refused for the table.
+    [Fact]
+    public void InboxProcessor_RegisteredAgainWithAnInvalidTable_IsRefusedForTheTable()
+    {
+        var services = new ServiceCollection();
+        package.AddProcessor<Billing>(services, new("billing", "first"), TimeSpan.Zero);
+        var registered = services.ToArray();
+
+        foreach (var table in package.InvalidTables)
+        {
+            var refusal = Assert.ThrowsAny<ArgumentException>(() =>
+                package.AddProcessor<Billing>(services, table!, TimeSpan.Zero)
+            );
+            Assert.Equal("table", refusal.ParamName);
+            Assert.Equal(registered, services);
+        }
+    }
+
+    [Fact]
+    public void EachRegistration_OnItsOwn_AddsOneRoleAndNoWorker() =>
+        Assert.All(package.Calls<Billing>("billing"), registration =>
+        {
+            var services = new ServiceCollection();
+            registration.Register(services);
+
+            Assert.Single(services, item => item.ServiceType.IsGenericType);
+            Assert.DoesNotContain(services, item => item.ServiceType == typeof(IHostedService));
+        });
+
+    // No DbContext is registered, and the container checks that no scoped service leaves its scope.
+    [Fact]
+    public void EachRole_ResolvedInTwoScopes_IsOneServicePerScope()
+    {
+        var services = new ServiceCollection();
+        foreach (var registration in package.Calls<Billing>("billing"))
+            registration.Register(services);
+
+        using var provider = services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
+        );
+        using var first = provider.CreateScope();
+        using var second = provider.CreateScope();
+        Assert.All(services.Where(item => item.ServiceType.IsGenericType), role =>
+        {
+            object resolved = first.ServiceProvider.GetRequiredService(role.ServiceType);
+            Assert.Same(package.Package, resolved.GetType().Assembly);
+            Assert.Same(resolved, first.ServiceProvider.GetRequiredService(role.ServiceType));
+            Assert.NotSame(resolved, second.ServiceProvider.GetRequiredService(role.ServiceType));
+        });
+    }
+
+    [Fact]
+    public void ProcessorRetryDelay_Negative_IsRejectedOnRegistration()
+    {
+        var services = new ServiceCollection();
+
+        Assert.Throws<ArgumentOutOfRangeException>("retryDelay", () =>
+            package.AddProcessor<Billing>(services, new("billing", "inbox"), TimeSpan.FromTicks(-1))
+        );
+
+        Assert.Empty(services);
+    }
+
+    [Fact]
+    public void DispatcherRegistration_WithAZeroLease_IsRejectedAndAddsNothing()
+    {
+        var services = new ServiceCollection();
+
+        Assert.Throws<ArgumentOutOfRangeException>("options", () =>
+            package.AddDispatcher<Billing, RecordingPublisher>(
+                services,
+                Outbox,
+                new() { LeaseDuration = TimeSpan.Zero }
+            )
+        );
+
+        Assert.Empty(services);
+    }
+
+    private static OutboxDispatchOptions Options() =>
+        new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero };
+
+    // The refusal names what the role is registered for: its store, or the start input and the
+    // state of a workflow.
+    private static void AssertNamesItsKey(
+        InvalidOperationException refusal,
+        IEnumerable<ServiceDescriptor> registered
+    ) =>
+        Assert.All(
+            Assert
+                .Single(registered, item => item.ServiceType.IsGenericType)
+                .ServiceType.GetGenericArguments(),
+            key => Assert.Contains(key.ToString(), refusal.Message, StringComparison.Ordinal)
+        );
+
+    private sealed class Billing;
+}

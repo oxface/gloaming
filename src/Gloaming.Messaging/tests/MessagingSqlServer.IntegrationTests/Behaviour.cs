@@ -1,5 +1,4 @@
 using System.Data.Common;
-using System.Reflection;
 using Gloaming.Messaging.MappingBehaviour;
 using Gloaming.Messaging.StorageBehaviour;
 using Gloaming.Messaging.TestSupport;
@@ -200,6 +199,7 @@ public sealed class EfContextOutboxCompetitionTests(SqlServerFixture sqlServer)
     > HarnessAsync() => await EfContextHarness.CreateAsync(sqlServer);
 }
 
+// Nobody opens this harness.
 public sealed class ArgumentTests()
     : ArgumentBehaviour<ArgumentTests.Billing>(
         new SqlClientHarness<Billing>("Server=unopened", new SqlConnection()),
@@ -209,93 +209,88 @@ public sealed class ArgumentTests()
     public sealed class Billing;
 }
 
-// The suite over registered storage on SQL Server.
-public sealed class RegisteredStorageTests(SqlServerFixture sqlServer) : RegisteredStorageBehaviour
+public sealed class RegistrationTests() : RegistrationBehaviour(new SqlServerRegistrations());
+
+// The limit is 128 characters.
+public sealed class IdentifierLimitTests()
+    : IdentifierLimitBehaviour(
+        new SqlServerRegistrations(),
+        SqlServerTableVerificationHarness.Ddl,
+        new SqlConnection(),
+        longest: new string('t', 128),
+        tooLong: new string('t', 129)
+    )
 {
-    protected override async Task<RegisteredStorageHarness> HarnessAsync()
+    private static readonly SqlServerOutbox<Billing> Outbox = new(new("billing", "outbox"));
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    protected override IReadOnlyList<Func<StorageTable, object>> Stores { get; } =
+    [
+        table => new SqlServerOutbox<Billing>(table),
+        table => new SqlServerOutboxDeadLetters<Billing>(table),
+        table => new SqlServerOutboxDispatcher<Billing>(
+            table,
+            new RecordingPublisher(),
+            new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero }
+        ),
+        table => new SqlServerInbox<Billing>(table),
+        table => new SqlServerInboxDeadLetters<Billing>(table),
+        table => new SqlServerInboxProcessor<Billing>(table, TimeSpan.Zero),
+        table => new SqlServerWorkflow<Billing, Order, Order>(table, Outbox, Definition),
+    ];
+
+    protected override IReadOnlyList<Func<StorageTable, Task>> Operations { get; } =
+    [
+        table =>
+            SqlServerOutboxDiagnostics.ReadBacklogAsync(
+                new UntouchableTransaction(),
+                table,
+                "billing",
+                Token
+            ),
+        table =>
+            SqlServerOutboxRetention.DeleteCompletedBatchAsync(
+                new UntouchableTransaction(),
+                table,
+                "billing",
+                DateTimeOffset.UnixEpoch,
+                1,
+                Token
+            ),
+        table =>
+            SqlServerInboxRetention.DeleteProcessedBatchAsync(
+                new UntouchableTransaction(),
+                table,
+                "billing",
+                "orders",
+                DateTimeOffset.UnixEpoch,
+                1,
+                Token
+            ),
+    ];
+
+    private static WorkflowDefinition<Order, Order> Definition { get; } =
+        new WorkflowBuilder<Order, Order>("order", 1, new())
+            .StartWith(new StartHandler<Order, Order>((_, _) => throw new NotSupportedException()))
+            .Build();
+
+    private sealed record Order;
+}
+
+// The suite over registered storage on SQL Server.
+public sealed class RegisteredStorageTests(SqlServerFixture sqlServer)
+    : RegisteredStorageBehaviour(new SqlServerRegistrations())
+{
+    protected override string BeginSql => "BEGIN TRANSACTION";
+
+    protected override async Task<DbConnection> OpenAsync()
     {
         var connection = new SqlConnection(
             await sqlServer.CreateDatabaseAsync(TestContext.Current.CancellationToken)
         );
         await connection.OpenAsync(TestContext.Current.CancellationToken);
-        return new Harness(connection);
-    }
-
-    private sealed class Harness(SqlConnection connection) : RegisteredStorageHarness
-    {
-        public override DbConnection Connection => connection;
-
-        public override Assembly Package => typeof(SqlServerMessagingSchema).Assembly;
-
-        public override string BeginSql => "BEGIN TRANSACTION";
-
-        public override string CreateSql(string prefix) =>
-            string.Join(
-                '\n',
-                SqlServerMessagingSchema.CreateOutboxTableSql(Table(prefix, "outbox")),
-                SqlServerMessagingSchema.CreateInboxTableSql(Table(prefix, "inbox")),
-                SqlServerMessagingSchema.CreateWorkflowTableSql(Table(prefix, "workflows"))
-            );
-
-        public override IReadOnlyList<StorageRegistration> Registrations<TStore>(string prefix) =>
-            [
-                new(
-                    nameof(SqlServerOutboxServiceCollectionExtensions.AddSqlServerOutbox),
-                    services => services.AddSqlServerOutbox<TStore>(Table(prefix, "outbox")),
-                    $"outbox table dbo.{prefix}_outbox"
-                ),
-                new(
-                    nameof(
-                        SqlServerOutboxServiceCollectionExtensions.AddSqlServerOutboxDeadLetters
-                    ),
-                    services =>
-                        services.AddSqlServerOutboxDeadLetters<TStore>(Table(prefix, "outbox")),
-                    $"outbox table dbo.{prefix}_outbox"
-                ),
-                new(
-                    nameof(SqlServerOutboxServiceCollectionExtensions.AddSqlServerOutboxDispatcher),
-                    services =>
-                        services.AddSqlServerOutboxDispatcher<TStore, RecordingPublisher>(
-                            Table(prefix, "outbox"),
-                            Dispatch
-                        ),
-                    $"outbox table dbo.{prefix}_outbox"
-                ),
-                new(
-                    nameof(SqlServerInboxServiceCollectionExtensions.AddSqlServerInbox),
-                    services => services.AddSqlServerInbox<TStore>(Table(prefix, "inbox")),
-                    $"inbox table dbo.{prefix}_inbox"
-                ),
-                new(
-                    nameof(SqlServerInboxServiceCollectionExtensions.AddSqlServerInboxDeadLetters),
-                    services =>
-                        services.AddSqlServerInboxDeadLetters<TStore>(Table(prefix, "inbox")),
-                    $"inbox table dbo.{prefix}_inbox"
-                ),
-                new(
-                    nameof(SqlServerInboxServiceCollectionExtensions.AddSqlServerInboxProcessor),
-                    services =>
-                        services.AddSqlServerInboxProcessor<TStore>(
-                            Table(prefix, "inbox"),
-                            TimeSpan.Zero
-                        ),
-                    $"inbox table dbo.{prefix}_inbox"
-                ),
-                new(
-                    nameof(SqlServerWorkflowServiceCollectionExtensions.AddSqlServerWorkflow),
-                    services =>
-                        services.AddSqlServerWorkflow<TStore, Start<TStore>, State<TStore>>(
-                            Table(prefix, "workflows"),
-                            Definition<TStore>()
-                        ),
-                    $"workflow table dbo.{prefix}_workflows"
-                ),
-            ];
-
-        public override ValueTask DisposeAsync() => connection.DisposeAsync();
-
-        private static StorageTable Table(string prefix, string role) =>
-            new("dbo", $"{prefix}_{role}");
+        return connection;
     }
 }
 
