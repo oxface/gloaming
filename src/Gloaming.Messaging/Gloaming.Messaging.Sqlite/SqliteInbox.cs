@@ -16,7 +16,7 @@ namespace Gloaming.Messaging.Sqlite;
 /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
 public sealed class SqliteInbox<TStore> : IInbox<TStore>
 {
-    private readonly SqliteInboxRows _storage;
+    private readonly string _table;
     private readonly int _maxPayloadBytes;
 
     /// <summary>Binds intake to one inbox table without opening a connection.</summary>
@@ -30,7 +30,7 @@ public sealed class SqliteInbox<TStore> : IInbox<TStore>
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPayloadBytes);
 
-        _storage = new(table);
+        _table = SqliteSql.Quote(table);
         _maxPayloadBytes = maxPayloadBytes;
     }
 
@@ -54,7 +54,7 @@ public sealed class SqliteInbox<TStore> : IInbox<TStore>
         await using var insert = SqliteSql.Command(
             transaction,
             $"""
-            INSERT INTO {_storage.Table}
+            INSERT INTO {_table}
               (subscription_key, producer_key, message_id, receipt_id, message_name, schema_version,
                payload, tenant_key, correlation_id, causation_id, trace_parent, trace_state)
             VALUES (@subscription, @producer, @id, @receipt, @name, @schema, json(@payload),
@@ -74,7 +74,7 @@ public sealed class SqliteInbox<TStore> : IInbox<TStore>
             transaction,
             $"""
             SELECT {SqliteInboxRows.RetainedColumns}
-            FROM {_storage.Table}
+            FROM {_table}
             WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id
             """
         );
@@ -92,7 +92,7 @@ public sealed class SqliteInbox<TStore> : IInbox<TStore>
                     "Inbox intake found a retained receipt it could not read under the database write lock."
                 );
 
-            retained = SqliteInboxRows.Retained(reader, _storage.Table);
+            retained = SqliteInboxRows.Retained(reader, _table);
         }
 
         return retained.HasSameContent(message)

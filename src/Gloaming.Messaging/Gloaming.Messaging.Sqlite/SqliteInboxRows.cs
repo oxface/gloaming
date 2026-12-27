@@ -2,11 +2,9 @@ using System.Data.Common;
 
 namespace Gloaming.Messaging.Sqlite;
 
-// The inbox table and envelope parameters that intake and the processing step share.
-internal sealed class SqliteInboxRows(StorageTable table)
+// The parameters and retained columns of an inbox row, for intake and the processing step.
+internal static class SqliteInboxRows
 {
-    internal string Table { get; } = SqliteSql.Quote(table);
-
     internal static void EnvelopeParameters(
         DbCommand command,
         string subscriptionKey,
