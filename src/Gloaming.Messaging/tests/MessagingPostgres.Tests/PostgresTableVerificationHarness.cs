@@ -11,7 +11,7 @@ namespace Gloaming.Messaging.Postgres.Tests;
 internal sealed partial class PostgresTableVerificationHarness(
     string connectionString,
     NpgsqlConnection connection
-) : TableVerificationHarness
+) : ServerTableVerificationHarness
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -150,6 +150,47 @@ internal sealed partial class PostgresTableVerificationHarness(
     protected override StorageTable Table(int number) =>
         new("public", $"verified{number}\" USING btree (y) WITH (z)");
 
+    public override string UniqueRole => "due intents";
+
+    public override string WithOtherUniqueForm(string sql) =>
+        UniqueIndex().Replace(sql, "ALTER TABLE ${table} ADD UNIQUE ${columns};");
+
+    public override Task BoundWaitsAsync() => ExecuteAsync("SET lock_timeout = 2000");
+
+    // CREATE INDEX CONCURRENTLY leaves an invalid index behind when it fails.
+    public override IReadOnlyList<(string Disable, string[] Names, string Enable)> OutOfForce(
+        string outboxSql
+    )
+    {
+        string table = new DdlText(outboxSql).QuotedTables().First();
+        const string add = "ADD CONSTRAINT ck_outbox_schema CHECK (schema_version > 0)";
+        const string drop = "DROP CONSTRAINT ck_outbox_schema";
+        return
+        [
+            (
+                $"ALTER TABLE {table} {drop}, {add} NOT VALID;",
+                ["schema_version", "VALIDATE CONSTRAINT"],
+                $"ALTER TABLE {table} VALIDATE CONSTRAINT ck_outbox_schema;"
+            ),
+            (
+                $"ALTER TABLE {table} {drop}, {add} NOT ENFORCED;",
+                ["schema_version", "ENFORCED"],
+                $"ALTER TABLE {table} {drop}, {add};"
+            ),
+            (SetValid(false), ["available_at"], SetValid(true)),
+        ];
+
+        string SetValid(bool valid) =>
+            $"UPDATE pg_index SET indisvalid = {valid} WHERE indrelid = '{table}'::regclass AND pg_get_indexdef(indexrelid) LIKE '%(available_at,%';";
+    }
+
+    // The verification reads only the catalog, so it waits for the catalog's own table.
+    public override string HoldVerificationSql(string quotedTable) =>
+        "LOCK TABLE pg_catalog.pg_attrdef IN ACCESS EXCLUSIVE MODE";
+
+    public override Task WaitForBlockedSessionAsync() =>
+        PostgreSqlSessions.WaitForBlockedAsync(connectionString, cancellationToken: Token);
+
     public override ValueTask DisposeAsync() => connection.DisposeAsync();
 
     private static (string Type, string Other)[] Others { get; } =
@@ -161,6 +202,9 @@ internal sealed partial class PostgresTableVerificationHarness(
         ("bigint", "integer"),
         ("timestamp with time zone", "timestamp(3) with time zone"),
     ];
+
+    [GeneratedRegex(@"CREATE UNIQUE INDEX ON (?<table>.+) (?<columns>\([\w, ]+\));")]
+    private static partial Regex UniqueIndex();
 
     [GeneratedRegex(@"\((\d+)\)")]
     private static partial Regex Length();

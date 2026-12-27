@@ -344,6 +344,14 @@ public sealed class PostgresWorkflowIsolationTests(PostgreSqlFixture postgres)
 public sealed class PostgresWorkflowCancellationTests(PostgreSqlFixture postgres)
     : WorkflowCancellationBehaviour(new PostgresWorkflowHarness(postgres));
 
+// The verification of a check or an index out of force, and of a table that another session holds.
+public sealed class ServerTableVerificationTests(PostgreSqlFixture postgres)
+    : ServerTableVerificationBehaviour
+{
+    protected override async Task<ServerTableVerificationHarness> HarnessAsync() =>
+        await PostgresTableVerificationHarness.CreateAsync(postgres);
+}
+
 // The EF mapping of each table against the package's DDL text.
 public sealed class MappedTableTests(PostgreSqlFixture postgres)
     : MappedTableBehaviour(new PostgresMappedTableHarness(postgres));

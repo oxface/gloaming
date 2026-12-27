@@ -5,8 +5,7 @@ using Microsoft.Data.SqlClient;
 
 namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 
-// Beside the shared cases, definitions hidden from a login, implicit transactions and a migration
-// that is still running.
+// Beside the shared cases, definitions hidden from a login and implicit transactions.
 public sealed class VerificationConnectionTests(SqlServerFixture sqlServer)
     : VerificationConnectionBehaviour
 {
@@ -102,33 +101,5 @@ public sealed class VerificationConnectionTests(SqlServerFixture sqlServer)
             CREATE TABLE {table} (id int NOT NULL, note nvarchar(10) NULL);
             CREATE INDEX noted ON {table} (id) WHERE note IS NOT NULL;
             """;
-    }
-
-    // A migration that is still running on another table. The database is small, so SQL Server
-    // prefers to scan its catalog, and a scan waits for every uncommitted row.
-    [Fact]
-    public async Task UncommittedMigration_OfAnotherTable_DoesNotBlockTheVerification()
-    {
-        await using var harness = await SqlServerTableVerificationHarness.CreateAsync(sqlServer);
-        foreach (var ddl in harness.Texts)
-            await harness.ExecuteAsync(ddl.Create([new("dbo", ddl.Role)]));
-        await harness.ExecuteAsync("CREATE TABLE dbo.changed (id int NOT NULL, note int NULL)");
-        await using var other = await harness.OpenAsync();
-        await using var transaction = await other.BeginTransactionAsync(Token);
-        await using var migration = other.CreateCommand();
-        migration.Transaction = transaction;
-        migration.CommandText = """
-            CREATE TABLE dbo.added (id int NOT NULL PRIMARY KEY CHECK (id > 0), note int NULL DEFAULT 1);
-            CREATE INDEX noted ON dbo.added (note) WHERE note IS NOT NULL;
-            ALTER TABLE dbo.changed ADD region int NOT NULL DEFAULT 1 CHECK (region > 0);
-            CREATE INDEX regions ON dbo.changed (region) WHERE note IS NOT NULL;
-            """;
-        await migration.ExecuteNonQueryAsync(Token);
-
-        await harness.ExecuteAsync("SET LOCK_TIMEOUT 2000");
-        foreach (var ddl in harness.Texts)
-            await ddl.Verify(harness.Connection, [new("dbo", ddl.Role)], Token);
-
-        await transaction.CommitAsync(Token);
     }
 }

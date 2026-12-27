@@ -11,6 +11,20 @@ public abstract class ConstraintAndIndexVerificationBehaviour : TableVerificatio
     public Task AnyIndex_MissingOrChanged_FailsVerificationByItsColumns() =>
         AssertBrokenAsync(text => text.BrokenIndexes());
 
+    // Both enforce the same, and an existing table can often take only one of them.
+    [Fact]
+    public async Task UniqueConstraintOrIndex_InPlaceOfTheOther_PassesVerification()
+    {
+        await using var harness = await HarnessAsync();
+        var ddl = harness.Texts.Single(text => text.Role == harness.UniqueRole);
+        var tables = harness.NewTables(ddl);
+        string sql = ddl.Create(tables);
+        string other = harness.WithOtherUniqueForm(sql);
+        Assert.NotEqual(sql, other);
+
+        Assert.Empty(await harness.DifferencesAsync(ddl, tables, other));
+    }
+
     private async Task AssertBrokenAsync(Func<DdlText, IEnumerable<DdlText.Broken>> broken)
     {
         await using var harness = await HarnessAsync();

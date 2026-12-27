@@ -221,3 +221,18 @@ public sealed class SqliteWorkflowSerializationTests(SqliteFixture sqlite)
 
 public sealed class SqliteWorkflowUnreadableRowTests(SqliteFixture sqlite)
     : WorkflowUnreadableRowBehaviour(new SqliteWorkflowHarness(sqlite));
+
+// A key with an ON CONFLICT clause of its own drops or replaces a duplicate, or ends the caller's
+// transaction. The lowercase word shows that the clause is read in any case.
+public sealed class DuplicateKeyVerificationTests : DuplicateKeyVerificationBehaviour
+{
+    private static readonly string[] Actions = ["REPLACE", "ignore", "ROLLBACK", "FAIL"];
+
+    protected override async Task<TableVerificationHarness> HarnessAsync() =>
+        await SqliteTableVerificationHarness.CreateAsync();
+
+    protected override IEnumerable<(string Sql, string[] Names)> KeysThatDoNotRefuse(string sql) =>
+        from action in Actions
+        from key in SqliteTableVerificationHarness.KeysWithConflictClause(sql, action)
+        select (key.Sql, new[] { key.Kind, "ON CONFLICT " + action.ToUpperInvariant() });
+}
