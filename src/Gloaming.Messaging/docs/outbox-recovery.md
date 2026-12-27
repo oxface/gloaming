@@ -77,12 +77,17 @@ What becomes of an attempt:
 | You haven't cancelled, and the publisher throws, also because [its time](outbox.md#the-time-a-publication-has) ran out | A failure, as the policy decides | A retry after the delay, or a dead letter |
 | The stored row doesn't form an envelope | A dead letter with the code `materialization-failed`; neither publisher nor policy is called | A redrive fails the same way until someone repairs the row |
 | Another dispatcher has claimed the message | Nothing (`ClaimLost`). After a failed publication the policy is asked, but its decision is dropped | The other claim decides |
+| You cancel before the claim's commit | Nothing; the call throws `OperationCanceledException` | The message stays free to claim |
+| You cancel during the claim's commit | The claim, and no failure; the publisher isn't called, and the call throws `OperationCanceledException` | The message is claimed again after the lease expires |
 | You cancel, and the publisher throws an `OperationCanceledException`, or an exception that is or contains a `DbException` | Nothing; the call throws `OperationCanceledException` | The message is claimed again after the lease expires |
 | You cancel, and the publisher returns | The completion; the result is `Published` | Nothing more to do |
 | You cancel, and the publisher throws another exception | A failure, as the policy decides; the result is `FailureRecorded` | A retry after the delay, or a dead letter |
 | The process dies | Nothing | The message is claimed again after the lease expires |
 
-A claim that fails on the database is not a failure of the message and isn't counted.
+A claim that fails on the database is not a failure of the message and isn't counted as one. When its commit
+isn't confirmed, the call throws `OutboxClaimNotConfirmedException`: nothing was published and nothing needs
+repair. If the claim was written after all, `attempts` counts it and the message waits for its lease to
+expire. `MessageId` names the message, or is null when the claim found none. Wait and dispatch again.
 
 **On SQLite, one unreadable message ID can stop the whole queue.** The ID is stored as text. When it can't
 be read, every dispatch that reaches the row throws `InvalidDataException`, and the row keeps its place: a
@@ -100,8 +105,8 @@ run to their end, each statement within its command timeout.
 
 ## Accounting and completion faults, supervision
 
-Two exceptions say that a write could not be confirmed. The write may have committed all the same. Nothing
-tries it a second time, and if it didn't commit, the lease lasts until it expires.
+Two exceptions say that the record of an outcome could not be confirmed. The write may have committed all
+the same. Nothing tries it a second time, and if it didn't commit, the lease lasts until it expires.
 
 | Exception | When | What it carries |
 | --- | --- | --- |
@@ -110,6 +115,8 @@ tries it a second time, and if it didn't commit, the lease lasts until it expire
 
 The [hosted worker](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract) logs both as
 critical and goes on. A loop of your own does the same: log the message ID, wait, and dispatch again.
+`OutboxClaimNotConfirmedException` isn't one of them: [nothing was published](#what-is-counted), and nothing
+needs repair.
 
 Then repair what failed and read the row again:
 

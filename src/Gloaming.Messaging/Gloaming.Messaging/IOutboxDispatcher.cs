@@ -19,20 +19,25 @@ public interface IOutboxDispatcher<TStore>
     /// lease token: an expired lease that no successor claimed still records the outcome. A row
     /// whose stored values no longer form an envelope is dead-lettered under the same fence,
     /// without calling the publisher or its failure policy, and returns the same two results. The
-    /// token governs the claim and the publisher; completion and failure accounting ignore it once
-    /// the publisher has returned or thrown. Claim and other storage failures propagate. An
-    /// exception is not logged; the caller logs it.
+    /// token governs the claim and the publisher. No commit takes it, and completion and failure
+    /// accounting ignore it once the publisher has returned or thrown. A storage failure before the
+    /// claim's commit propagates as the driver threw it, and nothing is claimed. An exception is not
+    /// logged; the caller logs it.
     /// </remarks>
     /// <param name="connection">An open connection to the outbox's database with no transaction on it.</param>
     /// <param name="cancellationToken">Governs the claim and the publisher.</param>
     /// <returns>The durable outcome of this attempt.</returns>
-    /// <exception cref="OperationCanceledException">The token was cancelled during the claim or the
-    /// publication, also when the publisher then threw an exception that has a
-    /// <see cref="DbException"/> in it, which is the inner exception. No failure is recorded; a claim
-    /// already committed expires.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled during the claim, and the
+    /// publisher is not called: before the claim's commit nothing is claimed, and during it the claim
+    /// is committed. Or the token was cancelled during the publication, and the publisher threw this
+    /// exception or one that has a <see cref="DbException"/> in it, which is the inner exception. No
+    /// failure is recorded; a committed claim expires with its lease.</exception>
     /// <exception cref="InvalidOperationException">An ambient transaction is current, or the connection
     /// is not open or already has a transaction; nothing is claimed. For a transaction begun as SQL text,
     /// SQLite throws the driver's own exception instead.</exception>
+    /// <exception cref="OutboxClaimNotConfirmedException">The claim's commit was not confirmed, also
+    /// when the token was cancelled meanwhile; the inner exception is the storage failure. Nothing was
+    /// published, and a claim that was written expires with its lease.</exception>
     /// <exception cref="OutboxCompletionException">The publisher returned, but marking the message
     /// dispatched was not confirmed; the inner exception is the storage failure.</exception>
     /// <exception cref="OutboxFailureAccountingException">The publisher or the envelope rebuild
