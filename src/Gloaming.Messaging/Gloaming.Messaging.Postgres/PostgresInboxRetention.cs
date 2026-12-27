@@ -15,7 +15,8 @@ public static class PostgresInboxRetention
     /// dead-lettered work is kept. After deletion an old delivery can queue and execute again.
     /// The caller commits; deletion takes effect then. PostgreSQL grants and row-level security
     /// apply, not EF query filters. Concurrent calls can wait and return fewer rows; zero is
-    /// not an exhaustion guarantee.
+    /// not an exhaustion guarantee. They can also deadlock, for example when their batch sizes or
+    /// cutoffs differ, and PostgreSQL then fails one of them.
     /// </remarks>
     /// <param name="transaction">The caller's open ReadCommitted transaction.</param>
     /// <param name="table">The inbox table.</param>
@@ -52,21 +53,20 @@ public static class PostgresInboxRetention
         PostgresSql.RequireTransaction(transaction, "Inbox retention", readCommitted: true);
         processedBefore = processedBefore.ToUniversalTime();
 
+        // Gloaming never changes a processed delivery, so the delete matches the selected keys without
+        // repeating the condition.
         await using var command = PostgresSql.Command(
             transaction,
             $"""
             WITH candidates AS MATERIALIZED (
-                SELECT subscription_key, producer_key, message_id, receipt_id FROM {quoted}
+                SELECT message_id FROM {quoted}
                 WHERE subscription_key = @subscription AND producer_key = @producer
                     AND processed_at < @cutoff AND dead_lettered_at IS NULL
                 ORDER BY processed_at, message_id LIMIT @batch
             )
             DELETE FROM {quoted} AS incoming USING candidates
-            WHERE incoming.subscription_key = candidates.subscription_key
-                AND incoming.producer_key = candidates.producer_key AND incoming.message_id = candidates.message_id
-                AND incoming.receipt_id = candidates.receipt_id
-                AND incoming.subscription_key = @subscription AND incoming.producer_key = @producer
-                AND incoming.processed_at < @cutoff AND incoming.dead_lettered_at IS NULL
+            WHERE incoming.subscription_key = @subscription AND incoming.producer_key = @producer
+                AND incoming.message_id = candidates.message_id
             """
         );
         PostgresSql.Parameter(command, "subscription", subscriptionKey);

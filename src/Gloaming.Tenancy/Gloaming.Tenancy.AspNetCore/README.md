@@ -122,8 +122,7 @@ authorization. A second resolver through the first three throws `InvalidOperatio
 that passes an options callback, whatever the callback does; it isn't run. To replace a resolver, register an
 `IHttpTenantContextResolver` after the call.
 
-`app.UseMiddleware<TenantContextMiddleware>()` does the same as `UseHttpTenantContext()`. Both fail when the pipeline
-is built if none of these methods was called. Constructing the middleware yourself is not supported.
+`UseHttpTenantContext()` fails when the pipeline is built if none of these methods was called.
 
 ## Pipeline order
 

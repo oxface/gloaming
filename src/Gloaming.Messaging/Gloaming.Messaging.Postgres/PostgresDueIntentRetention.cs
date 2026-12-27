@@ -16,7 +16,8 @@ public static class PostgresDueIntentRetention
     /// be staged again, and suppression reports the occurrence missing. The caller commits;
     /// deletion takes effect then. PostgreSQL grants and row-level security apply, not EF query
     /// filters. Concurrent calls can wait and return fewer rows; zero is not an exhaustion
-    /// guarantee.
+    /// guarantee. They can also deadlock, for example when their batch sizes or cutoffs differ, and
+    /// PostgreSQL then fails one of them.
     /// </remarks>
     /// <param name="transaction">The caller's open ReadCommitted transaction.</param>
     /// <param name="table">The due-intent table.</param>
@@ -52,8 +53,7 @@ public static class PostgresDueIntentRetention
         PostgresSql.RequireTransaction(transaction, "Due-intent retention", readCommitted: true);
         closedBefore = closedBefore.ToUniversalTime();
 
-        // Only a released or cancelled occurrence has a closing time (ck_due_intent_closed). No
-        // operation reopens one or changes that time, so the delete matches the selected keys without
+        // Gloaming never changes a closed occurrence, so the delete matches the selected keys without
         // repeating the condition.
         await using var command = PostgresSql.Command(
             transaction,

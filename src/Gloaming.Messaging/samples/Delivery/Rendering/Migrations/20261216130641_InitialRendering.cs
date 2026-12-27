@@ -17,8 +17,8 @@ public partial class InitialRendering : Migration
         migrationBuilder.Sql(
             """
             CREATE TABLE "rendering"."incoming_work" (
-                subscription_key text NOT NULL,
-                producer_key text NOT NULL,
+                subscription_key character varying(256) COLLATE "C" NOT NULL,
+                producer_key character varying(256) COLLATE "C" NOT NULL,
                 message_id uuid NOT NULL,
                 receipt_id uuid NOT NULL DEFAULT gen_random_uuid(),
                 message_name text NOT NULL,

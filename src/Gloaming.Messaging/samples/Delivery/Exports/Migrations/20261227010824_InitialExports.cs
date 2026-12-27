@@ -75,7 +75,11 @@ public partial class InitialExports : Migration
                     defaultValue: 0L
                 ),
                 revision = table.Column<long>(type: "bigint", nullable: false, defaultValue: 0L),
-                route_key = table.Column<string>(type: "text", nullable: false),
+                route_key = table.Column<string>(
+                    type: "character varying(256)",
+                    nullable: false,
+                    collation: "C"
+                ),
                 schema_version = table.Column<int>(type: "integer", nullable: false),
                 tenant_key = table.Column<string>(type: "text", nullable: true),
                 trace_parent = table.Column<string>(type: "text", nullable: true),

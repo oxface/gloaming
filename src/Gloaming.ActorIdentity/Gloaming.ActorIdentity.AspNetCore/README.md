@@ -58,8 +58,7 @@ The package sets the actor in two places, because neither reaches every request 
 - `ActorContextPolicyEvaluator` wraps ASP.NET Core's policy evaluator. It sets the actor after the
   evaluator authenticated the schemes of the endpoint's policy and before authorization handlers run. An
   actor mapped earlier could come from another scheme than the policy's.
-- `ActorContextMiddleware`, which `UseHttpActorContext()` adds, sets the actor of requests that no policy
-  covers.
+- The middleware that `UseHttpActorContext()` adds sets the actor of requests that no policy covers.
 
 Your resolver runs in whichever comes first, and the other reuses its result. Neither place changes the
 results of authentication and authorization, and the package registers no authentication scheme or policy.

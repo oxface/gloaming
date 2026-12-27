@@ -7,7 +7,7 @@ namespace Gloaming.Tenancy.AspNetCore;
 
 /// <summary>Establishes the request's tenant context after authorization and before the
 /// endpoint.</summary>
-public sealed class TenantContextMiddleware
+internal sealed class TenantContextMiddleware
 {
     private readonly RequestDelegate _next;
     private readonly TenantEstablishmentMatcherPolicy _routingPolicy;
@@ -19,9 +19,7 @@ public sealed class TenantContextMiddleware
     /// <exception cref="InvalidOperationException">No tenancy routing guard is registered.</exception>
     public TenantContextMiddleware(RequestDelegate next, IEnumerable<MatcherPolicy> matcherPolicies)
     {
-        _next = next ?? throw new ArgumentNullException(nameof(next));
-        ArgumentNullException.ThrowIfNull(matcherPolicies);
-
+        _next = next;
         _routingPolicy = matcherPolicies.OfType<TenantEstablishmentMatcherPolicy>().FirstOrDefault()
             ?? throw new InvalidOperationException(
                 "HTTP tenant establishment requires the tenancy routing guard. "
@@ -45,8 +43,6 @@ public sealed class TenantContextMiddleware
     /// <exception cref="OperationCanceledException">The request was aborted.</exception>
     public async Task InvokeAsync(HttpContext context)
     {
-        ArgumentNullException.ThrowIfNull(context);
-
         Endpoint? endpoint = context.GetEndpoint();
         if (endpoint is not null)
             await EstablishAsync(context, endpoint);

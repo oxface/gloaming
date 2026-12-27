@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Gloaming.Samples.Messaging.Exports.Migrations;
 
 [DbContext(typeof(ExportDbContext))]
-[Migration("20261225040432_InitialExports")]
+[Migration("20261227010824_InitialExports")]
 partial class InitialExports
 {
     /// <inheritdoc />
@@ -114,8 +114,9 @@ partial class InitialExports
 
             b.Property<string>("RouteKey")
                 .IsRequired()
-                .HasColumnType("text")
-                .HasColumnName("route_key");
+                .HasColumnType("character varying(256)")
+                .HasColumnName("route_key")
+                .UseCollation("C");
 
             b.Property<int>("SchemaVersion")
                 .HasColumnType("integer")

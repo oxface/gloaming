@@ -18,8 +18,8 @@ public partial class InitialInventory : Migration
         migrationBuilder.Sql(
             """
             CREATE TABLE "inventory"."inbox_messages" (
-                subscription_key text NOT NULL,
-                producer_key text NOT NULL,
+                subscription_key character varying(256) COLLATE "C" NOT NULL,
+                producer_key character varying(256) COLLATE "C" NOT NULL,
                 message_id uuid NOT NULL,
                 receipt_id uuid NOT NULL DEFAULT gen_random_uuid(),
                 message_name text NOT NULL,
@@ -60,7 +60,7 @@ public partial class InitialInventory : Migration
             """
             CREATE TABLE "inventory"."outbox_messages" (
                 message_id uuid NOT NULL,
-                route_key text NOT NULL,
+                route_key character varying(256) COLLATE "C" NOT NULL,
                 message_name text NOT NULL,
                 schema_version integer NOT NULL,
                 payload jsonb NOT NULL,
