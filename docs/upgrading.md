@@ -503,6 +503,9 @@ What the compiler doesn't tell you:
   that you cancel. 0.3.0 threw the exception of your publisher or handler as it was. When that is a
   cancellation of another token, such as the `TaskCanceledException` of an `HttpClient` in a publisher, it
   is now the inner exception, and the exception you catch has your token.
+- **Catch it also in place of `PostgresException` and `NpgsqlException`,** for any call of the stores that you
+  cancel. An error of PostgreSQL that arrives after you cancelled is the inner exception; 0.3.0 threw it as
+  it was. This holds for due intents, contribution sets, recurrence and workflows too.
 - **Cancelling after the publisher or handler has returned no longer stops the recording** of the
   outcome. A shutdown waits for it.
 - **A worker no longer stops the host** when it can't confirm an outcome or resolve its services. It

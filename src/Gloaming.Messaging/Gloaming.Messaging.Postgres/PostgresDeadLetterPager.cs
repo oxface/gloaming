@@ -36,13 +36,6 @@ internal static class PostgresDeadLetterPager
     )
         where TItem : IDeadLetter
     {
-        List<TItem> observed = [];
-        await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
-        {
-            while (await reader.ReadAsync(cancellationToken))
-                observed.Add(item(reader));
-        }
-
-        return request.Page(observed);
+        return request.Page(await DriverRows.ReadAsync(command, item, cancellationToken));
     }
 }

@@ -89,24 +89,25 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         if (_routeKeys is not null)
             PostgresSql.Parameter(command, "routeKeys", _routeKeys);
 
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        if (!await reader.ReadAsync(cancellationToken))
-            return null;
-
-        return new(
-            reader.GetGuid(0),
-            reader.GetString(1),
-            reader.GetString(2),
-            reader.GetInt32(3),
-            JsonText.Compact(reader.GetString(4)),
-            PostgresSql.Text(reader, 5),
-            PostgresSql.Text(reader, 6),
-            PostgresSql.Text(reader, 7),
-            PostgresSql.Text(reader, 8),
-            PostgresSql.Text(reader, 9),
-            reader.GetInt64(10),
-            reader.GetInt64(11)
+        var rows = await DriverRows.ReadAsync(
+            command,
+            reader => new RetainedOutgoing(
+                reader.GetGuid(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                reader.GetInt32(3),
+                JsonText.Compact(reader.GetString(4)),
+                PostgresSql.Text(reader, 5),
+                PostgresSql.Text(reader, 6),
+                PostgresSql.Text(reader, 7),
+                PostgresSql.Text(reader, 8),
+                PostgresSql.Text(reader, 9),
+                reader.GetInt64(10),
+                reader.GetInt64(11)
+            ),
+            cancellationToken
         );
+        return rows.FirstOrDefault();
     }
 
     /// <inheritdoc />

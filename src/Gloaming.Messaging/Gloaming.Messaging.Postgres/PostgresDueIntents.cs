@@ -75,7 +75,7 @@ public sealed class PostgresDueIntents<TStore> : DueIntents<TStore>
         KeyParameters(command, key);
         PostgresSql.Parameter(command, "dueAt", dueAt);
         PostgresSql.EnvelopeParameters(command, message);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        await DriverCallCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -94,7 +94,9 @@ public sealed class PostgresDueIntents<TStore> : DueIntents<TStore>
             """
         );
         KeyParameters(command, key);
-        return await command.ExecuteScalarAsync(cancellationToken) is int state
+        return
+            await DriverCallCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken)
+                is int state
             ? (DueIntentState)state
             : null;
     }
@@ -114,7 +116,7 @@ public sealed class PostgresDueIntents<TStore> : DueIntents<TStore>
             """
         );
         KeyParameters(command, key);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        await DriverCallCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -146,7 +148,10 @@ public sealed class PostgresDueIntents<TStore> : DueIntents<TStore>
         PostgresSql.Parameter(command, "scope", scopeKey);
         PostgresSql.Parameter(command, "schedule", scheduleId);
         PostgresSql.Parameter(command, "maxCount", maxCount);
-        return await command.ExecuteNonQueryAsync(cancellationToken);
+        return await DriverCallCancellation.RunAsync(
+            command.ExecuteNonQueryAsync,
+            cancellationToken
+        );
     }
 
     /// <inheritdoc />
@@ -168,7 +173,8 @@ public sealed class PostgresDueIntents<TStore> : DueIntents<TStore>
         );
         PostgresSql.Parameter(command, "scope", scopeKey);
         PostgresSql.Parameter(command, "schedule", scheduleId);
-        return await command.ExecuteScalarAsync(cancellationToken) is true;
+        return await DriverCallCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken)
+            is true;
     }
 
     /// <inheritdoc />
@@ -213,12 +219,7 @@ public sealed class PostgresDueIntents<TStore> : DueIntents<TStore>
         PostgresSql.Parameter(command, "scope", scopeKey);
         PostgresSql.Parameter(command, "cutoff", cutoff);
         PostgresSql.Parameter(command, "maxCount", maxCount);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        List<Guid> released = [];
-        while (await reader.ReadAsync(cancellationToken))
-            released.Add(reader.GetGuid(0));
-
-        return released;
+        return await DriverRows.ReadAsync(command, reader => reader.GetGuid(0), cancellationToken);
     }
 
     private static void KeyParameters(DbCommand command, DueIntentKey key)

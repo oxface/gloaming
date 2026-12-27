@@ -73,6 +73,9 @@ public static class PostgresInboxRetention
         PostgresSql.Parameter(command, "producer", producerKey);
         PostgresSql.Parameter(command, "cutoff", processedBefore);
         PostgresSql.Parameter(command, "batch", batchSize);
-        return await command.ExecuteNonQueryAsync(cancellationToken);
+        return await DriverCallCancellation.RunAsync(
+            command.ExecuteNonQueryAsync,
+            cancellationToken
+        );
     }
 }

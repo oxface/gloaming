@@ -67,6 +67,9 @@ public static class PostgresOutboxRetention
         PostgresSql.Parameter(command, "route", routeKey);
         PostgresSql.Parameter(command, "cutoff", completedBefore);
         PostgresSql.Parameter(command, "batch", batchSize);
-        return await command.ExecuteNonQueryAsync(cancellationToken);
+        return await DriverCallCancellation.RunAsync(
+            command.ExecuteNonQueryAsync,
+            cancellationToken
+        );
     }
 }

@@ -112,6 +112,91 @@ public sealed class NpgsqlCancellationTests(PostgreSqlFixture postgres)
         $"LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE";
 }
 
+// Nobody opens this harness.
+public sealed class NpgsqlDriverCallTests()
+    : CancelledDriverCallBehaviour<BillingStore>(
+        new NpgsqlHarness<BillingStore>("Host=unopened", new NpgsqlConnection()),
+        new CancelledNpgsql()
+    )
+{
+    protected override IReadOnlyDictionary<string, DriverCall[]> Calls { get; } =
+        new Dictionary<string, DriverCall[]>
+        {
+            ["dispatch"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
+            ["process"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
+            ["enqueue"] = [DriverCall.NonQuery],
+            ["receive"] = [DriverCall.Scalar, DriverCall.Reader, DriverCall.Read, DriverCall.Close],
+            ["list"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
+            ["get inbox"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
+            ["get outbox"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
+            ["backlog"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
+            ["verify"] =
+            [
+                DriverCall.Scalar,
+                DriverCall.NonQuery,
+                DriverCall.Reader,
+                DriverCall.Read,
+                DriverCall.NextResult,
+                DriverCall.ReadNextResult,
+                DriverCall.Close,
+            ],
+        };
+
+    protected override Task VerifyOutboxTableAsync(
+        DbConnection connection,
+        CancellationToken cancellationToken
+    ) =>
+        PostgresMessagingSchema.VerifyOutboxTableAsync(
+            connection,
+            PostgresBilling.Outbox,
+            cancellationToken
+        );
+}
+
+public sealed class NpgsqlStatementCancellationTests(PostgreSqlFixture postgres)
+    : CancelledStatementBehaviour<BillingStore>(Statements)
+{
+    private static readonly Dictionary<string, int> Statements = new()
+    {
+        ["enqueue"] = 1,
+        ["dispatch"] = 1,
+        ["list outbox"] = 1,
+        ["get outbox"] = 1,
+        ["redrive outbox"] = 1,
+        ["backlog"] = 1,
+        ["delete completed"] = 1,
+        ["receive"] = 1,
+        ["receive again"] = 2,
+        ["process"] = 1,
+        ["list inbox"] = 1,
+        ["get inbox"] = 1,
+        ["redrive inbox"] = 1,
+        ["delete processed"] = 1,
+        ["stage"] = 1,
+        ["suppress"] = 2,
+        ["suppress pending"] = 2,
+        ["release"] = 1,
+        ["delete closed"] = 1,
+        ["register set"] = 2,
+        ["complete set"] = 8,
+        ["time out set"] = 5,
+        ["register recurrence"] = 1,
+        ["plan recurrence"] = 3,
+        ["stop recurrence"] = 4,
+    };
+
+    protected override async Task<SchedulingHarness<BillingStore>> HarnessAsync() =>
+        await PostgresScheduling.CreateAsync<BillingStore>(postgres);
+
+    protected override async Task<FailingSession> OpenFailingAsync(
+        SchedulingHarness<BillingStore> harness
+    ) =>
+        await FailingNpgsqlSession.OpenAsync(
+            ((PostgresBilling.Harness<BillingStore>)harness.Storage).Connection,
+            Token
+        );
+}
+
 // The shared due-intent and contribution-set classes, through plain Npgsql as well.
 public sealed class NpgsqlDueIntentTests(PostgreSqlFixture postgres)
     : DueIntentBehaviour<BillingStore>
@@ -343,6 +428,24 @@ public sealed class PostgresWorkflowIsolationTests(PostgreSqlFixture postgres)
 
 public sealed class PostgresWorkflowCancellationTests(PostgreSqlFixture postgres)
     : WorkflowCancellationBehaviour(new PostgresWorkflowHarness(postgres));
+
+// A turn reads the row under its lock, writes it and enqueues its request. A reply that finds no row
+// waits for the advisory lock of an open start and reads again.
+public sealed class PostgresWorkflowStatementTests(PostgreSqlFixture postgres)
+    : WorkflowStatementBehaviour(
+        new PostgresWorkflowHarness(postgres),
+        new Dictionary<string, int>
+        {
+            ["start"] = 3,
+            ["reply"] = 3,
+            ["reply to an unknown workflow"] = 3,
+            ["read"] = 1,
+        }
+    )
+{
+    protected override async Task<FailingSession> OpenFailingAsync(string connection) =>
+        await FailingNpgsqlSession.OpenAsync(connection, Token);
+}
 
 // The verification of a check or an index out of force, and of a table that another session holds.
 public sealed class ServerTableVerificationTests(PostgreSqlFixture postgres)

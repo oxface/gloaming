@@ -67,10 +67,12 @@ public sealed class PostgresInboxProcessor<TStore> : InboxProcessor<TStore>
             """
         );
         PostgresSql.Parameter(command, "subscription", subscriptionKey);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        return await reader.ReadAsync(cancellationToken)
-            ? PostgresInboxRows.Retained(reader)
-            : null;
+        var rows = await DriverRows.ReadAsync(
+            command,
+            PostgresInboxRows.Retained,
+            cancellationToken
+        );
+        return rows.FirstOrDefault();
     }
 
     /// <inheritdoc />

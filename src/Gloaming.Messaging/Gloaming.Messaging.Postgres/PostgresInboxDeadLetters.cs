@@ -76,8 +76,8 @@ public sealed class PostgresInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
         await using var command = DeadLetters(transaction, subscriptionKey, producerKey);
         command.CommandText += " AND message_id = @id";
         PostgresSql.Parameter(command, "id", messageId);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        return await reader.ReadAsync(cancellationToken) ? Read(reader) : null;
+        var rows = await DriverRows.ReadAsync(command, Read, cancellationToken);
+        return rows.FirstOrDefault();
     }
 
     /// <inheritdoc />
@@ -114,7 +114,10 @@ public sealed class PostgresInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
         PostgresSql.Parameter(command, "id", messageId);
         PostgresSql.Parameter(command, "receipt", expectedReceiptId);
         PostgresSql.Parameter(command, "revision", expectedRevision);
-        int changed = await command.ExecuteNonQueryAsync(cancellationToken);
+        int changed = await DriverCallCancellation.RunAsync(
+            command.ExecuteNonQueryAsync,
+            cancellationToken
+        );
         return changed == 1 ? DeadLetterRedriveResult.Redriven : DeadLetterRedriveResult.NotApplied;
     }
 

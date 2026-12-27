@@ -67,8 +67,12 @@ public static class PostgresOutboxDiagnostics
             """
         );
         PostgresSql.Parameter(command, "route", routeKey);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        await reader.ReadAsync(cancellationToken);
+        var rows = await DriverRows.ReadAsync(command, Backlog, cancellationToken);
+        return rows[0];
+    }
+
+    private static OutboxBacklogSnapshot Backlog(DbDataReader reader)
+    {
         var observed = reader.GetFieldValue<DateTimeOffset>(0);
         TimeSpan? age = reader.IsDBNull(6)
             ? null

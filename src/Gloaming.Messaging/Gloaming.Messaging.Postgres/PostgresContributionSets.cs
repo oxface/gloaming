@@ -78,7 +78,7 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
         PostgresSql.Parameter(command, "signal", retained.TimeoutSignal);
         PostgresSql.Parameter(command, "outcome", retained.TimeoutOutcome);
         PostgresSql.Parameter(command, "state", (int)retained.State);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        await DriverCallCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -104,18 +104,19 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
             """
         );
         KeyParameters(command, key);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        if (!await reader.ReadAsync(cancellationToken))
-            return null;
-
-        return new(
-            reader.GetString(0),
-            JsonText.Compact(reader.GetString(1)),
-            PostgresSql.OptionalTime(reader, 2),
-            Notice(reader, 3),
-            Notice(reader, 4),
-            (ContributionSetState)reader.GetInt32(5)
+        var rows = await DriverRows.ReadAsync(
+            command,
+            reader => new RetainedContributionSet(
+                reader.GetString(0),
+                JsonText.Compact(reader.GetString(1)),
+                PostgresSql.OptionalTime(reader, 2),
+                Notice(reader, 3),
+                Notice(reader, 4),
+                (ContributionSetState)reader.GetInt32(5)
+            ),
+            cancellationToken
         );
+        return rows.FirstOrDefault();
     }
 
     /// <inheritdoc />
@@ -136,10 +137,16 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
         );
         KeyParameters(command, key);
         PostgresSql.Parameter(command, "contributor", contributorId);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        return await reader.ReadAsync(cancellationToken)
-            ? new(reader.GetString(0), reader.GetInt32(1), reader.GetString(2))
-            : null;
+        var rows = await DriverRows.ReadAsync(
+            command,
+            reader => new RetainedContribution(
+                reader.GetString(0),
+                reader.GetInt32(1),
+                reader.GetString(2)
+            ),
+            cancellationToken
+        );
+        return rows.FirstOrDefault();
     }
 
     /// <inheritdoc />
@@ -157,7 +164,8 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
             """
         );
         KeyParameters(command, key);
-        return (int)(await command.ExecuteScalarAsync(cancellationToken))!;
+        return (int)
+            (await DriverCallCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken))!;
     }
 
     /// <inheritdoc />
@@ -183,7 +191,7 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
         PostgresSql.Parameter(command, "name", value.Name);
         PostgresSql.Parameter(command, "schema", value.SchemaVersion);
         PostgresSql.Parameter(command, "payload", value.Payload.GetRawText());
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        await DriverCallCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -203,7 +211,7 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
         );
         KeyParameters(command, key);
         PostgresSql.Parameter(command, "state", (int)state);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        await DriverCallCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
     }
 
     // jsonb renders with whitespace that would count against the outbox's budget.
