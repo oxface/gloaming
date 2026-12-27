@@ -5,7 +5,7 @@ itself. It requires Node.js 24.21 or newer within the 24.x line; CI uses the exa
 [`.node-version`](../../.node-version). Install the committed lockfiles with `npm ci`. The root
 manifest has no dependency; its lockfile is there for the `npm ci` of the shared CI workflow.
 Install the locked tools and run the lightweight integrity checks from any checkout with Docker
-running:
+running and its Compose plugin installed:
 
 ```sh
 npm ci --prefix eng/repository --ignore-scripts
@@ -22,16 +22,14 @@ example in the [root README](../../README.md#a-first-outbox) equals the region o
 that the build compiles. The root `npm run verify` runs `check` after the C# formatting check, and
 [CI](../../docs/development.md#ci) runs it in the `checks` job.
 
-Commands with a script in this directory:
+One command has a script in this directory: [`test-suite.ts`](test-suite.ts)
+(`npm run test:app`) runs the Wholesale system suite. With `CI` set it first installs the Aspire
+CLI and extracts its bundle to `~/.aspire`, where the `build` job's AppHost build recorded it,
+trusts the development certificate and installs Chromium. With `CI_REPORTS_DIR` set it writes test
+reports and Wholesale diagnostics there.
 
-- [`test-suite.ts`](test-suite.ts) (`npm run test:app`) runs the Wholesale system suite. With `CI`
-  set it first installs the Aspire CLI and extracts its bundle to `~/.aspire`, where the `build`
-  job's AppHost build recorded it, trusts the development certificate and installs Chromium. With
-  `CI_REPORTS_DIR` set it writes test reports and Wholesale diagnostics there.
-- [`links.ts`](links.ts) (`npm --prefix eng/repository run links`) is the
-  [local link check](#local-links).
-
-`npm run package` has no script here
+The [local link check](#local-links) (`npm --prefix eng/repository run links`) is a service of
+[`compose.yaml`](compose.yaml), and `npm run package` has nothing in this directory
 ([package candidates and smoke](../../docs/development.md#package-candidates-and-smoke)).
 
 ## Local commit checks
@@ -46,8 +44,8 @@ The [pre-commit hook](../../lefthook.yml) runs two quick checks, each only when 
 path matches its pattern:
 
 - CSharpier checks the staged C#, MSBuild, XML and `.config` files.
-- `node eng/repository/links.ts`, the [local link check](#local-links), runs from the
-  repository root when a Markdown file is staged.
+- `npm --prefix eng/repository run links`, the [local link check](#local-links), runs when a
+  Markdown file is staged.
 
 Both read the working tree, so a partially staged file is judged by its working-tree
 contents, and a commit that only deletes files runs neither check. The commit-msg hook runs
@@ -113,12 +111,13 @@ and run `dotnet restore Gloaming.slnx --force`. If that passes, leave it deleted
 One rule covers every container image that the tests and the repository commands start: it keeps
 its readable tag with the image index digest, and the runtime pulls the same image even if the tag
 moves. Testcontainers builder arguments, the Wholesale AppHosts' `WithPinnedImage` arguments and
-the images of the repository commands, in [`images.ts`](images.ts), are written as
-`name:tag@sha256:digest`. The check reads literal arguments only; a resource left on Aspire's
-default image would pass unchecked, so give it a pinned image. They use one reference per image
-name. Renovate updates them: a custom manager in `.github/renovate.json` reads each quoted
-`name:tag@sha256:digest` literal in C# sources and in `images.ts`, so one pull request moves the
-tag and digest in every file that names the image. SQL Server majors are not proposed: 2022 is the
+the images of the repository commands, in [`compose.yaml`](compose.yaml), are written as
+`name:tag@sha256:digest`. The check reads literal arguments and the `image:` lines of Compose files
+only; a resource left on Aspire's default image would pass unchecked, so give it a pinned image.
+They use one reference per image name. Renovate updates the tag and digest together, in one pull
+request for every file that names the image: its docker-compose manager reads `compose.yaml`, and a
+custom manager in `.github/renovate.json` reads each quoted `name:tag@sha256:digest` literal in C#
+sources. SQL Server majors are not proposed: 2022 is the
 oldest version Gloaming supports. The Testcontainers package pins its own Ryuk image by digest. To
 move an image by hand, choose the tag, take the `Digest` line from the following command, and
 replace the tag and digest together in every file that names the image:
@@ -135,9 +134,9 @@ resulting graph.
 ## Local links
 
 `npm --prefix eng/repository run links` checks the local links in the repository's Markdown
-with [lychee](https://github.com/lycheeverse/lychee), run from its pinned image on Docker. It
-reads each Markdown file that Git tracks or does not ignore, as the working tree holds it, and
-the settings in the root [`lychee.toml`](../../lychee.toml). Each inline link, image and
+with [lychee](https://github.com/lycheeverse/lychee), which `docker compose` runs from its pinned
+image. It reads each Markdown file in the working tree that no `.gitignore` excludes, and the
+settings in the root [`lychee.toml`](../../lychee.toml). Each inline link, image and
 reference definition with a local destination must name a file or directory that exists, and a
 link to a heading (`file.md#section` or `#section`) must name a heading of that Markdown file.
 Code and HTML comments are not read as links. A link to a file on this repository's `main` on
