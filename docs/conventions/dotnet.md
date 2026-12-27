@@ -96,13 +96,15 @@ null, is empty when there is nothing in it and is typed `IReadOnlyList<T>` or `I
 the caller needs no null check. A member that a consumer implements for Gloaming to read, and that
 no public Gloaming type implements, is outside this rule. So is a parameter: an optional collection
 parameter can be null, which means the same as empty. A member that implements a framework's
-interface has that interface's type: `EfCheckpointStore.RetrieveIndexAsync` returns an
-`IEnumerable<CheckpointInfo>`, as the framework's `ICheckpointStore` does. A dictionary in the public
-API is a non-null `IReadOnlyDictionary<TKey, TValue>`. **Check:** review.
+interface has the type that the interface declares: `EfCheckpointStore.RetrieveIndexAsync` returns
+a `ValueTask<IEnumerable<CheckpointInfo>>`, as the framework's `ICheckpointStore<JsonElement>` does.
+Where the interface allows it, that collection too is never null, and is empty when there is nothing
+in it. A dictionary in the public API is a non-null `IReadOnlyDictionary<TKey, TValue>`. **Check:**
+review.
 
-`OutboxDispatchOptions.RouteKeys` is an exception. It is an `IReadOnlyCollection<string>?`, where null
-selects every route and an empty list is refused: a list that came out empty by mistake must not claim
-every route.
+`OutboxDispatchOptions.RouteKeys` is an exception. It is an `IReadOnlyCollection<string>?`, where
+null selects every route and an empty list is refused: a list that came out empty by mistake must
+not claim every route.
 
 ### Payload in records
 
@@ -126,11 +128,11 @@ of the public API file's diff.
 
 ### Cancellation
 
-`CancellationToken` is the last parameter. It is optional on a method that a consumer calls, also when a
-consumer can implement it, as with the members of `IEventStore<TAggregate>`,
-`IAggregateRebuilder<TAggregate>` and `IEventHistoryReader`. It is required on a member that a consumer
-implements and only Gloaming calls, so an implementer cannot overlook it. **Check:** CA1068 for the
-position; review for the rest.
+`CancellationToken` is the last parameter. It is optional on a method that a consumer calls, also
+when a consumer can implement it, as with the members of `IEventStore<TAggregate>`,
+`IAggregateRebuilder<TAggregate>` and `IEventHistoryReader`. It is required on a member that a
+consumer implements and only Gloaming calls, so an implementer cannot overlook it. **Check:** CA1068
+for the position; review for the rest.
 
 ### Task by default
 
