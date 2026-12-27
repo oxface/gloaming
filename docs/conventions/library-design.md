@@ -175,12 +175,16 @@ gives the reasons, and the README of each database package the details of its da
 - **No EF raw SQL.** Storage that also serves callers without EF does not use `ExecuteSql…`,
   `FromSql…` or `SqlQuery…`.
 - **Database time.** A statement that needs the current time takes it from the database, so that
-  every host using that database reads one clock. On PostgreSQL that is `clock_timestamp()` for a time
-  that is stored, and `statement_timestamp()` for a time that a query compares rows with: it has one
-  value for the whole statement, so it can bound an index scan, which a volatile clock can't. Never
-  use `now()`, which stays at the start of the caller's transaction. A time that the caller supplies,
-  such as a retention cutoff, is used as given. On SQLite the database's clock is the host's clock,
-  and the SQLite packages support a single host.
+  every host using that database reads one clock. References that mean one moment share one read,
+  because `clock_timestamp()` and `SYSDATETIMEOFFSET()` are read again at each reference. On
+  PostgreSQL a statement uses `statement_timestamp()` for such a moment and for a time that it
+  compares rows with: it has one value for the whole statement, so it can bound an index scan, which
+  a volatile clock can't. It uses `clock_timestamp()` for a time that stands alone. Never use
+  `now()`, which stays at the start of the caller's transaction. On SQL Server a command declares
+  the time once, as a variable, and refers to the variable. A column default is a time of its own
+  for its column, and reads `clock_timestamp()` or `SYSDATETIMEOFFSET()` itself. A time that the
+  caller supplies, such as a retention cutoff, is used as given. On SQLite the database's clock is
+  the host's clock, and the SQLite packages support a single host.
 - **Type mapping.** How a value is stored on one database is decided in that database's package.
 - **Key columns.** In Gloaming's DDL, a text column in a primary key, unique constraint or index
   uses `COLLATE "C"` on PostgreSQL, `Latin1_General_100_BIN2` on SQL Server and the default `BINARY`
