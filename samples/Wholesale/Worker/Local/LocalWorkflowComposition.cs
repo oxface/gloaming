@@ -5,7 +5,6 @@ using Gloaming.Messaging.Postgres;
 using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Sales;
-using Gloaming.Samples.Wholesale.Worker.Broker;
 using Gloaming.Samples.Wholesale.Worker.Local.Delivery;
 using Microsoft.Extensions.DependencyInjection;
 
