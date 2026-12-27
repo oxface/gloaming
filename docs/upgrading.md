@@ -615,6 +615,9 @@ scaffolds a `DropTable` for each. Put the text of `PostgresMessagingSchema.Creat
   `character varying(256) COLLATE "C"`. That fails while a row holds a route, subscription or producer
   key of more than 256 characters. It also fails while a policy or a view names one of these columns: drop
   that first, and create it again after the migration.
+- **The recurrence table has a new check, `ck_recurrence_json`,** that its definition and progress are
+  JSON. The mapping's migration adds it, and the DDL text has it. If you keep the table in another way,
+  add the check from that text: verification fails without it.
 - **Tenant ownership or a query filter on these tables has no effect** on Gloaming's SQL. Use
   [row security](#tenant-ownership-and-row-security).
 - **An inbox intake login with column grants needs more columns.** Without `SELECT` on `failure_count`,

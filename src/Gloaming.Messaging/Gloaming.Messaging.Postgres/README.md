@@ -105,6 +105,9 @@ has the complete text.
 - **Checks and defaults.** Defaults read the database clock. Check constraints enforce nonnegative counts,
   consistent failure and redrive metadata, and that a row is not both completed and dead-lettered.
 - **JSONB** keeps JSON values, not the original text formatting, property order or numeric spelling.
+- **A recurring generation's definition and progress** are `text`, because planning compares the stored
+  definition character by character. A check casts both to `json`, so PostgreSQL refuses other text with
+  error 22P02, from the cast.
 - **Grants and row security** stay yours. The stores consult no EF mapping and no EF query filter.
   Write the names in your grants and policies quoted, with the same spelling as in the `StorageTable`.
 
