@@ -461,8 +461,8 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
         );
     }
 
-    // SQLite types values per row, so a row that was there before the feed can hold what the declared
-    // type doesn't allow.
+    // SQLite types values per row, so a row that was there before the feed can hold what the
+    // declared type doesn't allow.
     [Theory]
     [InlineData(
         "INSERT INTO ledger VALUES('not-a-uuid', 'F0E1D2C3-B4A5-4968-8776-655443322110', 1, 'ledger.adjusted', 1, '2026-01-01 00:00:00+00:00', '{}')"
@@ -495,11 +495,6 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
             _harness.InstallAsync(connection)
         );
         Assert.Equal(RaisedByATrigger, refused.SqliteExtendedErrorCode);
-        Assert.Null(
-            await _harness.ScalarAsync(
-                connection,
-                "SELECT name FROM sqlite_schema WHERE name IN ('feed_head', 'feed_entries') OR type = 'trigger'"
-            )
-        );
+        Assert.Null(await _harness.ScalarAsync(connection, _harness.FeedObjectsSql));
     }
 }

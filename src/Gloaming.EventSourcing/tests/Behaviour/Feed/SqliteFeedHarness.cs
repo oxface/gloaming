@@ -47,6 +47,12 @@ public sealed class SqliteFeedHarness(SqliteFixture sqlite)
     public override bool IsFeedRefusal(DbException exception) =>
         exception is SqliteException { SqliteExtendedErrorCode: 1811 };
 
+    public override string FeedObjectsSql => """
+        SELECT name FROM main.sqlite_schema
+        WHERE name IN ('feed_head', 'feed_entries', 'projection_checkpoints', 'projection_active')
+           OR type = 'trigger'
+        """;
+
     // A feed command is a plain ADO.NET command on the caller's connection.
     public override async Task<RecordedSession> RecordAsync(string connection, int timeoutSeconds)
     {

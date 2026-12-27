@@ -21,15 +21,25 @@ public sealed class SqlServerDeadlockTests(SqlServerFixture sqlServer)
     protected override bool IsDeadlock(DbException exception) =>
         exception is SqlException { Number: 1205 };
 
-    // The outer exception is EF's advice to enable retries, so a retry strategy removes it, whatever
-    // the operation was.
+    // The outer exception is EF's advice to enable retries, so a retry strategy removes it.
     [Fact]
-    public async Task DeadlockVictim_InsideARetryStrategy_ThrowsWithoutTheOuterInvalidOperationException()
+    public async Task SeveralSaves_InsideARetryStrategy_DeadlockWithoutTheOuterException()
     {
-        var failure = await DeadlockSeveralSavesAsync(options =>
-            options.UseSqlServer(server => server.EnableRetryOnFailure())
-        );
+        var failure = await DeadlockSeveralSavesAsync(EnableRetries);
 
-        AssertDeadlock(failure, FailedSave[1..]);
+        AssertDeadlockedSave(failure, FailedSave[1..]);
     }
+
+    // EF runs the header statement on another path than a save, and there the database's exception
+    // comes bare.
+    [Fact]
+    public async Task ReadStreamChecks_InsideARetryStrategy_DeadlockWithTheBareSqlException()
+    {
+        var failure = await DeadlockChecksAfterSavesAsync(EnableRetries);
+
+        AssertDeadlock(failure, FailedStatement[1..]);
+    }
+
+    private static void EnableRetries(DbContextOptionsBuilder options) =>
+        options.UseSqlServer(server => server.EnableRetryOnFailure());
 }

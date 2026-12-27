@@ -4,8 +4,8 @@ using static Gloaming.EventSourcing.FeedProof.FeedConsumer;
 
 namespace Gloaming.EventSourcing.FeedBehaviour;
 
-// The timeout of a feed's commands on the caller's plain connection. What an EF context's own timeout
-// changes differs between the providers, and each database's suite has it.
+// The timeout of a feed's commands on the caller's plain connection. What an EF context's own
+// timeout changes differs between the providers, and each database's suite has it.
 public abstract class FeedTimeoutBehaviour(FeedHarness harness)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
