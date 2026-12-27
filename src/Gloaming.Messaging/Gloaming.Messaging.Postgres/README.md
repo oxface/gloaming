@@ -323,14 +323,14 @@ is then refused with "No workflow exists". A reply holds the lock until its tran
 rolls back to an earlier savepoint. An inbox processing step rolls a refused reply back to its
 savepoint before it records the failure, so the next worker's reply waits only that long.
 
-### The savepoint around a method
+### The savepoint around a handler
 
-Just before the workflow's method runs, a turn sets the savepoint `gloaming_workflow_method`; its
-first write releases it. If the method ended the transaction and began another, released this
+Just before the workflow's handler runs, a turn sets the savepoint `gloaming_workflow_method`; its
+first write releases it. If the handler ended the transaction and began another, released this
 savepoint or an earlier one, or rolled back to an earlier one, the turn throws
-`InvalidOperationException` and writes nothing. A method that rolls back to
+`InvalidOperationException` and writes nothing. A handler that rolls back to
 `gloaming_workflow_method` itself only discards its own writes, and the turn doesn't notice that. A
-turn that throws before that write, as when its method throws, leaves the savepoint open: roll back,
+turn that throws before that write, as when its handler throws, leaves the savepoint open: roll back,
 as after every operation that throws.
 
 ### Grants and row security

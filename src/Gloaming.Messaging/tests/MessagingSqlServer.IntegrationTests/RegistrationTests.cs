@@ -1,4 +1,5 @@
 using Gloaming.Messaging.StorageBehaviour;
+using Gloaming.Messaging.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.SqlServer.IntegrationTests;
@@ -72,7 +73,9 @@ public sealed class RegistrationTests
     public void Workflow_RegisteredTwiceForOneStartAndState_IsRefusedNamingThem()
     {
         var definition = new WorkflowBuilder<Order, OrderState>("order", 1, new())
-            .StartWith((_, _) => throw new NotSupportedException())
+            .StartWith(
+                new StartHandler<Order, OrderState>((_, _) => throw new NotSupportedException())
+            )
             .Build();
 
         RepeatedRegistration.IsRefusedNaming<Order>(

@@ -3,7 +3,7 @@ using System.Data.Common;
 namespace Gloaming.Messaging;
 
 /// <summary>Starts, continues and reads the workflows of one definition, running at most one of its
-/// saved methods per call.</summary>
+/// handlers per call.</summary>
 /// <remarks>
 /// <para>
 /// A turn writes the workflow row and its request at once on the caller's open transaction and never
@@ -28,7 +28,7 @@ public interface IWorkflow<TStart, TState>
 {
     /// <summary>Starts a workflow once.</summary>
     /// <remarks>A repeated start with equal input returns the current progress and writes nothing.
-    /// When two equal starts compete, the start method can run for both; only the stored one's
+    /// When two equal starts compete, the start handler can run for both; only the stored one's
     /// request is sent. When this throws, roll the transaction back: the row can already be written,
     /// and a commit would store the workflow without its request.</remarks>
     /// <param name="transaction">The caller's open transaction.</param>
@@ -40,17 +40,17 @@ public interface IWorkflow<TStart, TState>
     /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
     /// exception instead.</exception>
     /// <exception cref="InvalidOperationException">The workflow exists with other input, its ID is
-    /// used under another tenant or the login cannot see its row, or the start method returned null
-    /// or an invalid turn. Also when the transaction is refused, as the type's remarks
+    /// used under another tenant or the login cannot see its row, or the start handler returned
+    /// null or an invalid turn. Also when the transaction is refused, as the type's remarks
     /// describe.</exception>
     /// <exception cref="InvalidDataException">The workflow exists and its stored definition version
     /// is another one, or its stored input, state or pending request ID can no longer be read; the
     /// inner exception can then quote a fragment of the stored value.</exception>
-    /// <exception cref="System.Text.Json.JsonException">The input or the state that the start method
-    /// returned breaks the rule of <see cref="Gloaming.Json.JsonAdmission.Admit"/>, or can't be
-    /// written with the definition's JSON options; the state must also be read back with them. Also
-    /// when the request's payload is longer than the outbox's budget, which is found after the row
-    /// is written.</exception>
+    /// <exception cref="System.Text.Json.JsonException">The input or the state that the start
+    /// handler returned breaks the rule of <see cref="Gloaming.Json.JsonAdmission.Admit"/>, or
+    /// can't be written with the definition's JSON options; the state must also be read back with
+    /// them. Also when the request's payload is longer than the outbox's budget, which is found
+    /// after the row is written.</exception>
     Task<WorkflowSnapshot<TState>> StartAsync(
         DbTransaction transaction,
         WorkflowKey key,
@@ -106,14 +106,14 @@ public interface IWorkflow<TStart, TState>
     /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
     /// exception instead.</exception>
     /// <exception cref="InvalidOperationException">No workflow exists for the key, it is not
-    /// waiting for this signal, or the signal method returned null or an invalid turn. Also when
+    /// waiting for this signal, or the signal handler returned null or an invalid turn. Also when
     /// the transaction is refused, as the type's remarks describe.</exception>
     /// <exception cref="InvalidDataException">The stored definition version is another one, or the
     /// stored state, operation ledger or pending request ID can no longer be read; the inner
     /// exception can then quote a fragment of the stored value.</exception>
     /// <exception cref="System.Data.DBConcurrencyException">The turn's own transaction changed the
-    /// row while the signal method ran.</exception>
-    /// <exception cref="System.Text.Json.JsonException">The state that the signal method returned
+    /// row while the signal handler ran.</exception>
+    /// <exception cref="System.Text.Json.JsonException">The state that the signal handler returned
     /// breaks the rule of <see cref="Gloaming.Json.JsonAdmission.Admit"/>, or can't be written and
     /// read back with the definition's JSON options. Also when the request's payload is longer than
     /// the outbox's budget, which is found after the row is written.</exception>

@@ -213,9 +213,9 @@ committed at once**, outside the transaction that you passed. Your own commit or
 - **In an inbox handler that sends `COMMIT` and begins no other transaction,** the completion commits on
   its own, and the step then throws `InboxFailureAccountingException` because its savepoint is gone. The
   delivery is processed all the same ([handler obligations](../docs/inbox.md#what-a-handler-must-do)).
-- **In a workflow's method that sends `COMMIT` and begins no other transaction,** the turn returns, and it is
+- **In a workflow's handler that sends `COMMIT` and begins no other transaction,** the turn returns, and it is
   stored outside your transaction. The workflow does not refuse the `COMMIT`, so keep to the
-  [rule that a method does not commit](../docs/workflows.md#write-the-methods).
+  [rule that a handler does not commit](../docs/workflows.md#write-the-handlers).
 
 A `ROLLBACK` sent as SQL text is different: the driver notices it and ends its transaction. An enqueue
 called after it and your own commit both throw `InvalidOperationException`, and nothing written in that

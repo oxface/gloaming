@@ -328,6 +328,12 @@ Gloaming.Messaging.IWorkflow<TStart, TState>.HandleReplyAsync(System.Data.Common
 Gloaming.Messaging.IWorkflow<TStart, TState>.ReadAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.WorkflowKey! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.WorkflowSnapshot<TState!>?>!
 Gloaming.Messaging.IWorkflow<TStart, TState>.SignalAsync<TSignal>(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.WorkflowKey! key, TSignal! signal, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.WorkflowSnapshot<TState!>!>!
 Gloaming.Messaging.IWorkflow<TStart, TState>.StartAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.WorkflowKey! key, TStart! input, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.WorkflowSnapshot<TState!>!>!
+Gloaming.Messaging.IWorkflowReplyHandler<TState, TReply>
+Gloaming.Messaging.IWorkflowReplyHandler<TState, TReply>.Handle(Gloaming.Messaging.WorkflowContext! context, TState! state, TReply! reply) -> Gloaming.Messaging.WorkflowTurn<TState!>!
+Gloaming.Messaging.IWorkflowSignalHandler<TState, TSignal>
+Gloaming.Messaging.IWorkflowSignalHandler<TState, TSignal>.Handle(Gloaming.Messaging.WorkflowContext! context, TState! state, TSignal! signal) -> Gloaming.Messaging.WorkflowTurn<TState!>!
+Gloaming.Messaging.IWorkflowStartHandler<TStart, TState>
+Gloaming.Messaging.IWorkflowStartHandler<TStart, TState>.Handle(Gloaming.Messaging.WorkflowContext! context, TStart! input) -> Gloaming.Messaging.WorkflowTurn<TState!>!
 Gloaming.Messaging.MessageEnvelopeException
 Gloaming.Messaging.MessageEnvelopeException.MessageEnvelopeException(Gloaming.Messaging.MessageEnvelopeFailure reason, System.Exception? innerException = null) -> void
 Gloaming.Messaging.MessageEnvelopeException.Reason.get -> Gloaming.Messaging.MessageEnvelopeFailure
@@ -638,9 +644,9 @@ Gloaming.Messaging.StorageTable.Schema.get -> string!
 Gloaming.Messaging.StorageTable.StorageTable(string! schema, string! name) -> void
 Gloaming.Messaging.WorkflowBuilder<TStart, TState>
 Gloaming.Messaging.WorkflowBuilder<TStart, TState>.Build() -> Gloaming.Messaging.WorkflowDefinition<TStart!, TState!>!
-Gloaming.Messaging.WorkflowBuilder<TStart, TState>.OnReply<TReply>(string! continuationName, string! messageName, int schemaVersion, System.Func<Gloaming.Messaging.WorkflowContext!, TState!, TReply!, Gloaming.Messaging.WorkflowTurn<TState!>!>! handler) -> Gloaming.Messaging.WorkflowBuilder<TStart!, TState!>!
-Gloaming.Messaging.WorkflowBuilder<TStart, TState>.OnSignal<TSignal>(string! continuationName, System.Func<Gloaming.Messaging.WorkflowContext!, TState!, TSignal!, Gloaming.Messaging.WorkflowTurn<TState!>!>! handler) -> Gloaming.Messaging.WorkflowBuilder<TStart!, TState!>!
-Gloaming.Messaging.WorkflowBuilder<TStart, TState>.StartWith(System.Func<Gloaming.Messaging.WorkflowContext!, TStart!, Gloaming.Messaging.WorkflowTurn<TState!>!>! start) -> Gloaming.Messaging.WorkflowBuilder<TStart!, TState!>!
+Gloaming.Messaging.WorkflowBuilder<TStart, TState>.OnReply<TReply>(string! continuationName, string! messageName, int schemaVersion, Gloaming.Messaging.IWorkflowReplyHandler<TState!, TReply!>! handler) -> Gloaming.Messaging.WorkflowBuilder<TStart!, TState!>!
+Gloaming.Messaging.WorkflowBuilder<TStart, TState>.OnSignal<TSignal>(string! continuationName, Gloaming.Messaging.IWorkflowSignalHandler<TState!, TSignal!>! handler) -> Gloaming.Messaging.WorkflowBuilder<TStart!, TState!>!
+Gloaming.Messaging.WorkflowBuilder<TStart, TState>.StartWith(Gloaming.Messaging.IWorkflowStartHandler<TStart!, TState!>! handler) -> Gloaming.Messaging.WorkflowBuilder<TStart!, TState!>!
 Gloaming.Messaging.WorkflowBuilder<TStart, TState>.WorkflowBuilder(string! workflowType, int definitionVersion, System.Text.Json.JsonSerializerOptions! serializerOptions) -> void
 Gloaming.Messaging.WorkflowContext
 Gloaming.Messaging.WorkflowContext.<Clone>$() -> Gloaming.Messaging.WorkflowContext!

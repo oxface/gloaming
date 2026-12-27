@@ -170,50 +170,66 @@ public static class Application
         var continuation = mode == "missing-binding" ? "prepared-renamed" : "prepared";
         var replySchema = mode == "wire-break" ? 2 : 1;
         return new WorkflowBuilder<ExportInput, ExportState>("document-export", version, Json)
-            .StartWith(
-                (context, input) =>
-                {
-                    Console.WriteLine("METHOD start");
-                    if (input.ExportId == Guid.Empty || input.Format != "pdf")
-                        throw new InvalidDataException("Unsupported export input.");
-
-                    return WorkflowTurn.Request(
-                        new ExportState(input.ExportId, input.Format, "preparing"),
-                        OutgoingMessage.FromPayload(
-                            context.CommandId,
-                            "export.prepare",
-                            "export.prepare",
-                            1,
-                            new { input.ExportId, input.Format },
-                            Json,
-                            correlationId: context.Key.Id.ToString("D")
-                        ),
-                        continuation
-                    );
-                }
-            )
-            .OnReply<PreparedReply>(continuation, "export.prepared", replySchema, Prepared)
-            .OnSignal<ApproveExport>("approve", (_, state, _) =>
-            {
-                Console.WriteLine("METHOD approve");
-                return WorkflowTurn.Complete(state with { Phase = "ready" });
-            })
+            .StartWith(new Start(continuation))
+            .OnReply<PreparedReply>(continuation, "export.prepared", replySchema, new Prepared())
+            .OnSignal<ApproveExport>("approve", new Approve())
             .Build();
     }
 
-    private static WorkflowTurn<ExportState> Prepared(
-        WorkflowContext context,
-        ExportState state,
-        PreparedReply reply
-    )
+    private sealed class Start(string continuation)
+        : IWorkflowStartHandler<ExportInput, ExportState>
     {
-        Console.WriteLine("METHOD prepared");
-        if (reply.ExportId != state.ExportId)
-            throw new InvalidDataException("Outcome belongs to another export.");
+        public WorkflowTurn<ExportState> Handle(WorkflowContext context, ExportInput input)
+        {
+            Console.WriteLine("METHOD start");
+            if (input.ExportId == Guid.Empty || input.Format != "pdf")
+                throw new InvalidDataException("Unsupported export input.");
 
-        if (!reply.Succeeded)
-            return WorkflowTurn.Complete(state with { Phase = "refused" });
+            return WorkflowTurn.Request(
+                new ExportState(input.ExportId, input.Format, "preparing"),
+                OutgoingMessage.FromPayload(
+                    context.CommandId,
+                    "export.prepare",
+                    "export.prepare",
+                    1,
+                    new { input.ExportId, input.Format },
+                    Json,
+                    correlationId: context.Key.Id.ToString("D")
+                ),
+                continuation
+            );
+        }
+    }
 
-        return WorkflowTurn.WaitForInput(state with { Phase = "awaiting-approval" }, "approve");
+    private sealed class Prepared : IWorkflowReplyHandler<ExportState, PreparedReply>
+    {
+        public WorkflowTurn<ExportState> Handle(
+            WorkflowContext context,
+            ExportState state,
+            PreparedReply reply
+        )
+        {
+            Console.WriteLine("METHOD prepared");
+            if (reply.ExportId != state.ExportId)
+                throw new InvalidDataException("Outcome belongs to another export.");
+
+            if (!reply.Succeeded)
+                return WorkflowTurn.Complete(state with { Phase = "refused" });
+
+            return WorkflowTurn.WaitForInput(state with { Phase = "awaiting-approval" }, "approve");
+        }
+    }
+
+    private sealed class Approve : IWorkflowSignalHandler<ExportState, ApproveExport>
+    {
+        public WorkflowTurn<ExportState> Handle(
+            WorkflowContext context,
+            ExportState state,
+            ApproveExport signal
+        )
+        {
+            Console.WriteLine("METHOD approve");
+            return WorkflowTurn.Complete(state with { Phase = "ready" });
+        }
     }
 }

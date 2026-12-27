@@ -13,10 +13,6 @@ public sealed partial class PublicApiShapeTests
     private const string OccurrenceEnvelope =
         "kept: builds the consumer's envelope for one occurrence";
 
-    private const string WorkflowHandler =
-        "kept by the maintainer: builder handlers follow the minimal-API idiom, and "
-        + "consumers pass method groups";
-
     private const string EndpointMetadata =
         "kept: ASP.NET Core endpoint metadata is attribute-shaped, as AuthorizeAttribute is";
 
@@ -46,15 +42,6 @@ public sealed partial class PublicApiShapeTests
         [
             "Delegates: Gloaming.Messaging.StorageAuthoring.RecurringIntents<TStore>.PlanAsync(transaction, key, calendar, missed, observedAt, maxExamined, envelope, cancellationToken) parameter envelope: delegate"
         ] = OccurrenceEnvelope,
-        [
-            "Delegates: Gloaming.Messaging.WorkflowBuilder<TStart,TState>.OnReply<TReply>(continuationName, messageName, schemaVersion, handler) parameter handler: delegate"
-        ] = WorkflowHandler,
-        [
-            "Delegates: Gloaming.Messaging.WorkflowBuilder<TStart,TState>.OnSignal<TSignal>(continuationName, handler) parameter handler: delegate"
-        ] = WorkflowHandler,
-        [
-            "Delegates: Gloaming.Messaging.WorkflowBuilder<TStart,TState>.StartWith(start) parameter start: delegate"
-        ] = WorkflowHandler,
         // Gloaming.Tenancy.AspNetCore
         ["Attributes: Gloaming.Tenancy.AspNetCore.TenantRequirementAttribute: custom attribute"] =
             EndpointMetadata,

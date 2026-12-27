@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Gloaming.Messaging.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -97,7 +98,11 @@ public abstract class WorkflowUnreadableRowBehaviour(WorkflowHarness harness)
             1,
             WorkspaceMethods.Json
         )
-            .StartWith((_, _) => WorkflowTurn.Complete(new CheckedState(1)))
+            .StartWith(
+                new StartHandler<SetupWorkspace, CheckedState>(
+                    (_, _) => WorkflowTurn.Complete(new CheckedState(1))
+                )
+            )
             .Build();
         var key = new WorkflowKey(Guid.NewGuid());
         await using var db = Context(connection);

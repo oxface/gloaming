@@ -1,6 +1,6 @@
 namespace Gloaming.Messaging;
 
-/// <summary>Describes the turn that a workflow method is running.</summary>
+/// <summary>Describes the turn that a workflow handler decides.</summary>
 /// <remarks>A returned request uses <paramref name="CommandId"/> as its message ID.</remarks>
 /// <param name="Key">The workflow this turn advances.</param>
 /// <param name="CommandId">A new ID for this turn.</param>

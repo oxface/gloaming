@@ -2,8 +2,8 @@ using System.Text.Json;
 
 namespace Gloaming.Messaging;
 
-/// <summary>Builds a <see cref="WorkflowDefinition{TStart, TState}"/> from explicitly bound methods
-/// and message contracts.</summary>
+/// <summary>Builds a <see cref="WorkflowDefinition{TStart, TState}"/> from explicitly bound
+/// handlers and message contracts.</summary>
 /// <remarks>The constructor copies the serializer options and <see cref="Build"/> copies the
 /// bindings.</remarks>
 /// <typeparam name="TStart">The input that starts a workflow.</typeparam>
@@ -15,7 +15,7 @@ public sealed class WorkflowBuilder<TStart, TState>
     private readonly string _workflowType;
     private readonly int _definitionVersion;
     private readonly JsonSerializerOptions _json;
-    private Func<WorkflowContext, TStart, WorkflowTurn<TState>>? _start;
+    private IWorkflowStartHandler<TStart, TState>? _start;
     private readonly Dictionary<string, ReplyBinding<TState>> _replies = new(
         StringComparer.Ordinal
     );
@@ -49,29 +49,29 @@ public sealed class WorkflowBuilder<TStart, TState>
         _json.MakeReadOnly(populateMissingResolver: true);
     }
 
-    /// <summary>Binds the method that creates the first turn from the start input.</summary>
+    /// <summary>Binds the handler that decides the first turn from the start input.</summary>
     /// <remarks>A repeated start with equal input does not call it.</remarks>
-    /// <param name="start">The method that creates the first turn.</param>
+    /// <param name="handler">The handler, one instance for every workflow.</param>
     /// <returns>This builder, for chaining.</returns>
-    /// <exception cref="InvalidOperationException">A start method is already bound.</exception>
-    public WorkflowBuilder<TStart, TState> StartWith(
-        Func<WorkflowContext, TStart, WorkflowTurn<TState>> start
-    )
+    /// <exception cref="InvalidOperationException">A start handler is already bound.</exception>
+    public WorkflowBuilder<TStart, TState> StartWith(IWorkflowStartHandler<TStart, TState> handler)
     {
-        ArgumentNullException.ThrowIfNull(start);
+        ArgumentNullException.ThrowIfNull(handler);
         if (_start is not null)
             throw new InvalidOperationException("Start is already bound.");
 
-        _start = start;
+        _start = handler;
         return this;
     }
 
     /// <summary>Binds a continuation to one message name, schema version and reply type.</summary>
-    /// <typeparam name="TReply">The type a reply's payload is read as.</typeparam>
+    /// <typeparam name="TReply">The type a reply's payload is read as. Write it when the handler
+    /// takes a base type, because the compiler infers the handler's own.</typeparam>
     /// <param name="continuationName">The stored name that a waiting turn gives.</param>
     /// <param name="messageName">The message name a reply must have.</param>
     /// <param name="schemaVersion">The schema version a reply must have, greater than zero.</param>
-    /// <param name="handler">The method that runs for the reply.</param>
+    /// <param name="handler">The handler of the reply, one instance for every
+    /// workflow.</param>
     /// <returns>This builder, for chaining.</returns>
     /// <exception cref="ArgumentException">A name is blank.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="schemaVersion"/> is not
@@ -82,7 +82,7 @@ public sealed class WorkflowBuilder<TStart, TState>
         string continuationName,
         string messageName,
         int schemaVersion,
-        Func<WorkflowContext, TState, TReply, WorkflowTurn<TState>> handler
+        IWorkflowReplyHandler<TState, TReply> handler
     )
         where TReply : class
     {
@@ -94,7 +94,7 @@ public sealed class WorkflowBuilder<TStart, TState>
         _replies.Add(
             continuationName,
             new(messageName, schemaVersion, (context, state, payload) =>
-                handler(context, state, ReadReply<TReply>(payload))
+                handler.Handle(context, state, ReadReply<TReply>(payload))
             )
         );
         return this;
@@ -117,9 +117,11 @@ public sealed class WorkflowBuilder<TStart, TState>
     }
 
     /// <summary>Binds a continuation that a signal of one type runs.</summary>
-    /// <typeparam name="TSignal">The signal type.</typeparam>
+    /// <typeparam name="TSignal">The signal type. Write it when the handler takes a base type,
+    /// because the compiler infers the handler's own.</typeparam>
     /// <param name="continuationName">The stored name that a paused turn gives.</param>
-    /// <param name="handler">The method that runs for the signal.</param>
+    /// <param name="handler">The handler of the signal, one instance for every
+    /// workflow.</param>
     /// <returns>This builder, for chaining.</returns>
     /// <exception cref="ArgumentException"><paramref name="continuationName"/> is
     /// blank.</exception>
@@ -127,7 +129,7 @@ public sealed class WorkflowBuilder<TStart, TState>
     /// <paramref name="continuationName"/>.</exception>
     public WorkflowBuilder<TStart, TState> OnSignal<TSignal>(
         string continuationName,
-        Func<WorkflowContext, TState, TSignal, WorkflowTurn<TState>> handler
+        IWorkflowSignalHandler<TState, TSignal> handler
     )
         where TSignal : class
     {
@@ -137,7 +139,7 @@ public sealed class WorkflowBuilder<TStart, TState>
         _signals.Add(
             continuationName,
             new(typeof(TSignal), (context, state, signal) =>
-                handler(context, state, (TSignal)signal)
+                handler.Handle(context, state, (TSignal)signal)
             )
         );
         return this;
@@ -145,11 +147,11 @@ public sealed class WorkflowBuilder<TStart, TState>
 
     /// <summary>Creates the definition from the bindings so far.</summary>
     /// <returns>A definition that later calls on this builder do not change.</returns>
-    /// <exception cref="InvalidOperationException">No start method is bound.</exception>
+    /// <exception cref="InvalidOperationException">No start handler is bound.</exception>
     public WorkflowDefinition<TStart, TState> Build()
     {
         if (_start is null)
-            throw new InvalidOperationException("A start method is required.");
+            throw new InvalidOperationException("A start handler is required.");
 
         return new(
             _workflowType,

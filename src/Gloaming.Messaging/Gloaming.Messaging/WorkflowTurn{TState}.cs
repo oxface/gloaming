@@ -1,6 +1,6 @@
 namespace Gloaming.Messaging;
 
-/// <summary>Holds the state a workflow method proposes and at most one outgoing request.</summary>
+/// <summary>Holds the state a workflow handler proposes and at most one outgoing request.</summary>
 /// <remarks>Create it through <see cref="WorkflowTurn"/>. The workflow store writes it in the
 /// caller's transaction.</remarks>
 /// <typeparam name="TState">The workflow's state type.</typeparam>

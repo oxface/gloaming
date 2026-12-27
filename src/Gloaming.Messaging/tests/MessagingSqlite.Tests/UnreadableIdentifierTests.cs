@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Gloaming.Messaging.StorageBehaviour;
+using Gloaming.Messaging.TestSupport;
 using Microsoft.Data.Sqlite;
 
 namespace Gloaming.Messaging.Sqlite.Tests;
@@ -121,7 +122,11 @@ public sealed class UnreadableIdentifierTests : IAsyncLifetime
                         Workflows,
                         new SqliteOutbox<UnreadableIdentifierTests>(SqliteBilling.Outbox),
                         new WorkflowBuilder<object, object>("workspace", 1, new())
-                            .StartWith((_, _) => throw new InvalidOperationException())
+                            .StartWith(
+                                new StartHandler<object, object>(
+                                    (_, _) => throw new InvalidOperationException()
+                                )
+                            )
                             .Build()
                     ).ReadAsync(transaction, new(Guid.Parse(Own)), Token)
                 )

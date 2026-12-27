@@ -573,13 +573,14 @@ abandon every running workflow on 0.3.0 first.
 | `AddWorkflow<TContext, TStart, TState>(provider => definition)` | `AddPostgresWorkflow<TContext, TStart, TState>(table, definition)`, with the definition built once. It also needs `AddPostgresOutbox<TContext>(outbox)` |
 | `new EfWorkflow<TContext, TStart, TState>(…)` | `new PostgresWorkflow<TContext, TStart, TState>(table, outboxStore, definition)` |
 | `StartAsync(key, …)`, `HandleReplyAsync(key, …)`, `SignalAsync(key, …)`, `ReadAsync(key, …)` | The same methods with the transaction first |
+| `StartWith(Start)`, `OnReply<TReply>(…, Reserved)`, `OnSignal<TSignal>(…, Retry)` with your methods | The same calls with `new Start()`, `new Reserved()`, `new Retry()`. Make each method the `Handle` of a class that implements `IWorkflowStartHandler<TStart, TState>`, `IWorkflowReplyHandler<TState, TReply>` or `IWorkflowSignalHandler<TState, TSignal>` ([the handlers](../src/Gloaming.Messaging/docs/workflows.md#write-the-handlers)) |
 | `WorkflowTurn<TState>.Request(…)`, `.WaitForInput(…)`, `.Complete(…)` | `WorkflowTurn.Request(…)`, `.WaitForInput(…)`, `.Complete(…)`. The state's type is inferred, so write `new OrderState(…)` where you wrote `new(…)` |
 | `ConfigureWorkflows(schema, table, jsonType)` | [The mapping or the DDL](#messaging-tables) |
 | `key with { … }`, or a deconstructed `WorkflowKey` | `new WorkflowKey(id, tenantKey)` and its properties. The constructor refuses an empty ID or an invalid tenant key |
 | `WorkflowInstanceRecord` | Removed. Read the table with SQL |
 
 - **A turn writes at once and needs no `SaveChanges`.** Roll back after one that threw.
-- **The definition's methods run concurrently** on one instance, so they capture no scoped service.
+- **The definition's handlers run concurrently,** one instance of each, so they hold no scoped service.
 - **Competing operations on one workflow wait for each other.** 0.3.0 let the later one fail at its
   save, a start with `DbUpdateException`, a reply or signal with `DbUpdateConcurrencyException`. A retry
   on these no longer runs: the later one now answers as if you had called it after the other. An equal
@@ -587,7 +588,7 @@ abandon every running workflow on 0.3.0 first.
   A reply that arrives while the start is uncommitted waits too, and is refused when the start rolls back.
 - **A turn throws in a transaction that isn't `ReadCommitted`;** `ReadAsync` takes any.
 - **A failure of the database is the driver's exception,** not `DbUpdateException`.
-- **A method that returns null throws `InvalidOperationException`.** An inbox failure policy that
+- **A handler that returns null throws `InvalidOperationException`.** An inbox failure policy that
   classifies by exception type sees this one and those of the [exception table](#exception-types).
 
 **Database.** The table has other column names ([both ways to change it](#messaging-tables)). On
