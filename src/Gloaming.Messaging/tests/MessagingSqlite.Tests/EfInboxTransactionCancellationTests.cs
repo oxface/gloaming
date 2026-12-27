@@ -1,13 +1,11 @@
-using System.Data.Common;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Hosting;
 using Gloaming.Messaging.TestSupport;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using SQLitePCL;
 
 namespace Gloaming.Messaging.Sqlite.Tests;
 
@@ -46,12 +44,12 @@ public sealed class EfInboxTransactionCancellationTests : IAsyncLifetime
     {
         BackgroundService? worker = null;
         Task? stopped = null;
-        var begin = new BeginObserver(() => stopped ??= worker!.StopAsync(Token));
         var logs = new RecordingLogs();
         var services = new ServiceCollection();
         logs.Install(services);
+        await using var session = new SqliteConnection(_connection);
         services
-            .AddDbContext<Billing>(options => options.UseSqlite(_connection).AddInterceptors(begin))
+            .AddDbContext<Billing>(options => options.UseSqlite(session))
             .AddSqliteInboxProcessor<Billing>(SqliteBilling.Inbox, TimeSpan.Zero)
             .AddInboxHandler<Billing, UnusedHandler>(Subscription)
             .AddEfInboxTransactionSource<Billing>()
@@ -66,9 +64,18 @@ public sealed class EfInboxTransactionCancellationTests : IAsyncLifetime
         await using var writer = new SqliteConnection(_connection);
         await writer.OpenAsync(Token);
         await using var held = await writer.BeginTransactionAsync(Token);
+        using var stop = new CancellationTokenSource();
+        await using var stopping = stop.Token.Register(() => stopped = worker.StopAsync(Token));
 
-        await worker.StartAsync(Token);
-        await worker.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(30), Token);
+        await SqliteLockWait.CancelOnceItWaitsAsync(
+            session,
+            async () =>
+            {
+                await worker.StartAsync(Token);
+                await worker.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(30), Token);
+            },
+            stop
+        );
 
         Assert.NotNull(stopped);
         await stopped;
@@ -79,13 +86,17 @@ public sealed class EfInboxTransactionCancellationTests : IAsyncLifetime
     public async Task TransactionSource_CancelledWhileItWaitsForTheWriteLock_ThrowsTheCallersCancellation()
     {
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        await using var database = Context(new BeginObserver(caller.Cancel));
+        await using var database = Context();
         await using var writer = new SqliteConnection(_connection);
         await writer.OpenAsync(Token);
         await using var held = await writer.BeginTransactionAsync(Token);
 
         var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            new EfInboxTransactionSource<Billing>(database).BeginAsync(caller.Token)
+            SqliteLockWait.CancelOnceItWaitsAsync(
+                (SqliteConnection)database.Database.GetDbConnection(),
+                () => new EfInboxTransactionSource<Billing>(database).BeginAsync(caller.Token),
+                caller
+            )
         );
 
         Assert.Equal(caller.Token, cancelled.CancellationToken);
@@ -103,13 +114,8 @@ public sealed class EfInboxTransactionCancellationTests : IAsyncLifetime
         );
     }
 
-    private Billing Context(params IInterceptor[] interceptors) =>
-        new(
-            new DbContextOptionsBuilder<Billing>()
-                .UseSqlite(_connection)
-                .AddInterceptors(interceptors)
-                .Options
-        );
+    private Billing Context() =>
+        new(new DbContextOptionsBuilder<Billing>().UseSqlite(_connection).Options);
 
     public sealed class Billing(DbContextOptions<Billing> options) : DbContext(options);
 
@@ -117,29 +123,5 @@ public sealed class EfInboxTransactionCancellationTests : IAsyncLifetime
     {
         public Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
-    }
-
-    // Calls back while the BEGIN is compiled: after the driver looked at the token, and before the
-    // wait for the lock.
-    private sealed class BeginObserver(Action onBegin) : DbConnectionInterceptor
-    {
-        public override Task ConnectionOpenedAsync(
-            DbConnection connection,
-            ConnectionEndEventData eventData,
-            CancellationToken cancellationToken = default
-        )
-        {
-            raw.sqlite3_set_authorizer(
-                ((SqliteConnection)connection).Handle,
-                (object _, int action, utf8z _, utf8z _, utf8z _, utf8z _) =>
-                {
-                    if (action == raw.SQLITE_TRANSACTION)
-                        onBegin();
-                    return raw.SQLITE_OK;
-                },
-                null!
-            );
-            return Task.CompletedTask;
-        }
     }
 }
