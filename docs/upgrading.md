@@ -111,12 +111,13 @@ These compile as before and behave differently:
 - **Automatic change detection that you turned off stays off.** Neither a guard nor a staging
   operation scans the tracker for you. Call `ChangeTracker.DetectChanges()` before your own checks
   and before you save; an edit that nobody detected is neither checked nor saved.
-- **Stored JSON is admitted by one rule.** Message payloads, event payloads, audit details and
-  contribution values throw `JsonException` for more than 64 nested containers, a repeated property
-  name, a NUL or unpaired surrogate, invalid UTF-8, or a number that grows by more than 320 characters
-  without its exponent, such as `1e400`. A payload over the store's budget, 1 MiB of UTF-8 unless you
-  set it, throws `JsonException` from the call that stores it
-  ([the rule](../src/Gloaming.Json/README.md#admission-rule)).
+- **Stored JSON is admitted by one rule.** Message payloads, event payloads, audit details,
+  contribution values, and the input and state of a workflow throw `JsonException` for more than 64
+  nested containers, a repeated property name, a NUL or unpaired surrogate, invalid UTF-8, or a number
+  that grows by more than 320 characters without its exponent, such as `1e400`. A payload over the
+  store's budget, 1 MiB of UTF-8 unless you set it, throws `JsonException` from the call that stores it
+  ([the rule](../src/Gloaming.Json/README.md#admission-rule)). The input and state of a workflow have no
+  budget.
 - **A `TimeProvider` in the container now also times** the Messaging workers and their publications.
   Register it as a singleton. With a test clock, a worker polls again only when the test advances it.
 - **Npgsql 11** reports a serialization failure (40001) or a deadlock (40P01) during `SaveChanges` as
@@ -447,7 +448,7 @@ var inbox = new StorageTable("orders", "inbox_messages");
 | `AddInboxFailurePolicy<TContext, TPolicy>(subscription)` | `AddInboxFailurePolicy<TContext, TPolicy>()`: one policy for the store, which reads `InboxFailure.SubscriptionKey` |
 | `AddOutboxWorker<TContext>(new OutboxWorkerOptions(…))` | `AddEfOutboxConnectionSource<TContext>()` and `AddOutboxWorker<TContext>(new WorkerPollingOptions())` |
 | `AddInboxWorker<TContext>(subscription, new InboxWorkerOptions(…))` | `AddEfInboxTransactionSource<TContext>()` and `AddInboxWorker<TContext>(subscription, new WorkerPollingOptions())` |
-| `InboxDeadLetterQuery`, `OutboxDeadLetterQuery` | `DeadLetterQuery` |
+| `new InboxDeadLetterQuery(PageSize: 25)`, `new OutboxDeadLetterQuery(PageSize: 25)` | `new DeadLetterQuery { PageSize = 25 }`, with `FailureCode` and `After` as properties too |
 | `InboxDeadLetterPage`, `OutboxDeadLetterPage` | `DeadLetterPage<InboxDeadLetter>`, `DeadLetterPage<OutboxDeadLetter>` |
 | `ListAsync(…)`, `GetAsync(…)` of the dead letters | The same methods with the transaction first |
 | `RetryAsync(…)` of the dead letters | `RedriveAsync(transaction, …)`, which you commit |
@@ -522,11 +523,12 @@ takes the transaction first and writes at once, as for the [outbox](#messaging-o
 | `intents.Stage(key, dueAt, message)` | `await intents.StageAsync(transaction, key, dueAt, message, token)` |
 | `ReleaseAsync(scope, cutoff, maximum: …)` | `ReleaseAsync(transaction, scope, cutoff, maxCount: …)` |
 | `SuppressAsync(…)`, and `AddAsync(…)`, `TimeoutAsync(…)` of the contribution sets | The same methods with the transaction first |
+| `DueIntentState.Cancelled`, `DueIntentSuppression.AlreadyCancelled` | `DueIntentState.Suppressed`, `DueIntentSuppression.AlreadySuppressed`. The stored number is the same |
 | `new PostgresContributionSets<TContext>(db)` | `new PostgresContributionSets<TContext>(sets, contributions, outboxStore, dueIntentStore)` |
 | `AddPostgresContributions<TContext>()` | `AddPostgresContributionSets<TContext>(sets, contributions)` |
 | `sets.Register(key, definition)` | `await sets.RegisterAsync(transaction, key, definition, token)` |
 | `new PostgresRecurringIntents<TContext>(db)` | `new PostgresRecurringIntents<TContext>(recurring, dueIntentStore)` |
-| `AddPostgresRecurrence<TContext>()` | `AddPostgresRecurrence<TContext>(recurring)` |
+| `AddPostgresRecurrence<TContext>()`, resolved as `PostgresRecurringIntents<TContext>` | `AddPostgresRecurrence<TContext>(recurring)`, resolved as `IRecurringIntents<TContext>` |
 | `RecurrenceDefinition.Every(version, anchor, interval, missed)` | `new IntervalRecurrenceCalendar(version, anchor, interval)`, and `missed` as an argument of its own |
 | `RecurrenceDefinition.Cron(version, …, rulesVersion, missed)` | `new CronRecurrenceCalendar(version, …, rulesVersion)` in `Gloaming.Messaging.Cronos`, and `missed` as an argument of its own |
 | `recurring.Register(key, definition)` | `await recurring.RegisterAsync(transaction, key, calendar, missed, token)` |
@@ -557,6 +559,7 @@ abandon every running workflow on 0.3.0 first.
 | `StartAsync(key, …)`, `HandleReplyAsync(key, …)`, `SignalAsync(key, …)`, `ReadAsync(key, …)` | The same methods with the transaction first |
 | `WorkflowTurn<TState>.Request(…)`, `.WaitForInput(…)`, `.Complete(…)` | `WorkflowTurn.Request(…)`, `.WaitForInput(…)`, `.Complete(…)`. The state's type is inferred, so write `new OrderState(…)` where you wrote `new(…)` |
 | `ConfigureWorkflows(schema, table, jsonType)` | [The mapping or the DDL](#messaging-tables) |
+| `key with { … }`, or a deconstructed `WorkflowKey` | `new WorkflowKey(id, tenantKey)` and its properties. The constructor refuses an empty ID or an invalid tenant key |
 | `WorkflowInstanceRecord` | Removed. Read the table with SQL |
 
 - **A turn writes at once and needs no `SaveChanges`.** Roll back after one that threw.
