@@ -98,6 +98,12 @@ entry and who may read it is yours to define.
 A cancellation that stops an append or a read throws `OperationCanceledException` with your token. It wins over a refusal
 by the save guard or because of a pending event, when the token is cancelled by then
 ([the caller's cancellation](../../Gloaming.EntityFrameworkCore/README.md#the-callers-cancellation-for-capability-authors)).
+When your context factory ends, after you cancelled, with a cancellation of another token or with an
+exception that has a `DbException` in its chain, that exception is the inner one. Any other failure
+of the factory is thrown as it is. A cancelled append can already have written its entry in your
+transaction, so roll that back. An unrelated database error that arrives after the cancellation is
+reported the same way, so read the inner exception before you append again.
+
 After a failure, throw the context away and continue from what is committed. Nothing is retried.
 
 ## Reading

@@ -162,9 +162,12 @@ public sealed class EfConversationTranscript<TContext>
     /// <exception cref="DbUpdateException">The database refused the insert, for example because the
     /// ID is already used in the conversation or a concurrent append took the sequence.</exception>
     /// <exception cref="OperationCanceledException">
-    /// The token was cancelled before the append completed. The exception of EF or the driver, if
-    /// there was one, is the inner exception, and so is a refusal of the save guard after the
-    /// cancellation. SQLite doesn't interrupt a wait for a lock: there the call ends only when the
+    /// The token was cancelled, and the append then failed: in EF or the driver, by a refusal of
+    /// the save guard, or because the context factory ended with a cancellation of another token or
+    /// an exception that has a <see cref="System.Data.Common.DbException"/> in its chain. That
+    /// exception is the inner one. Any other failure of the factory is thrown as it is, and an
+    /// append that completes throws nothing. Roll the transaction back: the entry can already be
+    /// written in it. SQLite doesn't interrupt a wait for a lock: there the call ends only when the
     /// lock is released or the command timeout passes.
     /// </exception>
     public async Task<ConversationEntry> AppendAsync(
@@ -214,7 +217,10 @@ public sealed class EfConversationTranscript<TContext>
         };
 
         // Saving on the caller's context would also save whatever else it tracks.
-        await using var own = await _contexts.CreateDbContextAsync(cancellationToken);
+        await using var own = await DatabaseCancellation.RunAsync(
+            _contexts.CreateDbContextAsync,
+            cancellationToken
+        );
         // A pooled context would carry the caller's connection to its next user.
         if (own.ContextId.Lease != 0)
             throw new InvalidOperationException(
@@ -222,13 +228,16 @@ public sealed class EfConversationTranscript<TContext>
             );
 
         own.Database.SetDbConnection(_database.Database.GetDbConnection());
-        await own.Database.UseTransactionAsync(transaction.GetDbTransaction(), cancellationToken);
-        own.Add(entry);
         await CallerCancellation.AwaitAndTranslateAsync(
-            own.SaveChangesAsync(cancellationToken),
+            own.Database.UseTransactionAsync(transaction.GetDbTransaction(), cancellationToken),
             cancellationToken
         );
+        own.Add(entry);
+        await CallerCancellation.AwaitAndTranslateAsync(SaveAsync(), cancellationToken);
 
         return entry;
+
+        // The save is virtual, and an override can throw before it returns its task.
+        async Task<int> SaveAsync() => await own.SaveChangesAsync(cancellationToken);
     }
 }
