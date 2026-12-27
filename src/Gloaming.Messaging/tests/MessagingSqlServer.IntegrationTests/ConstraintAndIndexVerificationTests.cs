@@ -127,7 +127,12 @@ public sealed class ConstraintAndIndexVerificationTests(SqlServerFixture sqlServ
             )
         );
 
-        Assert.Contains("index is missing", difference, StringComparison.Ordinal);
+        Assert.Equal(
+            1L,
+            await harness.CountAsync(
+                "SELECT count(*) FROM sys.indexes WHERE name = 'ix_dispatched' AND is_hypothetical = 1"
+            )
+        );
         Assert.Contains("dispatched_at", difference, StringComparison.Ordinal);
     }
 
