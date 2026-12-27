@@ -12,7 +12,7 @@ public sealed class EventReactionRegistration<TContext, TModule>
 {
     private readonly IServiceCollection _services;
     private readonly List<Action<EventReactionRegistry<TModule>, IServiceProvider>> _bindings = [];
-    private readonly HashSet<(Type Event, Type Handler)> _reactions = [];
+    private readonly HashSet<(Type Event, Type Reaction)> _reactions = [];
     private readonly List<Func<IServiceProvider, TContext, IEnumerable<PendingEvents>>> _sources =
     [];
 
@@ -26,43 +26,43 @@ public sealed class EventReactionRegistration<TContext, TModule>
 
     /// <summary>Adds a reaction to events of exactly one type.</summary>
     /// <remarks>The reactions to a type run in the order they were added.
-    /// <typeparamref name="THandler"/> is registered as scoped unless it is already registered, and
+    /// <typeparamref name="TReaction"/> is registered as scoped unless it is already registered, and
     /// is resolved when its first event is dispatched.</remarks>
     /// <typeparam name="TEvent">The type of the event.</typeparam>
-    /// <typeparam name="THandler">The reaction.</typeparam>
+    /// <typeparam name="TReaction">The reaction.</typeparam>
     /// <returns>This registration, for chaining.</returns>
     /// <exception cref="InvalidOperationException">This reaction is already added for this event
     /// type.</exception>
-    public EventReactionRegistration<TContext, TModule> AddReaction<TEvent, THandler>()
+    public EventReactionRegistration<TContext, TModule> AddReaction<TEvent, TReaction>()
         where TEvent : notnull
-        where THandler : class, IEventReaction<TEvent>
+        where TReaction : class, IEventReaction<TEvent>
     {
-        Claim<TEvent, THandler>();
-        _services.TryAddScoped<THandler>();
-        return Bind<TEvent, THandler>();
+        Claim<TEvent, TReaction>();
+        _services.TryAddScoped<TReaction>();
+        return Bind<TEvent, TReaction>();
     }
 
-    // A repeated pair would wrap the handler in a second deferred binding and run it twice.
-    private void Claim<TEvent, THandler>()
+    // A repeated pair would wrap the reaction in a second deferred binding and run it twice.
+    private void Claim<TEvent, TReaction>()
     {
-        if (!_reactions.Add((typeof(TEvent), typeof(THandler))))
+        if (!_reactions.Add((typeof(TEvent), typeof(TReaction))))
             throw new InvalidOperationException(
-                $"{typeof(THandler).Name} already reacts to {typeof(TEvent).Name} in this registration."
+                $"{typeof(TReaction).Name} already reacts to {typeof(TEvent).Name} in this registration."
             );
     }
 
-    private EventReactionRegistration<TContext, TModule> Bind<TEvent, THandler>()
+    private EventReactionRegistration<TContext, TModule> Bind<TEvent, TReaction>()
         where TEvent : notnull
-        where THandler : class, IEventReaction<TEvent>
+        where TReaction : class, IEventReaction<TEvent>
     {
         _bindings.Add(
             (registry, provider) =>
             {
-                var handler = new Lazy<THandler>(provider.GetRequiredService<THandler>);
-                if (typeof(ISynchronousEventReaction<TEvent>).IsAssignableFrom(typeof(THandler)))
-                    registry.Add<TEvent>(new DeferredSyncHandler<TEvent, THandler>(handler));
+                var reaction = new Lazy<TReaction>(provider.GetRequiredService<TReaction>);
+                if (typeof(ISynchronousEventReaction<TEvent>).IsAssignableFrom(typeof(TReaction)))
+                    registry.Add<TEvent>(new DeferredSyncReaction<TEvent, TReaction>(reaction));
                 else
-                    registry.Add<TEvent>(new DeferredHandler<TEvent, THandler>(handler));
+                    registry.Add<TEvent>(new DeferredReaction<TEvent, TReaction>(reaction));
             }
         );
         return this;
@@ -120,23 +120,24 @@ public sealed class EventReactionRegistration<TContext, TModule>
     internal IEnumerable<PendingEvents> Collect(IServiceProvider provider, TContext context) =>
         _sources.SelectMany(source => source(provider, context));
 
-    private class DeferredHandler<TEvent, THandler>(Lazy<THandler> handler) : IEventReaction<TEvent>
+    private class DeferredReaction<TEvent, TReaction>(Lazy<TReaction> reaction)
+        : IEventReaction<TEvent>
         where TEvent : notnull
-        where THandler : IEventReaction<TEvent>
+        where TReaction : IEventReaction<TEvent>
     {
-        protected THandler Instance => handler.Value;
+        protected TReaction Instance => reaction.Value;
 
-        public Task HandleAsync(TEvent fact, CancellationToken cancellationToken) =>
-            Instance.HandleAsync(fact, cancellationToken);
+        public Task HandleAsync(TEvent eventData, CancellationToken cancellationToken) =>
+            Instance.HandleAsync(eventData, cancellationToken);
     }
 
-    private sealed class DeferredSyncHandler<TEvent, THandler>(Lazy<THandler> handler)
-        : DeferredHandler<TEvent, THandler>(handler),
+    private sealed class DeferredSyncReaction<TEvent, TReaction>(Lazy<TReaction> reaction)
+        : DeferredReaction<TEvent, TReaction>(reaction),
             ISynchronousEventReaction<TEvent>
         where TEvent : notnull
-        where THandler : IEventReaction<TEvent>
+        where TReaction : IEventReaction<TEvent>
     {
-        public void Handle(TEvent fact) =>
-            ((ISynchronousEventReaction<TEvent>)Instance).Handle(fact);
+        public void Handle(TEvent eventData) =>
+            ((ISynchronousEventReaction<TEvent>)Instance).Handle(eventData);
     }
 }

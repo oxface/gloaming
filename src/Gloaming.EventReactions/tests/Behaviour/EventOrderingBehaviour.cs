@@ -128,15 +128,21 @@ public abstract class EventOrderingBehaviour(TestDatabase provider)
         : IEventReaction<ReservationChanged>,
             ISynchronousEventReaction<ReservationChanged>
     {
-        public void Handle(ReservationChanged fact) =>
-            database.Set<Budget>().Single(row => row.Id == fact.BudgetId).Adjust(fact.Delta);
+        public void Handle(ReservationChanged eventData) =>
+            database
+                .Set<Budget>()
+                .Single(row => row.Id == eventData.BudgetId)
+                .Adjust(eventData.Delta);
 
-        public async Task HandleAsync(ReservationChanged fact, CancellationToken cancellationToken)
+        public async Task HandleAsync(
+            ReservationChanged eventData,
+            CancellationToken cancellationToken
+        )
         {
             var budget = await database
                 .Set<Budget>()
-                .SingleAsync(row => row.Id == fact.BudgetId, cancellationToken);
-            budget.Adjust(fact.Delta);
+                .SingleAsync(row => row.Id == eventData.BudgetId, cancellationToken);
+            budget.Adjust(eventData.Delta);
         }
     }
 

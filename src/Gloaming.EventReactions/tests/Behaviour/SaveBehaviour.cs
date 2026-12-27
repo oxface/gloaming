@@ -58,7 +58,7 @@ public abstract class SaveBehaviour(TestDatabase provider) : SaveProof(provider)
     }
 
     [Fact]
-    public async Task PendingEvents_SavedWithoutACallerTransaction_AreRejectedBeforeAnyHandlerAndNothingIsStored()
+    public async Task PendingEvents_SavedWithoutACallerTransaction_AreRejectedBeforeAnyReactionAndNothingIsStored()
     {
         string connection = await SetupAsync();
         await using var operation = new Scenario(Provider, connection);
@@ -66,14 +66,14 @@ public abstract class SaveBehaviour(TestDatabase provider) : SaveProof(provider)
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             operation.Context.SaveChangesAsync(Token)
         );
-        // No handler ran: nothing loaded the allowance to reserve it, and nothing added a receipt.
+        // No reaction ran: nothing loaded the allowance to reserve it, and nothing added a receipt.
         Assert.Empty(operation.Context.Allowances.Local);
         Assert.Empty(operation.Context.Receipts.Local);
         await AssertStateAsync(connection, false, 0, 1, 0);
     }
 
     [Fact]
-    public async Task AsyncOnlyHandler_OnSyncSave_IsRejected()
+    public async Task AsyncOnlyReaction_OnSyncSave_IsRejected()
     {
         string connection = await SetupAsync();
         await using var operation = new Scenario(Provider, connection, asyncOnly: true);
@@ -85,7 +85,7 @@ public abstract class SaveBehaviour(TestDatabase provider) : SaveProof(provider)
     }
 
     [Fact]
-    public async Task AsyncOnlyHandler_OnAsyncSave_IsAccepted()
+    public async Task AsyncOnlyReaction_OnAsyncSave_IsAccepted()
     {
         string connection = await SetupAsync();
         await using var operation = new Scenario(Provider, connection, asyncOnly: true);
@@ -107,7 +107,7 @@ public abstract class SaveBehaviour(TestDatabase provider) : SaveProof(provider)
         operation.AcceptAllChanges();
         await operation.Context.SaveChangesAsync(Token);
         await transaction.CommitAsync(Token);
-        // Native acceptance discards the producer edit; its raised fact is still dispatched.
+        // Native acceptance discards the producer edit; its raised event is still dispatched.
         await AssertStateAsync(connection, false, 40, 2, 1);
     }
 
@@ -187,10 +187,10 @@ public abstract class SaveBehaviour(TestDatabase provider) : SaveProof(provider)
     }
 
     [Fact]
-    public async Task Cascade_OverTheInvocationCeiling_IsRejectedAndRollsBackWithTheCallerTransaction()
+    public async Task Cascade_OverTheInvocationLimit_IsRejectedAndRollsBackWithTheCallerTransaction()
     {
         string connection = await SetupAsync();
-        await using var operation = new Scenario(Provider, connection, ceiling: 2);
+        await using var operation = new Scenario(Provider, connection, maxReactionInvocations: 2);
         await using var transaction = await operation.Context.Database.BeginTransactionAsync(Token);
         await operation.SubmitAsync(First, Token);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -204,7 +204,7 @@ public abstract class SaveBehaviour(TestDatabase provider) : SaveProof(provider)
     public async Task Event_RaisedByALaterSavingInterceptor_StaysPending()
     {
         string connection = await SetupAsync();
-        var probe = new LateFact();
+        var probe = new LateEvent();
         await using var operation = new Scenario(Provider, connection, interceptors: [probe]);
         await using var transaction = await operation.Context.Database.BeginTransactionAsync(Token);
         await operation.SubmitAsync(First, Token);
@@ -284,7 +284,7 @@ public abstract class SaveBehaviour(TestDatabase provider) : SaveProof(provider)
         }
     }
 
-    private sealed class LateFact : SaveChangesInterceptor
+    private sealed class LateEvent : SaveChangesInterceptor
     {
         public bool Invoked { get; private set; }
 

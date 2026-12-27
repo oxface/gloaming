@@ -8,8 +8,8 @@ public interface IEventReaction<in TEvent>
     /// <summary>Reacts to one event, inside the operation that dispatches it.</summary>
     /// <remarks>The operation's transaction can still roll back, so hand an external effect off
     /// durably, for example as an outbox message.</remarks>
-    /// <param name="fact">The event.</param>
+    /// <param name="eventData">The event.</param>
     /// <param name="cancellationToken">The token of the dispatch.</param>
     /// <returns>A task that completes when the reaction has run.</returns>
-    Task HandleAsync(TEvent fact, CancellationToken cancellationToken);
+    Task HandleAsync(TEvent eventData, CancellationToken cancellationToken);
 }

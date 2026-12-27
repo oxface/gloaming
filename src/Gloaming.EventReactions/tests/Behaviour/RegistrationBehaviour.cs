@@ -35,7 +35,7 @@ public abstract class RegistrationBehaviour(TestDatabase database)
             database.Use(options, database.UnreachableConnection)
         );
 
-    private sealed record RaisedFact;
+    private sealed record RaisedEvent;
 
     [Theory]
     [InlineData(false)]
@@ -46,7 +46,7 @@ public abstract class RegistrationBehaviour(TestDatabase database)
         AddContext<FirstContext>(services);
         services.AddScoped<List<string>>();
         services.AddEventReactions<FirstContext, FirstModule>(events =>
-            events.AddReaction<RaisedFact, FirstRecorder>()
+            events.AddReaction<RaisedEvent, FirstRecorder>()
         );
         var snapshot = services.ToArray();
         bool configured = false;
@@ -68,7 +68,7 @@ public abstract class RegistrationBehaviour(TestDatabase database)
         using var operation = provider.CreateScope();
         operation
             .ServiceProvider.GetRequiredService<IEventSink<FirstModule>>()
-            .Raise(new RaisedFact());
+            .Raise(new RaisedEvent());
         operation
             .ServiceProvider.GetRequiredService<EventReactionDispatcher<FirstModule>>()
             .Dispatch(new NoSources());
@@ -117,7 +117,7 @@ public abstract class RegistrationBehaviour(TestDatabase database)
     }
 
     [Fact]
-    public async Task SinksAndHandlers_ForTwoModules_AreSeparateAndScopedToTheOperation()
+    public async Task SinksAndReactions_ForTwoModules_AreSeparateAndScopedToTheOperation()
     {
         var services = new ServiceCollection();
         AddContext<FirstContext>(services);
@@ -131,10 +131,10 @@ public abstract class RegistrationBehaviour(TestDatabase database)
             return new FirstRecorder(provider.GetRequiredService<List<string>>());
         });
         services.AddEventReactions<FirstContext, FirstModule>(events =>
-            events.AddReaction<RaisedFact, FirstRecorder>()
+            events.AddReaction<RaisedEvent, FirstRecorder>()
         );
         services.AddEventReactions<SecondContext, SecondModule>(events =>
-            events.AddReaction<RaisedFact, SecondRecorder>()
+            events.AddReaction<RaisedEvent, SecondRecorder>()
         );
         await using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
@@ -148,7 +148,7 @@ public abstract class RegistrationBehaviour(TestDatabase database)
         >();
         operation
             .ServiceProvider.GetRequiredService<IEventSink<FirstModule>>()
-            .Raise(new RaisedFact());
+            .Raise(new RaisedEvent());
         Assert.Equal(0, resolutions);
         Assert.Equal(1, first.PendingCount);
         Assert.Equal(0, second.PendingCount);
@@ -158,7 +158,7 @@ public abstract class RegistrationBehaviour(TestDatabase database)
         Assert.Equal(["first"], operation.ServiceProvider.GetRequiredService<List<string>>());
         operation
             .ServiceProvider.GetRequiredService<IEventSink<SecondModule>>()
-            .Raise(new RaisedFact());
+            .Raise(new RaisedEvent());
         second.Dispatch(new NoSources());
         Assert.Equal(
             ["first", "second"],
@@ -182,7 +182,7 @@ public abstract class RegistrationBehaviour(TestDatabase database)
         AddContext<UnconfiguredContext>(services);
         services.AddScoped<List<string>>();
         services.AddEventReactions<UnconfiguredContext, FirstModule>(events =>
-            events.AddReaction<RaisedFact, FirstRecorder>()
+            events.AddReaction<RaisedEvent, FirstRecorder>()
         );
         using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
@@ -190,7 +190,7 @@ public abstract class RegistrationBehaviour(TestDatabase database)
         using var operation = provider.CreateScope();
         var sink = operation.ServiceProvider.GetRequiredService<IEventSink<FirstModule>>();
 
-        var error = Assert.Throws<InvalidOperationException>(() => sink.Raise(new RaisedFact()));
+        var error = Assert.Throws<InvalidOperationException>(() => sink.Raise(new RaisedEvent()));
 
         Assert.Contains("ConfigureEventReactions", error.Message);
         Assert.Contains(nameof(UnconfiguredContext), error.Message);
@@ -211,21 +211,21 @@ public abstract class RegistrationBehaviour(TestDatabase database)
         Assert.Throws<InvalidOperationException>(() =>
             services.AddEventReactions<FirstContext, FirstModule>(events =>
             {
-                events.AddReaction<RaisedFact, FirstRecorder>();
-                events.AddReaction<RaisedFact, FirstRecorder>();
+                events.AddReaction<RaisedEvent, FirstRecorder>();
+                events.AddReaction<RaisedEvent, FirstRecorder>();
             })
         );
     }
 
     private abstract class Recorder(string name, List<string> trace)
-        : IEventReaction<RaisedFact>,
-            ISynchronousEventReaction<RaisedFact>
+        : IEventReaction<RaisedEvent>,
+            ISynchronousEventReaction<RaisedEvent>
     {
-        public void Handle(RaisedFact fact) => trace.Add(name);
+        public void Handle(RaisedEvent eventData) => trace.Add(name);
 
-        public Task HandleAsync(RaisedFact fact, CancellationToken cancellationToken)
+        public Task HandleAsync(RaisedEvent eventData, CancellationToken cancellationToken)
         {
-            Handle(fact);
+            Handle(eventData);
             return Task.CompletedTask;
         }
     }

@@ -70,17 +70,17 @@ public sealed class EventReactionDispatcher<TModule>
                 if (batch.Length == 0)
                     return;
 
-                foreach (var fact in batch)
+                foreach (var eventData in batch)
                 {
-                    foreach (var handler in _registry.For(fact))
+                    foreach (var reaction in _registry.For(eventData))
                     {
-                        if (handler.Sync is null)
+                        if (reaction.Sync is null)
                             throw new InvalidOperationException(
-                                "An async-only handler requires asynchronous saving."
+                                "An async-only reaction requires asynchronous saving."
                             );
 
                         Count(ref invocations);
-                        handler.Sync(fact);
+                        reaction.Sync(eventData);
                         CheckHealthy();
                     }
                 }
@@ -128,13 +128,13 @@ public sealed class EventReactionDispatcher<TModule>
                 if (batch.Length == 0)
                     return;
 
-                foreach (var fact in batch)
+                foreach (var eventData in batch)
                 {
-                    foreach (var handler in _registry.For(fact))
+                    foreach (var reaction in _registry.For(eventData))
                     {
                         cancellationToken.ThrowIfCancellationRequested();
                         Count(ref invocations);
-                        await handler.Async(fact, cancellationToken);
+                        await reaction.Async(eventData, cancellationToken);
                         CheckHealthy();
                     }
                 }
@@ -157,7 +157,7 @@ public sealed class EventReactionDispatcher<TModule>
             .Distinct()
             .SelectMany(source => source.TakeAll())
             .OrderBy(occurrence => occurrence.Sequence)
-            .Select(occurrence => occurrence.Fact)
+            .Select(occurrence => occurrence.Event)
             .ToArray();
 
     private void Enter()
@@ -177,7 +177,7 @@ public sealed class EventReactionDispatcher<TModule>
     {
         if (invocations >= _maxInvocations)
             throw new InvalidOperationException(
-                "The handler invocation ceiling was exceeded; roll back the operation."
+                "The reaction invocation limit was exceeded; roll back the operation."
             );
 
         invocations++;

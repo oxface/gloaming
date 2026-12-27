@@ -9,6 +9,6 @@ public interface ISynchronousEventReaction<in TEvent>
 {
     /// <summary>Reacts to one event synchronously, inside the operation that dispatches
     /// it.</summary>
-    /// <param name="fact">The event.</param>
-    void Handle(TEvent fact);
+    /// <param name="eventData">The event.</param>
+    void Handle(TEvent eventData);
 }

@@ -4,8 +4,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.EventReactions.EntityFrameworkCore;
 
-// A save's buffers on each wave, from the sources that the registration names. Handling any pending
-// event requires the owning transaction.
+// A save's buffers on each wave, from the sources that the registration names. Running the
+// reactions to a pending event requires the owning transaction.
 internal sealed class SaveSources<TContext, TModule>(
     TContext context,
     IServiceProvider provider,
@@ -18,7 +18,7 @@ internal sealed class SaveSources<TContext, TModule>(
         var sources = registration.Collect(provider, context).ToArray();
         if (HasPending(sources) && CallerTransaction.FindOpen(context) is null)
             throw new InvalidOperationException(
-                "Begin the owning transaction before handling domain events."
+                "Begin the owning transaction before running event reactions."
             );
 
         return sources;

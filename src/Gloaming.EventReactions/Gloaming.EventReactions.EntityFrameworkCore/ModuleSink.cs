@@ -11,7 +11,7 @@ internal sealed class ModuleSink<TContext, TModule>(IServiceProvider provider) :
 {
     private EventReactionDispatcher<TModule>? _dispatcher;
 
-    public void Raise(object fact)
+    public void Raise(object eventData)
     {
         if (_dispatcher is null)
         {
@@ -29,6 +29,6 @@ internal sealed class ModuleSink<TContext, TModule>(IServiceProvider provider) :
             _dispatcher = provider.GetRequiredService<EventReactionDispatcher<TModule>>();
         }
 
-        _dispatcher.Sink.Raise(fact);
+        _dispatcher.Sink.Raise(eventData);
     }
 }

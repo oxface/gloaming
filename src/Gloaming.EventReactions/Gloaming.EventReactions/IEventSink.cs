@@ -4,6 +4,6 @@ namespace Gloaming.EventReactions;
 public interface IEventSink
 {
     /// <summary>Records one event without running any reaction.</summary>
-    /// <param name="fact">The event.</param>
-    void Raise(object fact);
+    /// <param name="eventData">The event.</param>
+    void Raise(object eventData);
 }
