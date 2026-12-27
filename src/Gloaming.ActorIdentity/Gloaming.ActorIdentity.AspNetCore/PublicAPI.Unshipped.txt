@@ -1,7 +1,4 @@
 #nullable enable
-Gloaming.ActorIdentity.AspNetCore.ActorContextMiddleware
-Gloaming.ActorIdentity.AspNetCore.ActorContextMiddleware.ActorContextMiddleware(Microsoft.AspNetCore.Http.RequestDelegate! next) -> void
-Gloaming.ActorIdentity.AspNetCore.ActorContextMiddleware.InvokeAsync(Microsoft.AspNetCore.Http.HttpContext! context) -> System.Threading.Tasks.Task!
 Gloaming.ActorIdentity.AspNetCore.ActorContextPolicyEvaluator
 Gloaming.ActorIdentity.AspNetCore.ActorContextPolicyEvaluator.ActorContextPolicyEvaluator(Microsoft.AspNetCore.Authorization.Policy.IPolicyEvaluator! inner, Gloaming.ActorIdentity.AspNetCore.IHttpActorContextResolver! resolver, Gloaming.ActorIdentity.IActorContextInitializer! initializer) -> void
 Gloaming.ActorIdentity.AspNetCore.ActorContextPolicyEvaluator.AuthenticateAsync(Microsoft.AspNetCore.Authorization.AuthorizationPolicy! policy, Microsoft.AspNetCore.Http.HttpContext! context) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Authentication.AuthenticateResult!>!

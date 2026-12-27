@@ -4,7 +4,7 @@ namespace Gloaming.ActorIdentity.AspNetCore;
 
 /// <summary>Initializes the actor context of requests for which policy evaluation has
 /// not.</summary>
-public sealed class ActorContextMiddleware
+internal sealed class ActorContextMiddleware
 {
     private readonly RequestDelegate _next;
 
@@ -12,8 +12,6 @@ public sealed class ActorContextMiddleware
     /// <param name="next">The next middleware in the pipeline.</param>
     public ActorContextMiddleware(RequestDelegate next)
     {
-        ArgumentNullException.ThrowIfNull(next);
-
         _next = next;
     }
 
@@ -29,7 +27,6 @@ public sealed class ActorContextMiddleware
     /// <exception cref="OperationCanceledException">The request was aborted.</exception>
     public async Task InvokeAsync(HttpContext context)
     {
-        ArgumentNullException.ThrowIfNull(context);
         // The resolver and initializer come from the request scope only when establishment needs
         // them.
         await HttpActorContextEstablishment.EnsureInitializedAsync(
