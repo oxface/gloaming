@@ -29,9 +29,7 @@ internal static class RlsRules
     internal static RlsFacts.Policy? ComparablePolicy(RlsFacts.Table table) =>
         table.Relation is { IsTable: true, IsInHierarchy: false, Column: { } column } relation
         && IsSupported(column)
-            ? relation.Policies.FirstOrDefault(policy =>
-                policy.Name == TenantRlsModelBuilderExtensions.Policy
-            )
+            ? relation.Policies.FirstOrDefault(policy => policy.Name == RlsPolicySql.Policy)
             : null;
 
     // Only a table whose model declares exempt roles may carry the lane's policy; anywhere else
@@ -39,7 +37,7 @@ internal static class RlsRules
     internal static RlsFacts.Policy? ExemptPolicy(RlsFacts.Table table) =>
         table.Target.ExemptRoles.Count > 0
             ? table.Relation?.Policies.FirstOrDefault(policy =>
-                policy.Name == TenantRlsModelBuilderExtensions.ExemptPolicy
+                policy.Name == RlsPolicySql.ExemptPolicy
             )
             : null;
 
@@ -171,7 +169,7 @@ internal static class RlsRules
                 continue;
             }
 
-            if (name != TenantRlsModelBuilderExtensions.Policy)
+            if (name != RlsPolicySql.Policy)
             {
                 if (policy.IsPermissive)
                     violations.Add(
@@ -194,12 +192,10 @@ internal static class RlsRules
         }
 
         if (!found)
-            violations.Add($"{table}: policy {TenantRlsModelBuilderExtensions.Policy} is missing.");
+            violations.Add($"{table}: policy {RlsPolicySql.Policy} is missing.");
 
         if (target.ExemptRoles.Count > 0 && exempt is null)
-            violations.Add(
-                $"{table}: policy {TenantRlsModelBuilderExtensions.ExemptPolicy} is missing."
-            );
+            violations.Add($"{table}: policy {RlsPolicySql.ExemptPolicy} is missing.");
 
         return new(table, target.Column, target.Setting, restrictive, exemptRoles);
     }
@@ -216,7 +212,7 @@ internal static class RlsRules
                 $"PostgreSQL tenant row security verification failed: the probe for {table} returned no policy."
             );
         Compare(
-            TenantRlsModelBuilderExtensions.Policy,
+            RlsPolicySql.Policy,
             deployed,
             expected,
             $"the {target.ColumnType.ToString().ToLowerInvariant()} predicate on column {RlsCommands.Name(target.Column)} for setting '{target.Setting}'"
@@ -230,7 +226,7 @@ internal static class RlsRules
                 $"PostgreSQL tenant row security verification failed: the probe for {table} returned no exempt policy."
             );
         Compare(
-            TenantRlsModelBuilderExtensions.ExemptPolicy,
+            RlsPolicySql.ExemptPolicy,
             exempt,
             unconditional,
             "the unconditional exempt clause"

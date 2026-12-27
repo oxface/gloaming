@@ -39,11 +39,12 @@ public static class TenantRlsEntityTypeBuilderExtensions
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(entity);
-        string[] roles = TenantRlsModelBuilderExtensions.ValidateExemptRoles(
+        string[] roles = TenantRlsMetadata.ValidateExemptRoles(
             exemptRoles ?? [],
             nameof(exemptRoles)
         );
-        TenantRlsModelBuilderExtensions.ValidateOwnership(entity.Metadata);
+        TenantRlsMetadata.ValidateOwnership(entity.Metadata);
+
         Select(entity, roles);
         return entity;
     }
@@ -78,36 +79,28 @@ public static class TenantRlsEntityTypeBuilderExtensions
     {
         ArgumentNullException.ThrowIfNull(entity);
         ArgumentException.ThrowIfNullOrWhiteSpace(propertyName);
-        string[] roles = TenantRlsModelBuilderExtensions.ValidateExemptRoles(
+        string[] roles = TenantRlsMetadata.ValidateExemptRoles(
             exemptRoles ?? [],
             nameof(exemptRoles)
         );
-        TenantRlsModelBuilderExtensions.ValidatePolicyProperty(entity.Metadata, propertyName);
+        TenantRlsMetadata.ValidatePolicyProperty(entity.Metadata, propertyName);
+
         Select(entity, roles);
-        entity.HasAnnotation(
-            TenantRlsModelBuilderExtensions.PolicyPropertyAnnotation,
-            propertyName
-        );
+        entity.HasAnnotation(TenantRlsMetadata.PolicyPropertyAnnotation, propertyName);
         return entity;
     }
 
     private static void Select(EntityTypeBuilder entity, string[] exemptRoles)
     {
-        if (
-            entity.Metadata.FindAnnotation(TenantRlsModelBuilderExtensions.SelectedAnnotation)
-            is not null
-        )
+        if (entity.Metadata.FindAnnotation(TenantRlsMetadata.SelectedAnnotation) is not null)
             throw new InvalidOperationException("RLS is already declared for this entity.");
 
-        entity.HasAnnotation(TenantRlsModelBuilderExtensions.SelectedAnnotation, true);
+        entity.HasAnnotation(TenantRlsMetadata.SelectedAnnotation, true);
         if (exemptRoles.Length > 0)
-            entity.HasAnnotation(
-                TenantRlsModelBuilderExtensions.ExemptRolesAnnotation,
-                exemptRoles
-            );
+            entity.HasAnnotation(TenantRlsMetadata.ExemptRolesAnnotation, exemptRoles);
 
         entity.Metadata.Model.HasSaveCapability(
-            TenantRlsModelBuilderExtensions.CapabilityKey,
+            TenantRlsMetadata.CapabilityKey,
             nameof(PostgresTenantRlsServiceCollectionExtensions.AddPostgresTenantRls)
         );
     }

@@ -7,7 +7,7 @@ internal sealed class RlsGuard<TContext>(PostgresTenantInterceptor<TContext> int
     : ISaveCapability<TContext>
     where TContext : DbContext
 {
-    public string Key => TenantRlsModelBuilderExtensions.CapabilityKey;
+    public string Key => TenantRlsMetadata.CapabilityKey;
 
     public SaveCapabilityPhase Phase => SaveCapabilityPhase.Validate;
 
