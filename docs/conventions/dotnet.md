@@ -275,8 +275,11 @@ an asynchronous pair, anything that begins, commits or holds a resource, and any
 receives `IServiceProvider`. Don't add a `Func<IServiceProvider, T>` factory overload: a
 consumer who constructs a service explicitly registers it with native DI. Declare no custom
 delegate type. **Check:** [`PublicApiShapeTests`](../../tests/Architecture.Tests/PublicApiShapeTests.cs).
-Kind 4, and any other exception the maintainer accepts, needs an entry with a reason in its
-[allowed list](../../tests/Architecture.Tests/PublicApiShapeTests.Allowed.cs).
+Of kind 4 the test checks the signature: a parameter, or a property with a setter; a `Func` of at
+most one argument; nothing awaitable, no asynchronous sequence and no `IServiceProvider` in it; no
+disposable result. Review checks the rest: that the consumer supplies the delegate and Gloaming
+calls it, synchronously; that it is pure; that no type in it hides an asynchronous operation, a
+resource or the service provider; and that a consumer would not register it in DI or test it alone.
 
 ### Tuples
 
@@ -287,7 +290,8 @@ No tuple in a public signature. A record names the shape and its parts. **Check:
 
 No custom attribute for discovery or registration; register explicitly, so the consumer's code
 shows what runs. An attribute is allowed where the host framework's metadata model is
-attribute-shaped, such as ASP.NET Core endpoint metadata. **Check:** `PublicApiShapeTests`.
+attribute-shaped, such as ASP.NET Core endpoint metadata. **Check:** `PublicApiShapeTests` for the
+package and the targets of an attribute; review that it is read only from the endpoint's metadata.
 
 ## Exceptions
 
