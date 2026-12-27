@@ -57,6 +57,44 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
+    public async Task Attempts_UnderTheLargestMaxConcurrency_AllRunAtOnce()
+    {
+        const int attempts = 65;
+        var active = 0;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var target = Target("unbounded", async (input, _, token) =>
+        {
+            if (Interlocked.Increment(ref active) == attempts)
+                entered.TrySetResult();
+
+            await release.Task.WaitAsync(token);
+            return input;
+        });
+        var run = EvaluationRunner.RunAsync(
+            Suite(),
+            [target],
+            new() { Repetitions = attempts, MaxConcurrency = int.MaxValue },
+            cancellationToken: Token
+        );
+        try
+        {
+            // A run that is refused ends here with its own error instead of the wait's timeout.
+            var first = await Task.WhenAny(entered.Task, run)
+                .WaitAsync(TimeSpan.FromSeconds(30), Token);
+            await first;
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        var report = await run;
+        Assert.True(report.Passed);
+        Assert.Equal(attempts, active);
+    }
+
+    [Fact]
     public async Task SelectionAndMetadata_ChangedDuringAnAttempt_KeepTheirStartingValuesInTheReport()
     {
         var metadata = new Dictionary<string, string> { ["prompt"] = "v1" };

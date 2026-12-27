@@ -336,7 +336,6 @@ public static class EvaluationRunner
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MaxOperations);
         ArgumentOutOfRangeException.ThrowIfNegative(options.MaxModelCalls);
         ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxConcurrency, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(options.MaxConcurrency, 64);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(options.AttemptTimeout, TimeSpan.Zero);
         // The longest delay a timer accepts.
         ArgumentOutOfRangeException.ThrowIfGreaterThan(
