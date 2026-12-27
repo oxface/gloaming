@@ -168,7 +168,7 @@ public sealed class SqlServerCommandReceipts : CommandReceiptStore
         return Quote(schema) + "." + Quote(table);
     }
 
-    private static string Quote(string identifier) =>
+    internal static string Quote(string identifier) =>
         "[" + identifier.Replace("]", "]]", StringComparison.Ordinal) + "]";
 
     private static void ValidateIdentifier(string identifier, string paramName)
