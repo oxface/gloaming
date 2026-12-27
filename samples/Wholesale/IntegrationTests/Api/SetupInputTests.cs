@@ -39,7 +39,7 @@ public sealed class SetupInputTests(PostgreSqlFixture postgres)
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
         if (key == "none")
         {
-            await database.WaitForConnectionAsync(timeout.Token);
+            await process.WaitWhileRunningAsync(database.WaitForConnectionAsync, timeout.Token);
             return;
         }
 

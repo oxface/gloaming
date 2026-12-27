@@ -94,12 +94,16 @@ public sealed class WorkflowRecoveryTests(PostgreSqlFixture postgres, RabbitMqFi
             "--role",
             "run"
         );
-        await Wait.EventuallyAsync(
-            async waiting =>
-                (await reservations.ReadAsync(order.OrderId, waiting))!.Status
-                    is StockReservationOrderStatus.Compensated
-                        or StockReservationOrderStatus.Declined,
-            TimeSpan.FromSeconds(60),
+        await worker.WaitWhileRunningAsync(
+            cancellation =>
+                Wait.EventuallyAsync(
+                    async waiting =>
+                        (await reservations.ReadAsync(order.OrderId, waiting))!.Status
+                            is StockReservationOrderStatus.Compensated
+                                or StockReservationOrderStatus.Declined,
+                    TimeSpan.FromSeconds(60),
+                    cancellation
+                ),
             token
         );
         await worker.StopAsync(token);
@@ -134,7 +138,10 @@ public sealed class WorkflowRecoveryTests(PostgreSqlFixture postgres, RabbitMqFi
             "--role",
             "run"
         );
-        await barrier.WaitForAdvisoryAsync(1, token);
+        await worker.WaitWhileRunningAsync(
+            waiting => barrier.WaitForAdvisoryAsync(1, waiting),
+            token
+        );
         // A refusal ends the order, so Sales sends no second command to the blocked route.
         await reservations.PublishOutcomeAsync(
             await reservations.FirstOutcomeAsync(
@@ -144,11 +151,15 @@ public sealed class WorkflowRecoveryTests(PostgreSqlFixture postgres, RabbitMqFi
             ),
             token
         );
-        await Wait.EventuallyAsync(
-            async waiting =>
-                (await reservations.ReadAsync(started.OrderId, waiting))!.Status
-                == StockReservationOrderStatus.Declined,
-            TimeSpan.FromSeconds(30),
+        await worker.WaitWhileRunningAsync(
+            cancellation =>
+                Wait.EventuallyAsync(
+                    async waiting =>
+                        (await reservations.ReadAsync(started.OrderId, waiting))!.Status
+                        == StockReservationOrderStatus.Declined,
+                    TimeSpan.FromSeconds(30),
+                    cancellation
+                ),
             token
         );
 
