@@ -2,7 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using Gloaming.ActorIdentity;
 using Gloaming.Samples.Wholesale.Api;
+using Gloaming.Samples.Wholesale.Api.Endpoints;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
+using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.AspNetCore.Builder;
@@ -75,6 +77,28 @@ public sealed class AdmissionTests(PostgreSqlFixture postgres)
         {
             using var denied = app.Request(path, "https://other-identity.test");
             using var denial = await client.SendAsync(denied, Token);
+            Assert.Equal((path, HttpStatusCode.NotFound), (path, denial.StatusCode));
+        }
+
+        // Sales also answers 404 to a caller without a grant on the draft. These requests carry no
+        // antiforgery token, so one that is admitted gets 400 before Sales looks for the draft.
+        using var secure = app.SecureClient();
+        foreach (
+            var (method, path, body) in new (HttpMethod, string, object)[]
+            {
+                (HttpMethod.Post, DraftOrderTests.DraftPath() + "/submit", new SubmitDraft(1)),
+                (
+                    HttpMethod.Put,
+                    DraftOrderTests.DraftPath() + "/lines",
+                    new DraftLinesEdit(1, [], [], [DraftOrderAccessDemoSeed.LineId])
+                ),
+            }
+        )
+        {
+            using var denied = app.Request(path, "https://other-identity.test");
+            denied.Method = method;
+            denied.Content = JsonContent.Create(body, body.GetType());
+            using var denial = await secure.SendAsync(denied, Token);
             Assert.Equal((path, HttpStatusCode.NotFound), (path, denial.StatusCode));
         }
 
