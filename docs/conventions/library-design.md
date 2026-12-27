@@ -273,7 +273,11 @@ public operation ([ADR 0050](../adr/0050-messaging-storage-seam.md#shared-sequen
 In Messaging, such a sequence also has a role interface when the consumer, a worker or another store
 calls it whole, such as `IOutboxDispatcher<TStore>`, so that the calling code names no database. The
 command receipts and the event feed have none, because their callers take the neutral base class
-itself.
+itself. A caller of both Messaging and the receipts therefore names a Messaging store by a type
+argument, as in `IOutbox<TStore>`, and takes a receipt store as the keyed service
+`[FromKeyedServices(typeof(TStore))] CommandReceiptStore`: the base class has no type parameter, and
+a type argument would take a further type only to carry the store key
+([ADR 0050](../adr/0050-messaging-storage-seam.md#the-store-key-and-the-contracts-in-gloamingmessaging)).
 
 ### Maintained tools before custom ones
 
