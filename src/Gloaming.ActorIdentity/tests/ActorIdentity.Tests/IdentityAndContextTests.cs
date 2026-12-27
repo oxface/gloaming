@@ -78,13 +78,6 @@ public sealed class IdentityAndContextTests
     }
 
     [Fact]
-    public void MissingContext_OnRequiringAnIdentifiedActor_IsRejected()
-    {
-        ActorContext absent = null!;
-        Assert.Throws<ArgumentNullException>(() => absent.RequireIdentifiedActor());
-    }
-
-    [Fact]
     public void ActorKindValues_AsNumbers_StayFixedAndLeaveZeroUndefined()
     {
         Assert.Equal(1, (int)ActorKind.Anonymous);

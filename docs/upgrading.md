@@ -259,6 +259,7 @@ await TenantRls.VerifyAsync(migrations, runtimeConnection, cancellationToken);
 | 0.3.0 | 0.4.0 |
 | --- | --- |
 | `RequireIdentifiedActor()` returns `Actor` | It returns `IdentifiedActor`, whose `Id` is never null: drop the `!`. For an `Actor`, read `ActorContext.Actor` |
+| `ActorContextRequirements.RequireIdentifiedActor(context)` | `context.RequireIdentifiedActor()`, with the return type of the row above. Code that already calls it this way changes only for that type. On a null context it throws `NullReferenceException`, not `ArgumentNullException` |
 | `AddHttpActorContext<TResolver>(innerEvaluatorFactory)` | `AddHttpActorContext<TResolver>()`, then register [your own evaluator](../src/Gloaming.ActorIdentity/Gloaming.ActorIdentity.AspNetCore/README.md#your-own-policy-evaluator) in an `ActorContextPolicyEvaluator` |
 | `ActorContextMiddleware` | It isn't public: add it with `UseHttpActorContext()` |
 
