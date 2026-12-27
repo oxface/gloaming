@@ -66,8 +66,13 @@ The .NET version marker preserves XML formatting and the independent CLR Assembl
 Packaged README links resolve against the release tag, `gloaming-v<version>`.
 Before 1.0, features advance the minor version and compatible fixes advance the patch.
 For a deliberate next version, use Release Please's `Release-As` override. The default GitHub
-Actions token can open release PRs and create tags when allowed by repository settings. An
-optional `RELEASE_PLEASE_TOKEN` can be configured separately from registry publishing credentials.
+Actions token can open release PRs and create tags when allowed by repository settings. When the
+secret `RELEASE_PLEASE_TOKEN` is set, separate from registry publishing credentials, the workflow
+uses it instead, and the release PR's checks start by themselves: GitHub holds the run that a push
+with the default token starts until someone approves it. The secret needs a fine-grained token for
+this repository with read and write access to contents, pull requests and issues. A run with an
+expired token fails; it does not fall back to the default token. Store a new token in the secret,
+or delete the secret to use the default token, and select **Re-run failed jobs**.
 
 ## Changelog selection
 
@@ -79,10 +84,13 @@ directories. The repository checks fail until every tracked directory in a
 the exclusion list, and until every listed path exists. A commit that changes only the
 application patterns therefore appears in no changelog; compare the folder between release tags.
 
-Release Please reads only the newest `commit-search-depth` commits of `main`, 1000 in the
+Release Please reads only the newest `commit-search-depth` commits of `main`, 2000 in the
 [config](../release-please-config.json). When the last release lies further back, the oldest
-entries drop out of the notes with only a warning in the run log, so raise the value before a
-release gathers that many commits.
+entries drop out of the notes with only a warning in the run log. Each commit that it reads costs
+about one request, so a run costs about as many requests as there are commits since the last
+release. A run that passes the token's hourly limit fails; rerun it when the limit has reset, or
+leave it to the next push to `main`. Raise the value again before a release gathers that many
+commits.
 
 The path filter uses the changed paths reported by GitHub. A mixed commit stays eligible
 when at least one reported path is outside the excluded directories, such as library source,
