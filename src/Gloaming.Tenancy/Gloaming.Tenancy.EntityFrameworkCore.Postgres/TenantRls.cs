@@ -1,4 +1,5 @@
 using System.Data;
+using System.Data.Common;
 using System.Globalization;
 using System.Text;
 using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
@@ -6,7 +7,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
-using NpgsqlTypes;
 
 namespace Gloaming.Tenancy.EntityFrameworkCore.Postgres;
 
@@ -169,10 +169,9 @@ public static class TenantRls
         CancellationToken cancellationToken
     )
     {
-        if (
-            database.GetDbConnection() is not NpgsqlConnection connection
-            || transaction.GetDbTransaction() is not NpgsqlTransaction native
-        )
+        var connection = database.GetDbConnection();
+        var native = transaction.GetDbTransaction();
+        if (connection is not NpgsqlConnection || native is not NpgsqlTransaction)
             throw new InvalidOperationException(
                 "Applying tenant row security needs a native PostgreSQL connection."
             );
@@ -383,7 +382,7 @@ public static class TenantRls
     }
 
     private static async Task<IReadOnlyList<TenantRlsTable>> VerifySessionAsync(
-        NpgsqlConnection connection,
+        DbConnection connection,
         IReadOnlyList<PolicyTarget> targets,
         CancellationToken cancellationToken
     )
@@ -407,13 +406,13 @@ public static class TenantRls
         IReadOnlyList<string> Violations,
         IReadOnlyList<TenantRlsTable> Verified
     )> CheckSessionAsync(
-        NpgsqlConnection connection,
+        DbConnection connection,
         IReadOnlyList<PolicyTarget> targets,
         CancellationToken cancellationToken
     ) => RlsRules.Apply(await ReadFactsAsync(connection, targets, cancellationToken));
 
     private static async Task VerifyLaneSessionAsync(
-        NpgsqlConnection connection,
+        DbConnection connection,
         string exemptRole,
         CancellationToken cancellationToken
     )
@@ -427,7 +426,7 @@ public static class TenantRls
     }
 
     internal static async Task<IReadOnlyList<string>> CheckLaneSessionAsync(
-        NpgsqlConnection connection,
+        DbConnection connection,
         string exemptRole,
         CancellationToken cancellationToken
     )
@@ -448,7 +447,7 @@ public static class TenantRls
             """,
             connection
         );
-        command.Parameters.AddWithValue("role", exemptRole);
+        RlsCommands.Parameter(command, "role", exemptRole);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         if (!await reader.ReadAsync(cancellationToken))
             throw new InvalidOperationException(
@@ -479,7 +478,7 @@ public static class TenantRls
     }
 
     private static async Task<RlsFacts> ReadFactsAsync(
-        NpgsqlConnection connection,
+        DbConnection connection,
         IReadOnlyList<PolicyTarget> targets,
         CancellationToken cancellationToken
     )
@@ -533,8 +532,8 @@ public static class TenantRls
         return new(login, tables);
     }
 
-    private static async Task<NpgsqlTransaction> BeginCatalogReadAsync(
-        NpgsqlConnection connection,
+    private static async Task<DbTransaction> BeginCatalogReadAsync(
+        DbConnection connection,
         CancellationToken cancellationToken
     )
     {
@@ -560,7 +559,7 @@ public static class TenantRls
     // path and quoting as the deployed policies. Deparse output then compares exactly, whatever
     // grouping, casts and quoting a server version adds.
     private static async Task ReadExpectedAsync(
-        NpgsqlConnection connection,
+        DbConnection connection,
         List<RlsFacts.Table> tables,
         CancellationToken cancellationToken
     )
@@ -627,7 +626,7 @@ public static class TenantRls
         {
             await using (var command = RlsCommands.Command(sql.ToString(), connection, transaction))
             {
-                command.Parameters.AddWithValue("probes", names);
+                RlsCommands.Parameter(command, "probes", names);
                 await using var reader = await command.ExecuteReaderAsync(cancellationToken);
                 while (await reader.ReadAsync(cancellationToken))
                 {
@@ -652,7 +651,7 @@ public static class TenantRls
     }
 
     private static async Task<RlsFacts.Login> ReadLoginAsync(
-        NpgsqlTransaction transaction,
+        DbTransaction transaction,
         string setting,
         string[] exemptRoles,
         CancellationToken cancellationToken
@@ -702,11 +701,11 @@ public static class TenantRls
             JOIN pg_roles owner ON owner.oid = d.datdba
             WHERE r.rolname = current_user
             """,
-            transaction.Connection,
+            transaction.Connection!,
             transaction
         );
-        command.Parameters.AddWithValue("setting", setting);
-        command.Parameters.AddWithValue("exempt", exemptRoles);
+        RlsCommands.Parameter(command, "setting", setting);
+        RlsCommands.Parameter(command, "exempt", exemptRoles);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         if (!await reader.ReadAsync(cancellationToken))
             throw new InvalidOperationException(
@@ -735,7 +734,7 @@ public static class TenantRls
     }
 
     private static async Task<RlsFacts.Relation?> ReadRelationAsync(
-        NpgsqlTransaction transaction,
+        DbTransaction transaction,
         string[] searchPath,
         PolicyTarget target,
         CancellationToken cancellationToken
@@ -782,15 +781,15 @@ public static class TenantRls
                 ORDER BY array_position(@schemas, n.nspname::text)
                 LIMIT 1
                 """,
-                transaction.Connection,
+                transaction.Connection!,
                 transaction
             )
         )
         {
-            command.Parameters.AddWithValue("schemas", schemas);
-            command.Parameters.AddWithValue("table", target.Table);
-            command.Parameters.AddWithValue("column", target.Column);
-            command.Parameters.AddWithValue("uuid", target.ColumnType == TenantColumnType.Uuid);
+            RlsCommands.Parameter(command, "schemas", schemas);
+            RlsCommands.Parameter(command, "table", target.Table);
+            RlsCommands.Parameter(command, "column", target.Column);
+            RlsCommands.Parameter(command, "uuid", target.ColumnType == TenantColumnType.Uuid);
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
             if (!await reader.ReadAsync(cancellationToken))
                 return null;
@@ -836,7 +835,7 @@ public static class TenantRls
     }
 
     private static async Task<IReadOnlyList<RlsFacts.Policy>> ReadPoliciesAsync(
-        NpgsqlTransaction transaction,
+        DbTransaction transaction,
         uint relation,
         CancellationToken cancellationToken
     )
@@ -855,12 +854,11 @@ public static class TenantRls
                     FROM unnest(p.polroles) AS role(oid))
             FROM pg_policy p WHERE p.polrelid = @relation ORDER BY p.polname
             """,
-            transaction.Connection,
+            transaction.Connection!,
             transaction
         );
-        command.Parameters.Add(
-            new NpgsqlParameter("relation", NpgsqlDbType.Oid) { Value = relation }
-        );
+        // DbType has no member for an oid; PostgreSQL casts a bigint to one implicitly.
+        RlsCommands.Parameter(command, "relation", (long)relation);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var policies = new List<RlsFacts.Policy>();
         while (await reader.ReadAsync(cancellationToken))
