@@ -88,7 +88,7 @@ internal static class SqliteSql
             transaction,
             $"UPDATE {table} SET {column} = {column} WHERE 0"
         );
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
     }
 
     // Binds every value as the package maps it: GUIDs as lowercase D text, times as Unix

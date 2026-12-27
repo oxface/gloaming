@@ -151,8 +151,11 @@ public sealed class SqliteTableVerification : TableVerification
         {
             AddParameter(stored, "schema", schema);
             AddParameter(stored, "name", table);
-            await using var reader = await stored.ExecuteReaderAsync(cancellationToken);
-            while (await reader.ReadAsync(cancellationToken))
+            await using var reader = await DatabaseCancellation.RunAsync(
+                stored.ExecuteReaderAsync,
+                cancellationToken
+            );
+            while (await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken))
                 definitions.Add(reader.GetString(0), reader.GetString(1), reader.GetString(2));
         }
 

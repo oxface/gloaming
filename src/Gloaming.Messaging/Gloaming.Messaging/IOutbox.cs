@@ -23,8 +23,10 @@ public interface IOutbox<TStore>
     /// <param name="cancellationToken">Cancels the insert.</param>
     /// <returns>A task that completes when the row is inserted in the transaction.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
-    /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
-    /// exception instead.</exception>
+    /// completed; the driver's exception, if it threw one, is the inner exception. SQLite doesn't
+    /// interrupt a wait for a lock: there this exception comes only when the lock is released or
+    /// the command timeout passes, and the call has then written nothing. A call that gets the lock
+    /// can also complete normally.</exception>
     /// <exception cref="System.Text.Json.JsonException">The payload's JSON text is longer than the
     /// store's budget; nothing is written.</exception>
     /// <exception cref="InvalidOperationException">An ambient transaction is current or the

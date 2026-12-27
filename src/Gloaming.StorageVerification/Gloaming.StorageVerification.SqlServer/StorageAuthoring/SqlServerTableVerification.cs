@@ -129,7 +129,7 @@ public sealed partial class SqlServerTableVerification : TableVerification
         try
         {
             if (
-                await DatabaseCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken)
+                await DriverCallCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken)
                 is not 0
             )
                 throw new InvalidOperationException("@@TRANCOUNT is not 0.");
@@ -161,7 +161,7 @@ public sealed partial class SqlServerTableVerification : TableVerification
             if (
                 (int)
                     (
-                        await DatabaseCancellation.RunAsync(
+                        await DriverCallCancellation.RunAsync(
                             unreadable.ExecuteScalarAsync,
                             cancellationToken
                         )

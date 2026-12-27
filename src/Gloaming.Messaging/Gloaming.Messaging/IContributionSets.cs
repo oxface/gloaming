@@ -28,8 +28,10 @@ public interface IContributionSets<TStore>
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>A task that completes when the rows are inserted in the transaction.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
-    /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
-    /// exception instead.</exception>
+    /// completed; the driver's exception, if it threw one, is the inner exception. Roll the
+    /// transaction back: the timeout's signal can already be staged in it, without the set. SQLite
+    /// doesn't interrupt a wait for a lock: there the call ends only when the lock is released or
+    /// the command timeout passes.</exception>
     /// <exception cref="InvalidOperationException">An ambient transaction is current or the
     /// transaction has ended.</exception>
     /// <exception cref="ArgumentException">The definition expects more contributors than the store
@@ -59,8 +61,10 @@ public interface IContributionSets<TStore>
     /// <returns>Whether the content was stored, completed the set, repeated or came too
     /// late.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
-    /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
-    /// exception instead.</exception>
+    /// completed; the driver's exception, if it threw one, is the inner exception. Roll the
+    /// transaction back: a notice can already be enqueued in it, without the contribution. SQLite
+    /// doesn't interrupt a wait for a lock: there the call ends only when the lock is released or
+    /// the command timeout passes.</exception>
     /// <exception cref="ArgumentException"><paramref name="contributorId"/> is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses or the set doesn't expect.</exception>
     /// <exception cref="ContributionConflictException">The contributor already added different
@@ -95,8 +99,10 @@ public interface IContributionSets<TStore>
     /// supports it.</param>
     /// <returns>Whether the set timed out, is not due or was already closed.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
-    /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
-    /// exception instead.</exception>
+    /// completed; the driver's exception, if it threw one, is the inner exception. Roll the
+    /// transaction back: a notice can already be enqueued in it, while the set is still open.
+    /// SQLite doesn't interrupt a wait for a lock: there the call ends only when the lock is
+    /// released or the command timeout passes.</exception>
     /// <exception cref="ArgumentException"><paramref name="observedAt"/> has an offset or a fraction
     /// of a microsecond.</exception>
     /// <exception cref="InvalidOperationException">No visible set has the key, row security lets

@@ -2,8 +2,8 @@ using System.Data.Common;
 
 namespace Gloaming.CommandReceipts.Behaviour;
 
-/// <summary>What a caller who cancelled receives from a store while a statement waits on the server,
-/// whatever its driver reports. SQLite has no server that shows a wait.</summary>
+/// <summary>What a caller who cancelled receives from a store while a statement waits for another
+/// session's lock, whatever its driver reports.</summary>
 public abstract class ReceiptCancellationBehaviour(ReceiptHarness harness) : IAsyncLifetime
 {
     private static readonly CommandReceiptKey Key = new("tenant", "issue", Guid.NewGuid());
@@ -11,10 +11,16 @@ public abstract class ReceiptCancellationBehaviour(ReceiptHarness harness) : IAs
     /// <summary>The test's own token.</summary>
     protected static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    /// <summary>Waits until a session waits for another session's lock.</summary>
-    protected abstract Task WaitForBlockedSessionAsync(CancellationToken cancellationToken);
+    /// <summary>Runs the operation on the waiter, which another session's lock keeps waiting, and
+    /// cancels the caller during that wait. Ends as the operation does.</summary>
+    protected abstract Task CancelOnceItWaitsAsync(
+        DbConnection waiter,
+        Func<Task> operation,
+        CancellationTokenSource caller
+    );
 
-    /// <summary>A statement that takes the whole receipt table for its transaction.</summary>
+    /// <summary>A statement that keeps every other session's statement on the receipt table waiting
+    /// until its transaction ends.</summary>
     protected abstract string LockTableSql { get; }
 
     /// <inheritdoc />
@@ -25,6 +31,25 @@ public abstract class ReceiptCancellationBehaviour(ReceiptHarness harness) : IAs
     {
         GC.SuppressFinalize(this);
         return harness.DisposeAsync();
+    }
+
+    // SqlClient and Microsoft.Data.Sqlite throw a cancellation of their own here, without the
+    // caller's token, which the packages add.
+    [Theory]
+    [InlineData("acquire")]
+    [InlineData("retain")]
+    [InlineData("verify")]
+    public async Task Operation_WithACancelledToken_ThrowsTheCallersCancellation(string operation)
+    {
+        using var caller = new CancellationTokenSource();
+        await caller.CancelAsync();
+        await using var connection = await harness.OpenAsync(Token);
+
+        var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            RunAsync(connection, operation, caller.Token)
+        );
+
+        Assert.Equal(caller.Token, cancelled.CancellationToken);
     }
 
     [Theory]
@@ -64,26 +89,24 @@ public abstract class ReceiptCancellationBehaviour(ReceiptHarness harness) : IAs
         Assert.Equal(result, await harness.Receipts.AcquireAsync(replay, Key, "input", Token));
     }
 
-    // Cancels the operation once the server shows it waiting.
     private async Task AssertCancelledWhileWaitingAsync(string operation)
     {
         await using var connection = await harness.OpenAsync(Token);
+        await using var transaction = await harness.BeginAsync(connection, Token);
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
 
-        var waiting = RunAsync(connection, operation, caller.Token);
-        await WaitForBlockedSessionAsync(Token);
-        await caller.CancelAsync();
-
-        var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+        var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            CancelOnceItWaitsAsync(
+                connection,
+                () => RunAsync(transaction, operation, caller.Token),
+                caller
+            )
+        );
         Assert.Equal(caller.Token, cancelled.CancellationToken);
     }
 
-    /// <summary>Acquires, retains or verifies on the connection with the caller's token.</summary>
-    protected async Task RunAsync(
-        DbConnection connection,
-        string operation,
-        CancellationToken caller
-    )
+    // Acquires, retains or verifies on the connection with the caller's token.
+    private async Task RunAsync(DbConnection connection, string operation, CancellationToken caller)
     {
         if (operation == "verify")
         {
@@ -92,9 +115,16 @@ public abstract class ReceiptCancellationBehaviour(ReceiptHarness harness) : IAs
         }
 
         await using var transaction = await harness.BeginAsync(connection, Token);
-        if (operation == "retain")
-            await harness.Receipts.RetainAsync(transaction, Key, "input", new(1, "result"), caller);
-        else
-            await harness.Receipts.AcquireAsync(transaction, Key, "input", caller);
+        await RunAsync(transaction, operation, caller);
     }
+
+    /// <summary>Acquires or retains in the transaction with the caller's token.</summary>
+    protected Task RunAsync(
+        DbTransaction transaction,
+        string operation,
+        CancellationToken caller
+    ) =>
+        operation == "retain"
+            ? harness.Receipts.RetainAsync(transaction, Key, "input", new(1, "result"), caller)
+            : harness.Receipts.AcquireAsync(transaction, Key, "input", caller);
 }

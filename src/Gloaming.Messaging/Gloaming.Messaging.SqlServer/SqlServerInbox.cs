@@ -100,13 +100,13 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
         );
         RetainedIncoming retained;
         await using (
-            var reader = await DatabaseCancellation.RunAsync(
+            var reader = await DriverCallCancellation.RunAsync(
                 compare.ExecuteReaderAsync,
                 cancellationToken
             )
         )
         {
-            if (!await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken))
+            if (!await DriverCallCancellation.RunAsync(reader.ReadAsync, cancellationToken))
                 throw new DBConcurrencyException(
                     "Inbox intake found a retained receipt that it could not read. Review SELECT visibility for the caller's login."
                 );

@@ -28,8 +28,10 @@ public interface IRecurringIntents<TStore>
     /// <param name="cancellationToken">Cancels the insert.</param>
     /// <returns>A task that completes when the row is inserted in the transaction.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
-    /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
-    /// exception instead.</exception>
+    /// completed; the driver's exception, if it threw one, is the inner exception. SQLite doesn't
+    /// interrupt a wait for a lock: there this exception comes only when the lock is released or
+    /// the command timeout passes, and the call has then written nothing. A call that gets the lock
+    /// can also complete normally.</exception>
     /// <exception cref="InvalidOperationException">The calendar answered with an instant not after
     /// the one given, with an offset other than zero or with a fraction of a microsecond; nothing
     /// is inserted. Also when an ambient transaction is current or the transaction has
@@ -61,8 +63,10 @@ public interface IRecurringIntents<TStore>
     /// where the driver supports it.</param>
     /// <returns>What was staged and whether another call has work left.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
-    /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
-    /// exception instead.</exception>
+    /// completed; the driver's exception, if it threw one, is the inner exception. Roll the
+    /// transaction back: occurrences can already be staged in it. SQLite doesn't interrupt a wait
+    /// for a lock: there the call ends only when the lock is released or the command timeout
+    /// passes.</exception>
     /// <exception cref="ArgumentException"><paramref name="observedAt"/> has an offset or a fraction
     /// of a microsecond.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxExamined"/> is less than
@@ -104,8 +108,10 @@ public interface IRecurringIntents<TStore>
     /// where the driver supports it.</param>
     /// <returns>How many were suppressed and whether pending ones remain.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
-    /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
-    /// exception instead.</exception>
+    /// completed; the driver's exception, if it threw one, is the inner exception. Roll the
+    /// transaction back: occurrences can already be suppressed in it. SQLite doesn't interrupt a
+    /// wait for a lock: there the call ends only when the lock is released or the command timeout
+    /// passes.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxCount"/> is less than
     /// 1.</exception>
     /// <exception cref="InvalidOperationException">No visible generation has the key. Also when an
