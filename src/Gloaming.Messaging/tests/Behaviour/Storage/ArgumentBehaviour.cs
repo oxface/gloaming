@@ -127,6 +127,12 @@ public abstract class ArgumentBehaviour<TStore>(
         Assert.Empty(services);
     }
 
+    [Fact]
+    public void ProcessorRetryDelay_Negative_IsRejectedOnConstruction() =>
+        Assert.Throws<ArgumentOutOfRangeException>("retryDelay", () =>
+            unopened.Processor(retryDelay: TimeSpan.FromTicks(-1))
+        );
+
     // The rule itself is StorageRulesTests'.
     [Fact]
     public void DispatchOptions_WithAZeroLease_AreRejectedForADispatcher() =>

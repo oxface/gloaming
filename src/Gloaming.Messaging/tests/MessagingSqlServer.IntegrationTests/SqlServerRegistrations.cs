@@ -1,0 +1,86 @@
+using System.Reflection;
+using Gloaming.Messaging.StorageBehaviour;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Gloaming.Messaging.SqlServer.IntegrationTests;
+
+// The registration methods of the SQL Server package.
+internal sealed class SqlServerRegistrations : StorageRegistrations
+{
+    public override Assembly Package => typeof(SqlServerMessagingSchema).Assembly;
+
+    protected override string Schema => "dbo";
+
+    public override IReadOnlyList<StorageTable?> InvalidTables { get; } =
+    [null, new(new string('s', 129), "inbox"), new("billing", new string('t', 129))];
+
+    protected override string CreateSql(Func<string, StorageTable> table) =>
+        string.Join(
+            '\n',
+            SqlServerMessagingSchema.CreateOutboxTableSql(table("outbox")),
+            SqlServerMessagingSchema.CreateInboxTableSql(table("inbox")),
+            SqlServerMessagingSchema.CreateWorkflowTableSql(table("workflows"))
+        );
+
+    public override IReadOnlyList<StorageRegistration> Calls<TStore>(
+        Func<string, StorageTable> table
+    ) =>
+        [
+            new(
+                nameof(SqlServerOutboxServiceCollectionExtensions.AddSqlServerOutbox),
+                services => services.AddSqlServerOutbox<TStore>(table("outbox")),
+                $"outbox table {table("outbox")}"
+            ),
+            new(
+                nameof(SqlServerOutboxServiceCollectionExtensions.AddSqlServerOutboxDeadLetters),
+                services => services.AddSqlServerOutboxDeadLetters<TStore>(table("outbox")),
+                $"outbox table {table("outbox")}"
+            ),
+            new(
+                nameof(SqlServerOutboxServiceCollectionExtensions.AddSqlServerOutboxDispatcher),
+                services =>
+                    services.AddSqlServerOutboxDispatcher<TStore, RecordingPublisher>(
+                        table("outbox"),
+                        Dispatch
+                    ),
+                $"outbox table {table("outbox")}"
+            ),
+            new(
+                nameof(SqlServerInboxServiceCollectionExtensions.AddSqlServerInbox),
+                services => services.AddSqlServerInbox<TStore>(table("inbox")),
+                $"inbox table {table("inbox")}"
+            ),
+            new(
+                nameof(SqlServerInboxServiceCollectionExtensions.AddSqlServerInboxDeadLetters),
+                services => services.AddSqlServerInboxDeadLetters<TStore>(table("inbox")),
+                $"inbox table {table("inbox")}"
+            ),
+            new(
+                nameof(SqlServerInboxServiceCollectionExtensions.AddSqlServerInboxProcessor),
+                services =>
+                    services.AddSqlServerInboxProcessor<TStore>(table("inbox"), TimeSpan.Zero),
+                $"inbox table {table("inbox")}"
+            ),
+            new(
+                nameof(SqlServerWorkflowServiceCollectionExtensions.AddSqlServerWorkflow),
+                services =>
+                    services.AddSqlServerWorkflow<TStore, Start<TStore>, State<TStore>>(
+                        table("workflows"),
+                        Definition<TStore>()
+                    ),
+                $"workflow table {table("workflows")}"
+            ),
+        ];
+
+    public override void AddDispatcher<TStore, TPublisher>(
+        IServiceCollection services,
+        StorageTable table,
+        OutboxDispatchOptions options
+    ) => services.AddSqlServerOutboxDispatcher<TStore, TPublisher>(table, options);
+
+    public override void AddProcessor<TStore>(
+        IServiceCollection services,
+        StorageTable table,
+        TimeSpan retryDelay
+    ) => services.AddSqlServerInboxProcessor<TStore>(table, retryDelay);
+}

@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Gloaming.Messaging.StorageBehaviour;
 using Gloaming.Tests.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Postgres.Tests;
 
@@ -89,5 +90,22 @@ public static class PostgresScheduling
                 maxPayloadBytes,
                 maxExpected
             );
+
+        public override void RegisterContributionSets(
+            IServiceCollection services,
+            StorageTable sets,
+            StorageTable contributions,
+            int maxExpected
+        ) =>
+            services.AddPostgresContributionSets<TStore>(
+                sets,
+                contributions,
+                maxExpected: maxExpected
+            );
+
+        public override string CreateContributionTablesSql(
+            StorageTable sets,
+            StorageTable contributions
+        ) => PostgresMessagingSchema.CreateContributionTablesSql(sets, contributions);
     }
 }

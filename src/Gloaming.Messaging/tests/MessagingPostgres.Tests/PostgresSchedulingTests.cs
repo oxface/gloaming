@@ -274,55 +274,6 @@ public sealed class PostgresSchedulingTests(PostgreSqlFixture postgres)
         await transaction.CommitAsync(Token);
     }
 
-    [Fact]
-    public void TableName_TooLongOrUsedForBothContributionTables_IsRejectedBeforeConnecting()
-    {
-        var truncated = new StorageTable("billing", new string('a', 64));
-        var services = new ServiceCollection();
-        foreach (
-            var call in new Action[]
-            {
-                () => PostgresMessagingSchema.CreateDueIntentTableSql(truncated),
-                () => PostgresMessagingSchema.CreateContributionTablesSql(truncated, truncated),
-                () => services.AddPostgresDueIntents<Billing>(truncated, PostgresBilling.Outbox),
-                () => services.AddPostgresDueIntents<Billing>(PostgresBilling.Outbox, truncated),
-                () =>
-                    services.AddPostgresContributionSets<Billing>(
-                        PostgresScheduling.Sets,
-                        truncated
-                    ),
-            }
-        )
-            Assert.Equal("table", Assert.Throws<ArgumentException>(call).ParamName);
-
-        Assert.Equal(
-            "contributions",
-            Assert
-                .Throws<ArgumentException>(() =>
-                    PostgresMessagingSchema.CreateContributionTablesSql(
-                        PostgresScheduling.Sets,
-                        PostgresScheduling.Sets
-                    )
-                )
-                .ParamName
-        );
-        Assert.Empty(services);
-    }
-
-    [Fact]
-    public Task ClosedIntentRetention_WithAnInvalidScopeOrBatchSize_IsRejectedBeforeUsingTheTransaction() =>
-        ClosedIntentRetention.RefusesInvalidArgumentsAsync(
-            (scope, batchSize) =>
-                PostgresDueIntentRetention.DeleteClosedBatchAsync(
-                    new UntouchableTransaction(),
-                    PostgresScheduling.DueIntents,
-                    scope,
-                    Due,
-                    batchSize,
-                    Token
-                )
-        );
-
     private static Task<int> DeleteClosedAsync(
         DbTransaction transaction,
         DateTimeOffset closedBefore,

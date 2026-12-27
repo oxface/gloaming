@@ -98,20 +98,6 @@ public sealed class SqliteDueIntentTests : DueIntentBehaviour<BillingStore>
         Assert.Equal(2L, await IntentsAsync(harness, DueIntentState.Released));
     }
 
-    [Fact]
-    public Task ClosedIntentRetention_WithAnInvalidScopeOrBatchSize_IsRejectedBeforeUsingTheTransaction() =>
-        ClosedIntentRetention.RefusesInvalidArgumentsAsync(
-            (scope, batchSize) =>
-                SqliteDueIntentRetention.DeleteClosedBatchAsync(
-                    new UntouchableTransaction(),
-                    SqliteScheduling.DueIntents,
-                    scope,
-                    Due,
-                    batchSize,
-                    Token
-                )
-        );
-
     protected override Task<SchedulingHarness<BillingStore>> HarnessAsync() =>
         SqliteScheduling.CreateAsync<BillingStore>();
 }
