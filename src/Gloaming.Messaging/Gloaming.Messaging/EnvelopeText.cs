@@ -1,15 +1,35 @@
 using System.Buffers;
+using System.Text.Json;
+using Gloaming.Json;
 
 namespace Gloaming.Messaging;
 
-// Envelope trace context that durable providers bind to PostgreSQL text columns. Identity text
-// follows the public Gloaming.Json TextAdmission rule.
+// What both envelopes check alike at construction.
 internal static class EnvelopeText
 {
     // W3C requires vendors to propagate at least this much tracestate.
     private const int MaxTraceStateLength = 512;
 
     private static readonly SearchValues<char> LowerHex = SearchValues.Create("0123456789abcdef");
+
+    internal static void AdmitOptional(string? value, string paramName)
+    {
+        if (value is null)
+            return;
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(value, paramName);
+        TextAdmission.Admit(value, paramName);
+    }
+
+    // The constructors' name for the payload, which the refusal reports. The returned clone is
+    // independent of the lifetime of the caller's JsonDocument.
+    internal static JsonElement AdmitPayload(JsonElement payload, string nullRefusal)
+    {
+        if (payload.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
+            throw new ArgumentException(nullRefusal, nameof(payload));
+
+        return JsonAdmission.Admit(payload, "message payload");
+    }
 
     // Diagnostic context never rejects business work. A parent is kept only in the 55-character
     // W3C form that .NET's ActivityContext parsing accepts, and its state only alongside it.

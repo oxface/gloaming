@@ -49,28 +49,17 @@ public sealed class IncomingMessage
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         MessagingStorageRules.AdmitKey(producerKey, nameof(producerKey));
         ArgumentException.ThrowIfNullOrWhiteSpace(messageName);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(schemaVersion);
-        if (payload.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
-            throw new ArgumentException(
-                "An incoming message requires non-null JSON.",
-                nameof(payload)
-            );
-        if (tenantKey is not null)
-            ArgumentException.ThrowIfNullOrWhiteSpace(tenantKey);
-        if (correlationId is not null)
-            ArgumentException.ThrowIfNullOrWhiteSpace(correlationId);
-        if (causationId is not null)
-            ArgumentException.ThrowIfNullOrWhiteSpace(causationId);
         TextAdmission.Admit(messageName, nameof(messageName));
-        TextAdmission.Admit(tenantKey, nameof(tenantKey));
-        TextAdmission.Admit(correlationId, nameof(correlationId));
-        TextAdmission.Admit(causationId, nameof(causationId));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(schemaVersion);
+        EnvelopeText.AdmitOptional(tenantKey, nameof(tenantKey));
+        EnvelopeText.AdmitOptional(correlationId, nameof(correlationId));
+        EnvelopeText.AdmitOptional(causationId, nameof(causationId));
 
         MessageId = messageId;
         ProducerKey = producerKey;
         MessageName = messageName;
         SchemaVersion = schemaVersion;
-        Payload = JsonAdmission.Admit(payload, "message payload");
+        Payload = EnvelopeText.AdmitPayload(payload, "An incoming message requires non-null JSON.");
         TenantKey = tenantKey;
         CorrelationId = correlationId;
         CausationId = causationId;
