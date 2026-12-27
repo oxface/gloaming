@@ -60,8 +60,14 @@ comes with your own migrations.
 - **In your open transaction on `db`, a snapshot commits or rolls back with it.** Without a transaction it commits at
   once, by itself.
 - **A pooled factory is refused:** the write throws `InvalidOperationException` and stores nothing.
-- **A cancellation that stops a call throws `OperationCanceledException` with your token.** Without a
-  transaction, the snapshot can have been stored all the same.
+- **A cancellation that stops a call throws `OperationCanceledException` with your token.** Without
+  a transaction, the snapshot can have been stored all the same, and your `IChatReducer` can have
+  called a model.
+- **Your reducer and your context factory** can end, after you cancelled, with a cancellation of
+  another token or with an exception that has a `DbException` in its chain. You then get your
+  cancellation with that exception inside. Any other failure of theirs is thrown as it is.
+- **Read the inner exception before you repeat a cancelled call.** An unrelated database error that
+  arrives after the cancellation is reported the same way.
 - **After a failure or a commit whose outcome you don't know,** throw away the session and the context, and rebuild them
   from what you committed last.
 - **While an event reaction is pending** in the operation's sink, or in a buffer that the save of the write collects,

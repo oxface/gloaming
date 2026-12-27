@@ -160,9 +160,12 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
     /// <exception cref="DbUpdateException">The database refused the insert, for example because a
     /// concurrent write took the sequence.</exception>
     /// <exception cref="OperationCanceledException">
-    /// The store's token was cancelled before the write completed. The exception of EF or the
-    /// driver, if there was one, is the inner exception, and so is a refusal of the save guard
-    /// after the cancellation. SQLite doesn't interrupt a wait for a lock: there the call ends only
+    /// The store's token was cancelled, and the write then failed: in EF or the driver, by a
+    /// refusal of the save guard, or because the context factory ended with a cancellation of
+    /// another token or an exception that has a <see cref="System.Data.Common.DbException"/> in its
+    /// chain. That exception is the inner one. Any other failure of the factory is thrown as it is,
+    /// and a write that completes throws nothing. Without the caller's transaction the checkpoint
+    /// can have been stored. SQLite doesn't interrupt a wait for a lock: there the call ends only
     /// when the lock is released or the command timeout passes.
     /// </exception>
     public async ValueTask<CheckpointInfo> CreateCheckpointAsync(
@@ -212,7 +215,10 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         var id = Guid.NewGuid().ToString("N");
 
         // Saving on the caller's context would also save whatever else it tracks.
-        await using var own = await _contexts.CreateDbContextAsync(_cancellationToken);
+        await using var own = await DatabaseCancellation.RunAsync(
+            _contexts.CreateDbContextAsync,
+            _cancellationToken
+        );
         // A pooled context would carry the caller's connection to its next user.
         if (own.ContextId.Lease != 0)
             throw new InvalidOperationException(
@@ -221,8 +227,11 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
 
         own.Database.SetDbConnection(_database.Database.GetDbConnection());
         if (_database.Database.CurrentTransaction is { } transaction)
-            await own.Database.UseTransactionAsync(
-                transaction.GetDbTransaction(),
+            await CallerCancellation.AwaitAndTranslateAsync(
+                own.Database.UseTransactionAsync(
+                    transaction.GetDbTransaction(),
+                    _cancellationToken
+                ),
                 _cancellationToken
             );
 
@@ -238,12 +247,12 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
                 Payload = payload,
             }
         );
-        await CallerCancellation.AwaitAndTranslateAsync(
-            own.SaveChangesAsync(_cancellationToken),
-            _cancellationToken
-        );
+        await CallerCancellation.AwaitAndTranslateAsync(SaveAsync(), _cancellationToken);
 
         return new(sessionId, id);
+
+        // The save is virtual, and an override can throw before it returns its task.
+        async Task<int> SaveAsync() => await own.SaveChangesAsync(_cancellationToken);
     }
 
     /// <inheritdoc />

@@ -1,6 +1,9 @@
+using System.Data.Common;
+using System.Text.Json;
 using Gloaming.Agents.TestSupport;
 using Gloaming.Agents.Workflows;
 using Microsoft.Agents.AI.Workflows;
+using Microsoft.Agents.AI.Workflows.Checkpointing;
 
 namespace Gloaming.Agents.Tests;
 
@@ -133,29 +136,108 @@ public sealed class WorkflowExecutionTests
 
     // The pinned MAF version ends the event stream on caller cancellation instead of reporting
     // the executor's cancellation as a failure, so the observer cancels the caller just before
-    // the turn inspects a reported cancellation.
+    // the turn inspects the reported failure.
+    [Theory]
+    [InlineData("checkpoint-free", false)]
+    [InlineData("start", false)]
+    [InlineData("start", true)]
+    [InlineData("resume", false)]
+    [InlineData("resume", true)]
+    public async Task Turn_WithACancelledStatementOrAnotherTokenReportedAfterTheCallerCancels_SurfacesAsTheCallersCancellation(
+        string entry,
+        bool statement
+    )
+    {
+        Exception failure = statement
+            ? new CancelledStatement()
+            : new OperationCanceledException(new CancellationToken(canceled: true));
+
+        var (caller, thrown) = await FailAfterCancellationAsync(entry, failure);
+
+        var cancellation = Assert.IsType<OperationCanceledException>(thrown);
+        Assert.Equal(caller, cancellation.CancellationToken);
+        Assert.Same(
+            failure,
+            statement
+                ? Assert
+                    .IsType<WorkflowTurnFailedException>(cancellation.InnerException)
+                    .InnerException
+                : cancellation.InnerException
+        );
+    }
+
     [Theory]
     [MemberData(nameof(Entries))]
-    public async Task Turn_WithACancellationReportedAfterTheCallerCancels_SurfacesAsTheCallersCancellation(
+    public async Task ExecutorFailure_WithoutADatabaseErrorAfterTheCallerCancels_IsKeptAsTheTurnFailure(
         string entry
     )
     {
+        var failure = new InvalidOperationException("native executor failure");
+
+        var (_, thrown) = await FailAfterCancellationAsync(entry, failure);
+
+        Assert.Same(failure, Assert.IsType<WorkflowTurnFailedException>(thrown).InnerException);
+    }
+
+    // A turn that stores nothing does no database work, so the error is the executor's own.
+    [Fact]
+    public async Task CheckpointFreeTurn_WithADatabaseErrorReportedAfterTheCallerCancels_IsKeptAsTheTurnFailure()
+    {
+        var failure = new CancelledStatement();
+
+        var (_, thrown) = await FailAfterCancellationAsync("checkpoint-free", failure);
+
+        Assert.Same(failure, Assert.IsType<WorkflowTurnFailedException>(thrown).InnerException);
+    }
+
+    // The store gets the turn's token, and MAF lets what a restore throws through.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Resume_WhoseCheckpointStoreReportsTheCancellationItsOwnWay_ThrowsTheCallersCancellation(
+        bool statement
+    )
+    {
+        Exception failure = statement
+            ? new CancelledStatement()
+            : new OperationCanceledException(new CancellationToken(canceled: true));
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(
             TestContext.Current.CancellationToken
         );
 
+        var cancelled = await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            NativeWorkflowExecution.ResumeAsync<string, string>(
+                Pending(new LifecycleExecutor(null)),
+                new("session", "checkpoint"),
+                NativeWorkflowExecution.Checkpoints(new FailingStore(caller, failure)),
+                "request",
+                "input",
+                cancellationToken: caller.Token
+            )
+        );
+
+        Assert.Equal(caller.Token, cancelled.CancellationToken);
+        Assert.Same(failure, cancelled.InnerException);
+    }
+
+    private static async Task<(
+        CancellationToken Caller,
+        Exception? Thrown
+    )> FailAfterCancellationAsync(string entry, Exception failure)
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(
+            TestContext.Current.CancellationToken
+        );
         var thrown = await Record.ExceptionAsync(() =>
             Turn(
                 entry,
-                new LifecycleExecutor(new OperationCanceledException()),
+                new LifecycleExecutor(failure),
                 () => new LifecycleExecutor(null),
                 new CancellingObserver(caller),
                 caller.Token
             )
         );
-
-        var cancellation = Assert.IsAssignableFrom<OperationCanceledException>(thrown);
-        Assert.Equal(caller.Token, cancellation.CancellationToken);
+        return (caller.Token, thrown);
     }
 
     [Theory]
@@ -171,6 +253,34 @@ public sealed class WorkflowExecutionTests
                 () => new LifecycleExecutor(null),
                 new ThrowingObserver(failure),
                 TestContext.Current.CancellationToken
+            )
+        );
+
+        Assert.Same(failure, thrown);
+    }
+
+    // The observer gets no token, so its own failure is never the caller's cancellation.
+    [Theory]
+    [MemberData(nameof(EntriesAndFlags))]
+    public async Task ObserverException_AfterTheCallerCancels_PropagatesUnchanged(
+        string entry,
+        bool statement
+    )
+    {
+        Exception failure = statement
+            ? new CancelledStatement()
+            : new OperationCanceledException(new CancellationToken(canceled: true));
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(
+            TestContext.Current.CancellationToken
+        );
+
+        var thrown = await Record.ExceptionAsync(() =>
+            Turn(
+                entry,
+                new LifecycleExecutor(null),
+                () => new LifecycleExecutor(null),
+                new ThrowingObserver(failure, caller),
+                caller.Token
             )
         );
 
@@ -423,9 +533,14 @@ public sealed class WorkflowExecutionTests
         }
     }
 
-    private sealed class ThrowingObserver(Exception failure) : IWorkflowEventObserver
+    private sealed class ThrowingObserver(Exception failure, CancellationTokenSource? caller = null)
+        : IWorkflowEventObserver
     {
-        public void OnEvent(WorkflowEvent workflowEvent) => throw failure;
+        public void OnEvent(WorkflowEvent workflowEvent)
+        {
+            caller?.Cancel();
+            throw failure;
+        }
     }
 
     private sealed class CancellingObserver(CancellationTokenSource caller) : IWorkflowEventObserver
@@ -436,6 +551,33 @@ public sealed class WorkflowExecutionTests
                 caller.Cancel();
         }
     }
+
+    // Cancels the caller while it reads the checkpoint, then fails.
+    private sealed class FailingStore(CancellationTokenSource caller, Exception failure)
+        : JsonCheckpointStore
+    {
+        public override ValueTask<CheckpointInfo> CreateCheckpointAsync(
+            string sessionId,
+            JsonElement value,
+            CheckpointInfo? parent = null
+        ) => throw new NotSupportedException();
+
+        public override async ValueTask<JsonElement> RetrieveCheckpointAsync(
+            string sessionId,
+            CheckpointInfo key
+        )
+        {
+            await caller.CancelAsync();
+            throw failure;
+        }
+
+        public override ValueTask<IEnumerable<CheckpointInfo>> RetrieveIndexAsync(
+            string sessionId,
+            CheckpointInfo? withParent = null
+        ) => ValueTask.FromResult<IEnumerable<CheckpointInfo>>([]);
+    }
+
+    private sealed class CancelledStatement() : DbException("Operation cancelled by user.");
 
     // Reports a workflow-level failure that carries no exception.
     private sealed class ReportingExecutor(bool report = true) : Executor<string>("reporting")

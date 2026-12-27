@@ -319,6 +319,13 @@ services.AddDbContextFactory<DocumentsDbContext>(
   and the transcript still does.
 - **A write throws while an event reaction of the operation is pending.** Save your context first.
 - **A turn's own exception wins** over one from cancelling or disposing the run.
+- **Catch `OperationCanceledException` for a cancelled turn with checkpoints or history write.**
+  When an executor, a tool, the checkpoint store or your `IChatReducer` ends with a cancellation of
+  another token or a failure of the database after you cancelled, that is inside the exception that
+  you catch, which has your token. For a failure of the database that the workflow reports, the
+  inner exception is `WorkflowTurnFailedException` with the original in it. 0.3.0 threw these
+  without your cancellation around them. Tools, models and a write without a transaction can have
+  taken effect by then.
 - **An input type that the workflow doesn't accept throws `ArgumentException`** before a handler runs.
 - **Sizes are bounded.** A history snapshot or a checkpoint over 8 MiB throws
   `AgentHistorySnapshotTooLargeException` or `AgentCheckpointTooLargeException`, and a transcript entry

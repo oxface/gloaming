@@ -144,10 +144,14 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     /// messages exceed the provider's budget; nothing is saved.</exception>
     /// <exception cref="DbUpdateException">The database refused the insert.</exception>
     /// <exception cref="OperationCanceledException">
-    /// The token was cancelled before the store call completed. The exception of EF or the driver,
-    /// if there was one, is the inner exception, and so is a refusal of the save guard after the
-    /// cancellation. SQLite doesn't interrupt a wait for a lock: there the call ends only when the
-    /// lock is released or the command timeout passes.
+    /// The token was cancelled, and the store call then failed: in EF or the driver, by a refusal
+    /// of the save guard, or because the reducer or the context factory ended with a cancellation
+    /// of another token or an exception that has a <see cref="System.Data.Common.DbException"/> in
+    /// its chain. That exception is the inner one. Any other failure of the reducer or the factory
+    /// is thrown as it is, and a call that completes throws nothing. By then the reducer can have
+    /// called a model, and without the caller's transaction the snapshot can have been stored.
+    /// SQLite doesn't interrupt a wait for a lock: there the call ends only when the lock is
+    /// released or the command timeout passes.
     /// </exception>
     protected override async ValueTask StoreChatHistoryAsync(
         InvokedContext context,
@@ -162,7 +166,11 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
         messages.AddRange(context.RequestMessages);
         messages.AddRange(context.ResponseMessages ?? []);
         if (_reducer is not null)
-            messages = [.. await _reducer.ReduceAsync(messages, cancellationToken)];
+            // The reducer can return a sequence that it produces only while it is read.
+            messages = await DatabaseCancellation.RunAsync(
+                async token => (await _reducer.ReduceAsync(messages, token)).ToList(),
+                cancellationToken
+            );
 
         // Measure the stored text before staging so a refusal leaves nothing tracked or saved.
         var payload = JsonSerializer.Serialize(messages, _json);
@@ -172,7 +180,10 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
 
         var id = Guid.NewGuid().ToString("N");
         // Saving on the caller's context would also save whatever else it tracks.
-        await using var own = await _contexts.CreateDbContextAsync(cancellationToken);
+        await using var own = await DatabaseCancellation.RunAsync(
+            _contexts.CreateDbContextAsync,
+            cancellationToken
+        );
         // A pooled context would carry the caller's connection to its next user.
         if (own.ContextId.Lease != 0)
             throw new InvalidOperationException(
@@ -181,8 +192,8 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
 
         own.Database.SetDbConnection(_database.Database.GetDbConnection());
         if (_database.Database.CurrentTransaction is { } transaction)
-            await own.Database.UseTransactionAsync(
-                transaction.GetDbTransaction(),
+            await CallerCancellation.AwaitAndTranslateAsync(
+                own.Database.UseTransactionAsync(transaction.GetDbTransaction(), cancellationToken),
                 cancellationToken
             );
 
@@ -198,13 +209,13 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
                 Messages = payload,
             }
         );
-        await CallerCancellation.AwaitAndTranslateAsync(
-            own.SaveChangesAsync(cancellationToken),
-            cancellationToken
-        );
+        await CallerCancellation.AwaitAndTranslateAsync(SaveAsync(), cancellationToken);
 
         current.Head = id;
         _state.SaveState(context.Session, current);
+
+        // The save is virtual, and an override can throw before it returns its task.
+        async Task<int> SaveAsync() => await own.SaveChangesAsync(cancellationToken);
     }
 
     // A call may run without a transaction, but not outside the one the caller believes it is in.

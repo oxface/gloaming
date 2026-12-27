@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using Gloaming.Agents.Workflows.EntityFrameworkCore;
 using Gloaming.Samples.AgentPersistenceDemo;
@@ -33,7 +34,7 @@ public abstract class StoreCancellationBehaviour(TestDatabase provider) : Persis
         var run = await OperationAsync(database, operation);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
 
-        var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+        var cancelled = await Assert.ThrowsAsync<OperationCanceledException>(() =>
             run(caller.Token)
         );
 
@@ -66,6 +67,37 @@ public abstract class StoreCancellationBehaviour(TestDatabase provider) : Persis
         Assert.Equal(caller.Token, cancelled.CancellationToken);
         Assert.Same(failure, cancelled.InnerException);
         Assert.Equal(1, await CountAsync(database, record));
+    }
+
+    public static TheoryData<string, string> JoinedOperations { get; } =
+        new MatrixTheoryData<string, string>(
+            ["another token", "statement", "wrapped statement"],
+            ["history store", "checkpoint append", "transcript append"]
+        );
+
+    // The store's own context joins the caller's transaction, and an interceptor of the consumer
+    // sees that on each provider's own path.
+    [Theory]
+    [MemberData(nameof(JoinedOperations))]
+    public async Task TransactionJoin_ReportingTheCancellationItsOwnWay_ThrowsTheCallersCancellation(
+        string reported,
+        string operation
+    )
+    {
+        var failure = Reported(reported);
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        await using var database = new DemoContext(
+            Options(await DatabaseAsync(), new CancelThenFailTheJoin(caller, failure))
+        );
+        var run = await OperationAsync(database, operation);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+
+        var cancelled = await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            run(caller.Token)
+        );
+
+        Assert.Equal(caller.Token, cancelled.CancellationToken);
+        Assert.Same(failure, cancelled.InnerException);
     }
 
     [Theory]
@@ -144,6 +176,33 @@ public abstract class StoreCancellationBehaviour(TestDatabase provider) : Persis
 
         EfCheckpointStore<DemoContext> Checkpoints(CancellationToken caller) =>
             new(database, database.Contexts, "demo", "document", cancellationToken: caller);
+    }
+
+    private static Exception Reported(string reported) =>
+        reported switch
+        {
+            "another token" => new OperationCanceledException(
+                new CancellationToken(canceled: true)
+            ),
+            "statement" => new CancelledStatement(),
+            _ => new InvalidDataException("The read failed.", new CancelledStatement()),
+        };
+
+    private sealed class CancelledStatement() : DbException("Operation cancelled by user.");
+
+    private sealed class CancelThenFailTheJoin(CancellationTokenSource caller, Exception failure)
+        : DbTransactionInterceptor
+    {
+        public override async ValueTask<DbTransaction> TransactionUsedAsync(
+            DbConnection connection,
+            TransactionEventData eventData,
+            DbTransaction result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            await caller.CancelAsync();
+            throw failure;
+        }
     }
 
     private sealed class CancelThenRefuse(CancellationTokenSource caller, Exception refusal)

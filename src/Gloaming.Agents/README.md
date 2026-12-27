@@ -41,8 +41,10 @@ The history provider and the checkpoint store follow the same rules. `db` is the
   uses the same transaction object again
   ([the limits](../Gloaming.EntityFrameworkCore/README.md#the-callers-transaction-for-capability-authors)).
 - **A cancellation that stops a call throws `OperationCanceledException` with your token.** It wins over a refusal by the
-  save guard or because of a pending event, when the token is cancelled by then. Without a transaction, a cancelled
-  write can have been stored; see
+  save guard or because of a pending event, when the token is cancelled by then. An unrelated
+  database error that arrives after the cancellation is reported the same way, so read the inner
+  exception before you repeat the call. Without a transaction, a cancelled write can have been
+  stored; see
   [the caller's cancellation](../Gloaming.EntityFrameworkCore/README.md#the-callers-cancellation-for-capability-authors).
 - **A write is refused while an event is pending that its save can see.** This concerns a context that also uses
   `Gloaming.EventReactions`, which
