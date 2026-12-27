@@ -73,6 +73,32 @@ public sealed class SqliteDatabase(SqliteFixture sqlite) : TestDatabase
     public override bool IsCheckViolation(DbException exception) =>
         exception is SqliteException { SqliteExtendedErrorCode: 275 or 1811 };
 
+    // The driver's default is IMMEDIATE, which takes the write lock.
+    public override Task<DbTransaction> BeginUnlockedAsync(
+        DbConnection connection,
+        CancellationToken cancellationToken
+    ) =>
+        Task.FromResult<DbTransaction>(
+            ((SqliteConnection)connection).BeginTransaction(deferred: true)
+        );
+
+    // SQLite locks the whole database.
+    public override async Task<DbConnection> HoldTableAsync(
+        DbConnection waiter,
+        string connection,
+        string schema,
+        string table,
+        CancellationToken cancellationToken
+    ) => await SqliteLockWait.HoldDatabaseAsync((SqliteConnection)waiter, cancellationToken);
+
+    public override Task CancelOnceItWaitsAsync(
+        DbConnection waiter,
+        string connection,
+        Func<Task> operation,
+        CancellationTokenSource caller,
+        CancellationToken cancellationToken
+    ) => SqliteLockWait.CancelOnceItWaitsAsync((SqliteConnection)waiter, operation, caller);
+
     public override string WithWriterWait(string connection, int seconds) =>
         new SqliteConnectionStringBuilder(connection) { DefaultTimeout = seconds }.ConnectionString;
 

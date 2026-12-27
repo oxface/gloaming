@@ -6,7 +6,8 @@ namespace Gloaming.Messaging.StorageBehaviour;
 // exceptions EF puts around it.
 public static class CancelledStatement
 {
-    public static TheoryData<string> Shapes { get; } = new("driver", "save", "query");
+    public static TheoryData<string> Shapes { get; } =
+        new("driver", "save", "query", "another token");
 
     public static Exception Create(string shape) =>
         shape switch
@@ -16,6 +17,9 @@ public static class CancelledStatement
             "query" => new InvalidOperationException(
                 "Consider enabling transient error resiliency.",
                 new IOException("The save failed.", new DriverException())
+            ),
+            "another token" => new OperationCanceledException(
+                new CancellationToken(canceled: true)
             ),
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };

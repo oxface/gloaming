@@ -104,7 +104,7 @@ internal static class SqlServerSql
         {
             open = (int)
                 (
-                    await DatabaseCancellation.RunAsync(
+                    await DriverCallCancellation.RunAsync(
                         command.ExecuteScalarAsync,
                         cancellationToken
                     )
@@ -131,7 +131,7 @@ internal static class SqlServerSql
     {
         command.CommandText += ";\nSELECT @@ROWCOUNT;";
         return (int)
-            (await DatabaseCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken))!;
+            (await DriverCallCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken))!;
     }
 
     // Null binds SQL NULL typed as text; callers pass null only for optional text values. Text is

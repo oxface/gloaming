@@ -65,7 +65,10 @@ public sealed class SqliteInbox<TStore> : IInbox<TStore>
         );
         SqliteInboxRows.EnvelopeParameters(insert, subscriptionKey, message);
         SqliteSql.Parameter(insert, "receipt", Guid.NewGuid());
-        if (await insert.ExecuteScalarAsync(cancellationToken) is not null)
+        if (
+            await DatabaseCancellation.RunAsync(insert.ExecuteScalarAsync, cancellationToken)
+            is not null
+        )
             return InboxReceiveResult.Queued;
 
         // Compare business content only (RetainedIncoming.HasSameContent): a retry may carry a
@@ -85,9 +88,14 @@ public sealed class SqliteInbox<TStore> : IInbox<TStore>
             message.MessageId
         );
         RetainedIncoming retained;
-        await using (var reader = await compare.ExecuteReaderAsync(cancellationToken))
+        await using (
+            var reader = await DatabaseCancellation.RunAsync(
+                compare.ExecuteReaderAsync,
+                cancellationToken
+            )
+        )
         {
-            if (!await reader.ReadAsync(cancellationToken))
+            if (!await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken))
                 throw new DBConcurrencyException(
                     "Inbox intake found a retained receipt it could not read under the database write lock."
                 );

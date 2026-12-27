@@ -70,8 +70,11 @@ public sealed class SqliteInboxProcessor<TStore> : InboxProcessor<TStore>
             """
         );
         SqliteSql.Parameter(command, "subscription", subscriptionKey);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        return await reader.ReadAsync(cancellationToken)
+        await using var reader = await DatabaseCancellation.RunAsync(
+            command.ExecuteReaderAsync,
+            cancellationToken
+        );
+        return await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken)
             ? SqliteInboxRows.Retained(reader, _table)
             : null;
     }

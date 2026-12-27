@@ -95,6 +95,9 @@ kept.
   when they begin; a deferred transaction takes it at the turn's first statement. Another writer or turn waits up to
   [its command timeout](#timeouts) and then fails with the driver's `SQLITE_BUSY` error. A turn or activation never
   returns `Busy` here.
+- **Cancelling a call doesn't end its wait for a lock.** It throws `OperationCanceledException` only when the lock is
+  released or the timeout passes, in the second case with the driver's error inside. A turn can be cancelled after it
+  wrote the generation's first checkpoint, so roll its transaction back.
 - **Transactions are serializable,** whatever isolation level you ask for, except read uncommitted on a shared-cache
   connection. A read inside a transaction that wrote source rows returns its own uncommitted events, so read outside
   of it.

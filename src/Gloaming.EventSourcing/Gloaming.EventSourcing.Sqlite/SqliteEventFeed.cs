@@ -77,10 +77,13 @@ public sealed class SqliteEventFeed : EventFeed
         SqliteFeedSql.Parameter(command, "count", limits.MaxEvents + 1);
         SqliteFeedSql.Parameter(command, "max", limits.MaxEvents);
         SqliteFeedSql.Parameter(command, "bytes", limits.MaxPayloadBytes);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        await using var reader = await DatabaseCancellation.RunAsync(
+            command.ExecuteReaderAsync,
+            cancellationToken
+        );
         RetainedFeedHead? retained = null;
         var rows = new List<RetainedFeedEntry>();
-        while (await reader.ReadAsync(cancellationToken))
+        while (await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken))
         {
             retained = new(
                 reader.GetInt32(1),
@@ -121,7 +124,7 @@ public sealed class SqliteEventFeed : EventFeed
             transaction,
             $"UPDATE {_head} SET position = position WHERE 0"
         );
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
         return true;
     }
 
@@ -146,7 +149,7 @@ public sealed class SqliteEventFeed : EventFeed
         SqliteFeedSql.Parameter(command, "generation", generation);
         SqliteFeedSql.Parameter(command, "definition", definitionId);
         SqliteFeedSql.Parameter(command, "cursor", cursor);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -164,8 +167,11 @@ public sealed class SqliteEventFeed : EventFeed
         );
         SqliteFeedSql.Parameter(command, "name", name);
         SqliteFeedSql.Parameter(command, "generation", generation);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        return await reader.ReadAsync(cancellationToken)
+        await using var reader = await DatabaseCancellation.RunAsync(
+            command.ExecuteReaderAsync,
+            cancellationToken
+        );
+        return await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken)
             ? new(reader.GetString(0), reader.GetString(1))
             : null;
     }
@@ -193,7 +199,8 @@ public sealed class SqliteEventFeed : EventFeed
         SqliteFeedSql.Parameter(command, "generation", generation);
         SqliteFeedSql.Parameter(command, "definition", definitionId);
         SqliteFeedSql.Parameter(command, "after", afterCursor);
-        return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
+        return await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken)
+            == 1;
     }
 
     /// <inheritdoc />
@@ -207,8 +214,11 @@ public sealed class SqliteEventFeed : EventFeed
             transaction,
             $"SELECT protocol, feed_id, position FROM {_head} WHERE singleton = 1"
         );
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        return await reader.ReadAsync(cancellationToken)
+        await using var reader = await DatabaseCancellation.RunAsync(
+            command.ExecuteReaderAsync,
+            cancellationToken
+        );
+        return await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken)
             ? new(reader.GetInt32(0), SqliteFeedSql.FeedId(reader, 1, _head), reader.GetInt64(2))
             : null;
     }
@@ -225,7 +235,8 @@ public sealed class SqliteEventFeed : EventFeed
             $"SELECT generation FROM {_active} WHERE name = @name"
         );
         SqliteFeedSql.Parameter(command, "name", name);
-        return await command.ExecuteScalarAsync(cancellationToken) as string;
+        return await DatabaseCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken)
+            as string;
     }
 
     /// <inheritdoc />
@@ -240,7 +251,13 @@ public sealed class SqliteEventFeed : EventFeed
             $"SELECT EXISTS(SELECT 1 FROM {_entries} WHERE position > @position)"
         );
         SqliteFeedSql.Parameter(command, "position", cursor.Position);
-        return (long)(await command.ExecuteScalarAsync(cancellationToken))! == 1;
+        return (long)
+                (
+                    await DatabaseCancellation.RunAsync(
+                        command.ExecuteScalarAsync,
+                        cancellationToken
+                    )
+                )! == 1;
     }
 
     /// <inheritdoc />
@@ -260,6 +277,6 @@ public sealed class SqliteEventFeed : EventFeed
         );
         SqliteFeedSql.Parameter(command, "name", name);
         SqliteFeedSql.Parameter(command, "generation", generation);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
     }
 }

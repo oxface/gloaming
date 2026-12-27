@@ -3,7 +3,7 @@ using Gloaming.Tests.Infrastructure;
 
 namespace Gloaming.CommandReceipts.SqlServer.IntegrationTests;
 
-public sealed class SqlServerReceiptCancellationTests : ReceiptCancellationBehaviour
+public sealed class SqlServerReceiptCancellationTests : ServerReceiptCancellationBehaviour
 {
     private readonly SqlServerHarness _harness;
 
@@ -12,24 +12,6 @@ public sealed class SqlServerReceiptCancellationTests : ReceiptCancellationBehav
 
     private SqlServerReceiptCancellationTests(SqlServerHarness harness)
         : base(harness) => _harness = harness;
-
-    // SqlClient itself throws a cancellation without the caller's token here.
-    [Theory]
-    [InlineData("acquire")]
-    [InlineData("retain")]
-    [InlineData("verify")]
-    public async Task Operation_WithACancelledToken_ThrowsTheCallersCancellation(string operation)
-    {
-        using var caller = new CancellationTokenSource();
-        await caller.CancelAsync();
-        await using var connection = await _harness.OpenAsync(Token);
-
-        var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            RunAsync(connection, operation, caller.Token)
-        );
-
-        Assert.Equal(caller.Token, cancelled.CancellationToken);
-    }
 
     protected override Task WaitForBlockedSessionAsync(CancellationToken cancellationToken) =>
         SqlServerSessions.WaitForBlockedAsync(

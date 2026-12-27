@@ -100,9 +100,10 @@ public abstract class CommandReceiptStore
     /// </exception>
     /// <exception cref="DbException">The database or its driver failed.</exception>
     /// <exception cref="OperationCanceledException">
-    /// The token was cancelled before the operation completed. SQLite can't interrupt a wait for
-    /// its write lock: when such a wait then times out, the call ends with the driver's exception
-    /// instead.
+    /// The token was cancelled before the operation completed; the driver's exception, if it threw
+    /// one, is the inner exception. No receipt has been written. SQLite doesn't interrupt a wait
+    /// for a lock: there the call ends only when the lock is released or the command timeout
+    /// passes.
     /// </exception>
     public async Task<CommandReceiptContent?> AcquireAsync(
         DbTransaction transaction,
@@ -119,11 +120,11 @@ public abstract class CommandReceiptStore
 
         // The read is a new statement after the lock, so it sees the previous holder's commit.
         await using var read = ReadCommand(transaction, key);
-        await using var reader = await DatabaseCancellation.RunAsync(
+        await using var reader = await DriverCallCancellation.RunAsync(
             read.ExecuteReaderAsync,
             cancellationToken
         );
-        if (!await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken))
+        if (!await DriverCallCancellation.RunAsync(reader.ReadAsync, cancellationToken))
             return null;
 
         // The conflict discloses neither input.
@@ -168,7 +169,10 @@ public abstract class CommandReceiptStore
     /// <exception cref="DbException">The database refused the insert.</exception>
     /// <exception cref="OperationCanceledException">
     /// The token was cancelled before the operation completed; the driver's exception, if it threw
-    /// one, is the inner exception.
+    /// one, is the inner exception. Roll the transaction back. SQLite doesn't interrupt a wait for
+    /// a lock: there this exception comes only when the lock is released or the command timeout
+    /// passes, and the call has then written nothing. A call that gets the lock can also complete
+    /// normally.
     /// </exception>
     public async Task RetainAsync(
         DbTransaction transaction,
@@ -186,7 +190,7 @@ public abstract class CommandReceiptStore
         RequireTransaction(transaction);
 
         await using var insert = InsertCommand(transaction, key, input, result);
-        await DatabaseCancellation.RunAsync(insert.ExecuteNonQueryAsync, cancellationToken);
+        await DriverCallCancellation.RunAsync(insert.ExecuteNonQueryAsync, cancellationToken);
     }
 
     /// <summary>

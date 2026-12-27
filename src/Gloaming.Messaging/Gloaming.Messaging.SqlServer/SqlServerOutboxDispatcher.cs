@@ -128,11 +128,11 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
                    inserted.failure_count, inserted.failures_since_redrive;
             """;
 
-        await using var reader = await DatabaseCancellation.RunAsync(
+        await using var reader = await DriverCallCancellation.RunAsync(
             command.ExecuteReaderAsync,
             cancellationToken
         );
-        if (!await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken))
+        if (!await DriverCallCancellation.RunAsync(reader.ReadAsync, cancellationToken))
             return null;
 
         return new(

@@ -79,7 +79,7 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
         SqliteSql.Parameter(command, "signal", retained.TimeoutSignal);
         SqliteSql.Parameter(command, "outcome", retained.TimeoutOutcome);
         SqliteSql.Parameter(command, "state", (int)retained.State);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -100,8 +100,11 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
             """
         );
         KeyParameters(command, key);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        if (!await reader.ReadAsync(cancellationToken))
+        await using var reader = await DatabaseCancellation.RunAsync(
+            command.ExecuteReaderAsync,
+            cancellationToken
+        );
+        if (!await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken))
             return null;
 
         return new(
@@ -131,8 +134,11 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
         );
         KeyParameters(command, key);
         SqliteSql.Parameter(command, "contributor", contributorId);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        return await reader.ReadAsync(cancellationToken)
+        await using var reader = await DatabaseCancellation.RunAsync(
+            command.ExecuteReaderAsync,
+            cancellationToken
+        );
+        return await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken)
             ? new(reader.GetString(0), reader.GetInt32(1), reader.GetString(2))
             : null;
     }
@@ -149,7 +155,16 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
             $"SELECT count(*) FROM {_contributions} WHERE {Identity}"
         );
         KeyParameters(command, key);
-        return checked((int)(long)(await command.ExecuteScalarAsync(cancellationToken))!);
+        return checked(
+            (int)
+                (long)
+                    (
+                        await DatabaseCancellation.RunAsync(
+                            command.ExecuteScalarAsync,
+                            cancellationToken
+                        )
+                    )!
+        );
     }
 
     /// <inheritdoc />
@@ -174,7 +189,7 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
         SqliteSql.Parameter(command, "name", value.Name);
         SqliteSql.Parameter(command, "schema", value.SchemaVersion);
         SqliteSql.Parameter(command, "payload", value.Payload.GetRawText());
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -191,7 +206,7 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
         );
         KeyParameters(command, key);
         SqliteSql.Parameter(command, "state", (int)state);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
     }
 
     private static void KeyParameters(DbCommand command, ContributionSetKey key)

@@ -95,8 +95,11 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         if (_routeKeys is not null)
             SqliteSql.Parameter(command, "routeKeys", _routeKeys);
 
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        if (!await reader.ReadAsync(cancellationToken))
+        await using var reader = await DatabaseCancellation.RunAsync(
+            command.ExecuteReaderAsync,
+            cancellationToken
+        );
+        if (!await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken))
             return null;
 
         return new(

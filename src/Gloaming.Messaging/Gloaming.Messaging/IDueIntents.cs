@@ -31,8 +31,10 @@ public interface IDueIntents<TStore>
     /// <param name="cancellationToken">Cancels the insert.</param>
     /// <returns>A task that completes when the row is inserted in the transaction.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
-    /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
-    /// exception instead.</exception>
+    /// completed; the driver's exception, if it threw one, is the inner exception. SQLite doesn't
+    /// interrupt a wait for a lock: there this exception comes only when the lock is released or
+    /// the command timeout passes, and the call has then written nothing. A call that gets the lock
+    /// can also complete normally.</exception>
     /// <exception cref="InvalidOperationException">An ambient transaction is current or the
     /// transaction has ended.</exception>
     /// <exception cref="ArgumentException"><paramref name="dueAt"/> has an offset or a fraction of a
@@ -57,8 +59,9 @@ public interface IDueIntents<TStore>
     /// supports it.</param>
     /// <returns>What the operation found, and whether it suppressed the occurrence.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
-    /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
-    /// exception instead.</exception>
+    /// completed; the driver's exception, if it threw one, is the inner exception. SQLite doesn't
+    /// interrupt a wait for a lock: there this exception comes only when the lock is released or
+    /// the command timeout passes, and the call has then written nothing.</exception>
     /// <exception cref="InvalidOperationException">An ambient transaction is current, the
     /// transaction has ended, or its isolation is not the one the storage package
     /// requires.</exception>
@@ -88,8 +91,10 @@ public interface IDueIntents<TStore>
     /// supports it.</param>
     /// <returns>How many were suppressed and whether pending ones remain.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
-    /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
-    /// exception instead.</exception>
+    /// completed; the driver's exception, if it threw one, is the inner exception. Roll the
+    /// transaction back: occurrences can already be suppressed in it. SQLite doesn't interrupt a
+    /// wait for a lock: there the call ends only when the lock is released or the command timeout
+    /// passes.</exception>
     /// <exception cref="InvalidOperationException">An ambient transaction is current, the
     /// transaction has ended, or its isolation is not the one the storage package
     /// requires.</exception>
@@ -126,8 +131,10 @@ public interface IDueIntents<TStore>
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>The message IDs enqueued, in release order.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
-    /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
-    /// exception instead.</exception>
+    /// completed; the driver's exception, if it threw one, is the inner exception. SQLite doesn't
+    /// interrupt a wait for a lock: there this exception comes only when the lock is released or
+    /// the command timeout passes, and the call has then written nothing. A call that gets the lock
+    /// can also complete normally.</exception>
     /// <exception cref="InvalidOperationException">An ambient transaction is current, the
     /// transaction has ended, or its isolation is not the one the storage package
     /// requires.</exception>

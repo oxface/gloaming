@@ -67,11 +67,11 @@ public static class SqlServerOutboxDiagnostics
             """
         );
         SqlServerSql.Parameter(command, "route", routeKey);
-        await using var reader = await DatabaseCancellation.RunAsync(
+        await using var reader = await DriverCallCancellation.RunAsync(
             command.ExecuteReaderAsync,
             cancellationToken
         );
-        await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken);
+        await DriverCallCancellation.RunAsync(reader.ReadAsync, cancellationToken);
         var observed = reader.GetFieldValue<DateTimeOffset>(0);
         TimeSpan? age = reader.IsDBNull(6)
             ? null

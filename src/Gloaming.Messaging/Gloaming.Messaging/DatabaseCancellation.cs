@@ -2,37 +2,24 @@ using System.Data.Common;
 
 namespace Gloaming.Messaging;
 
-// A caller who cancelled receives an OperationCanceledException, also where a driver, or EF around
-// it, reported the cancelled statement as another exception. The steps run in here can include
-// consumer code, so only a DbException in the chain counts: any other failure stays what it is.
+// A caller who cancelled receives an OperationCanceledException with its own token, also where the
+// driver, or EF around it, reported the cancelled statement as a DbException. So does one whose
+// driver or consumer code threw a cancellation with another token. A call can include consumer
+// code, so every other failure stays what it is.
 internal static class DatabaseCancellation
 {
-    internal static async Task RunAsync(
-        Func<CancellationToken, Task> step,
-        CancellationToken cancellationToken
-    ) =>
-        await RunAsync(
-            async token =>
-            {
-                await step(token);
-                return true;
-            },
-            cancellationToken
-        );
-
     internal static async Task<T> RunAsync<T>(
-        Func<CancellationToken, Task<T>> step,
+        Func<CancellationToken, Task<T>> call,
         CancellationToken cancellationToken
     )
     {
         try
         {
-            return await step(cancellationToken);
+            return await call(cancellationToken);
         }
         catch (Exception failure)
             when (cancellationToken.IsCancellationRequested
-                && failure is not OperationCanceledException
-                && HasDatabaseFailure(failure)
+                && ReportsCancellation(failure, cancellationToken)
             )
         {
             throw new OperationCanceledException(
@@ -43,10 +30,13 @@ internal static class DatabaseCancellation
         }
     }
 
-    private static bool HasDatabaseFailure(Exception? failure)
+    private static bool ReportsCancellation(Exception failure, CancellationToken cancellationToken)
     {
-        for (; failure is not null; failure = failure.InnerException)
-            if (failure is DbException)
+        if (failure is OperationCanceledException cancelled)
+            return cancelled.CancellationToken != cancellationToken;
+
+        for (Exception? cause = failure; cause is not null; cause = cause.InnerException)
+            if (cause is DbException)
                 return true;
 
         return false;
