@@ -165,7 +165,9 @@ When EF begins a transaction on a protected context, the interceptor sets the op
 `BeginTransactionAsync` returns, with `set_config(setting, tenant, true)`, and checks that the database returned
 that tenant. You make no call for it and begin and end the transaction as usual. If setting the tenant fails or is
 cancelled, the new transaction is rolled back and disposed. After that, a failure in your own work is yours to
-roll back.
+roll back. When PostgreSQL reports another failure of that statement after you cancelled,
+`BeginTransactionAsync` throws `OperationCanceledException` with your token. The original is inside:
+read it before you try again, because it can be an unrelated database error.
 
 **Unless the context opts in to [connection scope](#opt-in-connection-scope), every EF command of it needs that
 transaction:** reads, bulk and raw SQL, saves, and queries of its global tables. Without one the command fails
@@ -205,8 +207,9 @@ var notes = await database.Notes.ToArrayAsync(cancellationToken);
 
 When EF opens a connection for the context, the interceptor sets the tenant for that connection's session and
 checks the value that the database returns. It refuses a setting that already has a value, and closes the
-connection if that fails or is cancelled. Reads, bulk statements and raw SQL then run on it without a
-transaction, under the same policies.
+connection if that fails or is cancelled. You get the same exception
+[as from a transaction](#the-transaction-carries-the-tenant). Reads, bulk statements and raw SQL
+then run on the open connection without a transaction, under the same policies.
 
 - **Saves still need a transaction.** One begun on such a connection sets the tenant for itself as usual, and
   its end leaves the session's value in place. A transaction begins with the setting missing or empty, or with
@@ -325,6 +328,9 @@ selects no tables. Running it again leaves the same policies.
   as its inner exception. The policies may or may not be deployed; run it again. An execution strategy that
   retries repeats a failure before the commit and never the commit. Cancelling has no effect once the commit
   has begun.
+- **A cancellation before the commit** throws `OperationCanceledException` with your token. When the
+  begin or the statement ended with another failure after you cancelled, that one is inside: read it
+  before you run it again, because it can be an unrelated database error.
 - **An ambient `System.Transactions` transaction is refused** with `InvalidOperationException` before any SQL,
   because the policies would not roll back with it.
 - **A schema, table or policy column with a name of more than 63 UTF-8 bytes is refused** with
@@ -415,6 +421,10 @@ with the same login, to the same database and with the same search path. It has 
 verifier begins two of its own, one after the other, and rolls both back. It refuses a transaction that you
 began, through Npgsql or as SQL text, and an ambient one, with `InvalidOperationException`. It leaves the
 connection open, with its session as it was.
+
+**A cancellation** throws `OperationCanceledException` with your token. When PostgreSQL reported
+another failure after you cancelled, that one is inside: read it before you verify again, because it
+can be an unrelated database error.
 
 **Open the connection for this call.** The verifier checks the session as you hand it over: after a
 `SET search_path` of your own, it checks the table that this path finds, and can pass while the

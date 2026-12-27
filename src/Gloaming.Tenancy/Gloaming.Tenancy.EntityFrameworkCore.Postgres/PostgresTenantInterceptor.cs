@@ -75,7 +75,10 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         try
         {
             await using var command = SessionSetup(eventData.Context, connection, setting);
-            Record(connection, await command.ExecuteScalarAsync(cancellationToken));
+            Record(
+                connection,
+                await DriverCallCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken)
+            );
         }
         catch
         {
@@ -124,7 +127,9 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
                 return result;
 
             await using var command = Setup(eventData.Context, connection, result, setting);
-            Verify(await command.ExecuteScalarAsync(cancellationToken));
+            Verify(
+                await DriverCallCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken)
+            );
             Began(eventData, result, setting);
             return result;
         }
@@ -165,7 +170,9 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
 
         var lifetime = Adoptable(eventData.Context, connection, result, setting);
         await using var command = AdoptionCheck(connection, result, setting, lifetime.Tenant);
-        VerifyAdoption(await command.ExecuteScalarAsync(cancellationToken));
+        VerifyAdoption(
+            await DriverCallCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken)
+        );
         _adopted.AddOrUpdate(eventData.Context!, new(eventData.TransactionId, lifetime));
         return result;
     }

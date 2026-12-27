@@ -58,8 +58,12 @@ public static class TenantRls
     /// <exception cref="NpgsqlException">The server could not be reached, or the connection to it
     /// failed. A retrying execution strategy reports it inside <c>RetryLimitExceededException</c>.
     /// </exception>
-    /// <exception cref="OperationCanceledException">The token was cancelled; a commit that has begun
-    /// is not cancelled.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the commit
+    /// began, and the call then failed. When EF, the driver or an interceptor of the context
+    /// reported another failure, as its own transaction began or from its statement, that exception
+    /// is the inner one: it can be an unrelated database error. No policy is deployed, unless the
+    /// context has a transaction: a statement can already have run in that one, so roll it
+    /// back.</exception>
     public static async Task ApplyAsync<TContext>(
         TContext context,
         CancellationToken cancellationToken = default
@@ -93,7 +97,10 @@ public static class TenantRls
                 (database, sql, contextType: context.GetType()),
                 static async (state, token) =>
                 {
-                    var transaction = await state.database.BeginTransactionAsync(token);
+                    var transaction = await CallerCancellation.AwaitAndTranslateAsync(
+                        state.database.BeginTransactionAsync(token),
+                        token
+                    );
                     try
                     {
                         await ApplyAsync(state.database, transaction, state.sql, token);
@@ -177,7 +184,7 @@ public static class TenantRls
             );
 
         await using var command = RlsCommands.Command(sql, connection, native);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        await DriverCallCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
     }
 
     /// <summary>Verifies, on a connection of the restricted runtime login, the deployed row
@@ -227,7 +234,9 @@ public static class TenantRls
     /// <exception cref="PostgresException">PostgreSQL refused an operation, such as resolving a
     /// custom collation in a schema on which the runtime login lacks <c>USAGE</c>.</exception>
     /// <exception cref="NpgsqlException">The connection to the server failed.</exception>
-    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled. When the driver
+    /// reported another failure after that, that exception is the inner one: it can be an unrelated
+    /// database error.</exception>
     public static async Task<IReadOnlyList<TenantRlsTable>> VerifyAsync(
         DbContext context,
         DbConnection runtimeConnection,
@@ -283,7 +292,9 @@ public static class TenantRls
     /// <exception cref="PostgresException">PostgreSQL refused the query, for example because the
     /// login has no <c>SELECT</c> on <c>pg_stat_activity</c>.</exception>
     /// <exception cref="NpgsqlException">The connection to the server failed.</exception>
-    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled. When the driver
+    /// reported another failure after that, that exception is the inner one: it can be an unrelated
+    /// database error.</exception>
     public static async Task VerifyLaneAsync(
         DbConnection laneConnection,
         string exemptRole,
@@ -371,12 +382,19 @@ public static class TenantRls
             transaction
         );
         RlsCommands.Parameter(command, "role", exemptRole);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        if (!await reader.ReadAsync(cancellationToken))
-            throw new InvalidOperationException(
+        var lanes = await DriverRows.ReadAsync(
+            command,
+            reader => LaneViolations(reader, exemptRole),
+            cancellationToken
+        );
+        return lanes.FirstOrDefault()
+            ?? throw new InvalidOperationException(
                 "PostgreSQL row security lane verification failed: the lane login was not found."
             );
+    }
 
+    private static List<string> LaneViolations(DbDataReader reader, string exemptRole)
+    {
         string login = RlsCommands.Name(reader.GetString(0));
         var violations = new List<string>();
         if (reader.GetString(5) != reader.GetString(0))
@@ -423,7 +441,13 @@ public static class TenantRls
                     transaction
                 )
             )
-                searchPath = (string[])(await command.ExecuteScalarAsync(cancellationToken))!;
+                searchPath = (string[])
+                    (
+                        await DriverCallCancellation.RunAsync(
+                            command.ExecuteScalarAsync,
+                            cancellationToken
+                        )
+                    )!;
 
             // Resolve unqualified model tables in the original runtime search path. Deparse under
             // pg_catalog so non-built-in policy functions/operators/collations stay qualified.
@@ -448,7 +472,7 @@ public static class TenantRls
                     )
                 );
 
-            await transaction.RollbackAsync(cancellationToken);
+            await RollbackAsync(transaction, cancellationToken);
         }
 
         await ReadExpectedAsync(connection, tables, cancellationToken);
@@ -472,6 +496,8 @@ public static class TenantRls
                 "Verifying tenant row security needs a native PostgreSQL connection."
             );
 
+        // Npgsql sends the begin with the next statement, so this call ends with a refusal or with
+        // the caller's own token.
         try
         {
             return await connection.BeginTransactionAsync(
@@ -487,6 +513,19 @@ public static class TenantRls
             );
         }
     }
+
+    private static Task<bool> RollbackAsync(
+        DbTransaction transaction,
+        CancellationToken cancellationToken
+    ) =>
+        DriverCallCancellation.RunAsync(
+            async token =>
+            {
+                await transaction.RollbackAsync(token);
+                return true;
+            },
+            cancellationToken
+        );
 
     // The read-only verification transaction refuses CREATE, even for temporary tables. In a
     // separate transaction that is always rolled back, create the policy ApplyAsync deploys on a
@@ -562,20 +601,25 @@ public static class TenantRls
             await using (var command = RlsCommands.Command(sql.ToString(), connection, transaction))
             {
                 RlsCommands.Parameter(command, "probes", names);
-                await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-                while (await reader.ReadAsync(cancellationToken))
-                {
-                    var rendered =
-                        reader.GetString(1) == RlsPolicySql.ExemptPolicy
-                            ? expectedExempt
-                            : expected;
-                    rendered[reader.GetInt32(0) - 1] = reader.GetString(2);
-                }
+                await DriverRows.ReadSetsAsync(
+                    command,
+                    [
+                        reader =>
+                        {
+                            var rendered =
+                                reader.GetString(1) == RlsPolicySql.ExemptPolicy
+                                    ? expectedExempt
+                                    : expected;
+                            rendered[reader.GetInt32(0) - 1] = reader.GetString(2);
+                        },
+                    ],
+                    cancellationToken
+                );
             }
 
             // Nothing the probe created survives: rolling back drops the temporary tables. On
             // failure, disposing the transaction rolls it back instead.
-            await transaction.RollbackAsync(cancellationToken);
+            await RollbackAsync(transaction, cancellationToken);
         }
 
         for (int index = 0; index < probes.Length; index++)
@@ -641,12 +685,19 @@ public static class TenantRls
         );
         RlsCommands.Parameter(command, "setting", setting);
         RlsCommands.Parameter(command, "exempt", exemptRoles);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        if (!await reader.ReadAsync(cancellationToken))
-            throw new InvalidOperationException(
+        var logins = await DriverRows.ReadAsync(
+            command,
+            reader => Login(reader, setting),
+            cancellationToken
+        );
+        return logins.FirstOrDefault()
+            ?? throw new InvalidOperationException(
                 "PostgreSQL tenant row security verification failed: runtime role or database owner not found."
             );
+    }
 
+    private static RlsFacts.Login Login(DbDataReader reader, string setting)
+    {
         // A prerequisite of verification rather than a violation: without temporary probe tables
         // PostgreSQL can't render the expected policies to compare with the deployed ones.
         if (!reader.GetBoolean(8))
@@ -676,8 +727,7 @@ public static class TenantRls
     )
     {
         string[] schemas = target.Schema is { } schema ? [schema] : searchPath;
-        uint oid;
-        RlsFacts.Relation relation;
+        List<(uint Oid, RlsFacts.Relation Relation)> found;
         await using (
             var command = RlsCommands.Command(
                 """
@@ -725,38 +775,17 @@ public static class TenantRls
             RlsCommands.Parameter(command, "table", target.Table);
             RlsCommands.Parameter(command, "column", target.Column);
             RlsCommands.Parameter(command, "uuid", target.ColumnType == TenantColumnType.Uuid);
-            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-            if (!await reader.ReadAsync(cancellationToken))
-                return null;
-
-            oid = reader.GetFieldValue<uint>(0);
-            relation = new(
-                Schema: reader.GetString(5),
-                IsTable: reader.GetBoolean(6),
-                IsInHierarchy: reader.GetBoolean(16),
-                IsRlsEnabled: reader.GetBoolean(1),
-                IsRlsForced: reader.GetBoolean(2),
-                IsOwnedByLogin: reader.GetBoolean(3),
-                UngovernedPrivileges: reader.GetFieldValue<string[]>(15),
-                SchemaOwner: reader.GetString(9),
-                OwnsSchema: reader.GetBoolean(10),
-                IsMemberOfSchemaOwner: reader.GetBoolean(11),
-                HasCreateOnSchema: reader.GetBoolean(4),
-                Column: reader.IsDBNull(8)
-                    ? null
-                    : new(
-                        HasExpectedType: reader.GetBoolean(8),
-                        Type: reader.GetString(7),
-                        DeclaredType: reader.GetString(12),
-                        Collation: reader.IsDBNull(14)
-                            ? null
-                            : RlsCommands.Quote(reader.GetString(13))
-                                + "."
-                                + RlsCommands.Quote(reader.GetString(14))
-                    ),
-                Policies: []
+            found = await DriverRows.ReadAsync(
+                command,
+                reader => (reader.GetFieldValue<uint>(0), Relation(reader)),
+                cancellationToken
             );
         }
+
+        if (found.Count == 0)
+            return null;
+
+        var (oid, relation) = found[0];
 
         // A refused relation's policies are not read: pg_get_expr waits for a lock on the
         // relation, which would replace the reason with a timeout.
@@ -768,6 +797,34 @@ public static class TenantRls
             Policies = await ReadPoliciesAsync(transaction, oid, cancellationToken),
         };
     }
+
+    private static RlsFacts.Relation Relation(DbDataReader reader) =>
+        new(
+            Schema: reader.GetString(5),
+            IsTable: reader.GetBoolean(6),
+            IsInHierarchy: reader.GetBoolean(16),
+            IsRlsEnabled: reader.GetBoolean(1),
+            IsRlsForced: reader.GetBoolean(2),
+            IsOwnedByLogin: reader.GetBoolean(3),
+            UngovernedPrivileges: reader.GetFieldValue<string[]>(15),
+            SchemaOwner: reader.GetString(9),
+            OwnsSchema: reader.GetBoolean(10),
+            IsMemberOfSchemaOwner: reader.GetBoolean(11),
+            HasCreateOnSchema: reader.GetBoolean(4),
+            Column: reader.IsDBNull(8)
+                ? null
+                : new(
+                    HasExpectedType: reader.GetBoolean(8),
+                    Type: reader.GetString(7),
+                    DeclaredType: reader.GetString(12),
+                    Collation: reader.IsDBNull(14)
+                        ? null
+                        : RlsCommands.Quote(reader.GetString(13))
+                            + "."
+                            + RlsCommands.Quote(reader.GetString(14))
+                ),
+            Policies: []
+        );
 
     private static async Task<IReadOnlyList<RlsFacts.Policy>> ReadPoliciesAsync(
         DbTransaction transaction,
@@ -794,22 +851,19 @@ public static class TenantRls
         );
         // DbType has no member for an oid; PostgreSQL casts a bigint to one implicitly.
         RlsCommands.Parameter(command, "relation", (long)relation);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        var policies = new List<RlsFacts.Policy>();
-        while (await reader.ReadAsync(cancellationToken))
-            policies.Add(
-                new(
-                    Name: reader.GetString(0),
-                    IsPermissive: reader.GetBoolean(2),
-                    IsPermissiveForAll: reader.GetBoolean(6),
-                    IsPermissiveForAllToPublic: reader.GetBoolean(1),
-                    Roles: reader.GetFieldValue<string[]>(7),
-                    Using: reader.IsDBNull(3) ? null : reader.GetString(3),
-                    WithCheck: reader.IsDBNull(4) ? null : reader.GetString(4),
-                    HasUnexpectedOperator: reader.GetBoolean(5)
-                )
-            );
-
-        return policies;
+        return await DriverRows.ReadAsync(
+            command,
+            reader => new RlsFacts.Policy(
+                Name: reader.GetString(0),
+                IsPermissive: reader.GetBoolean(2),
+                IsPermissiveForAll: reader.GetBoolean(6),
+                IsPermissiveForAllToPublic: reader.GetBoolean(1),
+                Roles: reader.GetFieldValue<string[]>(7),
+                Using: reader.IsDBNull(3) ? null : reader.GetString(3),
+                WithCheck: reader.IsDBNull(4) ? null : reader.GetString(4),
+                HasUnexpectedOperator: reader.GetBoolean(5)
+            ),
+            cancellationToken
+        );
     }
 }
