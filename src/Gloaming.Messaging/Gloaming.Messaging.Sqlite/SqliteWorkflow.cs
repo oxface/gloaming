@@ -32,7 +32,7 @@ public sealed class SqliteWorkflow<TStore, TStart, TState> : Workflow<TStore, TS
     /// <see cref="SqliteMessagingSchema.CreateWorkflowTableSql"/>.</param>
     /// <param name="outbox">The module's outbox in the same database, which stores each returned
     /// request.</param>
-    /// <param name="definition">The definition whose methods run.</param>
+    /// <param name="definition">The definition whose handlers run.</param>
     public SqliteWorkflow(
         StorageTable table,
         IOutbox<TStore> outbox,

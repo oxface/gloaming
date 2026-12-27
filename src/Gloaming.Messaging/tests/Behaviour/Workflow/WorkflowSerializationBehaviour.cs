@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Gloaming.Messaging.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -20,15 +21,22 @@ public abstract class WorkflowSerializationBehaviour(WorkflowHarness harness)
             new(JsonSerializerDefaults.Web)
         )
             .StartWith(
-                (context, input) =>
-                    WorkflowTurn.Request(
-                        new WorkspaceState(Guid.NewGuid(), true, "pending"),
-                        Command(context, input),
-                        "deep"
-                    )
+                new StartHandler<SetupWorkspace, WorkspaceState>(
+                    (context, input) =>
+                        WorkflowTurn.Request(
+                            new WorkspaceState(Guid.NewGuid(), true, "pending"),
+                            Command(context, input),
+                            "deep"
+                        )
+                )
             )
-            .OnReply<DeepReply>("deep", "deep", 1, (_, state, _) =>
-                WorkflowTurn.Complete(state with { Phase = "done" })
+            .OnReply<DeepReply>(
+                "deep",
+                "deep",
+                1,
+                new ReplyHandler<WorkspaceState, DeepReply>(
+                    (_, state, _) => WorkflowTurn.Complete(state with { Phase = "done" })
+                )
             )
             .Build();
         var key = new WorkflowKey(Guid.NewGuid());
@@ -78,21 +86,29 @@ public abstract class WorkflowSerializationBehaviour(WorkflowHarness harness)
             json
         )
             .StartWith(
-                (context, input) =>
-                    WorkflowTurn.Request(
-                        new WorkspaceState(Guid.NewGuid(), true, "initial"),
-                        Command(context, input),
-                        "ready"
-                    )
+                new StartHandler<SetupWorkspace, WorkspaceState>(
+                    (context, input) =>
+                        WorkflowTurn.Request(
+                            new WorkspaceState(Guid.NewGuid(), true, "initial"),
+                            Command(context, input),
+                            "ready"
+                        )
+                )
             )
-            .OnReply<ResourceReply>("ready", "ready", 1, (context, state, reply) =>
-                WorkflowTurn.Request(
-                    state with
-                    {
-                        Phase = "changed",
-                    },
-                    Command(context, new SetupWorkspace("next")),
-                    "ready"
+            .OnReply<ResourceReply>(
+                "ready",
+                "ready",
+                1,
+                new ReplyHandler<WorkspaceState, ResourceReply>(
+                    (context, state, reply) =>
+                        WorkflowTurn.Request(
+                            state with
+                            {
+                                Phase = "changed",
+                            },
+                            Command(context, new SetupWorkspace("next")),
+                            "ready"
+                        )
                 )
             )
             .Build();
@@ -200,9 +216,14 @@ public abstract class WorkflowSerializationBehaviour(WorkflowHarness harness)
             1,
             new(JsonSerializerDefaults.Web) { MaxDepth = 128 }
         )
-            .StartWith(start)
-            .OnReply<ResourceReply>("ready", "ready", 1, (_, state, _) =>
-                WorkflowTurn.Complete(state)
+            .StartWith(new StartHandler<Nested, Nested>(start))
+            .OnReply<ResourceReply>(
+                "ready",
+                "ready",
+                1,
+                new ReplyHandler<Nested, ResourceReply>(
+                    (_, state, _) => WorkflowTurn.Complete(state)
+                )
             )
             .Build();
 
@@ -262,18 +283,27 @@ public abstract class WorkflowSerializationBehaviour(WorkflowHarness harness)
         bool handled = false;
         var definition = new WorkflowBuilder<SetupWorkspace, WorkspaceState>("null-reply", 1, json)
             .StartWith(
-                (context, input) =>
-                    WorkflowTurn.Request(
-                        new WorkspaceState(Guid.NewGuid(), true, "pending"),
-                        Command(context, input),
-                        "ready"
-                    )
+                new StartHandler<SetupWorkspace, WorkspaceState>(
+                    (context, input) =>
+                        WorkflowTurn.Request(
+                            new WorkspaceState(Guid.NewGuid(), true, "pending"),
+                            Command(context, input),
+                            "ready"
+                        )
+                )
             )
-            .OnReply<ResourceReply>("ready", "ready", 1, (_, state, _) =>
-            {
-                handled = true;
-                return WorkflowTurn.Complete(state);
-            })
+            .OnReply<ResourceReply>(
+                "ready",
+                "ready",
+                1,
+                new ReplyHandler<WorkspaceState, ResourceReply>(
+                    (_, state, _) =>
+                    {
+                        handled = true;
+                        return WorkflowTurn.Complete(state);
+                    }
+                )
+            )
             .Build();
         var key = new WorkflowKey(Guid.NewGuid());
         await using var db = Context(connection);

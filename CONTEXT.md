@@ -155,7 +155,7 @@ technical count, not an approval.
 _Avoid_: Approval workflow, quorum policy
 
 **Workflow**:
-A stored process that runs one of the consumer's methods at a time and saves which method continues when a
+A stored process that runs one of the consumer's handlers at a time and saves which one continues when a
 reply or signal arrives. Its guide also calls it a durable continuation
 ([contract](src/Gloaming.Messaging/docs/workflows.md)).
 _Avoid_: Workflow engine, saga orchestrator, agent workflow (the `Gloaming.Agents.Workflows` packages run

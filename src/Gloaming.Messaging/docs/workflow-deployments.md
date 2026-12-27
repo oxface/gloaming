@@ -17,7 +17,7 @@ continuation was renamed or that a reply has a new version. With the last two, `
 the reply fails when it arrives.
 
 - **Names:** the workflow type, the definition version, and the name of every continuation that a stored
-  workflow can still wait at. The name of the C# method doesn't matter.
+  workflow can still wait at. The name of the C# class doesn't matter.
 - **State:** old JSON must still be read with the meaning it had. Give a new optional field a default that
   is valid for old rows. A new required field, a renumbered enum or a stricter check breaks old rows.
 - **Input:** a repeated start compares its input with the stored JSON. A new field that serializes a default

@@ -1,10 +1,10 @@
 # Durable continuations
 
 This guide is for a module whose process sends a request, waits for the reply, and goes on, over hours or
-restarts. A workflow stores the process's state and the name of the method that continues it. A reply or a
-signal runs only that method; the start and earlier methods aren't run again.
+restarts. A workflow stores the process's state and the name of the continuation that goes on from there. A
+reply or a signal runs only the handler bound to that name; the start and earlier handlers aren't run again.
 
-Branching and compensation are your C# methods. There is no graph, scheduler or workflow worker: the outbox
+Branching and compensation are your C# code. There is no graph, scheduler or workflow worker: the outbox
 and inbox carry the requests and replies. The
 [PostgreSQL](../Gloaming.Messaging.Postgres/README.md#workflows), [SQL
 Server](../Gloaming.Messaging.SqlServer/README.md#workflows) and
@@ -22,9 +22,9 @@ using Gloaming.Messaging.Postgres;
 services.AddPostgresWorkflow<OrdersDbContext, StartOrder, OrderState>(
     new StorageTable("orders", "workflow_instances"),
     new WorkflowBuilder<StartOrder, OrderState>("order", definitionVersion: 1, json)
-        .StartWith(Start)
-        .OnReply<ReservationReply>("reserved", "stock.reserved", 1, Reserved)
-        .OnSignal<RetryReservation>("retry-reservation", Retry)
+        .StartWith(new Start(json))
+        .OnReply<ReservationReply>("reserved", "stock.reserved", 1, new Reserved())
+        .OnSignal<RetryReservation>("retry-reservation", new Retry(json))
         .Build());
 
 // The workflow enqueues through the module's registered outbox.
@@ -36,8 +36,11 @@ services.AddPostgresOutbox<OrdersDbContext>(OrdersDbContext.Outbox);
 - Create the workflow table in the module's migration, from the storage package's DDL, such as
   `PostgresMessagingSchema.CreateWorkflowTableSql`, or from its EF mapping. Definitions of one module can
   share a table, each with its own workflow type.
-- **Every scope uses the one definition**, so its methods can run concurrently. They must be safe to call
-  that way and must not capture a scoped service.
+- **Every scope uses the one definition** and the handlers that you gave it, so a handler can run for several
+  workflows at once and must be safe to call that way. Its fields may hold what all of them share, such as
+  the JSON options here, but no scoped service and nothing about one workflow.
+- **Each step is a handler of its own.** Two continuations can take the same reply type with different
+  handlers. The builder takes instances: nothing resolves a handler from the container or finds it by type.
 - A continuation name belongs to one reply or signal. A repeated name, a second `StartWith` and a `Build`
   without a start throw `InvalidOperationException`, and so does a second registration for the same `TStart`
   and `TState`.
@@ -46,9 +49,11 @@ services.AddPostgresOutbox<OrdersDbContext>(OrdersDbContext.Outbox);
 - Without dependency injection, construct `PostgresWorkflow<TStore,TStart,TState>` with the table, the
   outbox and the definition.
 
-## Write the methods
+## Write the handlers
 
-The start, reply and signal methods get a `WorkflowContext` and return what happens next:
+A handler implements `IWorkflowStartHandler<TStart,TState>`, `IWorkflowReplyHandler<TState,TReply>` or
+`IWorkflowSignalHandler<TState,TSignal>`. Its one method, `Handle`, gets a `WorkflowContext` with the input,
+or with the stored state and the reply or signal, and returns what happens next:
 
 | Instruction | Effect |
 | --- | --- |
@@ -57,40 +62,47 @@ The start, reply and signal methods get a `WorkflowContext` and return what happ
 | `WorkflowTurn.Complete(state)` | Ends the workflow. |
 
 ```csharp
-static WorkflowTurn<OrderState> Reserved(
-    WorkflowContext context, OrderState state, ReservationReply reply)
+sealed class Reserved : IWorkflowReplyHandler<OrderState, ReservationReply>
 {
-    state.ValidateBusinessReply(reply); // your own rule
+    public WorkflowTurn<OrderState> Handle(
+        WorkflowContext context, OrderState state, ReservationReply reply)
+    {
+        state.ValidateBusinessReply(reply); // your own rule
 
-    if (reply.Succeeded)
-        return WorkflowTurn.Complete(state with { Status = "reserved" });
+        if (reply.Succeeded)
+            return WorkflowTurn.Complete(state with { Status = "reserved" });
 
-    return WorkflowTurn.WaitForInput(
-        state with { Status = "refused" }, "retry-reservation");
+        return WorkflowTurn.WaitForInput(
+            state with { Status = "refused" }, "retry-reservation");
+    }
 }
 
-static WorkflowTurn<OrderState> Retry(
-    WorkflowContext context, OrderState state, RetryReservation signal) =>
-    WorkflowTurn.Request(
-        state with { Status = "requested" },
-        OutgoingMessage.FromPayload(
-            context.CommandId, "stock.reserve", "stock.reserve", 1,
-            state.Request, json,
-            tenantKey: context.Key.TenantKey,
-            correlationId: context.Key.Id.ToString("D"),
-            causationId: context.CauseMessageId?.ToString("D")),
-        continueAt: "reserved");
+sealed class Retry(JsonSerializerOptions json)
+    : IWorkflowSignalHandler<OrderState, RetryReservation>
+{
+    public WorkflowTurn<OrderState> Handle(
+        WorkflowContext context, OrderState state, RetryReservation signal) =>
+        WorkflowTurn.Request(
+            state with { Status = "requested" },
+            OutgoingMessage.FromPayload(
+                context.CommandId, "stock.reserve", "stock.reserve", 1,
+                state.Request, json,
+                tenantKey: context.Key.TenantKey,
+                correlationId: context.Key.Id.ToString("D"),
+                causationId: context.CauseMessageId?.ToString("D")),
+            continueAt: "reserved");
+}
 ```
 
 - **A request has fixed identities:** its message ID is `context.CommandId`, its tenant is the workflow's,
   and its correlation ID is the workflow's ID in the format `D`. Another value throws
   `InvalidOperationException`.
-- **A method only decides.** It must not end the transaction, publish, or call something that commits
+- **A handler only decides.** It must not end the transaction, publish, or call something that commits
   elsewhere: a crash after that would lose the result. It can run more than once, because its transaction
   can roll back.
 - Every request gets a new command ID. Keep the stable IDs of business resources in the state, with any
-  input that a later method needs.
-- An exception that a method throws reaches the caller unchanged, and the turn writes nothing.
+  input that a later handler needs.
+- An exception that a handler throws reaches the caller unchanged, and the turn writes nothing.
 
 A module in the same process can be called without a broker, as long as its request and its reply still
 travel through an outbox and an inbox. [Wholesale's local
@@ -111,11 +123,11 @@ A turn needs no `SaveChanges`; save only what your own code changed through the 
 turn returns proves nothing until the commit.
 
 - **`StartAsync`** with an ID that exists compares the input as JSON. Equal input returns the current
-  progress, runs no method and enqueues nothing. Other input throws `InvalidOperationException`.
+  progress, runs no handler and enqueues nothing. Other input throws `InvalidOperationException`.
 - **`HandleReplyAsync(transaction, key, message, token)`** is what your [inbox handler](inbox.md) calls,
   with the delivery's transaction. The workflow row, the next request and the inbox completion then commit
   together.
-- **`SignalAsync(transaction, key, signal, token)`** runs the signal method that the workflow waits at. It
+- **`SignalAsync(transaction, key, signal, token)`** runs the signal handler that the workflow waits at. It
   can stand for an operator's retry or a person's approval. You check and authorize the input; nothing here
   asks for it. **A signal has no identity, so a repeat isn't recognized.** After a commit whose outcome you
   don't know, read the progress before you send it again.
@@ -150,7 +162,7 @@ nobody sent.
 
 **Competing operations** on one workflow run one after the other. The later one waits until the other's
 transaction ends, and then answers as if it had been called after it. When two equal starts compete, the
-start method can run for both, and only the stored one's request is sent. The storage package's README says
+start handler can run for both, and only the stored one's request is sent. The storage package's README says
 what bounds the wait.
 
 **Deadlocks.** A transaction that has started a workflow can deadlock with one that signals or replies to
@@ -171,10 +183,10 @@ Server](../Gloaming.Messaging.SqlServer/README.md#transactions-and-isolation) an
 
 | Exception | When |
 | --- | --- |
-| `InvalidOperationException` | The transaction is refused; other start input; an ID of another tenant, or of a row that the login can't see; no workflow for a reply or signal; a workflow that doesn't wait for this signal; a method that returned null or an invalid instruction |
+| `InvalidOperationException` | The transaction is refused; other start input; an ID of another tenant, or of a row that the login can't see; no workflow for a reply or signal; a workflow that doesn't wait for this signal; a handler that returned null or an invalid instruction |
 | `InvalidDataException` | A reply that answers no request, conflicts with a stored outcome, or doesn't match its binding or type; a stored definition version other than the registered one; stored input, state or operations that can't be read |
 | `JsonException` | The input or the new state breaks the [admission rule](../../Gloaming.Json/README.md#admission-rule), for example with more than 64 nested containers; the new state can't be written and read back with your options; or a request over the outbox's budget, after the row was written |
-| `System.Data.DBConcurrencyException` | The turn's own transaction changed the workflow row while the method ran |
+| `System.Data.DBConcurrencyException` | The turn's own transaction changed the workflow row while the handler ran |
 
 For a stored value that can't be read, the message names the workflow type and ID. **The inner exception can
 quote a fragment of the value or the payload**, so mind where you log it.

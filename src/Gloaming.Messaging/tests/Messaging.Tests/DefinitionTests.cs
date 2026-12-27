@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Gloaming.Messaging.TestSupport;
 
 namespace Gloaming.Messaging.Tests;
 
@@ -36,9 +37,17 @@ public sealed class DefinitionTests
     {
         var builder = Builder();
         Assert.Throws<InvalidOperationException>(() => builder.Build());
-        builder.StartWith((context, input) => WorkflowTurn.Complete(new State(input.Name)));
+        builder.StartWith(
+            new StartHandler<Input, State>(
+                (context, input) => WorkflowTurn.Complete(new State(input.Name))
+            )
+        );
         Assert.Throws<InvalidOperationException>(() =>
-            builder.StartWith((context, input) => WorkflowTurn.Complete(new State(input.Name)))
+            builder.StartWith(
+                new StartHandler<Input, State>(
+                    (context, input) => WorkflowTurn.Complete(new State(input.Name))
+                )
+            )
         );
         Assert.Equal("setup", builder.Build().WorkflowType);
     }
@@ -47,17 +56,30 @@ public sealed class DefinitionTests
     public void ContinuationName_ReusedByASignalOrAnotherReply_IsRejected()
     {
         var builder = Builder()
-            .OnReply<Reply>("ready", "resource.ready", 1, (context, state, reply) =>
-                WorkflowTurn.Complete(state)
+            .OnReply<Reply>(
+                "ready",
+                "resource.ready",
+                1,
+                new ReplyHandler<State, Reply>(
+                    (context, state, reply) => WorkflowTurn.Complete(state)
+                )
             );
         Assert.Throws<InvalidOperationException>(() =>
-            builder.OnSignal<Input>("ready", (context, state, input) =>
-                WorkflowTurn.Complete(state)
+            builder.OnSignal<Input>(
+                "ready",
+                new SignalHandler<State, Input>(
+                    (context, state, input) => WorkflowTurn.Complete(state)
+                )
             )
         );
         Assert.Throws<InvalidOperationException>(() =>
-            builder.OnReply<Reply>("ready", "other", 2, (context, state, reply) =>
-                WorkflowTurn.Complete(state)
+            builder.OnReply<Reply>(
+                "ready",
+                "other",
+                2,
+                new ReplyHandler<State, Reply>(
+                    (context, state, reply) => WorkflowTurn.Complete(state)
+                )
             )
         );
     }
@@ -72,8 +94,13 @@ public sealed class DefinitionTests
         );
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             Builder()
-                .OnReply<Reply>("ready", "ready", version, (context, state, reply) =>
-                    WorkflowTurn.Complete(state)
+                .OnReply<Reply>(
+                    "ready",
+                    "ready",
+                    version,
+                    new ReplyHandler<State, Reply>(
+                        (context, state, reply) => WorkflowTurn.Complete(state)
+                    )
                 )
         );
     }
@@ -84,7 +111,13 @@ public sealed class DefinitionTests
     public void ContinuationName_EmptyOrBlank_IsRejected(string name)
     {
         var refusal = Assert.Throws<ArgumentException>(() =>
-            Builder().OnSignal<Input>(name, (context, state, input) => WorkflowTurn.Complete(state))
+            Builder()
+                .OnSignal<Input>(
+                    name,
+                    new SignalHandler<State, Input>(
+                        (context, state, input) => WorkflowTurn.Complete(state)
+                    )
+                )
         );
         Assert.Equal("continuationName", refusal.ParamName);
         Assert.Throws<ArgumentException>(() => WorkflowTurn.WaitForInput(new State("value"), name));

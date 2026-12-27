@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Text.Json;
 using System.Transactions;
+using Gloaming.Messaging.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
@@ -256,7 +257,9 @@ public abstract class WorkflowTurnBehaviour(WorkflowHarness harness) : WorkflowS
             WorkspaceMethods.Json
         )
             .StartWith(
-                (_, _) => WorkflowTurn.Complete(new WorkspaceState(Guid.NewGuid(), true, ""))
+                new StartHandler<SetupWorkspace, WorkspaceState>(
+                    (_, _) => WorkflowTurn.Complete(new WorkspaceState(Guid.NewGuid(), true, ""))
+                )
             )
             .Build();
         await using (var db = Context(connection))

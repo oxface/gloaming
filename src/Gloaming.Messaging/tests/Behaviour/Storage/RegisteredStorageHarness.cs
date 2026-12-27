@@ -34,7 +34,7 @@ public abstract class RegisteredStorageHarness : IAsyncDisposable
     // A workflow is registered for its start input and state, so each module has its own.
     protected static WorkflowDefinition<Start<TStore>, State<TStore>> Definition<TStore>() =>
         new WorkflowBuilder<Start<TStore>, State<TStore>>("order", 1, new())
-            .StartWith((_, _) => throw new NotSupportedException())
+            .StartWith(new NeverStarted<TStore>())
             .Build();
 
     protected static OutboxDispatchOptions Dispatch { get; } =
@@ -43,4 +43,10 @@ public abstract class RegisteredStorageHarness : IAsyncDisposable
     protected sealed record Start<TStore>;
 
     protected sealed record State<TStore>;
+
+    private sealed class NeverStarted<TStore> : IWorkflowStartHandler<Start<TStore>, State<TStore>>
+    {
+        public WorkflowTurn<State<TStore>> Handle(WorkflowContext context, Start<TStore> input) =>
+            throw new NotSupportedException();
+    }
 }

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Gloaming.Messaging.TestSupport;
 
 namespace Gloaming.Messaging.WorkflowBehaviour;
 
@@ -17,12 +18,35 @@ public sealed class WorkspaceMethods
         string type = "workspace"
     ) =>
         new WorkflowBuilder<SetupWorkspace, WorkspaceState>(type, version, Json)
-            .StartWith(Start)
-            .OnReply<ResourceReply>("created", "resource.created", 1, Created)
-            .OnReply<ResourceReply>("inspected", "resource.inspected", 1, Inspected)
-            .OnReply<ResourceReply>("activated", "resource.activated", 1, Activated)
-            .OnReply<ResourceReply>("released", "resource.released", 1, Released)
-            .OnSignal<RetryRelease>("retry-release", Retry)
+            .StartWith(new StartHandler<SetupWorkspace, WorkspaceState>(Start))
+            .OnReply<ResourceReply>(
+                "created",
+                "resource.created",
+                1,
+                new ReplyHandler<WorkspaceState, ResourceReply>(Created)
+            )
+            .OnReply<ResourceReply>(
+                "inspected",
+                "resource.inspected",
+                1,
+                new ReplyHandler<WorkspaceState, ResourceReply>(Inspected)
+            )
+            .OnReply<ResourceReply>(
+                "activated",
+                "resource.activated",
+                1,
+                new ReplyHandler<WorkspaceState, ResourceReply>(Activated)
+            )
+            .OnReply<ResourceReply>(
+                "released",
+                "resource.released",
+                1,
+                new ReplyHandler<WorkspaceState, ResourceReply>(Released)
+            )
+            .OnSignal<RetryRelease>(
+                "retry-release",
+                new SignalHandler<WorkspaceState, RetryRelease>(Retry)
+            )
             .Build();
 
     private WorkflowTurn<WorkspaceState> Start(WorkflowContext context, SetupWorkspace input)

@@ -33,7 +33,7 @@ public sealed class SqlServerWorkflow<TStore, TStart, TState> : Workflow<TStore,
     /// <see cref="SqlServerMessagingSchema.CreateWorkflowTableSql"/>.</param>
     /// <param name="outbox">The module's outbox in the same database, which stores each returned
     /// request.</param>
-    /// <param name="definition">The definition whose methods run.</param>
+    /// <param name="definition">The definition whose handlers run.</param>
     /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
     public SqlServerWorkflow(
         StorageTable table,

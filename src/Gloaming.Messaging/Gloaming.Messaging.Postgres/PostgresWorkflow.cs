@@ -30,7 +30,7 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
     // Held until the transaction ends. A hash collision only makes two transactions wait.
     private const string StartLock = "pg_advisory_xact_lock(hashtextextended(@lock, 0))";
 
-    // Set just before the workflow's method and released with the turn's first write.
+    // Set just before the workflow's handler and released with the turn's first write.
     private const string MethodSavepoint = "gloaming_workflow_method";
 
     private readonly string _table;
@@ -40,7 +40,7 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
     /// <see cref="PostgresMessagingSchema.CreateWorkflowTableSql"/>.</param>
     /// <param name="outbox">The module's outbox in the same database, which stores each returned
     /// request.</param>
-    /// <param name="definition">The definition whose methods run.</param>
+    /// <param name="definition">The definition whose handlers run.</param>
     /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes.</exception>
     public PostgresWorkflow(
         StorageTable table,
@@ -171,8 +171,8 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
     }
 
     // Npgsql hands out an ended transaction's object again for the next one on its connection, so the
-    // object can't show that the method replaced the transaction. The savepoint is gone with it, and
-    // PostgreSQL then runs nothing after the failed release.
+    // object can't show that the handler replaced the transaction. The savepoint is gone with it,
+    // and PostgreSQL then runs nothing after the failed release.
     private static async Task<bool> WriteAsync(
         DbCommand command,
         CancellationToken cancellationToken
@@ -186,7 +186,7 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
             when (missing.SqlState == PostgresErrorCodes.InvalidSavepointSpecification)
         {
             throw new InvalidOperationException(
-                "A workflow method must not end the caller's transaction, or release or roll back to a savepoint it did not set.",
+                "A workflow handler must not end the caller's transaction, or release or roll back to a savepoint it did not set.",
                 missing
             );
         }

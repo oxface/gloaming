@@ -5,12 +5,12 @@ using Gloaming.Json;
 
 namespace Gloaming.Messaging.StorageAuthoring;
 
-/// <summary>Runs a definition's saved methods over one workflow table, on the caller's
+/// <summary>Runs a definition's handlers over one workflow table, on the caller's
 /// transaction.</summary>
 /// <remarks>
 /// <para>
-/// A turn locks the workflow row, runs one method, writes the row and then enqueues the request. The
-/// object opens no connection, holds no transaction and keeps nothing between calls.
+/// A turn locks the workflow row, runs one handler, writes the row and then enqueues the request.
+/// The object opens no connection, holds no transaction and keeps nothing between calls.
 /// </para>
 /// <para>
 /// The rules for replies, turns and the stored operations are the same on every database and live
@@ -31,7 +31,7 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
 
     /// <summary>Called by a database package's store; see the class remarks.</summary>
     /// <param name="outbox">The module's outbox, which stores each returned request.</param>
-    /// <param name="definition">The definition whose methods run.</param>
+    /// <param name="definition">The definition whose handlers run.</param>
     protected Workflow(IOutbox<TStore> outbox, WorkflowDefinition<TStart, TState> definition)
     {
         ArgumentNullException.ThrowIfNull(outbox);
@@ -56,7 +56,7 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
         var row = await LockAsync(transaction, key, cancellationToken);
         if (row is null)
         {
-            // Initial methods may create random business identities: invoke only after checking the
+            // Start handlers may create random business identities: invoke only after checking the
             // stored input.
             var context = new WorkflowContext(key, Guid.NewGuid(), null);
             await GuardTransactionAsync(transaction, cancellationToken);
@@ -75,8 +75,8 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
                     Operations: string.Empty
                 ),
                 context,
-                _definition.Start(context, input)
-                    ?? throw new InvalidOperationException("The start method must return a turn."),
+                _definition.Start.Handle(context, input)
+                    ?? throw new InvalidOperationException("The start handler must return a turn."),
                 []
             );
             if (await TryInsertAsync(transaction, proposal.Row, cancellationToken))
@@ -151,7 +151,7 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
         await GuardTransactionAsync(transaction, cancellationToken);
         var turn = binding.Invoke(context, Restore(row), reply.Payload)
             ?? throw new InvalidOperationException(
-                $"The reply method of continuation '{operation.ContinuationName}' must return a turn."
+                $"The reply handler of continuation '{operation.ContinuationName}' must return a turn."
             );
         operations[operationIndex] = operation with
         {
@@ -191,7 +191,7 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
         await GuardTransactionAsync(transaction, cancellationToken);
         var turn = binding.Invoke(context, Restore(row), signal)
             ?? throw new InvalidOperationException(
-                $"The signal method of continuation '{row.ContinuationName}' must return a turn."
+                $"The signal handler of continuation '{row.ContinuationName}' must return a turn."
             );
         return await UpdateAsync(
             transaction,
@@ -253,9 +253,9 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
         CancellationToken cancellationToken
     ) => Task.FromResult(false);
 
-    /// <summary>Lets the turn's write find out whether the method that runs next left the caller's
+    /// <summary>Lets the turn's write find out whether the handler that runs next left the caller's
     /// transaction in place.</summary>
-    /// <remarks>Called after the locking read and just before a method, never by a call that runs
+    /// <remarks>Called after the locking read and just before a handler, never by a call that runs
     /// none, except one that cannot read the stored state or the reply's payload: that call throws
     /// after this step, and the caller rolls back. Does nothing by default, which is enough where
     /// the driver refuses an ended transaction from then on. Where the transaction can look open
@@ -264,7 +264,7 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
     /// gone.</remarks>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="cancellationToken">The caller's token.</param>
-    /// <returns>A task that completes when the store has made any mark it needs, so the method may
+    /// <returns>A task that completes when the store has made any mark it needs, so the handler may
     /// run.</returns>
     protected virtual Task GuardTransactionAsync(
         DbTransaction transaction,
@@ -449,7 +449,7 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
     private TState Restore(RetainedWorkflow row) =>
         WorkflowJson.ReadState<TState>(row, _definition.Json);
 
-    // Detaches the state a method proposed. It is not stored yet, so a failure is the serializer's
+    // Detaches the state a handler proposed. It is not stored yet, so a failure is the serializer's
     // own and not corrupt data.
     private TState Detach(JsonElement proposed) =>
         proposed.Deserialize<TState>(_definition.Json)
@@ -468,6 +468,6 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
             state
         );
 
-    // One turn's result before it is written; State is detached from what the method returned.
+    // One turn's result before it is written; State is detached from what the handler returned.
     private sealed record Proposal(RetainedWorkflow Row, TState State, OutgoingMessage? Request);
 }

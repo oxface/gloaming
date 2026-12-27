@@ -2,8 +2,8 @@ using System.Text.Json;
 
 namespace Gloaming.Messaging;
 
-/// <summary>Holds a workflow's bound methods and message contracts, of which only the type, version
-/// and names are stored.</summary>
+/// <summary>Holds a workflow's bound handlers and message contracts, of which only the type,
+/// version and names are stored.</summary>
 /// <typeparam name="TStart">The input that starts a workflow.</typeparam>
 /// <typeparam name="TState">The consumer's state.</typeparam>
 public sealed class WorkflowDefinition<TStart, TState>
@@ -14,7 +14,7 @@ public sealed class WorkflowDefinition<TStart, TState>
         string workflowType,
         int definitionVersion,
         JsonSerializerOptions json,
-        Func<WorkflowContext, TStart, WorkflowTurn<TState>> start,
+        IWorkflowStartHandler<TStart, TState> start,
         Dictionary<string, ReplyBinding<TState>> replies,
         Dictionary<string, SignalBinding<TState>> signals
     )
@@ -35,7 +35,7 @@ public sealed class WorkflowDefinition<TStart, TState>
     /// it.</remarks>
     public int DefinitionVersion { get; }
     internal JsonSerializerOptions Json { get; }
-    internal Func<WorkflowContext, TStart, WorkflowTurn<TState>> Start { get; }
+    internal IWorkflowStartHandler<TStart, TState> Start { get; }
     internal IReadOnlyDictionary<string, ReplyBinding<TState>> Replies { get; }
     internal IReadOnlyDictionary<string, SignalBinding<TState>> Signals { get; }
 }

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Messaging.WorkflowBehaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -24,18 +25,30 @@ public sealed class SqliteWorkflowDefinitionTests(SqliteFixture sqlite)
             JsonSerializerOptions.Web
         )
             .StartWith(
-                (context, input) =>
-                    WorkflowTurn.Request(
-                        new WorkspaceState(Guid.NewGuid(), true, "create"),
-                        Command(
-                            keepsCommandId ? context : context with { CommandId = Guid.NewGuid() },
-                            input
-                        ),
-                        keepsCommandId ? "unbound" : "bound"
-                    )
+                new StartHandler<SetupWorkspace, WorkspaceState>(
+                    (context, input) =>
+                        WorkflowTurn.Request(
+                            new WorkspaceState(Guid.NewGuid(), true, "create"),
+                            Command(
+                                keepsCommandId
+                                    ? context
+                                    : context with
+                                    {
+                                        CommandId = Guid.NewGuid(),
+                                    },
+                                input
+                            ),
+                            keepsCommandId ? "unbound" : "bound"
+                        )
+                )
             )
-            .OnReply<ResourceReply>("bound", "ready", 1, (_, state, _) =>
-                WorkflowTurn.Complete(state)
+            .OnReply<ResourceReply>(
+                "bound",
+                "ready",
+                1,
+                new ReplyHandler<WorkspaceState, ResourceReply>(
+                    (_, state, _) => WorkflowTurn.Complete(state)
+                )
             )
             .Build();
         await using var db = Context(connection);
@@ -62,20 +75,30 @@ public sealed class SqliteWorkflowDefinitionTests(SqliteFixture sqlite)
                 JsonSerializerOptions.Web
             )
                 .StartWith(
-                    (context, input) =>
-                        method switch
-                        {
-                            "reply" => WorkflowTurn.Request(
-                                state,
-                                Command(context, input),
-                                "answered"
-                            ),
-                            "signal" => WorkflowTurn.WaitForInput(state, "resume"),
-                            _ => null!,
-                        }
+                    new StartHandler<SetupWorkspace, WorkspaceState>(
+                        (context, input) =>
+                            method switch
+                            {
+                                "reply" => WorkflowTurn.Request(
+                                    state,
+                                    Command(context, input),
+                                    "answered"
+                                ),
+                                "signal" => WorkflowTurn.WaitForInput(state, "resume"),
+                                _ => null!,
+                            }
+                    )
                 )
-                .OnReply<ResourceReply>("answered", "resource.answered", 1, (_, _, _) => null!)
-                .OnSignal<RetryRelease>("resume", (_, _, _) => null!)
+                .OnReply<ResourceReply>(
+                    "answered",
+                    "resource.answered",
+                    1,
+                    new ReplyHandler<WorkspaceState, ResourceReply>((_, _, _) => null!)
+                )
+                .OnSignal<RetryRelease>(
+                    "resume",
+                    new SignalHandler<WorkspaceState, RetryRelease>((_, _, _) => null!)
+                )
                 .Build()
         );
         var key = new WorkflowKey(Guid.NewGuid());
@@ -126,17 +149,24 @@ public sealed class SqliteWorkflowDefinitionTests(SqliteFixture sqlite)
             1,
             json
         ).StartWith(
-            (context, input) =>
-                WorkflowTurn.Request(
-                    new WorkspaceState(Guid.NewGuid(), true, "pending"),
-                    Command(context, input),
-                    "late"
-                )
+            new StartHandler<SetupWorkspace, WorkspaceState>(
+                (context, input) =>
+                    WorkflowTurn.Request(
+                        new WorkspaceState(Guid.NewGuid(), true, "pending"),
+                        Command(context, input),
+                        "late"
+                    )
+            )
         );
         var frozen = builder.Build();
         // Changes to the builder or original options cannot change a definition already used for persistence.
-        builder.OnReply<ResourceReply>("late", "ready", 1, (context, state, reply) =>
-            WorkflowTurn.Complete(state)
+        builder.OnReply<ResourceReply>(
+            "late",
+            "ready",
+            1,
+            new ReplyHandler<WorkspaceState, ResourceReply>(
+                (context, state, reply) => WorkflowTurn.Complete(state)
+            )
         );
         json.PropertyNamingPolicy = null;
         await using (var db = Context(connection))
