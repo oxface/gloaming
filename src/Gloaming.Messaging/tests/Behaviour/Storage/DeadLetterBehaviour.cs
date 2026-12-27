@@ -28,7 +28,12 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
                 var page = await store.ListAsync(
                     transaction,
                     Route,
-                    new(size, "billing.refused", after),
+                    new()
+                    {
+                        PageSize = size,
+                        FailureCode = "billing.refused",
+                        After = after,
+                    },
                     Token
                 );
                 return ([.. page.Items.Select(item => item.MessageId)], page.NextCursor);
@@ -39,7 +44,7 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
         var coded = await store.ListAsync(
             reading.Transaction,
             Route,
-            new(FailureCode: "billing.other"),
+            new() { FailureCode = "billing.other" },
             Token
         );
         Assert.Equal(otherCode.MessageId, Assert.Single(coded.Items).MessageId);
@@ -48,7 +53,7 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
                 await store.ListAsync(
                     reading.Transaction,
                     Route,
-                    new(FailureCode: "Billing.Refused"),
+                    new() { FailureCode = "Billing.Refused" },
                     Token
                 )
             ).Items
@@ -59,12 +64,12 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
         );
 
         // A continuation belongs to the route it was issued for.
-        var page = await store.ListAsync(reading.Transaction, Route, new(1), Token);
+        var page = await store.ListAsync(reading.Transaction, Route, new() { PageSize = 1 }, Token);
         await Assert.ThrowsAsync<ArgumentException>("after", () =>
             store.ListAsync(
                 reading.Transaction,
                 "billing.cancelled",
-                new(1, After: page.NextCursor),
+                new() { PageSize = 1, After = page.NextCursor },
                 Token
             )
         );
@@ -100,7 +105,12 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
                     transaction,
                     Subscription,
                     Producer,
-                    new(size, "billing.refused", after),
+                    new()
+                    {
+                        PageSize = size,
+                        FailureCode = "billing.refused",
+                        After = after,
+                    },
                     Token
                 );
                 return ([.. page.Items.Select(item => item.MessageId)], page.NextCursor);
@@ -112,7 +122,7 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
             reading.Transaction,
             Subscription,
             Producer,
-            new(FailureCode: "billing.other"),
+            new() { FailureCode = "billing.other" },
             Token
         );
         Assert.Equal(otherCode.MessageId, Assert.Single(coded.Items).MessageId);
@@ -128,7 +138,7 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
                     reading.Transaction,
                     Subscription,
                     Producer,
-                    new(FailureCode: "Billing.Refused"),
+                    new() { FailureCode = "Billing.Refused" },
                     Token
                 )
             ).Items
@@ -139,7 +149,7 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
             reading.Transaction,
             Subscription,
             Producer,
-            new(1),
+            new() { PageSize = 1 },
             Token
         );
         foreach (
@@ -154,7 +164,7 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
                     reading.Transaction,
                     subscription,
                     producer,
-                    new(1, After: page.NextCursor),
+                    new() { PageSize = 1, After = page.NextCursor },
                     Token
                 )
             );

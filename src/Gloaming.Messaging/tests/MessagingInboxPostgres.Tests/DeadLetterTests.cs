@@ -54,9 +54,16 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         var firsts = new List<DeadLetterPage<InboxDeadLetter>>();
         foreach (var list in tables)
         {
-            var first = await list(new(2, "review"));
-            var rest = await list(new(2, "review", first.NextCursor));
-            var all = await list(new(3, "review"));
+            var first = await list(new() { PageSize = 2, FailureCode = "review" });
+            var rest = await list(
+                new()
+                {
+                    PageSize = 2,
+                    FailureCode = "review",
+                    After = first.NextCursor,
+                }
+            );
+            var all = await list(new() { PageSize = 3, FailureCode = "review" });
             Assert.Equal(all.Items, first.Items.Concat(rest.Items));
             Assert.Null(rest.NextCursor);
             Assert.Null(all.NextCursor);
@@ -68,7 +75,15 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         for (int presented = 0; presented < tables.Length; presented++)
             if (issued != presented)
                 await Assert.ThrowsAsync<ArgumentException>(() =>
-                    tables[presented](new(2, "review", firsts[issued].NextCursor))
+                    tables[presented]
+                        (
+                            new()
+                            {
+                                PageSize = 2,
+                                FailureCode = "review",
+                                After = firsts[issued].NextCursor,
+                            }
+                        )
                 );
     }
 
@@ -147,7 +162,13 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         await using var scope = provider.CreateAsyncScope();
         var letters = scope.ServiceProvider.GetRequiredService<IInboxDeadLetters<InboxConsumer>>();
         var rejection = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            letters.ListAsync(new UntouchableTransaction(), "render", "exports", new(0), Token)
+            letters.ListAsync(
+                new UntouchableTransaction(),
+                "render",
+                "exports",
+                new() { PageSize = 0 },
+                Token
+            )
         );
         Assert.Equal("pageSize", rejection.ParamName);
     }
@@ -274,7 +295,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
 
         await using var scope = provider.CreateAsyncScope();
         var letters = scope.ServiceProvider.InboxDeadLetters<InboxConsumer>();
-        var page = await letters.ListAsync("render", "exports", new(2), Token);
+        var page = await letters.ListAsync("render", "exports", new() { PageSize = 2 }, Token);
         Assert.NotNull(page.NextCursor);
         foreach (var item in (await letters.ListAsync("render", "exports", new(), Token)).Items)
             Assert.Equal(
@@ -293,7 +314,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         await using var fresh = restarted.CreateAsyncScope();
         var continued = await fresh
             .ServiceProvider.InboxDeadLetters<InboxConsumer>()
-            .ListAsync("render", "exports", new(2, After: page.NextCursor), Token);
+            .ListAsync("render", "exports", new() { PageSize = 2, After = page.NextCursor }, Token);
         Assert.Empty(continued.Items);
         Assert.Null(continued.NextCursor);
         Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(restarted));

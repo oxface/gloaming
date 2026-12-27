@@ -74,7 +74,10 @@ public sealed class DeadLetterPageRequest
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(lane);
         ArgumentNullException.ThrowIfNull(query);
-        var (pageSize, failureCode, after) = query;
+
+        int pageSize = query.PageSize;
+        string? failureCode = query.FailureCode;
+        string? after = query.After;
         ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(pageSize, MaxPageSize);
         if (failureCode is not null)
