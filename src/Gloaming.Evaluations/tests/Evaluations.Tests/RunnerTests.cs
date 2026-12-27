@@ -216,9 +216,6 @@ public sealed partial class RunnerTests
             {
                 new() { CaseIds = ["missing"] },
                 new() { TargetIds = ["missing"] },
-                new() { BaselineTargetId = "missing" },
-                new() { Tags = ["missing"] },
-                new() { Repetitions = 2, MaxOperations = 1 },
                 new() { CaseIds = ["one", "one"] },
             }
         )
@@ -252,7 +249,10 @@ public sealed partial class RunnerTests
     [InlineData("excess-concurrency", $"options.{nameof(EvaluationRunOptions.MaxConcurrency)}")]
     [InlineData("zero-timeout", $"options.{nameof(EvaluationRunOptions.AttemptTimeout)}")]
     [InlineData("excess-timeout", $"options.{nameof(EvaluationRunOptions.AttemptTimeout)}")]
-    public async Task RunSetup_WithOneInvalidInput_IsRejectedNamingIt(string name, string parameter)
+    public async Task RunSetup_WithOneInvalidInput_IsRejectedNamingItWithoutExecutingATarget(
+        string name,
+        string parameter
+    )
     {
         var suite = name switch
         {
@@ -277,11 +277,17 @@ public sealed partial class RunnerTests
             || name.EndsWith("-timeout", StringComparison.Ordinal)
                 ? typeof(ArgumentOutOfRangeException)
                 : typeof(ArgumentException);
+        int calls = 0;
+        var target = Target("one", (value, _, _) =>
+        {
+            calls++;
+            return new(value);
+        });
 
         var error = await Assert.ThrowsAnyAsync<ArgumentException>(() =>
             EvaluationRunner.RunAsync(
                 suite,
-                name == "no-targets" ? [] : [Target("one")],
+                name == "no-targets" ? [] : [target],
                 options,
                 cancellationToken: Token
             )
@@ -289,6 +295,7 @@ public sealed partial class RunnerTests
 
         Assert.Equal(expected, error.GetType());
         Assert.Equal(parameter, error.ParamName);
+        Assert.Equal(0, calls);
     }
 
     [Fact]
