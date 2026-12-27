@@ -15,7 +15,7 @@ public abstract class CancelledDriverCallBehaviour(
 {
     /// <summary>The steps of a store call after its lock, each of which is one driver call.</summary>
     public static TheoryData<string> Steps { get; } =
-        new("the read", "the read's row", "the insert");
+        new("the read", "the read's row", "the read's disposal", "the insert");
 
     /// <summary>Each step with each report.</summary>
     public static TheoryData<string, string> CancelledSteps
@@ -58,6 +58,7 @@ public abstract class CancelledDriverCallBehaviour(
         {
             "the read" => DriverCall.Reader,
             "the read's row" => DriverCall.Read,
+            "the read's disposal" => DriverCall.Close,
             _ => DriverCall.NonQuery,
         };
 

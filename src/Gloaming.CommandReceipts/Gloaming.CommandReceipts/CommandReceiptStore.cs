@@ -120,13 +120,20 @@ public abstract class CommandReceiptStore
 
         // The read is a new statement after the lock, so it sees the previous holder's commit.
         await using var read = ReadCommand(transaction, key);
-        await using var reader = await DriverCallCancellation.RunAsync(
-            read.ExecuteReaderAsync,
+        var receipts = await DriverRows.ReadAsync(
+            read,
+            reader => Replay(reader, key, input),
             cancellationToken
         );
-        if (!await DriverCallCancellation.RunAsync(reader.ReadAsync, cancellationToken))
-            return null;
+        return receipts.FirstOrDefault();
+    }
 
+    private static CommandReceiptContent Replay(
+        DbDataReader reader,
+        CommandReceiptKey key,
+        string input
+    )
+    {
         // The conflict discloses neither input.
         if (!string.Equals(reader.GetString(1), input, StringComparison.Ordinal))
             throw new CommandReceiptConflictException(key);

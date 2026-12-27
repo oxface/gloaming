@@ -71,6 +71,10 @@ Pass a transaction that is active and `ReadCommitted`, which is Npgsql's and EF'
 `RepeatableRead` or `Serializable` snapshot could predate the previous holder's commit. A cancelled or
 failed statement aborts the transaction in PostgreSQL, so roll it back.
 
+A failed statement surfaces as Npgsql's own exception. When your own token is cancelled, you get
+`OperationCanceledException` instead, with Npgsql's exception, if there was one, as the inner one. The
+store can't tell whether your cancellation caused that failure, so read the inner exception.
+
 ## V1 lock frame
 
 `AcquireAsync` takes `pg_advisory_xact_lock` on a 64-bit key: SHA-256 over the UTF-8 prefix
