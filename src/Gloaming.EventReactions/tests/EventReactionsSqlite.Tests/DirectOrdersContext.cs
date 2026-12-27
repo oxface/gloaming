@@ -16,7 +16,7 @@ public sealed class DirectOrdersContext(DbContextOptions<DirectOrdersContext> op
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        modelBuilder.ConfigureEventReactions();
+        modelBuilder.HasEventReactions();
         modelBuilder.HasDefaultSchema("direct_orders");
         var order = modelBuilder.Entity<DirectOrder>();
         order.HasBaseType((Type?)null);

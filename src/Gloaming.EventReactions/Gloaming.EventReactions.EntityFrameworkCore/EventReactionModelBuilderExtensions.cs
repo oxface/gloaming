@@ -14,7 +14,7 @@ public static class EventReactionModelBuilderExtensions
     /// not installed, nothing dispatches events.</remarks>
     /// <param name="model">The model being built.</param>
     /// <returns>The same model builder, for chaining.</returns>
-    public static ModelBuilder ConfigureEventReactions(this ModelBuilder model) =>
+    public static ModelBuilder HasEventReactions(this ModelBuilder model) =>
         model.HasSaveCapability(
             EventReactionServiceCollectionExtensions.CapabilityKey,
             nameof(EventReactionServiceCollectionExtensions.AddEventReactions)

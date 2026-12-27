@@ -44,7 +44,7 @@ public sealed class SalesDbContext(
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        modelBuilder.ConfigureEventReactions();
+        modelBuilder.HasEventReactions();
         modelBuilder.HasDefaultSchema("sales");
         DraftOrderMapping.Configure(modelBuilder, () => RequiredOrganizationKey);
         DraftOrderGrantRow.Configure(modelBuilder, () => RequiredOrganizationKey);

@@ -332,12 +332,13 @@ policies that name a column.
 | `CollectSources((provider, db) => …)` | `CollectSources<TSource>()`, with a class that implements `IPendingEventSource` |
 | `AddReaction<TEvent, THandler>(factory)` | Register the reaction in the container with your factory, and call `AddReaction<TEvent, TReaction>()` |
 | `Dispatch(() => …)`, `DispatchAsync(() => …)` | The same methods with an `IPendingEventSource` |
+| `ConfigureEventReactions()` in a context's model | `HasEventReactions()` |
 | Named arguments `fact:` of `Handle`, `HandleAsync` and `Raise`, and `handler:` of `EventReactionRegistry.Add` | `eventData:` and `reaction:` |
 
 - **Save the context that the operation's scope provides,** registered with a scoped `AddDbContext`. A
   save on a context from a pool or a singleton factory
   [throws](../src/Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md#one-instance-of-the-context).
-- **`IEventSink.Raise` throws** when the model lacks `ConfigureEventReactions()`.
+- **`IEventSink.Raise` throws** when the model lacks `HasEventReactions()`.
 - **The same event and reaction added twice throws.**
 
 ### Event sourcing

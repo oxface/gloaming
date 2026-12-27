@@ -18,16 +18,16 @@ public sealed class RegistrationTests(SqliteFixture sqlite)
     private sealed class FirstContext(DbContextOptions<FirstContext> options) : DbContext(options)
     {
         protected override void OnModelCreating(ModelBuilder modelBuilder) =>
-            modelBuilder.ConfigureEventReactions();
+            modelBuilder.HasEventReactions();
     }
 
     private sealed class SecondContext(DbContextOptions<SecondContext> options) : DbContext(options)
     {
         protected override void OnModelCreating(ModelBuilder modelBuilder) =>
-            modelBuilder.ConfigureEventReactions();
+            modelBuilder.HasEventReactions();
     }
 
-    // Its model omits ConfigureEventReactions, so no save would dispatch its events.
+    // Its model omits HasEventReactions, so no save would dispatch its events.
     private sealed class UnconfiguredContext(DbContextOptions<UnconfiguredContext> options)
         : DbContext(options);
 
@@ -194,7 +194,7 @@ public sealed class RegistrationTests(SqliteFixture sqlite)
 
         var error = Assert.Throws<InvalidOperationException>(() => sink.Raise(new RaisedEvent()));
 
-        Assert.Contains("ConfigureEventReactions", error.Message);
+        Assert.Contains("HasEventReactions", error.Message);
         Assert.Contains(nameof(UnconfiguredContext), error.Message);
         Assert.Equal(
             0,

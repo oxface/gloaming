@@ -15,7 +15,7 @@ public static class EventReactionServiceCollectionExtensions
     /// <remarks>
     /// <para>Call it once for a context, with a <typeparamref name="TModule"/> that no other
     /// context uses, and call
-    /// <see cref="EventReactionModelBuilderExtensions.ConfigureEventReactions"/> in the context's
+    /// <see cref="EventReactionModelBuilderExtensions.HasEventReactions"/> in the context's
     /// model. It registers a scoped <see cref="EventReactionDispatcher{TModule}"/> and
     /// <see cref="IEventSink{TModule}"/>.</para>
     /// <para>The sink refuses an event with <see cref="InvalidOperationException"/> when the
