@@ -28,8 +28,6 @@ public static class PostgresCommandReceiptsModelBuilderExtensions
     // With a new property name EF pairs the column with any new one of its type, or drops it with its
     // data and adds another.
 
-    private const int MaxIdentifierBytes = 63;
-
     /// <summary>Maps one command receipts table.</summary>
     /// <remarks>Its entity is named <c>Gloaming.CommandReceipt:schema.table</c>.</remarks>
     /// <param name="model">The model of the context whose migrations own the table.</param>
@@ -54,9 +52,10 @@ public static class PostgresCommandReceiptsModelBuilderExtensions
         var row = model.SharedTypeEntity<Dictionary<string, object>>(
             $"Gloaming.CommandReceipt:{schema}.{table}"
         );
+        // PostgreSQL names the check of a column after the table and the column.
         row.ToTable(table, schema, mapped =>
             mapped.HasCheckConstraint(
-                ConstraintName(table, "_format_version_check"),
+                PostgresDefaultName.Of(table, "format_version", "check"),
                 "format_version > 0"
             )
         );
@@ -66,7 +65,8 @@ public static class PostgresCommandReceiptsModelBuilderExtensions
         Column<int>(row, "FormatVersion", "format_version", "integer");
         Column<string>(row, "Input", "input", "text");
         Column<string>(row, "Result", "result", "text");
-        row.HasKey("ScopeKey", "Operation", "OperationId").HasName(ConstraintName(table, "_pkey"));
+        row.HasKey("ScopeKey", "Operation", "OperationId")
+            .HasName(PostgresDefaultName.Of(table, "", "pkey"));
         return model;
     }
 
@@ -85,19 +85,6 @@ public static class PostgresCommandReceiptsModelBuilderExtensions
             .HasConversion((ValueConverter?)null)
             .UseCollation(null);
 
-    // The name that PostgreSQL gives a constraint that the DDL text leaves unnamed, so that a later
-    // migration finds it in a table that was created from the text. PostgreSQL cuts the table's name
-    // where the whole would be too long, and splits no character.
-    private static string ConstraintName(string table, string end)
-    {
-        byte[] name = Encoding.UTF8.GetBytes(table);
-        int length = Math.Min(name.Length, MaxIdentifierBytes - end.Length);
-        while (length < name.Length && (name[length] & 0xC0) == 0x80)
-            length--;
-
-        return Encoding.UTF8.GetString(name, 0, length) + end;
-    }
-
     // The store's rule: PostgreSQL would cut a longer name.
     private static void ValidateIdentifier(string identifier, string paramName)
     {
@@ -106,7 +93,7 @@ public static class PostgresCommandReceiptsModelBuilderExtensions
         if (
             string.IsNullOrWhiteSpace(identifier)
             || identifier.Contains('\0', StringComparison.Ordinal)
-            || Encoding.UTF8.GetByteCount(identifier) > MaxIdentifierBytes
+            || Encoding.UTF8.GetByteCount(identifier) > PostgresDefaultName.MaxIdentifierBytes
         )
             throw new ArgumentException(
                 "Use a nonblank PostgreSQL identifier of at most 63 UTF-8 bytes with no NUL character.",
