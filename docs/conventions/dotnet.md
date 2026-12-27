@@ -70,21 +70,21 @@ Two enums in tests are exceptions: `GraphShape` starts at 0, and `SqlClientCall`
 
 ### Stored JSON names
 
-The property names of a JSON document that Gloaming defines and stores are part of the stored format.
-A unit test holds them as literals, so that renaming a C# member can't make stored rows unreadable
-unnoticed. **Check:** review, when a stored document is added.
+The property names of a JSON document that Gloaming defines and stores are part of the stored
+format. A test fixes those names independently of the code that writes the document, so a rename
+that changes the stored format fails the test. **Check:** review when a stored format or its writer
+changes.
 
 ### Options
 
-A type that a caller passes and whose members are all optional is an options type, whatever its name:
-`DeadLetterQuery` is one, and `FeedLimits`, which requires both of its limits, is not. An options type
-is a `sealed record` without positional parameters. Its settings are `init` members with defaults,
-validated where the type is accepted. Adding a setting then changes no constructor and is not a
-breaking change. A type that the host binds through
-`IOptions<T>` is a class with `set` members instead. A single setting is a parameter, not an
-options type. **Check:**
-[`PublicRecordTests`](../../tests/Architecture.Tests/PublicRecordTests.cs) for the shape of a type
-named `*Options`; review for the rest.
+A type that a caller passes and whose members are all optional is an options type, whatever its
+name: `DeadLetterQuery` is one, and `FeedLimits`, which requires both of its limits, is not. An
+options type is a `sealed record` without positional parameters. Its settings are `init` members
+with defaults, validated where the type is accepted. Adding a setting then changes no constructor
+and is not a breaking change. A type that the host binds through `IOptions<T>` is a class with `set`
+members instead. A single setting is a parameter, not an options type. **Check:**
+[`PublicRecordTests`](../../tests/Architecture.Tests/PublicRecordTests.cs) for the shape of public
+`*Options` types except `HttpTenantContextOptions`, which the host binds. Review the rest.
 
 ### Collections
 
@@ -107,14 +107,14 @@ identifying members only, because the generated one writes every member to a log
 `PublicRecordTests` for a record class with a member named `Payload`, `Envelope`, `State` or
 `Event`; review for a record struct and for cargo under another name.
 
-`EvaluationCase`, `EvaluationObservation` and `EvaluationAttempt` are exceptions: they print the
-consumer's inputs and outputs, because an evaluation exists to show them.
+Because evaluations expose their evidence, `EvaluationCase`, `EvaluationObservation` and
+`EvaluationAttempt` keep the generated `ToString`, which can include consumer data.
 
 ### Limits
 
-A limit is named `Max*`, and a limit that cannot be configured is a `const`. One word for one
-concept lets a reader find every limit. **Check:** review: the public API file's diff shows a name, and
-only the code shows a limit that is written as a literal.
+Name a limit `Max*`. For a fixed limit use a constant where its type allows one and a static
+readonly field otherwise. One word for one concept lets a reader find every limit. **Check:** review
+names in the public API diff and look for unnamed limits in the implementation.
 
 ### Context type parameter
 
@@ -173,9 +173,9 @@ At 1.0 each package moves its entries into its own shipped file and the two rule
 
 ### Glossary names
 
-A public name uses the [glossary](../../CONTEXT.md) term for its concept, or the word of the family's
-README where the glossary has none, so one concept has one word. A new concept gets its glossary
-entry in the same pull request. **Check:** review.
+A public name uses the [glossary](../../CONTEXT.md) term for its concept, or the word of the
+family's README where the glossary has none, so one concept has one word. A new concept gets its
+glossary entry in the same pull request. **Check:** review.
 
 ### Method verbs
 
@@ -202,8 +202,8 @@ These methods are exceptions:
   `ConfigureConversationTranscript` return the table's `EntityTypeBuilder`.
 - `HasSaveCapability` also extends `IMutableModel`.
 - `UseTenantSubdomainHosts` extends `HostFilteringOptions`.
-- `RequireTenant` and `RequireIdentifiedActor` also extend the operation's tenant and actor context,
-  and return the tenant or the actor.
+- On `TenantContext`, `RequireTenant` returns the tenant ID. On `ActorContext`,
+  `RequireIdentifiedActor` returns the identified actor.
 - `TenantRls.GenerateApplyScript` is named for `ApplyAsync`, which runs the script that it returns.
 
 ### Decided names
