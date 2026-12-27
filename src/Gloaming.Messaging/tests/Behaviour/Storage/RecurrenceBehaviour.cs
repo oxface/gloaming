@@ -196,9 +196,9 @@ public abstract class RecurrenceBehaviour<TStore>
         );
     }
 
-    // The operations write JSON alone, so only direct SQL can try to store anything else. SQLite's
-    // check refuses it, and on PostgreSQL the cast inside the check does. The same statement with
-    // the JSON value null succeeds, so nothing but the text refused the first one.
+    // The operations write JSON alone, so only direct SQL can try to store anything else, and the
+    // table's check refuses it under its name. The same statement with the JSON value null
+    // succeeds, so nothing but the text refused the first one.
     [Theory]
     [InlineData("definition")]
     [InlineData("progress")]
@@ -207,8 +207,9 @@ public abstract class RecurrenceBehaviour<TStore>
         await using var harness = await RegisteredAsync();
         string registered = await GenerationAsync(harness);
 
-        await Assert.ThrowsAnyAsync<DbException>(() => ChangeAsync("hourly"));
+        var refusal = await Assert.ThrowsAnyAsync<DbException>(() => ChangeAsync("hourly"));
 
+        Assert.Contains("ck_recurrence_json", refusal.Message, StringComparison.Ordinal);
         Assert.Equal(registered, await GenerationAsync(harness));
         Assert.Equal(1, await ChangeAsync("null"));
 

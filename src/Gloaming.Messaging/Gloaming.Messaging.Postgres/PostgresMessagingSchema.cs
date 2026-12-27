@@ -297,6 +297,7 @@ public static class PostgresMessagingSchema
         );
 
     /// <summary>The DDL of one table of recurring generations.</summary>
+    /// <remarks>It needs PostgreSQL 16 or later, for the <c>IS JSON</c> predicate.</remarks>
     /// <param name="table">The generation table.</param>
     /// <returns>A CREATE TABLE statement.</returns>
     /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes.</exception>
@@ -309,7 +310,7 @@ public static class PostgresMessagingSchema
             progress text NOT NULL,
             state integer NOT NULL,
             PRIMARY KEY (scope_key, schedule_id, generation_id),
-            CONSTRAINT ck_recurrence_json CHECK (definition::json IS NOT NULL AND progress::json IS NOT NULL),
+            CONSTRAINT ck_recurrence_json CHECK (definition IS JSON AND progress IS JSON),
             CONSTRAINT ck_recurrence_state CHECK (state IN (1, 2, 3))
         );
         """;
