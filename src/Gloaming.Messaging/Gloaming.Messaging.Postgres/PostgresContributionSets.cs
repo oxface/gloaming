@@ -10,7 +10,7 @@ namespace Gloaming.Messaging.Postgres;
 /// PostgreSQL statements. Registration accepts any isolation; adding a contribution and timing out
 /// require ReadCommitted, because they decide on what a transaction they waited for committed. The
 /// object opens no connection, so it can be constructed directly or registered with
-/// <see cref="PostgresDueIntentServiceCollectionExtensions.AddPostgresContributionSets{TStore}"/>.
+/// <see cref="PostgresContributionSetServiceCollectionExtensions.AddPostgresContributionSets{TStore}"/>.
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's registration.</typeparam>
 public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
@@ -110,7 +110,7 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
         return new(
             reader.GetString(0),
             JsonText.Compact(reader.GetString(1)),
-            PostgresSql.Time(reader, 2),
+            PostgresSql.OptionalTime(reader, 2),
             Notice(reader, 3),
             Notice(reader, 4),
             (ContributionSetState)reader.GetInt32(5)

@@ -15,6 +15,17 @@ public sealed class RegistrationTests
         );
 
     [Fact]
+    public void InboxProcessor_RegisteredAgainWithAnInvalidTable_IsRefusedForTheTable() =>
+        RepeatedRegistration.WithAnInvalidTableIsRefusedForTheTable(
+            (services, table) => services.AddSqlServerInboxProcessor<Billing>(table, TimeSpan.Zero),
+            [
+                null,
+                new StorageTable(new string('s', 129), "inbox"),
+                new StorageTable("billing", new string('t', 129)),
+            ]
+        );
+
+    [Fact]
     public void ProcessorRetryDelay_Negative_IsRejectedOnRegistration()
     {
         var table = new StorageTable("billing", "inbox");

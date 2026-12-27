@@ -15,6 +15,17 @@ public sealed class RegistrationTests
             (services, table) => services.AddPostgresInboxProcessor<Billing>(table, TimeSpan.Zero)
         );
 
+    [Fact]
+    public void InboxProcessor_RegisteredAgainWithAnInvalidTable_IsRefusedForTheTable() =>
+        RepeatedRegistration.WithAnInvalidTableIsRefusedForTheTable(
+            (services, table) => services.AddPostgresInboxProcessor<Billing>(table, TimeSpan.Zero),
+            [
+                null,
+                new StorageTable(new string('s', 64), "inbox"),
+                new StorageTable("billing", new string('t', 64)),
+            ]
+        );
+
     // A refused dispatcher leaves out its publisher too.
     [Fact]
     public void Outbox_RegisteredTwiceForOneStore_IsRefusedNamingTheStore()
