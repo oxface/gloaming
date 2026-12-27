@@ -127,10 +127,13 @@ public abstract class ArgumentBehaviour<TStore>(
         Assert.Empty(services);
     }
 
-    // A list that came out empty by mistake must not claim every route, as null does.
+    // The rule itself is StorageRulesTests'.
     [Fact]
-    public void RouteSelection_WithNoRoute_IsRejectedForADispatcher() =>
-        Assert.Throws<ArgumentException>("options", () =>
-            unopened.Dispatcher(new RecordingPublisher(), options: new() { RouteKeys = [] })
+    public void DispatchOptions_WithAZeroLease_AreRejectedForADispatcher() =>
+        Assert.Throws<ArgumentOutOfRangeException>("options", () =>
+            unopened.Dispatcher(
+                new RecordingPublisher(),
+                options: new() { LeaseDuration = TimeSpan.Zero }
+            )
         );
 }

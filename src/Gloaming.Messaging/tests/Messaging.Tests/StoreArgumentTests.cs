@@ -49,8 +49,10 @@ public sealed class StoreArgumentTests
 
     // A caller can construct a dispatcher itself, without the registration's own check.
     [Fact]
-    public void Dispatcher_WithAnEmptyRouteSelection_IsRejectedOnConstruction() =>
-        Assert.Throws<ArgumentException>("options", () => new Dispatcher(new() { RouteKeys = [] }));
+    public void Dispatcher_WithAZeroLease_IsRejectedOnConstruction() =>
+        Assert.Throws<ArgumentOutOfRangeException>("options", () =>
+            new Dispatcher(new() { LeaseDuration = TimeSpan.Zero })
+        );
 
     // Before the timeout signal, the first thing a registration stages.
     [Fact]

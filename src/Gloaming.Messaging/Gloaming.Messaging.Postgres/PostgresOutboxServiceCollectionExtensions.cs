@@ -84,11 +84,9 @@ public static class PostgresOutboxServiceCollectionExtensions
     /// acceptance.</typeparam>
     /// <param name="services">The service collection.</param>
     /// <param name="table">The outbox table.</param>
-    /// <param name="options">The lease, default retry delay and optional route selection.</param>
+    /// <param name="options">The lease, the default retry delay and the routes to claim.</param>
     /// <returns>The same service collection.</returns>
-    /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes, or the route
-    /// selection is empty or holds a key that <see cref="MessagingStorageRules.AdmitKey"/>
-    /// refuses.</exception>
+    /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or the retry delay
     /// is negative.</exception>
     /// <exception cref="InvalidOperationException">A dispatcher is already registered for
@@ -102,7 +100,7 @@ public static class PostgresOutboxServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        options = MessagingStorageRules.AdmitDispatchOptions(options);
+        MessagingStorageRules.AdmitDispatchOptions(options);
         MessagingStorageRules.AdmitRegistration<IOutboxDispatcher<TStore>>(services);
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),

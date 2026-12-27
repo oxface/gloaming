@@ -1,6 +1,6 @@
 namespace Gloaming.Messaging;
 
-/// <summary>The lease, retry delay and route selection of one module's dispatcher.</summary>
+/// <summary>The lease, retry delay and routes of one module's dispatcher.</summary>
 public sealed record OutboxDispatchOptions
 {
     /// <summary>How long a claim lasts.</summary>
@@ -15,11 +15,9 @@ public sealed record OutboxDispatchOptions
     /// <see cref="IOutboxFailurePolicy{TStore}"/>.</remarks>
     public TimeSpan RetryDelay { get; init; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>The exact route keys whose messages the dispatcher claims.</summary>
-    /// <remarks>Null, the default, claims all routes. An empty collection is refused, because a
-    /// list that came out empty by mistake must not claim every route. Blank and null entries are
-    /// refused too. The dispatcher copies the keys when it is constructed, so a changed selection
-    /// needs a new dispatcher. Dispatchers with overlapping selections compete under the lease. A
-    /// selection authenticates no owner, tenant or publisher.</remarks>
-    public IReadOnlyCollection<string>? RouteKeys { get; init; }
+    /// <summary>The routes whose messages the dispatcher claims.</summary>
+    /// <remarks><see cref="OutboxRoutes.Every"/> by default. A selection never changes, so another
+    /// one needs a new dispatcher. Dispatchers with overlapping selections compete under the lease.
+    /// A selection authenticates no owner, tenant or publisher.</remarks>
+    public OutboxRoutes Routes { get; init; } = new OutboxRoutes.Every();
 }

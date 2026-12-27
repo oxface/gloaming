@@ -78,7 +78,9 @@ public sealed class SqliteStatementTests : IAsyncLifetime
             {
                 LeaseDuration = TimeSpan.FromSeconds(30),
                 RetryDelay = TimeSpan.Zero,
-                RouteKeys = selectsRoutes ? ["route.a", "route.b"] : null,
+                Routes = selectsRoutes
+                    ? new OutboxRoutes.Only(["route.a", "route.b"])
+                    : new OutboxRoutes.Every(),
             }
         );
         var traced = await TraceAsync(session, () => dispatcher.DispatchNextAsync(session, Token));

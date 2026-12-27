@@ -449,6 +449,7 @@ var inbox = new StorageTable("orders", "inbox_messages");
 | `AddPostgresInbox<TContext>()`, `AddPostgresInboxDeadLetters<TContext>()` | The same methods with `(inbox)` |
 | `AddPostgresOutboxDispatcher<TContext, TPublisher>(options)` | `AddPostgresOutboxDispatcher<TContext, TPublisher>(outbox, options)` |
 | `new OutboxDispatchOptions(lease, retryDelay)` | `new OutboxDispatchOptions { LeaseDuration = …, RetryDelay = … }` |
+| `OutboxDispatchOptions.RouteKeys = keys` | `Routes = new OutboxRoutes.Only(keys)`, which refuses an empty list itself. Instead of null, leave `Routes` unset: it is `new OutboxRoutes.Every()` |
 | `AddPostgresInboxProcessor<TContext>(new InboxProcessingOptions(retryDelay))` | `AddPostgresInboxProcessor<TContext>(inbox, retryDelay)` |
 | `new PostgresOutboxDispatcher<TContext>(db, publisher, options, logger, failurePolicy)` | `new PostgresOutboxDispatcher<TContext>(outbox, publisher, options, failurePolicy, logger)` |
 | `new EfOutbox<TContext>(db)` | `new PostgresOutbox<TContext>(outbox)` |
@@ -478,6 +479,10 @@ unless you set them. `AddInboxHandler`, `AddInboxFailurePolicy` and `AddOutboxFa
 
 What the compiler doesn't tell you:
 
+- **Configuration that you bind to `OutboxDispatchOptions` no longer sets the routes.** A `RouteKeys` key is
+  ignored, and the dispatcher then claims every route. Read the keys yourself and pass them to
+  `new OutboxRoutes.Only(keys)`.
+  To find a key that is left over, bind with `ErrorOnUnknownConfiguration`, which makes it throw.
 - **A row is written when the call returns,** not at `SaveChangesAsync`. A transaction that you commit
   without a save keeps it, and after a call that threw you roll back.
 - **No EF query filter, tenant ownership or EF command timeout applies.** Restrict rows with grants and

@@ -22,49 +22,31 @@ public static class MessagingStorageRules
     /// <summary>The largest batch one retention call deletes.</summary>
     public const int MaxRetentionBatchSize = 1000;
 
-    /// <summary>Checks a dispatcher's options and copies its route selection.</summary>
-    /// <param name="options">The lease, default retry delay and optional route selection.</param>
-    /// <returns>The options with the route keys copied into a new collection, so later changes to the
-    /// caller's collection don't change the selection.</returns>
+    /// <summary>Checks a dispatcher's options.</summary>
+    /// <param name="options">The lease, the default retry delay and the routes to claim.</param>
     /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or the retry delay is
     /// negative.</exception>
-    /// <exception cref="ArgumentException">The route selection is empty or holds a key that
-    /// <see cref="AdmitKey"/> refuses.</exception>
-    public static OutboxDispatchOptions AdmitDispatchOptions(OutboxDispatchOptions options)
+    /// <exception cref="ArgumentException">The routes are neither <see cref="OutboxRoutes.Every"/> nor
+    /// <see cref="OutboxRoutes.Only"/>.</exception>
+    public static void AdmitDispatchOptions(OutboxDispatchOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
 
-        var copied = options with { RouteKeys = options.RouteKeys?.ToArray() };
         if (
-            copied.LeaseDuration <= TimeSpan.Zero
-            || !MessagingFailureRules.AdmitsRetryDelay(copied.RetryDelay)
+            options.LeaseDuration <= TimeSpan.Zero
+            || !MessagingFailureRules.AdmitsRetryDelay(options.RetryDelay)
         )
             throw new ArgumentOutOfRangeException(
                 nameof(options),
                 "Use a positive lease duration and nonnegative retry delay."
             );
 
-        if (copied.RouteKeys is { } routes)
-        {
-            if (routes.Count == 0)
-                throw new ArgumentException(
-                    "Route selection must contain at least one key, or be null for all routes.",
-                    nameof(options)
-                );
-
-            foreach (string? route in routes)
-            {
-                if (route is null)
-                    throw new ArgumentException(
-                        "Route selection cannot contain a null key.",
-                        nameof(options)
-                    );
-
-                AdmitKey(route, nameof(options));
-            }
-        }
-
-        return copied;
+        // A record can be derived through its copy constructor, so another assembly can add a case.
+        if (options.Routes is not (OutboxRoutes.Every or OutboxRoutes.Only))
+            throw new ArgumentException(
+                "Select every route or name the routes to claim.",
+                nameof(options)
+            );
     }
 
     /// <summary>Checks a key, such as a route, subscription, producer or scope key, before any
