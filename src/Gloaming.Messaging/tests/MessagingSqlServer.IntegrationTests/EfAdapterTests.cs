@@ -6,43 +6,11 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 
-// The EF adapter's inbox handler on SQL Server: the Hosting step body begins the transaction
-// through the context, and the handler's tracked changes save in it with the processed delivery.
+// The EF adapter's inbox handler with a delivery whose transaction is not the context's. What it
+// saves with its own delivery is in EfInboxHandlerBehaviour.
 public sealed class EfAdapterTests(SqlServerFixture sqlServer)
 {
-    private const string Subscription = "billing";
-
     private static CancellationToken Token => TestContext.Current.CancellationToken;
-
-    [Fact]
-    public async Task TrackedChanges_OfAnEfHandler_CommitWithTheProcessedDelivery()
-    {
-        var (connection, reads) = await SqlServerBilling.CreateAsync(sqlServer, true, Token);
-        await using var _ = reads;
-        var message = await ReceiveAsync(reads);
-        await using var services = Services(connection);
-        await using var scope = services.CreateAsyncScope();
-        var handler = new InvoiceHandler(scope.ServiceProvider.GetRequiredService<Invoicing>());
-        var processor = new SqlServerInboxProcessor<Invoicing>(
-            SqlServerBilling.Inbox,
-            TimeSpan.Zero
-        );
-
-        await using var transaction = await new EfInboxTransactionSource<Invoicing>(
-            scope.ServiceProvider.GetRequiredService<Invoicing>()
-        ).BeginAsync(Token);
-        var result = await processor.ProcessNextAsync(
-            transaction.Transaction,
-            Subscription,
-            handler,
-            Token
-        );
-        await transaction.CommitAsync();
-
-        Assert.Equal(InboxProcessingResult.Processed, result);
-        Assert.Equal(1, await CountAsync(reads, $"billing.invoices WHERE id = '{message}'"));
-        Assert.Equal(1, await CountAsync(reads, "billing.inbox WHERE processed_at IS NOT NULL"));
-    }
 
     [Fact]
     public async Task Delivery_OnAnotherTransactionThanTheContexts_IsRejectedBeforeTheHandlerRuns()
@@ -87,74 +55,6 @@ public sealed class EfAdapterTests(SqlServerFixture sqlServer)
         );
 
         Assert.Equal(0, await CountAsync(reads, "billing.invoices"));
-    }
-
-    // With MultipleActiveResultSets, EF sets no savepoint around its save, so a save after the
-    // native transaction ended would run in autocommit, again on every retry.
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task TrackedChanges_WhenTheHandlerEndedTheNativeTransaction_AreNotSaved(
-        bool commits
-    )
-    {
-        var (connection, reads) = await SqlServerBilling.CreateAsync(sqlServer, true, Token);
-        await using var _ = reads;
-        await ReceiveAsync(reads);
-        var multipleResultSets = new SqlConnectionStringBuilder(connection)
-        {
-            MultipleActiveResultSets = true,
-        };
-        await using var services = Services(multipleResultSets.ConnectionString);
-        await using var scope = services.CreateAsyncScope();
-        var database = scope.ServiceProvider.GetRequiredService<Invoicing>();
-        var handler = new InvoiceHandler(database)
-        {
-            AfterStaging = native =>
-                commits ? native.CommitAsync(Token) : native.RollbackAsync(Token),
-        };
-        var processor = new SqlServerInboxProcessor<Invoicing>(
-            SqlServerBilling.Inbox,
-            TimeSpan.Zero
-        );
-
-        await using (
-            var transaction = await new EfInboxTransactionSource<Invoicing>(database).BeginAsync(
-                Token
-            )
-        )
-        {
-            var failure = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
-                processor.ProcessNextAsync(transaction.Transaction, Subscription, handler, Token)
-            );
-            Assert.IsType<InvalidOperationException>(failure.ProcessingFailure);
-        }
-
-        Assert.Equal(0, await CountAsync(reads, "billing.invoices"));
-        Assert.Equal(
-            1,
-            await CountAsync(
-                reads,
-                "billing.inbox WHERE processed_at IS NULL AND failure_count = 0"
-            )
-        );
-    }
-
-    private static async Task<Guid> ReceiveAsync(SqlConnection reads)
-    {
-        var message = Incoming();
-        await using var transaction = (SqlTransaction)await reads.BeginTransactionAsync(Token);
-        Assert.Equal(
-            InboxReceiveResult.Queued,
-            await new SqlServerInbox<Invoicing>(SqlServerBilling.Inbox).ReceiveAsync(
-                transaction,
-                Subscription,
-                message,
-                Token
-            )
-        );
-        await transaction.CommitAsync(Token);
-        return message.MessageId;
     }
 
     private static IncomingMessage Incoming() =>

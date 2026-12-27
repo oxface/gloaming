@@ -8,8 +8,8 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Messaging.Sqlite.Tests;
 
-// A module on EF Core: it saves its own row, stages its reminder and plans its recurring work in one
-// transaction of its context. The stores write at once on that transaction, so they need no save.
+// A module on EF Core that plans its recurring work in transactions of its context. What a save
+// beside it decides is in EfSchedulingBehaviour.
 public sealed class EfContextSchedulingTests : IAsyncLifetime
 {
     private const string Scope = "billing";
@@ -55,51 +55,6 @@ public sealed class EfContextSchedulingTests : IAsyncLifetime
         return ValueTask.CompletedTask;
     }
 
-    // The save fails after both stores wrote, so its exception takes their rows back with it.
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task DueIntentAndPlannedOccurrence_BesideASavedEntity_LastOnlyWhenTheSaveSucceeds(
-        bool succeeds
-    )
-    {
-        var id = Guid.NewGuid();
-        await SaveInvoiceAsync(id);
-        var change = WriteAsync(
-            async (database, transaction) =>
-            {
-                await Intents.StageAsync(
-                    transaction,
-                    new(Scope, id, Guid.NewGuid()),
-                    Due,
-                    Message(Guid.NewGuid()),
-                    Token
-                );
-                await RegisterAsync(transaction);
-                await PlanAsync(transaction);
-                database.Invoices.Add(new Invoice { Id = succeeds ? Guid.NewGuid() : id });
-                return await database.SaveChangesAsync(Token);
-            }
-        );
-
-        if (succeeds)
-            await change;
-        else
-            await Assert.ThrowsAsync<DbUpdateException>(() => change);
-
-        Assert.Equal(succeeds ? 2 : 1, await CountAsync("\"invoices\""));
-        Assert.Equal(succeeds ? 1 : 0, await CountAsync("\"recurring\"\"intents\""));
-        Assert.Equal(
-            succeeds ? 2 : 0,
-            (
-                await WriteAsync(
-                    (_, transaction) => Intents.ReleaseAsync(transaction, Scope, Next, 100, Token)
-                )
-            ).Count
-        );
-        Assert.Equal(succeeds ? 2 : 0, await CountAsync("\"billing\"\"outbox\""));
-    }
-
     // Each step runs in its own context and transaction, so it sees only what the one before
     // committed.
     [Fact]
@@ -124,15 +79,6 @@ public sealed class EfContextSchedulingTests : IAsyncLifetime
         );
         Assert.Equal(1, await CountAsync("\"due\"\"intents\""));
     }
-
-    private Task<int> SaveInvoiceAsync(Guid id) =>
-        WriteAsync(
-            (database, _) =>
-            {
-                database.Invoices.Add(new Invoice { Id = id });
-                return database.SaveChangesAsync(Token);
-            }
-        );
 
     private static Task RegisterAsync(DbTransaction transaction) =>
         Recurrence.RegisterAsync(transaction, Generation, Hourly, MissedOccurrences.Skip, Token);
@@ -171,23 +117,9 @@ public sealed class EfContextSchedulingTests : IAsyncLifetime
         return (long)(await command.ExecuteScalarAsync(Token))!;
     }
 
-    private sealed class Invoice
-    {
-        public Guid Id { get; set; }
-    }
-
     private sealed class InvoiceContext(string connection) : DbContext
     {
-        public DbSet<Invoice> Invoices => Set<Invoice>();
-
         protected override void OnConfiguring(DbContextOptionsBuilder options) =>
             options.UseSqlite(connection);
-
-        protected override void OnModelCreating(ModelBuilder modelBuilder) =>
-            modelBuilder
-                .Entity<Invoice>()
-                .ToTable("invoices")
-                .Property(row => row.Id)
-                .HasColumnName("id");
     }
 }

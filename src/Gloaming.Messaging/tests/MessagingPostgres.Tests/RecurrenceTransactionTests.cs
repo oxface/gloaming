@@ -7,49 +7,12 @@ using Npgsql;
 
 namespace Gloaming.Messaging.Postgres.Tests;
 
-// An EF caller's failed save and lost commit response, and competing operations, which decide on what
-// the earlier one committed. The recurrence behaviour suite proves rollback and savepoints.
+// An EF caller's lost commit response, and competing operations, which decide on what the earlier
+// one committed. RecurrenceBehaviour proves rollback and savepoints, EfSchedulingBehaviour a failed
+// save.
 public sealed class RecurrenceTransactionTests(PostgreSqlFixture postgres)
     : RecurrenceProof(postgres)
 {
-    [Fact]
-    public async Task Planning_BeforeAFailedBusinessSave_RollsBackAndLaterStagesTheSameMessageId()
-    {
-        var definition = Interval(MissedOccurrences.Skip);
-        string connection = await SetupAsync(definition);
-        Guid proposed;
-        await using (var database = RecurrenceDatabase.Open(connection))
-        {
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            await RecurrenceDatabase.Recurrence.PlanAsync(
-                database.Transaction,
-                Key,
-                definition.Calendar,
-                definition.Missed,
-                Anchor,
-                10,
-                Maintenance,
-                Token
-            );
-            proposed = (await database.Set<DueIntentRow>().SingleAsync(Token)).MessageId;
-            database.Add(new MaintenanceProbe { Id = 1 });
-            var failure = await Assert.ThrowsAsync<DbUpdateException>(() =>
-                database.SaveChangesAsync(Token)
-            );
-            Assert.Equal(
-                PostgresErrorCodes.NotNullViolation,
-                Assert.IsType<PostgresException>(failure.InnerException).SqlState
-            );
-            await transaction.RollbackAsync(Token);
-        }
-
-        await ExpectedAsync(connection);
-        await PlanAsync(connection, definition, Anchor);
-        await using var read = RecurrenceDatabase.Open(connection);
-        Assert.Equal(proposed, (await read.Set<DueIntentRow>().SingleAsync(Token)).MessageId);
-        Assert.Equal(0, await read.Set<MaintenanceProbe>().CountAsync(Token));
-    }
-
     [Fact]
     public async Task Planning_AfterALostCommitResponse_StagesNoOccurrenceTwice()
     {

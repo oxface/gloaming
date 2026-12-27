@@ -341,6 +341,10 @@ public sealed class OpenCancellationTests(SqlServerFixture sqlServer)
 public sealed class MappedTableTests(SqlServerFixture sqlServer)
     : MappedTableBehaviour(new SqlServerMappedTableHarness(sqlServer));
 
+// What an EF module saves with its delivery.
+public sealed class EfInboxHandlerTests(SqlServerFixture sqlServer)
+    : EfInboxHandlerBehaviour(new SqlServerWorkflowHarness(sqlServer));
+
 // The shared workflow classes. SqlServerWorkflowCompetitionTests and
 // SqlServerWorkflowUnreadableRowTests have cases of their own and are in their own files.
 public sealed class SqlServerWorkflowTurnTests(SqlServerFixture sqlServer)
