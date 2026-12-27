@@ -496,7 +496,7 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
     {
         var other = Sources("other");
         Assert.Throws<ArgumentException>("sources", () =>
-            SqliteEventFeedSchema.Create(SqliteFeedHarness.FeedLocation, other)
+            SqliteEventFeedSchema.CreateFeedSql(SqliteFeedHarness.FeedLocation, other)
         );
     }
 

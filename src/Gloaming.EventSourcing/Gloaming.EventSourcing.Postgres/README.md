@@ -30,7 +30,7 @@ var ledger = new EventFeedSource(
         new("payload", EventFeedColumnType.Json),
     ],
     streamKeyColumns: ["stream_id"], versionColumn: "stream_version", eventKeyColumns: ["event_id"]);
-string script = PostgresEventFeedSchema.Create(location, [ledger]); // review it, and run it in a migration
+string script = PostgresEventFeedSchema.CreateFeedSql(location, [ledger]); // review it, and run it in a migration
 
 var feed = new PostgresEventFeed(location);
 var limits = new FeedLimits(maxEvents: 128, maxPayloadBytes: 2 * 1024 * 1024);
