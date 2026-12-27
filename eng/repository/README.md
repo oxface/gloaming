@@ -96,6 +96,10 @@ pinned to full commit SHAs. The shared CI workflow of `oxface/workflows` moves i
 Renovate does not update CSharpier. A formatter version bump reformats sources, so upgrade it
 deliberately with the reformat in the same PR.
 
+Renovate does not update `Microsoft.CodeAnalysis.CSharp`, which `Architecture.Tests` reads C# with.
+Its version follows the Roslyn that `Microsoft.EntityFrameworkCore.Design` brings, so move it by
+hand when an EF Core update fails restore on it.
+
 ### Security advisories
 
 Restore fails with `NU1901` (low) to `NU1904` (critical) on a package with a known advisory. It
