@@ -91,10 +91,13 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
     /// version, or recorded times that go back.</exception>
     /// <exception cref="DbUpdateException">The save failed, as when another writer changed the
     /// stream; <see cref="EventStreamConflicts"/> recognizes that case.</exception>
-    /// <exception cref="OperationCanceledException">The token was cancelled before the rebuild
-    /// completed. The exception of EF or the driver, if there was one, is the inner exception, and
-    /// so is a refusal of a save guard after the cancellation. SQLite doesn't interrupt a wait for
-    /// a lock: there the call ends only when the lock is released or the command timeout
+    /// <exception cref="OperationCanceledException">The token was cancelled before the save, or the
+    /// rebuild failed after the cancellation: in EF or the driver, by a refusal of a save guard, or
+    /// because the history reader or its list ended with a cancellation of another token or an
+    /// exception that has a <see cref="System.Data.Common.DbException"/> in its chain. That
+    /// exception is the inner one. Any other failure of the reader is thrown as it is. Roll the
+    /// transaction back: the new state can already be written in it. SQLite doesn't interrupt a
+    /// wait for a lock: there the call ends only when the lock is released or the command timeout
     /// passes.</exception>
     public async Task<AggregateRebuildResult?> RebuildAsync(
         Guid id,
@@ -124,11 +127,18 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
             throw new InvalidDataException("Rebuild state cannot be ahead of its captured stream.");
 
         var prefix = CapturedPrefix.Capture(observedStream, observedStream.Version);
-        var history = await _historyReader.ReadAsync(
-            observedStream,
-            cancellationToken: cancellationToken
+        // The consumer's reader can return a list that it fills only while it is read.
+        var replayedEvents = await DatabaseCancellation.RunAsync(
+            async token =>
+            {
+                var history = await _historyReader.ReadAsync(
+                    observedStream,
+                    cancellationToken: token
+                );
+                return history?.ToArray();
+            },
+            cancellationToken
         ) ?? throw new InvalidDataException("IEventHistoryReader.ReadAsync returned null.");
-        var replayedEvents = history.ToArray();
         if (replayedEvents.Any(replayedEvent => replayedEvent?.Event is null))
             throw new InvalidDataException("IEventHistoryReader.ReadAsync returned a null event.");
 
@@ -171,12 +181,12 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
         observedStream.ConcurrencyStamp = Guid.NewGuid();
         _database.Entry(observedStream).DetectChanges();
         var state = _writer.AddOrUpdate(persistedStateRow, candidate);
-        await CallerCancellation.AwaitAndTranslateAsync(
-            _database.SaveChangesAsync(cancellationToken),
-            cancellationToken
-        );
+        await CallerCancellation.AwaitAndTranslateAsync(SaveAsync(), cancellationToken);
         _database.Entry(observedStream).State = EntityState.Detached;
         _database.Entry(state).State = EntityState.Detached;
         return new(observedStream.Version, observedStream.UpdatedAt);
+
+        // The save is virtual, and an override can throw before it returns its task.
+        async Task<int> SaveAsync() => await _database.SaveChangesAsync(cancellationToken);
     }
 }
