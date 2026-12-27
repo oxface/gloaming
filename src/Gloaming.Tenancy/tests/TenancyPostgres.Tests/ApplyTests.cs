@@ -50,7 +50,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
     {
         await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
         await using var deployment = DeploymentDatabase.First(proof.Admin);
-        string script = TenantRls.GenerateApplyScript(deployment);
+        string script = TenantRls.CreateApplySql(deployment);
 
         await using (var connection = new NpgsqlConnection(proof.Admin))
         {
@@ -88,7 +88,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
         await TenantRls.ApplyAsync(deployment, Token);
 
         Assert.Equal(
-            [TenantRls.GenerateApplyScript(deployment)],
+            [TenantRls.CreateApplySql(deployment)],
             executed.Where(text => text?.Contains("POLICY", StringComparison.Ordinal) == true)
         );
     }
@@ -332,7 +332,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
             new DbContextOptionsBuilder<UnselectedDatabase>().UseNpgsql(proof.Admin).Options
         );
 
-        Assert.Empty(TenantRls.GenerateApplyScript(unselected));
+        Assert.Empty(TenantRls.CreateApplySql(unselected));
         await TenantRls.ApplyAsync(unselected, Token);
 
         Assert.Equal(DeploymentDatabase.Unprotected, await CatalogAsync(proof));

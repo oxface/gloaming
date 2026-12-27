@@ -335,10 +335,10 @@ it must have no row security.
 
 ### Apply with your own tooling
 
-`GenerateApplyScript` returns the SQL that `ApplyAsync` executes, from the model and without a connection:
+`CreateApplySql` returns the SQL that `ApplyAsync` executes, from the model and without a connection:
 
 ```csharp
-string script = TenantRls.GenerateApplyScript(notesContext);
+string script = TenantRls.CreateApplySql(notesContext);
 await File.WriteAllTextAsync("policies.sql", script, cancellationToken);
 ```
 
@@ -353,7 +353,7 @@ psql --single-transaction --set ON_ERROR_STOP=1 --file policies.sql "$MIGRATION_
   policies, they are hidden from everyone under row security.
 - **Run it as the owner of the tables;** PostgreSQL refuses it for a login that isn't. Don't make the runtime
   login an owner for that: an owner can remove the policies, and the verification refuses it.
-- **Don't call `GenerateApplyScript` inside a migration.** It renders the model of the code that runs it, so on
+- **Don't call `CreateApplySql` inside a migration.** It renders the model of the code that runs it, so on
   a fresh database an old migration would name tables that don't exist yet. Put the generated text in
   `migrationBuilder.Sql`, and add a migration with a new text when the selected tables, their policy columns,
   the setting or the exempt roles change.

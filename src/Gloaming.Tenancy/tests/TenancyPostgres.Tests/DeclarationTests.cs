@@ -82,7 +82,7 @@ public sealed class DeclarationTests
         );
         // Only the model rule refuses here; the save below also lacks a transaction.
         Assert.Throws<InvalidOperationException>(() =>
-            TenantRls.GenerateApplyScript(operation.Database)
+            TenantRls.CreateApplySql(operation.Database)
         );
         operation.Database.Add(new LedgerEntry { Owner = LedgerDatabase.Alpha });
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -126,7 +126,7 @@ public sealed class DeclarationTests
         );
         // Only the model rule refuses here; the save below also lacks a transaction.
         Assert.Throws<InvalidOperationException>(() =>
-            TenantRls.GenerateApplyScript(operation.Database)
+            TenantRls.CreateApplySql(operation.Database)
         );
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             operation.Database.SaveChangesAsync(TestContext.Current.CancellationToken)
@@ -301,7 +301,7 @@ public sealed class DeclarationTests
         string role = new('r', 63);
         using var context = new NamedPolicyContext(schema, table, column, role);
 
-        string script = TenantRls.GenerateApplyScript(context);
+        string script = TenantRls.CreateApplySql(context);
 
         Assert.Contains($"ON \"{schema}\".\"{table}\" ", script, StringComparison.Ordinal);
         Assert.Contains($"(\"{column}\" ", script, StringComparison.Ordinal);
@@ -332,7 +332,7 @@ public sealed class DeclarationTests
         );
 
         var refusal = Assert.Throws<ArgumentException>("context", () =>
-            TenantRls.GenerateApplyScript(context)
+            TenantRls.CreateApplySql(context)
         );
         // The consumer acts on the name: a model selects many tables.
         Assert.Contains(tooLong, refusal.Message, StringComparison.Ordinal);
