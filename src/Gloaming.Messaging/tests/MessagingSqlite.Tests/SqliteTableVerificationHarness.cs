@@ -147,7 +147,7 @@ internal sealed class SqliteTableVerificationHarness(
     public override Task CancelOnceItWaitsAsync(
         Func<Task> verification,
         CancellationTokenSource caller
-    ) => SqliteLockWait.CancelOnceItRetriesAsync(connection, verification, caller);
+    ) => SqliteLockWait.CancelOnceItWaitsAsync(connection, verification, caller);
 
     // The driver waits in the calling thread until SQLITE_BUSY (5) ends the statement.
     public override bool IsWaitFailure(Exception? failure) =>

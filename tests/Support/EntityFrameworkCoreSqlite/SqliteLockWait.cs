@@ -31,43 +31,41 @@ public static class SqliteLockWait
         return holder;
     }
 
-    // Runs the operation on the waiter, whose next statement cancels the caller while SQLite
-    // compiles it and then waits for one second. An operation that opens the waiter itself gets the
-    // same on the session it opens. Ends as the operation does, but refuses an end that no lock
-    // timeout caused, because nothing waited then.
-    public static Task CancelOnceItWaitsAsync(
-        SqliteConnection waiter,
-        Func<Task> operation,
-        CancellationTokenSource caller
-    ) =>
-        RunAsync(waiter, operation, () =>
-            raw.sqlite3_set_authorizer(
-                waiter.Handle,
-                (object _, int _, utf8z _, utf8z _, utf8z _, utf8z _) =>
-                {
-                    // The session compiles more statements after the operation.
-                    if (!caller.IsCancellationRequested)
-                        caller.Cancel();
-
-                    return raw.SQLITE_OK;
-                },
-                null!
-            )
-        );
-
-    // The same, but the caller is cancelled only after the lock has turned the statement away: when
-    // the first statement that names the main database runs again. A statement before it may take
-    // no lock, as in a transaction that the operation begins deferred.
-    public static Task CancelOnceItRetriesAsync(
+    // Runs the operation on the waiter and cancels the caller once the lock has turned a statement
+    // of it away: when that statement runs again, so the caller was not cancelled at its first
+    // execution. The statement is the first one that names the main database, or a BEGIN
+    // IMMEDIATE, which names none; one before it, such as a deferred BEGIN, takes no lock. The
+    // statement waits for one second. An operation that opens the waiter itself gets the same on
+    // the session it opens. Ends as the operation does, but refuses an end that no lock timeout
+    // caused, because nothing waited then.
+    public static async Task CancelOnceItWaitsAsync(
         SqliteConnection waiter,
         Func<Task> operation,
         CancellationTokenSource caller
     )
     {
         bool named = false;
-        string? first = null;
+        string? waiting = null;
+        waiter.DefaultTimeout = 1;
+        if (waiter.State == ConnectionState.Open)
+            Watch();
+        else
+            waiter.StateChange += (_, change) =>
+            {
+                if (change.CurrentState == ConnectionState.Open)
+                    Watch();
+            };
 
-        return RunAsync(waiter, operation, () =>
+        try
+        {
+            await operation();
+        }
+        catch (Exception failure) when (!HasLockTimeout(failure))
+        {
+            throw new InvalidOperationException("No lock timeout ended the operation.", failure);
+        }
+
+        void Watch()
         {
             raw.sqlite3_set_authorizer(
                 waiter.Handle,
@@ -82,40 +80,20 @@ public static class SqliteLockWait
                 waiter.Handle,
                 (object _, utf8z statement) =>
                 {
-                    if (!named || caller.IsCancellationRequested)
+                    // The session runs more statements after the operation.
+                    if (caller.IsCancellationRequested)
                         return;
 
-                    if (first is null)
-                        first = statement.utf8_to_string();
-                    else if (first == statement.utf8_to_string())
+                    string sql = statement.utf8_to_string();
+                    if (waiting == sql)
                         caller.Cancel();
+                    else if (
+                        waiting is null
+                        && (named || sql.StartsWith("BEGIN IMMEDIATE", StringComparison.Ordinal))
+                    )
+                        waiting = sql;
                 },
                 null!
-            );
-        });
-    }
-
-    private static async Task RunAsync(SqliteConnection waiter, Func<Task> operation, Action watch)
-    {
-        waiter.DefaultTimeout = 1;
-        if (waiter.State == ConnectionState.Open)
-            watch();
-        else
-            waiter.StateChange += (_, change) =>
-            {
-                if (change.CurrentState == ConnectionState.Open)
-                    watch();
-            };
-
-        try
-        {
-            await operation();
-        }
-        catch (Exception failure) when (!HasLockTimeout(failure))
-        {
-            throw new InvalidOperationException(
-                "The operation did not wait for the lock.",
-                failure
             );
         }
     }
