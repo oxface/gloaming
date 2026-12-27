@@ -161,6 +161,6 @@ public sealed class SqlServerInboxDeadLetters<TStore> : IInboxDeadLetters<TStore
             reader.GetString(11),
             reader.GetFieldValue<DateTimeOffset>(12),
             reader.GetInt64(13),
-            SqlServerSql.Time(reader, 14)
+            SqlServerSql.OptionalTime(reader, 14)
         );
 }

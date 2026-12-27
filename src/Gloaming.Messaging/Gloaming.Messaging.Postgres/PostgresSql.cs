@@ -118,6 +118,6 @@ internal static class PostgresSql
     internal static string? Text(DbDataReader reader, int ordinal) =>
         reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
 
-    internal static DateTimeOffset? Time(DbDataReader reader, int ordinal) =>
+    internal static DateTimeOffset? OptionalTime(DbDataReader reader, int ordinal) =>
         reader.IsDBNull(ordinal) ? null : reader.GetFieldValue<DateTimeOffset>(ordinal);
 }
