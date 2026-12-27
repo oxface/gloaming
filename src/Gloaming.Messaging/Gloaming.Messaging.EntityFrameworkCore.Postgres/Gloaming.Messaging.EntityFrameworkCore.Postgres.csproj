@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <Description>An EF Core mapping of the PostgreSQL Messaging tables, for migrations only: your EF migrations create and change the tables that Gloaming.Messaging.Postgres writes.</Description>
-    <PackageTags>messaging;outbox;inbox;postgresql;efcore;migrations</PackageTags>
+    <PackageTags>messaging;outbox;inbox;due-intents;recurrence;workflows;postgresql;efcore;migrations</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Gloaming.Messaging/Gloaming.Messaging.csproj" />

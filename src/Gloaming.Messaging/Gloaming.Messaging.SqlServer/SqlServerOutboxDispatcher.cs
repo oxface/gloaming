@@ -96,6 +96,7 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         {
             for (int index = 0; index < _routeKeys.Length; index++)
                 SqlServerSql.Parameter(command, "route" + index, _routeKeys[index]);
+
             routes =
                 "AND route_key IN ("
                 + string.Join(", ", _routeKeys.Select((_, index) => "@route" + index))
