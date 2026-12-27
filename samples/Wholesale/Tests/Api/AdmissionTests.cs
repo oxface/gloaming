@@ -46,7 +46,7 @@ public sealed class AdmissionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task NonMember_SignedIn_ReadsThePublicCatalogButNotTheIdentityOrProtectedStock()
+    public async Task NonMember_SignedIn_ReadsThePublicCatalogButNotTheIdentityStockOrDraftOrders()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.GetTestClient();
@@ -69,6 +69,7 @@ public sealed class AdmissionTests(PostgreSqlFixture postgres)
             {
                 "/organizations/north-supply/identity",
                 "/organizations/north-supply/stock/DEMO-NOTEBOOK",
+                "/organizations/north-supply/draft-orders",
             }
         )
         {
