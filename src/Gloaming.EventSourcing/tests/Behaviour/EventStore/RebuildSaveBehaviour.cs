@@ -76,6 +76,28 @@ public abstract class RebuildSaveBehaviour(TestDatabase provider)
         await AssertCommittedAsync(provider, connection, id);
     }
 
+    // An append writes every column of the state row. On PostgreSQL EF sees no two JsonElement
+    // values as equal, so there a rebuild writes the state too.
+    [Fact]
+    public async Task Rebuild_OfACorrectStateRow_DoesNotWriteItsRecordedTime()
+    {
+        var (connection, id) = await SeedAsync(provider);
+        var commands = new CommandTrace();
+        await using var database = Open(provider, connection, commands);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+
+        await new LedgerRebuilder(database).RebuildAsync(id, Token);
+
+        string[] updates = commands
+            .Commands.Where(sql => sql.Contains("UPDATE ", StringComparison.Ordinal))
+            .ToArray();
+        // The header's new stamp shows that the save was traced.
+        Assert.NotEmpty(updates);
+        Assert.DoesNotContain(updates, sql =>
+            sql.Contains(nameof(BalanceRow.RecordedAt), StringComparison.Ordinal)
+        );
+    }
+
     private async Task<(string Connection, Guid Id)> DamagedAsync(bool missing)
     {
         var seeded = await SeedAsync(provider);
