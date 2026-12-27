@@ -16,7 +16,7 @@ about suites and CI.
 | System | The real host, identity provider, origin, cookies, browser and processes work together: the host establishes the intended graph, provisions it, exposes health and recovers across a process boundary. | Business rules and refusals that a lower level proves. | `Wholesale.SystemTests`: [runtime](../samples/Wholesale/SystemTests/RuntimeTests.cs), [Chromium journeys](../samples/Wholesale/SystemTests/BrowserTests.cs). |
 | Architecture | Project references, package closures, the public surface, the package READMEs, test method names and fixture declarations follow the reviewed lists and rules. | Behaviour. | [`Architecture.Tests`](Architecture.Tests/PackageDependencyTests.cs). |
 | Package smoke | A consumer outside the repository restores the packed archives and compiles against them. | Behaviour. | [PackageSmoke](PackageSmoke/README.md). |
-| Repository checks | Links, image pins, changelog exclusions and the root README's example follow the rules. | Anything the compiler or an analyzer checks. | [`eng/repository`](../eng/repository/README.md). |
+| Repository checks | Links, image pins, changelog exclusions, the shape of a breaking footer and the root README's example follow the rules. | Anything the compiler or an analyzer checks. | [`eng/repository`](../eng/repository/README.md). |
 
 ## Where a new test goes
 
@@ -260,8 +260,8 @@ its suite.
 Compare a budget with the median of the last ten successful runs on `main`, not with one run,
 because one run varies by minutes with the runners. A pull request says what it will cut when it is
 expected to move a median over its budget, or adds time where the median already is over it. This
-command prints the median of the whole run in minutes; `gh run view <run> --json jobs` has the times
-of `integration` in each of those runs.
+command prints the median of the whole run in decimal minutes. For `integration`, list the same runs
+with `--json databaseId` and read the job's times with `gh run view <run> --json jobs`.
 
 ```sh
 gh run list --workflow CI --branch main --status success --limit 10 --json startedAt,updatedAt \

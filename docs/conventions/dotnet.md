@@ -25,8 +25,8 @@ CSharpier keeps these blank lines but does not add them;
 `dotnet format style Gloaming.slnx --diagnostics IDE2003 --severity warn` adds the one after a
 block. **Check:** IDE2003, a build failure, for a statement that follows a block or `switch` at
 once; `csharpier check` for no blank line before a closing brace or a connected clause; review for
-the rest, guards without braces included. Apply what only review holds to code you edit, not to the
-whole repository.
+the rest, such as a guard without braces or a comment line after the block. Apply what only review
+holds to code you edit, not to the whole repository.
 
 ### One type per file
 
