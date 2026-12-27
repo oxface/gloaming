@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 
@@ -65,9 +64,18 @@ public sealed class EvaluationExecution
     /// <para>
     /// A call of the wrapper throws <see cref="EvaluationCallLimitException"/> when the budget is
     /// spent, and <see cref="OperationCanceledException"/> when the call's token or the attempt's
-    /// is already cancelled, in both cases without calling <paramref name="client"/>. A
-    /// cancellation that arrives while the call runs reaches <paramref name="client"/> through its
-    /// token, and the call stays counted.
+    /// is already cancelled, in both cases without calling <paramref name="client"/>. A streamed
+    /// response is one call for each time that it is enumerated, and it is also cancelled by the
+    /// token of the enumeration.
+    /// </para>
+    /// <para>
+    /// A cancellation that arrives while the call runs reaches <paramref name="client"/> through a
+    /// token that the wrapper links from these tokens. When <paramref name="client"/> ends with an
+    /// <see cref="OperationCanceledException"/> that names the linked token, the wrapper throws one
+    /// with the token that was cancelled instead, and with the client's inside. When several were,
+    /// it names the call's first, then the enumeration's, then the attempt's. Every other exception
+    /// of <paramref name="client"/> gets out as it is, and a response that completes is returned.
+    /// The call stays counted and can have reached the model.
     /// </para>
     /// </remarks>
     /// <param name="client">The chat client to wrap.</param>
@@ -101,31 +109,140 @@ public sealed class EvaluationExecution
             CancellationToken cancellationToken = default
         )
         {
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+            using var cancellation = new CallCancellation(
                 cancellationToken,
                 execution._cancellationToken
             );
-            linked.Token.ThrowIfCancellationRequested();
+            cancellation.ThrowIfRequested();
             execution.Spend();
-            return await base.GetResponseAsync(messages, options, linked.Token);
+            return await cancellation.RunAsync(() =>
+                base.GetResponseAsync(messages, options, cancellation.Token)
+            );
         }
 
-        public override async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+        // Not an iterator with [EnumeratorCancellation]: the compiler would combine this token with
+        // the enumeration's into one that the caller doesn't have.
+        public override IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
             IEnumerable<ChatMessage> messages,
             ChatOptions? options = null,
-            [EnumeratorCancellation] CancellationToken cancellationToken = default
+            CancellationToken cancellationToken = default
+        ) =>
+            new Updates(enumeration =>
+                ReadAsync(messages, options, cancellationToken, enumeration)
+            );
+
+        // Each enumeration is a call of its own: it spends once, when its first update is read.
+        private async IAsyncEnumerator<ChatResponseUpdate> ReadAsync(
+            IEnumerable<ChatMessage> messages,
+            ChatOptions? options,
+            CancellationToken call,
+            CancellationToken enumeration
         )
         {
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(
-                cancellationToken,
+            using var cancellation = new CallCancellation(
+                call,
+                enumeration,
                 execution._cancellationToken
             );
-            linked.Token.ThrowIfCancellationRequested();
+            cancellation.ThrowIfRequested();
             execution.Spend();
-            await foreach (
-                var update in base.GetStreamingResponseAsync(messages, options, linked.Token)
-            )
-                yield return update;
+            var updates = await cancellation.RunAsync(() =>
+                Task.FromResult(
+                    base.GetStreamingResponseAsync(messages, options, cancellation.Token)
+                        .GetAsyncEnumerator(CancellationToken.None)
+                )
+            );
+            ChatResponseUpdate? update = null;
+            bool failed = false;
+            try
+            {
+                while (await MoveNextAsync())
+                    yield return update!;
+            }
+            finally
+            {
+                await DisposeAsync();
+            }
+
+            async Task<bool> MoveNextAsync()
+            {
+                try
+                {
+                    return await cancellation.RunAsync(async () =>
+                    {
+                        if (!await updates.MoveNextAsync())
+                            return false;
+
+                        update = updates.Current;
+                        return true;
+                    });
+                }
+                catch
+                {
+                    failed = true;
+                    throw;
+                }
+            }
+
+            async Task DisposeAsync()
+            {
+                try
+                {
+                    await cancellation.RunAsync(async () =>
+                    {
+                        await updates.DisposeAsync();
+                        return true;
+                    });
+                }
+                catch when (failed)
+                {
+                    // Keep the failure of the read primary if disposing the stream also fails.
+                }
+            }
+        }
+    }
+
+    private sealed class Updates(Func<CancellationToken, IAsyncEnumerator<ChatResponseUpdate>> read)
+        : IAsyncEnumerable<ChatResponseUpdate>
+    {
+        public IAsyncEnumerator<ChatResponseUpdate> GetAsyncEnumerator(
+            CancellationToken cancellationToken = default
+        ) => read(cancellationToken);
+    }
+
+    // The client gets a token that links the callers' tokens, and nobody else has that one. A
+    // cancellation that names it is reported with the first of the callers' tokens that is
+    // cancelled. Whatever else the client throws is its own.
+    private sealed class CallCancellation(params CancellationToken[] callers) : IDisposable
+    {
+        private readonly CancellationTokenSource _linked =
+            CancellationTokenSource.CreateLinkedTokenSource(callers);
+
+        internal CancellationToken Token => _linked.Token;
+
+        public void Dispose() => _linked.Dispose();
+
+        internal void ThrowIfRequested()
+        {
+            foreach (var caller in callers)
+                caller.ThrowIfCancellationRequested();
+        }
+
+        internal async Task<T> RunAsync<T>(Func<Task<T>> call)
+        {
+            try
+            {
+                return await call();
+            }
+            catch (OperationCanceledException cancelled)
+                when (_linked.IsCancellationRequested && cancelled.CancellationToken == Token)
+            {
+                throw new OperationCanceledException(
+                    "The caller cancelled the operation.",
+                    cancelled,
+                    callers.First(caller => caller.IsCancellationRequested)
+                );
+            }
         }
     }
 }

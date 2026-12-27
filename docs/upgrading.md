@@ -353,6 +353,11 @@ policies that name a column.
 
 `EvaluationCase.Tags` is empty instead of null when you pass none.
 
+Catch `OperationCanceledException`, not `TaskCanceledException`, for a call of a client from
+`WrapChatClient` that you cancel. When your client reports the token that the wrapper made for it,
+you get an exception with your token and the client's inside. 0.3.0 threw the client's. Any other
+exception of your client still reaches you as it is.
+
 ### Event reactions
 
 | 0.3.0 | 0.4.0 |
