@@ -1,7 +1,7 @@
 namespace Gloaming.Messaging.StorageBehaviour;
 
-// One operation happens at one time: the times it stores are equal, or apart by exactly the delay it
-// adds. A database that reads its clock at each reference in a statement can break this.
+// One operation happens at one time: the times it stores are equal, or apart by exactly the delay
+// it adds. A database that reads its clock at each reference in a statement can break this.
 public abstract class RecordedTimeBehaviour<TStore> : StorageSuite<TStore>
 {
     // Whole milliseconds, which every database's time column holds.
@@ -187,6 +187,33 @@ public abstract class RecordedTimeBehaviour<TStore> : StorageSuite<TStore>
             "last_redriven_at, available_at"
         );
         Assert.Equal(Time(redriven[0]), Time(redriven[1]));
+    }
+
+    // A failure is recorded after the handler ran, so its time is not from before: not the start
+    // of the caller's transaction and not a time read before the handler.
+    [Fact]
+    public async Task InboxFailure_AfterTheHandlerRan_IsTimedNoEarlierThanTheHandler()
+    {
+        await using var harness = await HarnessAsync();
+        var message = Incoming();
+        await ReceiveCommittedAsync(harness, message);
+        DateTimeOffset during = default;
+        var handler = new InvoiceHandler<TStore>(harness)
+        {
+            // Returns once the database clock has moved on inside the handler, so a time read
+            // before the handler is strictly earlier.
+            AfterWrite = async (_, _) => during = await harness.CutoffAfterCompletedWorkAsync(),
+            Failing = true,
+        };
+
+        Assert.Equal(
+            InboxProcessingResult.FailureRecorded,
+            await StepAsync(harness, harness.Processor(), handler)
+        );
+
+        Assert.NotEqual(default, during);
+        var row = await RowAsync(harness, harness.InboxTable, message.MessageId, "last_failed_at");
+        Assert.True(Time(row[0]) >= during, $"{Time(row[0]):O} is before {during:O}.");
     }
 
     // A stored time as the driver reads it: SQLite holds Unix milliseconds.
