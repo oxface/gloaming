@@ -31,15 +31,18 @@ public sealed class ChildHost : IAsyncDisposable
             .Select(item => item.Value)
             .Where(value => value.Length > 0)
             .ToArray();
-        var start = new ProcessStartInfo(
-            Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet"
-        )
+        // A shell without job control starts a background job with SIGINT ignored. Child processes
+        // inherit that and .NET keeps it, so an interrupt would never reach the host. env resets it
+        // and then becomes the host, which keeps the process ID.
+        var start = new ProcessStartInfo("env")
         {
             WorkingDirectory = AppContext.BaseDirectory,
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
+        start.ArgumentList.Add("--default-signal=INT");
+        start.ArgumentList.Add(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet");
         start.ArgumentList.Add(Application(executable));
         foreach (string argument in arguments)
             start.ArgumentList.Add(argument);
