@@ -79,11 +79,18 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
         // Due intents can have a smaller budget of their own, so they refuse before the set is
         // written.
         if (definition.Timeout is { } timeout)
-            await _dueIntents.StageAsync(
-                transaction,
-                SignalKey(key),
-                timeout.DueAt,
-                timeout.Signal,
+            await DatabaseCancellation.RunAsync(
+                async token =>
+                {
+                    await _dueIntents.StageAsync(
+                        transaction,
+                        SignalKey(key),
+                        timeout.DueAt,
+                        timeout.Signal,
+                        token
+                    );
+                    return true;
+                },
                 cancellationToken
             );
 
@@ -140,10 +147,10 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
         bool complete = received + 1 >= definition.Required;
         if (complete)
         {
-            await _outbox.EnqueueAsync(transaction, definition.Completion, cancellationToken);
+            await EnqueueAsync(transaction, definition.Completion, cancellationToken);
             // A released signal cannot be recalled; its receiver finds the set closed.
             if (definition.Timeout is not null)
-                await _dueIntents.SuppressAsync(transaction, SignalKey(key), cancellationToken);
+                await SuppressSignalAsync(transaction, key, cancellationToken);
         }
 
         await InsertContributionAsync(transaction, key, contributorId, value, cancellationToken);
@@ -180,8 +187,8 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
             return ContributionTimeoutResult.NotDue;
 
         // The outbox can refuse the outcome's size, so it goes before every other write.
-        await _outbox.EnqueueAsync(transaction, timeout.Outcome, cancellationToken);
-        await _dueIntents.SuppressAsync(transaction, SignalKey(key), cancellationToken);
+        await EnqueueAsync(transaction, timeout.Outcome, cancellationToken);
+        await SuppressSignalAsync(transaction, key, cancellationToken);
         await UpdateSetAsync(transaction, key, ContributionSetState.TimedOut, cancellationToken);
         return ContributionTimeoutResult.TimedOut;
     }
@@ -282,6 +289,30 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
             ?? throw new InvalidOperationException("The contribution set does not exist.");
         return (retained, retained.Rebuild());
     }
+
+    private async Task EnqueueAsync(
+        DbTransaction transaction,
+        OutgoingMessage notice,
+        CancellationToken cancellationToken
+    ) =>
+        await DatabaseCancellation.RunAsync(
+            async token =>
+            {
+                await _outbox.EnqueueAsync(transaction, notice, token);
+                return true;
+            },
+            cancellationToken
+        );
+
+    private async Task SuppressSignalAsync(
+        DbTransaction transaction,
+        ContributionSetKey key,
+        CancellationToken cancellationToken
+    ) =>
+        await DatabaseCancellation.RunAsync(
+            token => _dueIntents.SuppressAsync(transaction, SignalKey(key), token),
+            cancellationToken
+        );
 
     private void AdmitNotice(OutgoingMessage notice) =>
         JsonAdmission.AdmitSize(notice.Payload, "message payload", _maxPayloadBytes);

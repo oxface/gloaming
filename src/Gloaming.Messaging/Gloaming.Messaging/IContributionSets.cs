@@ -28,7 +28,9 @@ public interface IContributionSets<TStore>
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>A task that completes when the rows are inserted in the transaction.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
-    /// completed; the driver's exception, if it threw one, is the inner exception. Roll the
+    /// completed. What the driver threw because of it is the inner exception, and so is what the
+    /// module's outbox or due intents ended with after the cancellation, when that was a
+    /// cancellation of another token or had a <see cref="DbException"/> in its chain. Roll the
     /// transaction back: the timeout's signal can already be staged in it, without the set. SQLite
     /// doesn't interrupt a wait for a lock: there the call ends only when the lock is released or
     /// the command timeout passes.</exception>
@@ -61,7 +63,9 @@ public interface IContributionSets<TStore>
     /// <returns>Whether the content was stored, completed the set, repeated or came too
     /// late.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
-    /// completed; the driver's exception, if it threw one, is the inner exception. Roll the
+    /// completed. What the driver threw because of it is the inner exception, and so is what the
+    /// module's outbox or due intents ended with after the cancellation, when that was a
+    /// cancellation of another token or had a <see cref="DbException"/> in its chain. Roll the
     /// transaction back: a notice can already be enqueued in it, without the contribution. SQLite
     /// doesn't interrupt a wait for a lock: there the call ends only when the lock is released or
     /// the command timeout passes.</exception>
@@ -99,7 +103,9 @@ public interface IContributionSets<TStore>
     /// supports it.</param>
     /// <returns>Whether the set timed out, is not due or was already closed.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
-    /// completed; the driver's exception, if it threw one, is the inner exception. Roll the
+    /// completed. What the driver threw because of it is the inner exception, and so is what the
+    /// module's outbox or due intents ended with after the cancellation, when that was a
+    /// cancellation of another token or had a <see cref="DbException"/> in its chain. Roll the
     /// transaction back: a notice can already be enqueued in it, while the set is still open.
     /// SQLite doesn't interrupt a wait for a lock: there the call ends only when the lock is
     /// released or the command timeout passes.</exception>
