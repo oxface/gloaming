@@ -71,3 +71,6 @@ public sealed class SqlServerSaveGuardTests(SqlServerFixture sqlServer)
 
 public sealed class SqlServerCompetingAppendTests(SqlServerFixture sqlServer)
     : CompetingAppendBehaviour(new SqlServerDatabase(sqlServer));
+
+public sealed class SqlServerDuplicateSequenceTests(SqlServerFixture sqlServer)
+    : DuplicateSequenceBehaviour(new SqlServerDatabase(sqlServer));
