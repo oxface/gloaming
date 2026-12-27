@@ -58,39 +58,99 @@ database's suite, derive these classes in one file, `Behaviour.cs`, which is an 
 A derived class with tests of its own is declared in a file of its own, and may keep them in part
 files named after it.
 
-One exception to where a body is: `StorageComposition.IntegrationTests` holds
+One exception to where a body for several databases is: `StorageComposition.IntegrationTests` holds
 [its own](StorageComposition.IntegrationTests/RegisteredStorageBehaviour.cs), because a root suite
 has no family and this one runs all three databases itself.
 
-These guarantees have a case in several suites instead of a body:
+These guarantees have a case in several suites instead of a body, some under different names.
 
-- Messaging, in the `RegistrationTests` of its database suites: the cases about registering a store,
-  a dispatcher or a workflow. Each calls the registration methods of its own package, and the
-  packages do not have the same ones.
-- Messaging, on PostgreSQL and SQLite, for the same reason:
+Messaging:
+
+- In the `RegistrationTests` of its database suites: the cases about registering a store, a
+  dispatcher, a processor or a workflow. Each calls the registration methods of its own package, and
+  the packages do not have the same ones.
+- On PostgreSQL and SQLite, for the same reason:
   `ContributionSet_LargerThanItsStoreAccepts_IsRejectedBeforeUsingTheTransaction` tests a limit that
   a registration method takes, and
   `ClosedIntentRetention_WithAnInvalidScopeOrBatchSize_IsRejectedBeforeUsingTheTransaction` a static
-  method of each package.
-- Messaging, on SQL Server and SQLite:
-  `StorageOperations_AfterTheirTransactionEnded_AreRefusedByName`, because Npgsql refuses an ended
-  transaction itself.
-- Messaging, on PostgreSQL and SQL Server:
-  `TableName_OverTheIdentifierLimit_IsRejectedBeforeUsingTheConnection`, because SQLite has no such
-  limit.
-- Messaging, on SQLite: `Dispatchers_ConcurrentOnOneBacklog_ShareItAndPublishEachMessageOnce`,
-  because the rest of
-  [its body](../src/Gloaming.Messaging/tests/Behaviour/Storage/OutboxCompetitionBehaviour.cs) needs
-  concurrent writers.
-- Agents, on SQLite: the two cases of `SqliteDuplicateSequenceTests`, because two appends cannot
-  overlap there, as they do in
+  method of each package. One table for both contribution tables is refused in
+  `TableName_TooLongOrUsedForBothContributionTables_IsRejectedBeforeConnecting` on PostgreSQL and in
+  `ContributionTables_EqualOrInDifferentSchemas_AreRejectedBeforeConnecting` on SQLite.
+- On SQL Server and SQLite: `StorageOperations_AfterTheirTransactionEnded_AreRefusedByName`, because
+  Npgsql refuses an ended transaction itself.
+- On PostgreSQL and SQL Server, a name over the identifier limit, because the limits differ, 63
+  bytes in UTF-8 and 128 characters, and SQLite has none:
+  `TableName_OverTheIdentifierLimit_IsRejectedBeforeUsingTheConnection` for verification. For the
+  stores and the table texts, `IdentifierLimitTests` on SQL Server; on PostgreSQL, the
+  `ProvidedTableTests` of the inbox and the outbox suite, `RecurrenceSetupTests` and
+  `PostgresSchedulingTests`.
+- On SQLite: `Dispatchers_ConcurrentOnOneBacklog_ShareItAndPublishEachMessageOnce`, because the rest
+  of [its body](../src/Gloaming.Messaging/tests/Behaviour/Storage/OutboxCompetitionBehaviour.cs)
+  needs concurrent writers.
+- In `ConstraintAndIndexVerificationTests`, on two databases each: a check or an index that is not
+  in force (PostgreSQL and SQL Server), a unique key that skips or replaces a duplicate (SQL Server
+  and SQLite), and a unique constraint in place of a unique index or the reverse (PostgreSQL and
+  SQLite). Each builds its table with SQL that only its database has.
+- A table verification that is cancelled while it waits (`TableVerificationCancellationTests` on
+  PostgreSQL and SQL Server), and one beside another session's open transaction
+  (`UncommittedMigration_OfAnotherTable_DoesNotBlockTheVerification` on SQL Server,
+  `OpenWriter_OnAnotherConnection_DoesNotBlockTheVerification` on SQLite). Each verification reads
+  its own database's catalog, so what makes it wait differs.
+- The indexes that a backlog read, a claim, a release and a retention batch use, in `BacklogTests`,
+  `DispatchTests`, `RetentionTests` and `PostgresSchedulingTests` on PostgreSQL, `PlanTests` on SQL
+  Server and `SqliteStatementTests` on SQLite. Each reads the plan in the form its database gives
+  it.
+- An EF handler that ends the transaction itself: `EfInboxHandlerTransactionTests` and
+  `ProcessingStep_EfHandlerEndsTheTransaction_FailsAccountingAndStaysUncharged` on PostgreSQL,
+  `TrackedChanges_WhenTheHandlerEndedTheNativeTransaction_AreNotSaved` on SQL Server. Npgsql keeps
+  the connection of an ended transaction and SqlClient does not.
+- What an EF handler tracks is saved with its delivery: `ProcessingTests` in the inbox suite on
+  PostgreSQL, `TrackedChanges_OfAnEfHandler_CommitWithTheProcessedDelivery` on SQL Server and
+  `EfInboxHandlerSave_InAProcessingStep_IsKeptOnlyWhenTheHandlerSucceeds` on SQLite. The handler of
+  [the body](../src/Gloaming.Messaging/tests/Behaviour/Storage/CallerBehaviour.cs) writes with SQL,
+  and this save goes through each database's EF provider.
+- A failed save takes the scheduling stores' writes back with it:
+  `DueIntentReleaseOrSuppression_BeforeAFailedBusinessSave_RollsBackWithTheCallerTransaction` and
+  `Planning_BeforeAFailedBusinessSave_RollsBackAndLaterStagesTheSameMessageId` on PostgreSQL,
+  `DueIntentAndPlannedOccurrence_BesideASavedEntity_LastOnlyWhenTheSaveSucceeds` on SQLite. Each
+  covers calls that the others leave out.
+
+CommandReceipts:
+
+- In `PostgresReceiptTests`, `SqlServerReceiptTests` and `SqliteReceiptTests`: the cases about an
+  identifier that is blank, has a NUL or is too long. Each package checks the names itself, for the
+  limit of its own database.
+- On PostgreSQL and SQL Server: a transaction above read committed
+  (`Transaction_AtRepeatableReadOrSerializable_IsRejectedOnAcquire` and
+  `Transaction_AtRepeatableReadSerializableOrSnapshot_IsRejectedOnAcquire`), because a SQL Server
+  database must first allow its snapshot level.
+- On PostgreSQL and SQL Server: a cancelled wait for the key's lock
+  (`WaitingAttempt_WhenCancelled_IsAbortedWhileTheHolderStillCommits` and
+  `Acquire_CancelledWhileItWaitsForTheKeysLock_ThrowsTheCallersCancellation`), because the
+  PostgreSQL case also shows the transaction that PostgreSQL aborts.
+- On SQL Server and SQLite, in `ConstraintNameTests`: a table whose constraints have other names or
+  none passes verification. Each takes the names out of its own package's text.
+
+Agents:
+
+- On SQLite: the two cases of `SqliteDuplicateSequenceTests`, because two appends cannot overlap
+  there, as they do in
   [the body](../src/Gloaming.Agents/tests/Behaviour/CompetingAppendBehaviour.cs).
-- Agents, on PostgreSQL and SQLite:
-  `TranscriptEntry_ReadByAKeyOfOtherCaseOrTrailingSpaces_IsNotFound`, because SQL Server finds the
-  entry.
-- EventSourcing, on PostgreSQL and SQLite:
+- On PostgreSQL and SQLite: `TranscriptEntry_ReadByAKeyOfOtherCaseOrTrailingSpaces_IsNotFound`,
+  because SQL Server finds the entry.
+
+EventSourcing:
+
+- On PostgreSQL and SQLite:
   `FeedCommand_InATurnActivationOrRead_HasTheConnectionStringsCommandTimeout`, because each driver
   shows a command's timeout in a way of its own.
+- On PostgreSQL and SQLite: a source that a feed cannot be installed over
+  (`Source_WithAnUnsupportedShapeOrHistory_IsRejectedOnInstallationLeavingNoFeed` and
+  `Source_WithAnUnsupportedShapeOrRows_IsRejectedOnInstallationLeavingNoFeed`), because each changes
+  the source with SQL of its own database.
+- On PostgreSQL and SQL Server: writers of two streams in opposite order, and checks of each other's
+  streams (`PostgresCompetingWriterTests` and `SqlServerCompetingWriterTests`), because the
+  exceptions that report the deadlock differ.
 
 ### Second runs
 
@@ -159,9 +219,9 @@ Split first, run cases in parallel second: set
 `[assembly: Parallelization(Mode = ParallelMode.All)]` only for a suite whose cases cannot be
 separated into classes, and measure that it helps.
 
-Two suites are split by subject and keep the setting. `MessagingPostgres.Tests` measured faster with
-it. `MessagingSqlServer.IntegrationTests` measured no clear difference, but without it a long class
-that starts last would add its time to the suite.
+Two suites are split by subject and keep the setting. `MessagingPostgres.Tests` runs faster with it.
+In `MessagingSqlServer.IntegrationTests`, a long class that starts last would otherwise add its time
+to the suite.
 
 ### A broker or a process is the last choice
 
