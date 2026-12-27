@@ -22,7 +22,7 @@ Friend access between shipped packages has three costs:
   binds to its grantor from another. It can fail at run time or run the other release's rules. Exact pins
   and a check in the friend would refuse only some of those installs. Gloaming instead requires
   [one Gloaming version](../compatibility.md#one-gloaming-version), which the consumer keeps. A public
-  member changes in review and in the release notes.
+  signature change appears in the public API diff.
 - **Outside tests, it is a design smell.** Shared code behind a grant has no single owner: the grantor can't
   change it freely, and the friend can't rely on it. A test assembly is different, because it builds from the
   same commit as its package and is never installed beside another release.
