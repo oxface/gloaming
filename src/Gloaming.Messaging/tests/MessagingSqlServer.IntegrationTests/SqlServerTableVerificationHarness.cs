@@ -198,7 +198,7 @@ internal sealed partial class SqlServerTableVerificationHarness(
     )]
     private static partial Regex UniqueIndex();
 
-    [GeneratedRegex(@"\[ck_\w+_schema\]")]
+    [GeneratedRegex(@"\[ck_[^\]]+_schema\]")]
     private static partial Regex SchemaCheck();
 
     [GeneratedRegex(@" COLLATE \w+")]
