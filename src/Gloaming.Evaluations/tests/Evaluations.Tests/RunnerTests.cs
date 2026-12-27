@@ -274,7 +274,6 @@ public sealed partial class RunnerTests
     [InlineData("unselected-baseline", $"options.{nameof(EvaluationRunOptions.BaselineTargetId)}")]
     [InlineData("oversized-matrix", $"options.{nameof(EvaluationRunOptions.MaxOperations)}")]
     [InlineData("zero-concurrency", $"options.{nameof(EvaluationRunOptions.MaxConcurrency)}")]
-    [InlineData("excess-concurrency", $"options.{nameof(EvaluationRunOptions.MaxConcurrency)}")]
     [InlineData("zero-timeout", $"options.{nameof(EvaluationRunOptions.AttemptTimeout)}")]
     [InlineData("excess-timeout", $"options.{nameof(EvaluationRunOptions.AttemptTimeout)}")]
     public async Task RunSetup_WithOneInvalidInput_IsRejectedNamingIt(string name, string parameter)
@@ -292,7 +291,6 @@ public sealed partial class RunnerTests
             "unselected-baseline" => new() { BaselineTargetId = "missing" },
             "oversized-matrix" => new() { Repetitions = 2, MaxOperations = 1 },
             "zero-concurrency" => new() { MaxConcurrency = 0 },
-            "excess-concurrency" => new() { MaxConcurrency = 65 },
             "zero-timeout" => new() { AttemptTimeout = TimeSpan.Zero },
             "excess-timeout" => new() { AttemptTimeout = TimeSpan.FromMilliseconds(uint.MaxValue) },
             _ => new(),

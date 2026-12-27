@@ -83,7 +83,7 @@ cases that have all the given tags.
 | Option | Unless you set it | Allowed |
 | --- | --- | --- |
 | `Repetitions` | 1 | From 1 |
-| `MaxConcurrency` | 1 | 1 to 64 |
+| `MaxConcurrency` | 1 | From 1 |
 | `MaxOperations`, the most attempts of a run | 1000 | From 1 |
 | `AttemptTimeout`, for the target and the checks together | 5 minutes | Above 0, up to about 49 days |
 | `MaxModelCalls`, for the whole run | 0 | From 0 |
