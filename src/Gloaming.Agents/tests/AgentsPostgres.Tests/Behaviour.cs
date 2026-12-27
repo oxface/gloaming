@@ -56,3 +56,6 @@ public sealed class PostgresSaveGuardTests(PostgreSqlFixture postgres)
 
 public sealed class PostgresCompetingAppendTests(PostgreSqlFixture postgres)
     : CompetingAppendBehaviour(new PostgreSqlDatabase(postgres));
+
+public sealed class PostgresDuplicateSequenceTests(PostgreSqlFixture postgres)
+    : DuplicateSequenceBehaviour(new PostgreSqlDatabase(postgres));
