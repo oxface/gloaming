@@ -36,11 +36,12 @@ internal static class SqlServerSql
 
     // The clause that names a constraint in a table's DDL text, or nothing for a temporary table. In
     // tempdb the names of one session's temporary table would meet those of another's, and a
-    // contained database refuses them, so the expected table of a verification has none.
+    // contained database refuses them, so the expected table of a verification has none. The name is
+    // quoted here, where it enters the text, whatever the rule that builds it leaves in it.
     internal static string Constraint(string start, StorageTable table, string end = "") =>
         table.Name.StartsWith('#')
             ? ""
-            : $"CONSTRAINT [{SqlServerConstraintName.Of(start, table.Name, end)}] ";
+            : $"CONSTRAINT {Bracket(SqlServerConstraintName.Of(start, table.Name, end))} ";
 
     private static string Bracket(string identifier) =>
         "[" + identifier.Replace("]", "]]", StringComparison.Ordinal) + "]";
