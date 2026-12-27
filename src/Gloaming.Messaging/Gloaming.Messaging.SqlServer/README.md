@@ -343,8 +343,10 @@ The runtime login needs `SELECT` and `UPDATE`, and `INSERT` to start workflows.
 - **Cancellation.** SqlClient reports a command that is cancelled while it runs as a `SqlException`, an
   `InvalidOperationException` or a cancellation without your token, depending on the moment. This
   package's operations throw `OperationCanceledException` with your token and keep SqlClient's
-  exception as the inner one. Statements of your own report as SqlClient does; for those of a
-  handler, see [what a failure records](../docs/inbox-recovery.md#what-commits-after-a-failure).
+  exception as the inner one. An unrelated error that arrives after the cancellation is reported the
+  same way, so read the inner one before you repeat the call. Statements of your own report as
+  SqlClient does; for those of a handler, see
+  [what a failure records](../docs/inbox-recovery.md#what-commits-after-a-failure).
 - **Times.** Times keep SQL Server's 100 ns precision, where PostgreSQL keeps microseconds, but
   `SYSDATETIMEOFFSET()` advances in steps of the host clock, which can be some milliseconds. Work completed
   within one step shares a time. Retention deletes work completed strictly before its cutoff, so a cutoff
