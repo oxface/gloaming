@@ -21,7 +21,7 @@ var generationTable = new StorageTable("maintenance", "recurring_intents");
 
 var recurrence = new PostgresRecurringIntents<Maintenance>(generationTable, dueIntents);
 
-// Or, resolved as PostgresRecurringIntents<Maintenance>:
+// Or, resolved as IRecurringIntents<Maintenance>:
 services.AddPostgresDueIntents<Maintenance>(dueIntentTable, outboxTable);
 services.AddPostgresRecurrence<Maintenance>(generationTable);
 ```

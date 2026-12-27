@@ -1,5 +1,4 @@
 using System.Data.Common;
-using Gloaming.Messaging.StorageAuthoring;
 using Gloaming.Messaging.StorageBehaviour;
 using Gloaming.Tests.Infrastructure;
 
@@ -40,7 +39,7 @@ public static class PostgresScheduling
         public override string SetTable => "billing.contribution_sets";
         public override string ContributionTable => "billing.contributions";
 
-        public override RecurringIntents<TStore> Recurrence { get; } =
+        public override IRecurringIntents<TStore> Recurrence { get; } =
             new PostgresRecurringIntents<TStore>(
                 Generations,
                 new PostgresDueIntents<TStore>(

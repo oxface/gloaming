@@ -248,7 +248,7 @@ await transaction.CommitAsync(CancellationToken.None);
 | `AddPostgresInboxProcessor<TStore>(table, retryDelay)` | `IInboxProcessor<TStore>` | Scoped |
 | `AddPostgresDueIntents<TStore>(table, outbox, maxPayloadBytes)` | `IDueIntents<TStore>` | Scoped |
 | `AddPostgresContributionSets<TStore>(sets, contributions, maxPayloadBytes, maxExpected)` | `IContributionSets<TStore>`, over the store's registered `IOutbox` and `IDueIntents` | Scoped |
-| `AddPostgresRecurrence<TStore>(table)` | `PostgresRecurringIntents<TStore>`, over the store's registered `IDueIntents` | Scoped |
+| `AddPostgresRecurrence<TStore>(table)` | `IRecurringIntents<TStore>`, over the store's registered `IDueIntents` | Scoped |
 | `AddPostgresWorkflow<TStore, TStart, TState>(table, definition)` | `IWorkflow<TStart, TState>`, over the store's registered `IOutbox` | Scoped |
 
 They resolve their dependencies as the

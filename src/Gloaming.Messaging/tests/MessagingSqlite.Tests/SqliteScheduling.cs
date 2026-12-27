@@ -1,5 +1,4 @@
 using System.Data.Common;
-using Gloaming.Messaging.StorageAuthoring;
 using Gloaming.Messaging.StorageBehaviour;
 
 namespace Gloaming.Messaging.Sqlite.Tests;
@@ -37,7 +36,7 @@ public static class SqliteScheduling
         public override string SetTable => "\"main\".\"contribution\"\"sets\"";
         public override string ContributionTable => "\"main\".\"set\"\"contributions\"";
 
-        public override RecurringIntents<TStore> Recurrence { get; } =
+        public override IRecurringIntents<TStore> Recurrence { get; } =
             new SqliteRecurringIntents<TStore>(
                 Generations,
                 new SqliteDueIntents<TStore>(SqliteScheduling.DueIntents, SqliteBilling.Outbox)

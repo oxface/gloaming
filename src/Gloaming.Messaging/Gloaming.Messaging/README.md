@@ -116,7 +116,7 @@ convention the EF context type or a marker class; Gloaming never resolves it.
 | `IInboxHandler<TStore>` | `HandleAsync` applies local effects. | The step's transaction, in `InboxDelivery.Transaction`. | [Inbox](../docs/inbox.md#separate-local-processing) |
 | `IDueIntents<TStore>` | `StageAsync`, `SuppressAsync`, `SuppressPendingAsync` and `ReleaseAsync` for future messages. | Your transaction. | [Due intents](../docs/due-intents.md) |
 | `IContributionSets<TStore>` | `RegisterAsync`, `AddAsync` and `TimeoutAsync` for one set. | Your transaction. | [Contribution sets](../docs/contributions.md) |
-| `PostgresRecurringIntents<TStore>`, `SqliteRecurringIntents<TStore>` | `RegisterAsync`, `PlanAsync` and `StopAsync` for a recurring schedule. | Your transaction. | [Recurrence](../docs/recurrence.md) |
+| `IRecurringIntents<TStore>` | `RegisterAsync`, `PlanAsync` and `StopAsync` for a recurring schedule. | Your transaction. | [Recurrence](../docs/recurrence.md) |
 | `IOutboxDeadLetters<TStore>`, `IInboxDeadLetters<TStore>` | `ListAsync`, `GetAsync` and `RedriveAsync`. | Your transaction. | [Outbox](../docs/outbox-recovery.md#authorized-inspection-and-redrive) and [inbox](../docs/inbox-recovery.md#authorized-redrive-of-retained-work) recovery |
 | `IOutboxFailurePolicy<TStore>`, `IInboxFailurePolicy<TStore>` | `Decide` chooses a retry or a dead letter. | No transaction. | [Outbox](../docs/outbox-recovery.md#consumer-failure-policy) and [inbox](../docs/inbox-recovery.md#consumer-classification-and-stop-policy) recovery |
 | `IOutboxConnectionSource<TStore>`, `IInboxTransactionSource<TStore>` | Open what one attempt of a hosted worker runs on. | | [Hosting](../Gloaming.Messaging.Hosting/README.md#select-a-worker) |
