@@ -12,8 +12,7 @@ namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 // The storage behaviour on SQL Server in full, through plain SqlClient, as a consumer without EF (or
 // with Dapper, which adds only extension methods on the same connection) calls it: the caller opens
 // each connection, begins and ends each transaction and creates the tables from the package's DDL.
-// Nothing is registered and no DbContext exists. SqlClientTransactionTests has a case of its own and
-// is in its own file.
+// Nothing is registered and no DbContext exists.
 //
 // READ_COMMITTED_SNAPSHOT is on. With it off a plain read waits for another transaction's
 // uncommitted write. No proof here meets one, so these do not run again in that mode; the
@@ -115,6 +114,31 @@ public sealed class SqlClientIdentityTests(SqlServerFixture sqlServer)
             readCommittedSnapshot: true,
             Token
         );
+}
+
+public sealed class SqlClientTransactionTests(SqlServerFixture sqlServer)
+    : ServerTransactionBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
+            sqlServer,
+            readCommittedSnapshot: true,
+            Token
+        );
+}
+
+public sealed class SqlClientCancellationTests(SqlServerFixture sqlServer)
+    : ServerCancellationBehaviour<BillingStore>
+{
+    protected override async Task<ServerStorageHarness<BillingStore>> ServerHarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
+            sqlServer,
+            readCommittedSnapshot: true,
+            Token
+        );
+
+    protected override string LockTableSql(string table) =>
+        $"ALTER TABLE {table} SET (LOCK_ESCALATION = TABLE)";
 }
 
 // Competing writers through plain SqlClient with READ_COMMITTED_SNAPSHOT on: a plain read beside an

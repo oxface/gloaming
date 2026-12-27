@@ -4,6 +4,8 @@ namespace Gloaming.Messaging.StorageBehaviour;
 // SQL in different ways.
 public static class CancelledOperations
 {
-    public static TheoryData<string> All { get; } =
-        new("enqueue", "receive", "dispatch", "process", "retention", "list", "redrive");
+    public static IReadOnlyList<string> Names { get; } =
+    ["enqueue", "receive", "dispatch", "process", "retention", "list", "redrive"];
+
+    public static TheoryData<string> All { get; } = [.. Names];
 }

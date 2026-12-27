@@ -174,26 +174,6 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task InboxDeadLetterRead_WithACancelledToken_IsCancelled()
-    {
-        string connection = await DatabaseAsync(postgres);
-        await using var provider = DeadLetterProvider(connection);
-        await using var scope = provider.CreateAsyncScope();
-        var database = scope.ServiceProvider.GetRequiredService<InboxConsumer>();
-        var letters = scope.ServiceProvider.GetRequiredService<IInboxDeadLetters<InboxConsumer>>();
-        await using var owned = await database.Database.BeginTransactionAsync(Token);
-        var transaction = owned.GetDbTransaction();
-        using var cancelled = new CancellationTokenSource();
-        await cancelled.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            letters.ListAsync(transaction, "render", "exports", new(), cancelled.Token)
-        );
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            letters.GetAsync(transaction, "render", "exports", Guid.NewGuid(), cancelled.Token)
-        );
-    }
-
-    [Fact]
     public async Task InboxDeadLetterCall_WithAnInvalidArgument_IsRejectedBeforeUsingTheTransaction()
     {
         var letters = new PostgresInboxDeadLetters<InboxConsumer>(Inbox);

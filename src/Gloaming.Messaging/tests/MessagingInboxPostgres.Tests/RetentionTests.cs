@@ -118,39 +118,6 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task InboxRetention_WithACancelledToken_IsCancelledAndDeletesNothing()
-    {
-        string connection = await DatabaseAsync(postgres);
-        await using var provider = Provider(connection);
-        await ReceiveAsync(provider, Message());
-        await SqlAsync(connection, "UPDATE receiver.inbox SET processed_at = '2020-01-01Z'");
-        await using var database = new NpgsqlConnection(connection);
-        await database.OpenAsync(Token);
-        await using var transaction = await database.BeginTransactionAsync(
-            IsolationLevel.ReadCommitted,
-            Token
-        );
-        using var cancelled = new CancellationTokenSource();
-        await cancelled.CancelAsync();
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            PostgresInboxRetention.DeleteProcessedBatchAsync(
-                transaction,
-                Inbox,
-                "render",
-                "exports",
-                Cutoff,
-                1,
-                cancelled.Token
-            )
-        );
-        await transaction.CommitAsync(Token);
-
-        await using var read = Context(connection);
-        Assert.Single(await read.Set<InboxRow>().ToArrayAsync(Token));
-    }
-
-    [Fact]
     public async Task InboxRedrive_WithTheDeletedReceiptsId_IsNotAppliedToTheRecreatedReceipt()
     {
         string connection = await DatabaseAsync(postgres);
