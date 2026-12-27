@@ -49,10 +49,6 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
     }
 
     /// <inheritdoc />
-    protected override void RequireLocking(DbTransaction transaction) =>
-        SqliteSql.RequireTransaction(transaction, "Adding a contribution or timing out a set");
-
-    /// <inheritdoc />
     protected override async Task InsertSetAsync(
         DbTransaction transaction,
         ContributionSetKey key,
@@ -93,6 +89,8 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
         CancellationToken cancellationToken
     )
     {
+        SqliteSql.RequireTransaction(transaction, "Adding a contribution or timing out a set");
+
         await SqliteSql.TakeWriteLockAsync(transaction, _sets, "state", cancellationToken);
         await using var command = SqliteSql.Command(
             transaction,
