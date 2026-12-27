@@ -11,7 +11,7 @@ namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 internal sealed partial class SqlServerTableVerificationHarness(
     string connectionString,
     SqlConnection connection
-) : TableVerificationHarness
+) : ServerTableVerificationHarness
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -136,6 +136,49 @@ internal sealed partial class SqlServerTableVerificationHarness(
 
     protected override StorageTable Table(int number) => new("dbo", $"verified]{number}");
 
+    public override string UniqueRole => "inbox";
+
+    public override string WithOtherUniqueForm(string sql) =>
+        UniqueIndex().Replace(sql, "ALTER TABLE ${table} ADD UNIQUE CLUSTERED ${columns};");
+
+    public override Task BoundWaitsAsync() => ExecuteAsync("SET LOCK_TIMEOUT 2000");
+
+    // The last one checks new rows again and never looked at the rows from before.
+    public override IReadOnlyList<(string Disable, string[] Names, string Enable)> OutOfForce(
+        string outboxSql
+    )
+    {
+        string table = new DdlText(outboxSql).QuotedTables().First();
+        string check = SchemaCheck().Match(outboxSql).Value;
+        string enable = $"ALTER TABLE {table} WITH CHECK CHECK CONSTRAINT {check};";
+        return
+        [
+            (
+                $"ALTER INDEX [ix_dispatched] ON {table} DISABLE;",
+                ["dispatched_at", "REBUILD"],
+                $"ALTER INDEX [ix_dispatched] ON {table} REBUILD;"
+            ),
+            (
+                $"ALTER TABLE {table} NOCHECK CONSTRAINT {check};",
+                ["schema_version", "CHECK CONSTRAINT"],
+                enable
+            ),
+            (
+                $"ALTER TABLE {table} NOCHECK CONSTRAINT {check}; ALTER TABLE {table} CHECK CONSTRAINT {check};",
+                ["schema_version", "CHECK CONSTRAINT"],
+                enable
+            ),
+        ];
+    }
+
+    // The verification reads the live table with locks, so it waits for a migration that is not
+    // committed.
+    public override string HoldVerificationSql(string quotedTable) =>
+        $"ALTER TABLE {quotedTable} ADD region int NULL";
+
+    public override Task WaitForBlockedSessionAsync() =>
+        SqlServerSessions.WaitForBlockedAsync(connectionString, cancellationToken: Token);
+
     public override ValueTask DisposeAsync() => connection.DisposeAsync();
 
     private static (string Type, string Other)[] Others { get; } =
@@ -149,6 +192,14 @@ internal sealed partial class SqlServerTableVerificationHarness(
         ("bigint", "int"),
         ("datetimeoffset(7)", "datetimeoffset(3)"),
     ];
+
+    [GeneratedRegex(
+        @"CREATE UNIQUE CLUSTERED INDEX \[\w+\] ON (?<table>.+) (?<columns>\([\w, ]+\));"
+    )]
+    private static partial Regex UniqueIndex();
+
+    [GeneratedRegex(@"\[ck_\w+_schema\]")]
+    private static partial Regex SchemaCheck();
 
     [GeneratedRegex(@" COLLATE \w+")]
     private static partial Regex Collation();

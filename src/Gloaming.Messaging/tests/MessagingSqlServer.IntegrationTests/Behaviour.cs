@@ -376,3 +376,46 @@ public sealed class ColumnVerificationTests(SqlServerFixture sqlServer)
     protected override async Task<TableVerificationHarness> HarnessAsync() =>
         await SqlServerTableVerificationHarness.CreateAsync(sqlServer);
 }
+
+// The verification of a check or an index out of force, and of a table that another session holds.
+public sealed class ServerTableVerificationTests(SqlServerFixture sqlServer)
+    : ServerTableVerificationBehaviour
+{
+    protected override async Task<ServerTableVerificationHarness> HarnessAsync() =>
+        await SqlServerTableVerificationHarness.CreateAsync(sqlServer);
+}
+
+// With IGNORE_DUP_KEY, SQL Server drops a second row of the same key with a warning, and the store
+// takes it for a stored one.
+public sealed class DuplicateKeyVerificationTests(SqlServerFixture sqlServer)
+    : DuplicateKeyVerificationBehaviour
+{
+    private const string Option = "IGNORE_DUP_KEY";
+
+    protected override async Task<TableVerificationHarness> HarnessAsync() =>
+        await SqlServerTableVerificationHarness.CreateAsync(sqlServer);
+
+    protected override IEnumerable<(string Sql, string[] Names)> KeysThatDoNotRefuse(string sql) =>
+        sql.Split('\n')
+            .Where(line =>
+                line.Contains("PRIMARY KEY", StringComparison.Ordinal)
+                || line.StartsWith("CREATE UNIQUE", StringComparison.Ordinal)
+            )
+            .Select(line =>
+                (
+                    sql.Replace(
+                        line,
+                        $"{line[..^1]} WITH ({Option} = ON){line[^1]}",
+                        StringComparison.Ordinal
+                    ),
+                    (string[])
+                        [
+                            line.Contains("PRIMARY KEY", StringComparison.Ordinal)
+                                ? "primary key"
+                                : "UNIQUE",
+                            Option,
+                            .. line[(line.LastIndexOf('(') + 1)..line.LastIndexOf(')')].Split(", "),
+                        ]
+                )
+            );
+}
