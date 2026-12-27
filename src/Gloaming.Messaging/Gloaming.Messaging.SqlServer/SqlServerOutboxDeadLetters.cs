@@ -101,6 +101,7 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
         await using var command = SqlServerSql.Command(
             transaction,
             $"""
+            {SqlServerSql.DeclareNow}
             UPDATE {_table}
             SET dead_lettered_at = NULL, available_at = {SqlServerSql.Now}, failures_since_redrive = 0,
                 revision = revision + 1, redrive_count = redrive_count + 1, last_redriven_at = {SqlServerSql.Now}

@@ -80,8 +80,8 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         // and this one would take the same message under a live lease. The inner TOP admits every
         // row and is there because SQL Server moves no condition across a TOP, so none is left to
         // test after the lock. READCOMMITTEDLOCK lets READPAST skip locked rows with
-        // READ_COMMITTED_SNAPSHOT on too, and FORCESEEK keeps a plan from scanning the table. The
-        // statement clock gives eligibility and the new lease one instant.
+        // READ_COMMITTED_SNAPSHOT on too, and FORCESEEK keeps a plan from scanning the table. One
+        // clock read gives eligibility and the new lease one instant.
         await using var command = SqlServerSql.Command(transaction, "");
         SqlServerSql.Parameter(command, "token", leaseToken);
         string leaseUntil = SqlServerSql.Later(
@@ -103,6 +103,7 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         }
 
         command.CommandText = $"""
+            {SqlServerSql.DeclareNow}
             WITH candidate AS (
                 SELECT TOP (1) claimed.*
                 FROM (
@@ -167,6 +168,7 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         await using var command = SqlServerSql.Command(
             transaction,
             $"""
+            {SqlServerSql.DeclareNow}
             UPDATE {_table}
             SET dispatched_at = {SqlServerSql.Now}, lease_token = NULL, lease_until = NULL,
                 revision = revision + 1
@@ -190,6 +192,7 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         await using var command = SqlServerSql.Command(transaction, "");
         string available = SqlServerSql.FailureParameters(command, failure);
         command.CommandText = $"""
+            {SqlServerSql.DeclareNow}
             UPDATE {_table}
             SET failure_count = failure_count + 1, failures_since_redrive = failures_since_redrive + 1,
                 revision = revision + 1, last_failed_at = {SqlServerSql.Now}, last_failure_code = @code,
