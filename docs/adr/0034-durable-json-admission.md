@@ -47,12 +47,13 @@ store has its own [budget](../../src/Gloaming.Json/README.md#size-budget), 1 MiB
 UTF-8 bytes of the text as given, the one measure that is the same on every database, before any SQL runs.
 Readers don't measure, so a lower budget leaves stored rows readable.
 
-**A value is checked where it enters**: envelopes, contribution values and audit entries at construction, and
-events while an append encodes them. A conversation transcript checks only the size and the encoding. Rows
-that a consumer writes around Gloaming are not checked, because a guard there would protect only against the
-consumer's own code. Outbox dispatch, inbox processing and contribution operations check a value again when
-they read it, which finds rows of other writers. Trace context that isn't valid is dropped and doesn't refuse
-the message ([0012](0012-durable-diagnostic-context-and-native-telemetry.md)).
+**A value is checked where it enters**: envelopes, contribution values and audit entries at construction,
+events while an append encodes them, and the input and state of a workflow before a turn writes them. A
+conversation transcript checks only the size and the encoding. Rows that a consumer writes around Gloaming are
+not checked, because a guard there would protect only against the consumer's own code. Outbox dispatch, inbox
+processing and contribution operations check a value again when they read it, which finds rows of other
+writers. Trace context that isn't valid is dropped and doesn't refuse the message
+([0012](0012-durable-diagnostic-context-and-native-telemetry.md)).
 
 **Messaging hands payloads on without rendered whitespace.** `jsonb` renders a space after every `,` and `:`.
 The PostgreSQL stores remove it, so that the next store measures about what was accepted.

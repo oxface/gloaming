@@ -160,7 +160,7 @@ preparation added, even when it is registered first. Validators inspect the rows
 
 An async save calls `RunAsync`, whose default implementation calls `Run`; a capability that reads the
 database or prepares asynchronously implements it. A capability that can't run synchronously rejects a
-sync save, as event reactions do for a handler without sync support.
+sync save, as event reactions do for a reaction without sync support.
 
 ### Write a capability
 
@@ -215,7 +215,7 @@ With automatic detection off, the save coordinator detects nothing, as EF doesn'
 the save see only the states the tracker already holds. An undetected edit to an `Unchanged` entry is
 neither validated nor saved; `Added` entries and properties already marked modified are checked and
 written with their current values. Call `ChangeTracker.DetectChanges()` before saving, as EF requires; a
-reaction handler that edits tracked entities directly does the same. With it off, Gloaming's own staging
+reaction that edits tracked entities directly does the same. With it off, Gloaming's own staging
 operations detect only the rows they change (`Entry(row).DetectChanges()`), and Gloaming's guards detect
 nothing.
 
@@ -225,14 +225,14 @@ A save that fails in the save coordinator doesn't fault the context, as in EF: a
 rejected validation or a cancellation, the same context can save again once the cause is fixed.
 Capabilities that keep state guard it themselves: a failed event reaction dispatch faults the
 scope's dispatcher, and a dispatch that succeeded before a later capability failed has consumed its
-facts, so event reactions ask for a fresh scope after any error.
+events, so event reactions ask for a fresh scope after any error.
 
 The save coordinator never starts, commits or rolls back a transaction, and it retries nothing. What a
 feature needs still applies: event reactions require the caller's transaction before they dispatch. To
 retry an operation, roll back, dispose the scope and run the whole operation again from fresh state.
 
 Don't save the context being saved from inside a capability, for example from an event reaction
-handler that injects it: that nested save fails with
+that injects it: that nested save fails with
 `Nested saving during a capability is unsupported.`. The outer save then fails too, with
 `A nested save invalidated the capability operation.` if the capability swallowed the error, and
 every later save in that context lease fails with the nested-save message, so continue with a

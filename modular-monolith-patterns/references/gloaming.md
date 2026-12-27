@@ -39,7 +39,7 @@ Choose by requirement; each family's README lists its packages. The
 | Event-sourced aggregates | [EventSourcing](https://github.com/oxface/gloaming/blob/main/src/Gloaming.EventSourcing/README.md) |
 | Stable JSON event names, upcasting and history | [Events](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Events/README.md) |
 | Bounded JSON in your own durable columns | [Json](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Json/README.md) |
-| Reactions to a fact inside the same save | [EventReactions](https://github.com/oxface/gloaming/blob/main/src/Gloaming.EventReactions/README.md) |
+| Reactions to an event inside the same save | [EventReactions](https://github.com/oxface/gloaming/blob/main/src/Gloaming.EventReactions/README.md) |
 | An audit entry for an accepted change | [Auditing](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Auditing/README.md) |
 | The original result of an action after a lost response | [CommandReceipts](https://github.com/oxface/gloaming/blob/main/src/Gloaming.CommandReceipts/README.md) |
 | Durable messages, scheduled work and workflows | [Messaging](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/README.md) |
