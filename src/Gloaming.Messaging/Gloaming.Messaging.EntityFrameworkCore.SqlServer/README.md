@@ -51,6 +51,9 @@ protected override void OnModelCreating(ModelBuilder modelBuilder)
 The migration creates the same columns, defaults, constraints and indexes as the DDL text, under the same
 names.
 
+- **No temporary table.** The methods reject a table's name that starts with `#` with an `ArgumentException`:
+  SQL Server makes such a table temporary, so a migration would report success and leave no table. A
+  schema's name may start with `#`.
 - **One database.** Call only the mapping methods for the database that this context uses: EF does not
   always report one for another database, and can then write SQL that yours refuses, or tables that
   differ from the DDL text.

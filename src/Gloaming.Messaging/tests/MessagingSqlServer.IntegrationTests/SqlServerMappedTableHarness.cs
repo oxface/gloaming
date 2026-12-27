@@ -41,9 +41,10 @@ internal sealed class SqlServerMappedTableHarness(SqlServerFixture sqlServer)
             "w" + string.Concat(Enumerable.Repeat("😀", 63)) + "w",
         ];
 
-    // SQL Server refuses a name of 129 characters.
+    // SQL Server refuses a name of 129 characters, and keeps no table under a name that starts
+    // with #.
     public override IReadOnlyList<StorageTable> RejectedTables =>
-        [new(new('w', 129), "work"), new(Schema, new('w', 129))];
+        [new(new('w', 129), "work"), new(Schema, new('w', 129)), new(Schema, "#work")];
 
     public override void ConfigureEveryProperty(ModelBuilder model) =>
         model.UseNamedDefaultConstraints();

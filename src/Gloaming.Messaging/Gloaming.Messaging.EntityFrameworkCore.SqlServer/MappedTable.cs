@@ -20,6 +20,12 @@ internal sealed class MappedTable
         ArgumentNullException.ThrowIfNull(table);
         Identifier(table.Schema, nameof(table));
         Identifier(table.Name, nameof(table));
+        // Such a table is temporary: a migration would report success and leave no table.
+        if (table.Name.StartsWith('#'))
+            throw new ArgumentException(
+                "Use a table name that does not start with #, which names a temporary table.",
+                nameof(table)
+            );
 
         _table = table;
         _row = model.SharedTypeEntity<Dictionary<string, object>>(
