@@ -1,5 +1,4 @@
 using System.Data.Common;
-using Gloaming.Messaging.StorageAuthoring;
 
 namespace Gloaming.Messaging.StorageBehaviour;
 
@@ -13,7 +12,7 @@ public abstract class RecurrenceHarness<TStore>(StorageHarness<TStore> storage) 
     public abstract string DueIntentTable { get; }
     public abstract string GenerationTable { get; }
 
-    public abstract RecurringIntents<TStore> Recurrence { get; }
+    public abstract IRecurringIntents<TStore> Recurrence { get; }
 
     // Changes stored rows directly, as only another writer could, and returns how many.
     public async Task<int> ExecuteAsync(string sql)

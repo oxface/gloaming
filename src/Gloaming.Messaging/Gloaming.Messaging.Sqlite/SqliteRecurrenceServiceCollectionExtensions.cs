@@ -9,7 +9,7 @@ namespace Gloaming.Messaging.Sqlite;
 /// creates no table.</remarks>
 public static class SqliteRecurrenceServiceCollectionExtensions
 {
-    /// <summary>Registers scoped <see cref="SqliteRecurringIntents{TStore}"/> over one generation
+    /// <summary>Registers scoped <see cref="IRecurringIntents{TStore}"/> over one generation
     /// table.</summary>
     /// <remarks>Resolving them requires an <see cref="IDueIntents{TStore}"/> registered under the
     /// same key.</remarks>
@@ -26,15 +26,17 @@ public static class SqliteRecurrenceServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        MessagingStorageRules.AdmitRegistration<SqliteRecurringIntents<TStore>>(services);
+        MessagingStorageRules.AdmitRegistration<IRecurringIntents<TStore>>(services);
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),
             SqliteMessagingTables.RecurringIntent(table)
         );
 
-        return services.AddScoped(provider => new SqliteRecurringIntents<TStore>(
-            table,
-            provider.GetRequiredService<IDueIntents<TStore>>()
-        ));
+        return services.AddScoped<IRecurringIntents<TStore>>(
+            provider => new SqliteRecurringIntents<TStore>(
+                table,
+                provider.GetRequiredService<IDueIntents<TStore>>()
+            )
+        );
     }
 }

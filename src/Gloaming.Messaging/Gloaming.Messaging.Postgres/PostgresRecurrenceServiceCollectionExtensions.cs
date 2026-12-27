@@ -9,7 +9,7 @@ namespace Gloaming.Messaging.Postgres;
 /// creates no table.</remarks>
 public static class PostgresRecurrenceServiceCollectionExtensions
 {
-    /// <summary>Registers scoped <see cref="PostgresRecurringIntents{TStore}"/> over one generation
+    /// <summary>Registers scoped <see cref="IRecurringIntents{TStore}"/> over one generation
     /// table.</summary>
     /// <remarks>Resolving them requires an <see cref="IDueIntents{TStore}"/> registered under the
     /// same key.</remarks>
@@ -27,15 +27,17 @@ public static class PostgresRecurrenceServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        MessagingStorageRules.AdmitRegistration<PostgresRecurringIntents<TStore>>(services);
+        MessagingStorageRules.AdmitRegistration<IRecurringIntents<TStore>>(services);
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),
             PostgresMessagingTables.RecurringIntent(table)
         );
 
-        return services.AddScoped(provider => new PostgresRecurringIntents<TStore>(
-            table,
-            provider.GetRequiredService<IDueIntents<TStore>>()
-        ));
+        return services.AddScoped<IRecurringIntents<TStore>>(
+            provider => new PostgresRecurringIntents<TStore>(
+                table,
+                provider.GetRequiredService<IDueIntents<TStore>>()
+            )
+        );
     }
 }

@@ -7,20 +7,18 @@ namespace Gloaming.Messaging.StorageAuthoring;
 /// caller's transaction.</summary>
 /// <remarks>
 /// <para>
-/// Every operation writes the generation and its occurrences at once and never commits, so its
-/// result is provisional until the caller commits. When an operation throws, roll the transaction
-/// back. The object opens no connection and holds no transaction.
+/// Occurrences are staged as the module's due intents. The object opens no connection and holds no
+/// transaction.
 /// </para>
 /// <para>
-/// Occurrences are staged as the module's due intents. The three operations are the same on every
-/// database and live here. Gloaming's database packages derive this class with the statements of
-/// their database; it is not a supported extension point, and its protected steps may change in any
-/// release together with those packages.
+/// The three operations are the same on every database and live here. Gloaming's database packages
+/// derive this class with the statements of their database; it is not a supported extension point,
+/// and its protected steps may change in any release together with those packages.
 /// </para>
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's registration; also the due intents'
 /// store key.</typeparam>
-public abstract class RecurringIntents<TStore>
+public abstract class RecurringIntents<TStore> : IRecurringIntents<TStore>
 {
     private readonly IDueIntents<TStore> _dueIntents;
 
@@ -34,24 +32,7 @@ public abstract class RecurringIntents<TStore>
         _dueIntents = dueIntents;
     }
 
-    /// <summary>Inserts a new active generation without planning it.</summary>
-    /// <remarks>The key of a stored generation cannot be reused: the insert then fails with the
-    /// driver's unique-violation exception. Registering another generation does not stop an earlier
-    /// one; the consumer stops it and selects the current one in its own business row.</remarks>
-    /// <param name="transaction">The caller's open transaction.</param>
-    /// <param name="key">The generation's complete identity.</param>
-    /// <param name="calendar">When occurrences are due. Its descriptor is stored.</param>
-    /// <param name="missed">What planning does with occurrences that already passed. It is stored
-    /// with the calendar.</param>
-    /// <param name="cancellationToken">Cancels the insert.</param>
-    /// <returns>A task that completes when the row is inserted in the transaction.</returns>
-    /// <exception cref="OperationCanceledException">The token was cancelled before the operation
-    /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
-    /// exception instead.</exception>
-    /// <exception cref="InvalidOperationException">The calendar answered with an instant not after
-    /// the one given, with an offset other than zero or with a fraction of a microsecond; nothing
-    /// is inserted. Also when an ambient transaction is current or the transaction has
-    /// ended.</exception>
+    /// <inheritdoc />
     public async Task RegisterAsync(
         DbTransaction transaction,
         RecurringIntentKey key,
@@ -77,41 +58,7 @@ public abstract class RecurringIntents<TStore>
         );
     }
 
-    /// <summary>Locks one generation, stages its next occurrences as due intents and writes its
-    /// progress.</summary>
-    /// <remarks>An <paramref name="observedAt"/> earlier than the latest instant the generation was
-    /// planned at counts as that latest instant. A stopping or stopped generation plans
-    /// nothing.</remarks>
-    /// <param name="transaction">The caller's open transaction, at the isolation the storage package
-    /// requires.</param>
-    /// <param name="key">The generation's complete identity.</param>
-    /// <param name="calendar">The calendar the generation was registered with.</param>
-    /// <param name="missed">The policy the generation was registered with.</param>
-    /// <param name="observedAt">The caller's current instant, in UTC at whole microseconds.</param>
-    /// <param name="maxExamined">The most elapsed occurrences to step through, at least
-    /// 1.</param>
-    /// <param name="envelope">A pure factory that returns the message of an occurrence, with the
-    /// supplied message ID.</param>
-    /// <param name="cancellationToken">Cancels the operation, including the wait for another holder
-    /// where the driver supports it.</param>
-    /// <returns>What was staged and whether another call has work left.</returns>
-    /// <exception cref="OperationCanceledException">The token was cancelled before the operation
-    /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
-    /// exception instead.</exception>
-    /// <exception cref="ArgumentException"><paramref name="observedAt"/> has an offset or a fraction
-    /// of a microsecond.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxExamined"/> is less than
-    /// 1.</exception>
-    /// <exception cref="InvalidOperationException">No visible generation has the key, its stored
-    /// calendar or policy differs, the calendar answered with an instant not after the one given,
-    /// with an offset other than zero or with a fraction of a microsecond, or the factory returned
-    /// a null message or changed the message ID. Also when an ambient transaction is current, the
-    /// transaction has ended, or its isolation is not the one the storage package
-    /// requires.</exception>
-    /// <exception cref="InvalidDataException">The stored progress is unreadable; nothing is
-    /// written.</exception>
-    /// <exception cref="JsonException">A message's payload is longer than the due intents'
-    /// budget.</exception>
+    /// <inheritdoc />
     public async Task<RecurrencePlan> PlanAsync(
         DbTransaction transaction,
         RecurringIntentKey key,
@@ -164,29 +111,7 @@ public abstract class RecurringIntents<TStore>
         return new(advance.Due.Count, advance.Examined, advance.MoreWork);
     }
 
-    /// <summary>Ends planning and suppresses up to <paramref name="maxCount"/> pending
-    /// occurrences.</summary>
-    /// <remarks>
-    /// Repeat until MoreWork is false. A released occurrence cannot be recalled; its receiver
-    /// checks whether the generation is still current. Stopping reads neither the calendar nor the
-    /// progress. Where row policies let the role read pending occurrences but not update them, the
-    /// call suppresses none of those and MoreWork stays true, so repeating it never ends.
-    /// </remarks>
-    /// <param name="transaction">The caller's open transaction, at the isolation the storage package
-    /// requires.</param>
-    /// <param name="key">The generation's complete identity.</param>
-    /// <param name="maxCount">The most occurrences to suppress, at least 1.</param>
-    /// <param name="cancellationToken">Cancels the operation, including the wait for another holder
-    /// where the driver supports it.</param>
-    /// <returns>How many were suppressed and whether pending ones remain.</returns>
-    /// <exception cref="OperationCanceledException">The token was cancelled before the operation
-    /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
-    /// exception instead.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxCount"/> is less than
-    /// 1.</exception>
-    /// <exception cref="InvalidOperationException">No visible generation has the key. Also when an
-    /// ambient transaction is current, the transaction has ended, or its isolation is not the one
-    /// the storage package requires.</exception>
+    /// <inheritdoc />
     public async Task<RecurrenceStop> StopAsync(
         DbTransaction transaction,
         RecurringIntentKey key,

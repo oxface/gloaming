@@ -108,7 +108,7 @@ public sealed class RegistrationTests
         using var scope = provider.CreateScope();
 
         Assert.NotNull(
-            scope.ServiceProvider.GetRequiredService<PostgresRecurringIntents<RecurrenceDatabase>>()
+            scope.ServiceProvider.GetRequiredService<IRecurringIntents<RecurrenceDatabase>>()
         );
     }
 

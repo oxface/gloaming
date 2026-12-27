@@ -41,6 +41,9 @@ public sealed partial class PublicApiShapeTests
         ] = Selector + "; the alternative makes domain entities implement a Gloaming interface",
         // Gloaming.Messaging.*
         [
+            "Delegates: Gloaming.Messaging.IRecurringIntents<TStore>.PlanAsync(transaction, key, calendar, missed, observedAt, maxExamined, envelope, cancellationToken) parameter envelope: delegate"
+        ] = OccurrenceEnvelope,
+        [
             "Delegates: Gloaming.Messaging.StorageAuthoring.RecurringIntents<TStore>.PlanAsync(transaction, key, calendar, missed, observedAt, maxExamined, envelope, cancellationToken) parameter envelope: delegate"
         ] = OccurrenceEnvelope,
         [

@@ -125,7 +125,7 @@ public sealed class RegistrationTests
             );
         using var scope = provider.CreateScope();
 
-        Assert.NotNull(scope.ServiceProvider.GetRequiredService<SqliteRecurringIntents<Billing>>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<IRecurringIntents<Billing>>());
     }
 
     private sealed class Billing;
