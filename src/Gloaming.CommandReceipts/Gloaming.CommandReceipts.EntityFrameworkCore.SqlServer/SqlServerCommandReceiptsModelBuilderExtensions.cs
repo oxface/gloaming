@@ -39,7 +39,7 @@ public static class SqlServerCommandReceiptsModelBuilderExtensions
     /// <paramref name="model"/>, <paramref name="schema"/> or <paramref name="table"/> is null.
     /// </exception>
     /// <exception cref="ArgumentException">A name is blank, contains NUL or is longer than 128
-    /// characters.</exception>
+    /// characters, or the table's name starts with <c>#</c>.</exception>
     public static ModelBuilder ConfigureSqlServerCommandReceiptTable(
         this ModelBuilder model,
         string schema,
@@ -49,6 +49,12 @@ public static class SqlServerCommandReceiptsModelBuilderExtensions
         ArgumentNullException.ThrowIfNull(model);
         ValidateIdentifier(schema, nameof(schema));
         ValidateIdentifier(table, nameof(table));
+        // Such a table is temporary: a migration would report success and leave no table.
+        if (table.StartsWith('#'))
+            throw new ArgumentException(
+                "Use a table name that does not start with #, which names a temporary table.",
+                nameof(table)
+            );
 
         var row = model.SharedTypeEntity<Dictionary<string, object>>(
             $"Gloaming.CommandReceipt:{schema}.{table}"

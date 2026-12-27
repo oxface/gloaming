@@ -50,6 +50,9 @@ The migration creates the same columns and constraints as the DDL text, under th
 - **One database.** Call only the mapping method for the database that this context uses: EF does not
   report one for another database, and can then write SQL that yours refuses, or a table that differs
   from the DDL text.
+- **No temporary table.** The method rejects a table's name that starts with `#` with an `ArgumentException`:
+  SQL Server makes such a table temporary, so a migration would report success and leave no table. A
+  schema's name may start with `#`.
 - **Names that clash.** A constraint's name holds the table's name, with a `)` for every `]`, cut where the
   whole would be longer than 128 UTF-16 code units, and never inside a surrogate pair. Compare the names of
   two tables in one schema with every `]` read as `)`, as the database compares names. If they are then
