@@ -43,6 +43,9 @@ internal sealed partial class OutboxWorker<TStore>(
             case OutboxCompletionException completion:
                 CompletionNotConfirmed(logger, completion, completion.MessageId);
                 break;
+            case OutboxClaimNotConfirmedException claim:
+                ClaimNotConfirmed(logger, claim, claim.MessageId);
+                break;
             default:
                 DispatchFailed(logger, failure);
                 break;
@@ -78,6 +81,17 @@ internal sealed partial class OutboxWorker<TStore>(
         ILogger logger,
         Exception exception,
         Guid messageId
+    );
+
+    // Not critical: nothing was published, and the claim expires by itself.
+    [LoggerMessage(
+        Level = LogLevel.Error,
+        Message = "Outbox claim was not confirmed for {MessageId}; nothing was published. Retrying in a fresh scope."
+    )]
+    private static partial void ClaimNotConfirmed(
+        ILogger logger,
+        Exception exception,
+        Guid? messageId
     );
 
     [LoggerMessage(

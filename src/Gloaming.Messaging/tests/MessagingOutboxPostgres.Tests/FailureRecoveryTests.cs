@@ -223,6 +223,36 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Single(publisher.Messages);
     }
 
+    // The server committed the claim, so the message waits for the lease and is then published once.
+    [Fact]
+    public async Task OutboxDispatch_ClaimCommitResponseIsLost_PublishesNothingUntilTheLeaseExpires()
+    {
+        string connection = await DatabaseAsync(postgres);
+        var original = await EnqueueAsync(connection);
+        var publisher = new RecordingPublisher();
+        await using var lostResponse = LostCommitProxy.Start(connection, 1);
+        await using var database = Context(lostResponse.ConnectionString);
+
+        var error = await Assert.ThrowsAsync<OutboxClaimNotConfirmedException>(() =>
+            Dispatcher(database, publisher).DispatchNextAsync(Token)
+        );
+
+        Assert.Equal(original.MessageId, error.MessageId);
+        Assert.IsAssignableFrom<NpgsqlException>(error.InnerException);
+        Assert.Equal(1, lostResponse.Dropped);
+        Assert.Empty(publisher.Messages);
+        var row = await ReadAsync(connection, original.MessageId);
+        Assert.Equal(1, row.Attempts);
+        Assert.Equal(0, row.FailureCount);
+        Assert.NotNull(row.LeaseToken);
+        await using var fresh = Context(connection);
+        var successor = Dispatcher(fresh, publisher);
+        Assert.Equal(OutboxDispatchResult.NoWork, await successor.DispatchNextAsync(Token));
+        await ExpireAsync(connection);
+        Assert.Equal(OutboxDispatchResult.Published, await successor.DispatchNextAsync(Token));
+        Assert.Equal(original.MessageId, Assert.Single(publisher.Messages).MessageId);
+    }
+
     [Theory]
     [InlineData(-1, false)]
     [InlineData(0, true)]

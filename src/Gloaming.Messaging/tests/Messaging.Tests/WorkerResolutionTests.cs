@@ -89,6 +89,38 @@ public sealed class WorkerResolutionTests
         );
     }
 
+    // Nothing was published and the claim expires by itself, so this is an ordinary failed attempt.
+    [Fact]
+    public async Task OutboxWorker_WhoseClaimIsUnconfirmed_LogsAnErrorNamingTheMessageAndRetries()
+    {
+        var messageId = Guid.NewGuid();
+        var unconfirmed = new OutboxClaimNotConfirmedException(messageId, new TimeoutException());
+        var scopes = new FailingScopes("attempt", failingScope: 3, unconfirmed);
+        var clock = new TimerSignallingTimeProvider();
+        using var logs = new RecordingLogs();
+        await using var provider = Services("outbox", scopes, clock, logs).BuildServiceProvider();
+        var worker = provider.GetRequiredService<IHostedService>();
+        await worker.StartAsync(Token);
+        try
+        {
+            Assert.Equal(
+                Failure,
+                await clock.TimerStartedAsync([Idle, Failure], Token).WaitAsync(Patience, Token)
+            );
+            clock.Advance(Failure);
+            await scopes.Recovered.WaitAsync(Patience, Token);
+        }
+        finally
+        {
+            await worker.StopAsync(Token).WaitAsync(Patience, Token);
+        }
+
+        var entry = Assert.Single(logs.Alerts());
+        Assert.Equal(LogLevel.Error, entry.Level);
+        Assert.Same(unconfirmed, entry.Exception);
+        Assert.True(entry.Names(messageId));
+    }
+
     [Fact]
     public void PollingOptions_LeftUnset_WaitAHundredMillisecondsWhenIdleAndOneSecondAfterAFailure()
     {

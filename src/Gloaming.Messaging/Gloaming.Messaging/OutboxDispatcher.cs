@@ -294,9 +294,23 @@ public abstract class OutboxDispatcher<TStore> : IOutboxDispatcher<TStore>
             token => ClaimAsync(transaction, leaseToken, token),
             cancellationToken
         );
-        // Commit the lease before rebuilding the envelope. A stored row that current admission
-        // rejects is then charged under its fence instead of rolling back at the queue head.
-        await transaction.CommitAsync(cancellationToken);
+        // Without a commit the claim rolls back, and the message stays free for the next dispatcher.
+        cancellationToken.ThrowIfCancellationRequested();
+
+        try
+        {
+            // Commit the lease before rebuilding the envelope. A stored row that current admission
+            // rejects is then charged under its fence instead of rolling back at the queue head.
+            await transaction.CommitAsync(CancellationToken.None);
+        }
+        catch (Exception commitFailure)
+        {
+            throw new OutboxClaimNotConfirmedException(retained?.MessageId, commitFailure);
+        }
+
+        // The commit didn't look at the token. A claim that nobody publishes expires with its lease.
+        cancellationToken.ThrowIfCancellationRequested();
+
         return retained;
     }
 

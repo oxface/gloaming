@@ -117,6 +117,7 @@ workers, and nothing but the log tells you: alert on it.
 | What an attempt throws | Level | What it leaves |
 | --- | --- | --- |
 | `OutboxFailureAccountingException`, `OutboxCompletionException` | Critical | The outcome of a publication could not be confirmed as stored. The message keeps its lease until it expires and can then be published again, unless the write had committed after all. |
+| `OutboxClaimNotConfirmedException` | Error | The commit of a claim could not be confirmed. Nothing was published. A claim that was written expires with its lease, and the message is then claimed again. |
 | `InboxFailureAccountingException` | Critical | The failure could not be recorded. The worker's transaction rolls back, so the delivery is not charged and its handler can run again. |
 | Anything else, a failed connection or commit included | Error | A failed commit can still have stored the outcome. Read the table again before you repair anything, and don't write failure columns yourself. |
 
@@ -138,9 +139,11 @@ of internal log methods, so a release can change them.
 ### Shutdown
 
 The worker passes the host's stopping token to the operation and starts no other attempt. Completion or
-failure accounting that has begun still finishes. An `OperationCanceledException` then ends the worker
-without a log entry; any other exception of that attempt is logged. A publisher or handler that ignores its
-token holds the shutdown, because this package sets no deadline of its own.
+failure accounting that has begun still finishes. A message whose claim was committed, but whose publication
+was cancelled or never began, stays leased: it is claimed again when `LeaseDuration` has passed, also by
+another process. An `OperationCanceledException` then ends the worker without a log entry; any other
+exception of that attempt is logged. A publisher or handler that ignores its token holds the shutdown,
+because this package sets no deadline of its own.
 
 ### Other hosted services
 

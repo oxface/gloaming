@@ -144,6 +144,7 @@ A `catch` of the old type still compiles and no longer matches, so search for th
 | The payload of a due intent or a contribution repeats a property name | `ArgumentException` | `JsonException` |
 | An inbox intake finds no stored delivery three times | `DbUpdateConcurrencyException` | `System.Data.DBConcurrencyException` |
 | A due intent, contribution set or outgoing message reuses an ID | `DbUpdateException` from the save | The driver's exception from the call |
+| The commit of an outbox dispatcher's claim fails | The driver's exception | `OutboxClaimNotConfirmedException` with it as `InnerException` |
 | Resolving the tenant replaced the request's principal | `HttpTenantResolutionException` | `InvalidOperationException` |
 | An agent workflow or one of its executors fails, or a checkpoint can't be stored during the turn | The original exception | `WorkflowTurnFailedException` with it as `InnerException` |
 

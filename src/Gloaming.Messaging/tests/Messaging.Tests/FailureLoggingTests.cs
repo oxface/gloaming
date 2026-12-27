@@ -59,7 +59,7 @@ public sealed class FailureLoggingTests
             Assert.Equal(
                 recorded ? OutboxDispatchResult.FailureRecorded : OutboxDispatchResult.ClaimLost,
                 await new Dispatcher(storage, new Logger<Dispatcher>(logs)).DispatchNextAsync(
-                    new Connection(),
+                    new UnusedConnection(),
                     Token
                 )
             );
@@ -422,7 +422,7 @@ public sealed class FailureLoggingTests
             IInboxTransactionSource<Store>
     {
         public Task<DbConnection> OpenAsync(CancellationToken cancellationToken) =>
-            Task.FromResult<DbConnection>(new Connection());
+            Task.FromResult<DbConnection>(new UnusedConnection());
 
         public Task<IInboxTransaction> BeginAsync(CancellationToken cancellationToken) =>
             Task.FromResult<IInboxTransaction>(new InboxTransaction(storage.DisposalFailure));
@@ -444,7 +444,7 @@ public sealed class FailureLoggingTests
     {
         public override IsolationLevel IsolationLevel => IsolationLevel.ReadCommitted;
 
-        protected override DbConnection DbConnection { get; } = new Connection();
+        protected override DbConnection DbConnection { get; } = new UnusedConnection();
 
         public override void Commit() { }
 
@@ -455,36 +455,5 @@ public sealed class FailureLoggingTests
         public override void Rollback(string savepointName) { }
 
         public override void Release(string savepointName) { }
-    }
-
-    // Passed around, never used.
-    private sealed class Connection : DbConnection
-    {
-        [AllowNull]
-        public override string ConnectionString
-        {
-            get => throw new NotSupportedException();
-            set => throw new NotSupportedException();
-        }
-
-        public override string Database => throw new NotSupportedException();
-
-        public override string DataSource => throw new NotSupportedException();
-
-        public override string ServerVersion => throw new NotSupportedException();
-
-        public override ConnectionState State => ConnectionState.Open;
-
-        public override void ChangeDatabase(string databaseName) =>
-            throw new NotSupportedException();
-
-        public override void Close() => throw new NotSupportedException();
-
-        public override void Open() => throw new NotSupportedException();
-
-        protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) =>
-            throw new NotSupportedException();
-
-        protected override DbCommand CreateDbCommand() => throw new NotSupportedException();
     }
 }
