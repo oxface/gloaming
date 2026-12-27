@@ -235,7 +235,7 @@ await TenantRls.VerifyAsync(migrations, runtimeConnection, cancellationToken);
 | 0.3.0 | 0.4.0 |
 | --- | --- |
 | `UseTenantSubdomainHosts(baseDomain)` returned nothing | It returns the options |
-| `TenantContextMiddleware.InvokeAsync(context, resolver, initializer)` | `InvokeAsync(context)`. Use `UseHttpTenantContext()` instead of constructing the middleware |
+| `TenantContextMiddleware` | It isn't public: add it with `UseHttpTenantContext()` |
 | The holder and the resolver registered by hand | `AddHttpTenantContext()`, `AddHttpTenantContext<TResolver>()` or one of the presets; without HTTP, `AddTenantContext()` |
 
 - **Pipeline order is checked.** `UseRouting()`, `UseExceptionHandler()` or
@@ -253,7 +253,7 @@ await TenantRls.VerifyAsync(migrations, runtimeConnection, cancellationToken);
 | --- | --- |
 | `RequireIdentifiedActor()` returns `Actor` | It returns `IdentifiedActor`, whose `Id` is never null: drop the `!`. For an `Actor`, read `ActorContext.Actor` |
 | `AddHttpActorContext<TResolver>(innerEvaluatorFactory)` | `AddHttpActorContext<TResolver>()`, then register [your own evaluator](../src/Gloaming.ActorIdentity/Gloaming.ActorIdentity.AspNetCore/README.md#your-own-policy-evaluator) in an `ActorContextPolicyEvaluator` |
-| `ActorContextMiddleware.InvokeAsync(context, resolver, initializer)` | `InvokeAsync(context)` |
+| `ActorContextMiddleware` | It isn't public: add it with `UseHttpActorContext()` |
 
 A missing resolver now fails the first request that needs it, not every request.
 
@@ -357,6 +357,10 @@ policies that name a column.
   on a context that tracks nothing, and move a `catch` for the save around the call.
 - **`RegenerateAsync` needs a closed connection,** and throws `InvalidOperationException` when the
   context that it gets from its scope has an open one.
+- **An inline state row with an owned type is refused,** because later appends don't save it. Map it with
+  `ComplexProperty`, then [regenerate the
+  streams](../src/Gloaming.EventSourcing/docs/maintenance.md#regenerate-one-stream), whose stored state
+  can be old. `ToRow` leaves the row's navigations empty and sets a reference's foreign key property.
 - **A clock behind the stream no longer throws.** The append records the header's `UpdatedAt`.
 - **Two different `ConfigureEventSourcingStorage` calls in one model throw.**
 
@@ -603,6 +607,11 @@ scaffolds a `DropTable` for each. Put the text of `PostgresMessagingSchema.Creat
   `destination` to `route_key` in the outbox and the due intents, `quarantined_at` to `dead_lettered_at`
   in the inbox, and every workflow column to `snake_case`. Update raw SQL, grants and policies that name
   one.
+- **It also changes the type** of `route_key` in the outbox and the due intents, and of
+  `subscription_key` and `producer_key` in the inbox, from `text` to
+  `character varying(256) COLLATE "C"`. That fails while a row holds a route, subscription or producer
+  key of more than 256 characters. It also fails while a policy or a view names one of these columns: drop
+  that first, and create it again after the migration.
 - **Tenant ownership or a query filter on these tables has no effect** on Gloaming's SQL. Use
   [row security](#tenant-ownership-and-row-security).
 - **An inbox intake login with column grants needs more columns.** Without `SELECT` on `failure_count`,
