@@ -32,9 +32,16 @@ public abstract class HistoryBehaviour(TestDatabase provider) : PersistenceProof
                 earlier.GetRawText(),
                 StringComparison.Ordinal
             );
-            sessionKey = (
-                await database.Set<AgentHistorySnapshot>().AsNoTracking().SingleAsync(Token)
-            ).SessionKey;
+            var snapshot = await database
+                .Set<AgentHistorySnapshot>()
+                .AsNoTracking()
+                .SingleAsync(Token);
+            sessionKey = snapshot.SessionKey;
+            // The session's state is property names and values, with no type name.
+            Assert.Equal(
+                $$"""{"sessionKey":"{{sessionKey}}","head":"{{snapshot.Id}}"}""",
+                earlier.GetProperty("stateBag").GetProperty("gloaming:history:editor").GetRawText()
+            );
             await agent.RunAsync("later-marker", session, cancellationToken: Token);
             await transaction.CommitAsync(Token);
         }

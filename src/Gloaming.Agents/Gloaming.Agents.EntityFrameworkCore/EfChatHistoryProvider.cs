@@ -289,7 +289,7 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     /// <summary>
     /// What the provider keeps in an agent session: which snapshot holds the session's history.
     /// </summary>
-    public sealed class HistoryState
+    internal sealed class HistoryState
     {
         /// <summary>
         /// The key of this session's history, generated when the state is created.
