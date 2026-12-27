@@ -86,7 +86,8 @@ with defaults, validated where the type is accepted. Adding a setting then chang
 and is not a breaking change. A type that the host binds through `IOptions<T>` is a class with `set`
 members instead. A single setting is a parameter, not an options type. **Check:**
 [`PublicRecordTests`](../../tests/Architecture.Tests/PublicRecordTests.cs) for the shape of public
-`*Options` types except `HttpTenantContextOptions`, which the host binds. Review the rest.
+`*Options` types that a caller passes; `HttpTenantContextOptions` is the one that the host binds.
+Review the rest.
 
 ### Collections
 
@@ -94,13 +95,14 @@ A list or set that a caller reads from a Gloaming type, as a property or a retur
 null, is empty when there is nothing in it and is typed `IReadOnlyList<T>` or `IReadOnlySet<T>`, so
 the caller needs no null check. A member that a consumer implements for Gloaming to read, and that
 no public Gloaming type implements, is outside this rule. So is a parameter: an optional collection
-parameter can be null, which means the same as empty. A dictionary in the public API is a non-null
-`IReadOnlyDictionary<TKey, TValue>`. **Check:** review. The exceptions are:
+parameter can be null, which means the same as empty. A member that implements a framework's
+interface has that interface's type: `EfCheckpointStore.RetrieveIndexAsync` returns an
+`IEnumerable<CheckpointInfo>`, as the framework's `ICheckpointStore` does. A dictionary in the public
+API is a non-null `IReadOnlyDictionary<TKey, TValue>`. **Check:** review.
 
-- `OutboxDispatchOptions.RouteKeys`, an `IReadOnlyCollection<string>?`, where null selects every route
-  and an empty list is refused: a list that came out empty by mistake must not claim every route.
-- `EfCheckpointStore.RetrieveIndexAsync`, which returns an `IEnumerable<CheckpointInfo>`, as the
-  framework's `ICheckpointStore` does.
+`OutboxDispatchOptions.RouteKeys` is an exception. It is an `IReadOnlyCollection<string>?`, where null
+selects every route and an empty list is refused: a list that came out empty by mistake must not claim
+every route.
 
 ### Payload in records
 
@@ -124,11 +126,11 @@ of the public API file's diff.
 
 ### Cancellation
 
-`CancellationToken` is the last parameter. It is optional on a method that a consumer calls and
-required on a member that a consumer implements, so an implementer cannot overlook it. The
-exceptions are the members of `IEventStore<TAggregate>`, `IAggregateRebuilder<TAggregate>` and
-`IEventHistoryReader`, whose tokens are optional: a consumer calls them and can also implement them.
-**Check:** CA1068 for the position; review for the rest.
+`CancellationToken` is the last parameter. It is optional on a method that a consumer calls, also when a
+consumer can implement it, as with the members of `IEventStore<TAggregate>`,
+`IAggregateRebuilder<TAggregate>` and `IEventHistoryReader`. It is required on a member that a consumer
+implements and only Gloaming calls, so an implementer cannot overlook it. **Check:** CA1068 for the
+position; review for the rest.
 
 ### Task by default
 
