@@ -9,6 +9,9 @@ namespace Gloaming.Messaging.RabbitMQ;
 /// <summary>Owns a RabbitMQ connection and the channels created through it.</summary>
 public sealed partial class RabbitMqSession : IAsyncDisposable
 {
+    // The longest delay that a .NET timer accepts.
+    private const uint MaxTimerDelayMilliseconds = uint.MaxValue - 1;
+
     private readonly Lock _gate = new();
 
     // Only WaitAsync is used; no wait handle is allocated. Keep it alive for admitted waiters.
@@ -81,7 +84,7 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
         // The client's abort uses .NET timers: reject infinite and unsupported windows.
         if (
             connectionCloseTimeout <= TimeSpan.Zero
-            || connectionCloseTimeout.TotalMilliseconds > uint.MaxValue - 1
+            || connectionCloseTimeout.TotalMilliseconds > MaxTimerDelayMilliseconds
         )
             throw new ArgumentOutOfRangeException(
                 nameof(connectionCloseTimeout),

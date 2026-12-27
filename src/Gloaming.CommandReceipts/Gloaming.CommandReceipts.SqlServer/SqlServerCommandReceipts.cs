@@ -15,6 +15,9 @@ namespace Gloaming.CommandReceipts.SqlServer;
 /// </remarks>
 public sealed class SqlServerCommandReceipts : CommandReceiptStore
 {
+    // The longest nvarchar that SQL Server declares with a length; longer text is nvarchar(max).
+    private const int MaxSizedTextLength = 4000;
+
     private readonly string _schema;
     private readonly string _table;
 
@@ -138,7 +141,7 @@ public sealed class SqlServerCommandReceipts : CommandReceiptStore
         if (value is string text)
         {
             parameter.DbType = DbType.String;
-            parameter.Size = text.Length <= 4000 ? 4000 : -1;
+            parameter.Size = text.Length <= MaxSizedTextLength ? MaxSizedTextLength : -1;
         }
     }
 

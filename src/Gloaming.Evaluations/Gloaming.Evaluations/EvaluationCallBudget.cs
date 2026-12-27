@@ -1,6 +1,6 @@
 namespace Gloaming.Evaluations;
 
-internal sealed class EvaluationCallBudget(int maximum)
+internal sealed class EvaluationCallBudget(int maxModelCalls)
 {
     private int _calls;
     public int Calls => Volatile.Read(ref _calls);
@@ -10,7 +10,7 @@ internal sealed class EvaluationCallBudget(int maximum)
         while (true)
         {
             var current = Volatile.Read(ref _calls);
-            if (current >= maximum)
+            if (current >= maxModelCalls)
                 return false;
 
             if (Interlocked.CompareExchange(ref _calls, current + 1, current) == current)

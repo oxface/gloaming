@@ -26,8 +26,8 @@ namespace Gloaming.Messaging;
 /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
 public abstract class OutboxDispatcher<TStore> : IOutboxDispatcher<TStore>
 {
-    // The longest delay a CancellationTokenSource accepts.
-    private static readonly TimeSpan TimerLimit = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
+    // The longest delay that a .NET timer accepts.
+    private const uint MaxTimerDelayMilliseconds = uint.MaxValue - 1;
 
     private readonly IMessagePublisher _publisher;
     private readonly IOutboxFailurePolicy<TStore>? _failurePolicy;
@@ -275,7 +275,7 @@ public abstract class OutboxDispatcher<TStore> : IOutboxDispatcher<TStore>
         var budget = Options.LeaseDuration * 0.75 - Stopwatch.GetElapsedTime(claimStarted);
         var delay =
             budget <= TimeSpan.Zero ? TimeSpan.Zero
-            : budget <= TimerLimit ? budget
+            : budget.TotalMilliseconds <= MaxTimerDelayMilliseconds ? budget
             : Timeout.InfiniteTimeSpan;
 
         return new CancellationTokenSource(delay, _timeProvider);

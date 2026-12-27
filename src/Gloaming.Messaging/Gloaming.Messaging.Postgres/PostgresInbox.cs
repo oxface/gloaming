@@ -14,6 +14,9 @@ namespace Gloaming.Messaging.Postgres;
 /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
 public sealed class PostgresInbox<TStore> : IInbox<TStore>
 {
+    // How often intake inserts and then compares before it gives up on a receipt it cannot read.
+    private const int MaxIntakeObservations = 3;
+
     private readonly string _table;
     private readonly int _maxPayloadBytes;
 
@@ -52,7 +55,7 @@ public sealed class PostgresInbox<TStore> : IInbox<TStore>
 
         // A missing comparison row can be concurrent retention or an RLS-hidden key. Recheck
         // finitely: command timeouts alone cannot bound repeated successful empty statements.
-        for (int observation = 0; observation < 3; observation++)
+        for (int observation = 0; observation < MaxIntakeObservations; observation++)
         {
             await using var insert = PostgresSql.Command(
                 transaction,

@@ -17,7 +17,7 @@ public sealed class DeadLetterPageRequestTests
     public void PageContinuation_OfAFullPage_ResumesAfterTheLastReturnedItem()
     {
         var first = Admit(after: null);
-        Assert.Equal(3, first.ReadLimit);
+        Assert.Equal(3, first.MaxReadRows);
         Assert.Null(first.After);
 
         var (items, continuation) = first.Page(Rows);
