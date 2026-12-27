@@ -44,6 +44,7 @@ var calendar = new CronRecurrenceCalendar(
     zone: TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv"),
     rulesVersion: "tzdata-2026b");
 var missed = MissedOccurrences.Coalesce;
+var envelopes = new RotationEnvelopes();
 
 // Once, with the business change that starts the schedule.
 await using (var transaction = await connection.BeginTransactionAsync(token))
@@ -61,7 +62,7 @@ do
 {
     await using var transaction = await connection.BeginTransactionAsync(token);
     var plan = await recurrence.PlanAsync(
-        transaction, key, calendar, missed, now, maxExamined: 100, Envelope, token);
+        transaction, key, calendar, missed, now, maxExamined: 100, envelopes, token);
     await transaction.CommitAsync(token);
     moreWork = plan.MoreWork;
 } while (moreWork);
@@ -75,22 +76,27 @@ do
 } while (released.Count > 0);
 // The outbox dispatcher publishes what was released.
 
-static OutgoingMessage Envelope(RecurringOccurrence occurrence) =>
-    new(
-        occurrence.MessageId,
-        "storage-worker",
-        "maintenance.rotate",
-        1,
-        JsonSerializer.SerializeToElement(new { dueAt = occurrence.DueAt }));
+sealed class RotationEnvelopes : IRecurrenceEnvelopeFactory
+{
+    public OutgoingMessage Create(RecurringOccurrence occurrence) =>
+        new(
+            occurrence.MessageId,
+            "storage-worker",
+            "maintenance.rotate",
+            1,
+            JsonSerializer.SerializeToElement(new { dueAt = occurrence.DueAt }));
+}
 ```
 
 `connection` is open, `clock` is a `TimeProvider` and `dueIntents` is the module's
 `IDueIntents<Maintenance>`. Releasing is separate from planning and can run in another worker.
 
-Registering stages nothing: the first planning call stages the first occurrence. The envelope factory
-returns the message of an occurrence with the message ID it is given, and must be pure; null or another ID
-throws `InvalidOperationException`. The complete message is stored when it is staged and doesn't change
-afterwards. A payload longer than the due intents' budget throws `JsonException`.
+Registering stages nothing: the first planning call stages the first occurrence. Planning calls your
+`IRecurrenceEnvelopeFactory` once for every occurrence that it stages. `Create` returns the message with the
+message ID it is given, and must be pure: after a rollback, the same occurrence can be planned again. Null or
+another ID throws `InvalidOperationException`. The complete message is stored when it is staged and doesn't
+change afterwards, so leave to the receiver what can change until it is due. A payload longer than the due
+intents' budget throws `JsonException`.
 
 Every operation writes at once and never commits, so the progress and its occurrences last or vanish
 together, also after a rollback to a savepoint. When an operation throws, roll the transaction back and

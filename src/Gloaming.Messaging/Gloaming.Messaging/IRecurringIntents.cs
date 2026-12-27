@@ -55,8 +55,8 @@ public interface IRecurringIntents<TStore>
     /// <param name="observedAt">The caller's current instant, in UTC at whole microseconds.</param>
     /// <param name="maxExamined">The most elapsed occurrences to step through, at least
     /// 1.</param>
-    /// <param name="envelope">A pure factory that returns the message of an occurrence, with the
-    /// supplied message ID.</param>
+    /// <param name="envelopeFactory">Creates the message of each occurrence that the call
+    /// stages.</param>
     /// <param name="cancellationToken">Cancels the operation, including the wait for another holder
     /// where the driver supports it.</param>
     /// <returns>What was staged and whether another call has work left.</returns>
@@ -84,7 +84,7 @@ public interface IRecurringIntents<TStore>
         MissedOccurrences missed,
         DateTimeOffset observedAt,
         int maxExamined,
-        Func<RecurringOccurrence, OutgoingMessage> envelope,
+        IRecurrenceEnvelopeFactory envelopeFactory,
         CancellationToken cancellationToken = default
     );
 

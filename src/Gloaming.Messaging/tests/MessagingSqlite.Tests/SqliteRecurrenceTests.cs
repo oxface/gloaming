@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Gloaming.Messaging.StorageBehaviour;
+using Gloaming.Messaging.TestSupport;
 using Microsoft.Data.Sqlite;
 
 namespace Gloaming.Messaging.Sqlite.Tests;
@@ -43,7 +44,7 @@ public sealed class SqliteRecurrenceTests : RecurrenceBehaviour<SqliteRecurrence
                 MissedOccurrences.Skip,
                 anchor,
                 1,
-                occurrence =>
+                new EnvelopeFactory(occurrence =>
                 {
                     using var write = competitor.CreateCommand();
                     write.CommandText = "INSERT INTO \"invoices\" (id) VALUES ('competitor')";
@@ -55,7 +56,7 @@ public sealed class SqliteRecurrenceTests : RecurrenceBehaviour<SqliteRecurrence
                         1,
                         JsonElement.Parse("{}")
                     );
-                },
+                }),
                 token
             )
         );

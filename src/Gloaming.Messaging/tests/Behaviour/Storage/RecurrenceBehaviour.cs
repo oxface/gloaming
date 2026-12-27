@@ -154,7 +154,7 @@ public abstract class RecurrenceBehaviour<TStore>
                         missed,
                         Anchor,
                         100,
-                        Envelope,
+                        new Envelopes(),
                         Token
                     )
                 )
@@ -235,7 +235,7 @@ public abstract class RecurrenceBehaviour<TStore>
                 Missed,
                 Anchor.AddHours(2),
                 100,
-                Envelope,
+                new Envelopes(),
                 Token
             )
         );
@@ -299,11 +299,7 @@ public abstract class RecurrenceBehaviour<TStore>
             Missed,
             observedAt,
             maxExamined,
-            occurrence =>
-            {
-                staged?.Add(occurrence);
-                return Envelope(occurrence);
-            },
+            new Envelopes(staged),
             Token
         );
 
@@ -315,8 +311,21 @@ public abstract class RecurrenceBehaviour<TStore>
             harness.Recurrence.StopAsync(transaction, Key, maxCount, Token)
         );
 
-    private static OutgoingMessage Envelope(RecurringOccurrence occurrence) =>
-        new(occurrence.MessageId, "billing.route", "billing.hourly", 1, JsonElement.Parse("{}"));
+    private sealed class Envelopes(List<RecurringOccurrence>? staged = null)
+        : IRecurrenceEnvelopeFactory
+    {
+        public OutgoingMessage Create(RecurringOccurrence occurrence)
+        {
+            staged?.Add(occurrence);
+            return new(
+                occurrence.MessageId,
+                "billing.route",
+                "billing.hourly",
+                1,
+                JsonElement.Parse("{}")
+            );
+        }
+    }
 
     private static Task<long> IntentsAsync(
         RecurrenceHarness<TStore> harness,
