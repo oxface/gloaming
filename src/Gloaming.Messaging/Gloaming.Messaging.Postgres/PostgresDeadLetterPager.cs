@@ -23,7 +23,7 @@ internal static class PostgresDeadLetterPager
             PostgresSql.Parameter(command, "afterId", after.MessageId);
         }
 
-        PostgresSql.Parameter(command, "limit", request.ReadLimit);
+        PostgresSql.Parameter(command, "limit", request.MaxReadRows);
         return sql + " ORDER BY dead_lettered_at, message_id LIMIT @limit";
     }
 

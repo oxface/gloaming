@@ -3,6 +3,9 @@ namespace Gloaming.Messaging.Hosting;
 /// <summary>Polling delays for an optional sequential inbox or outbox worker.</summary>
 public sealed record WorkerPollingOptions
 {
+    // Below the longest delay that Task.Delay accepts, so it never refuses an admitted delay.
+    private const int MaxDelayMilliseconds = int.MaxValue;
+
     /// <summary>The delay after an attempt finds no claimable work.</summary>
     /// <remarks>Greater than zero and at most <see cref="int.MaxValue"/> milliseconds; 100
     /// milliseconds by default. Registering a worker checks it.</remarks>
@@ -18,8 +21,7 @@ public sealed record WorkerPollingOptions
     public TimeSpan FailureDelay { get; init; } = TimeSpan.FromSeconds(1);
 
     // Checks both delays for a registration's argument. A positive delay keeps the loop from
-    // spinning. The upper bound is below the longest delay that Task.Delay accepts, so Task.Delay
-    // never refuses an admitted delay.
+    // spinning.
     internal void Admit(string paramName)
     {
         Admit(IdleDelay, nameof(IdleDelay), paramName);
@@ -28,11 +30,11 @@ public sealed record WorkerPollingOptions
 
     private static void Admit(TimeSpan delay, string setting, string paramName)
     {
-        if (delay <= TimeSpan.Zero || delay.TotalMilliseconds > int.MaxValue)
+        if (delay <= TimeSpan.Zero || delay.TotalMilliseconds > MaxDelayMilliseconds)
             throw new ArgumentOutOfRangeException(
                 paramName,
                 delay,
-                $"{setting} must be greater than zero and at most {int.MaxValue} milliseconds."
+                $"{setting} must be greater than zero and at most {MaxDelayMilliseconds} milliseconds."
             );
     }
 }

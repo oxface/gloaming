@@ -32,7 +32,7 @@ internal static class SqlServerDeadLetterPager
             SqlServerSql.Parameter(command, "afterId", after.MessageId);
         }
 
-        SqlServerSql.Parameter(command, "limit", request.ReadLimit);
+        SqlServerSql.Parameter(command, "limit", request.MaxReadRows);
         return sql + " ORDER BY dead_lettered_at, message_id";
     }
 

@@ -25,6 +25,9 @@ internal static class SqlServerSql
     // SQL Server identifiers hold at most 128 characters; a longer name fails every statement.
     private const int MaxIdentifierLength = 128;
 
+    // The longest nvarchar that SQL Server declares with a length; longer text is nvarchar(max).
+    private const int MaxSizedTextLength = 4000;
+
     internal static string Quote(StorageTable table)
     {
         ArgumentNullException.ThrowIfNull(table);
@@ -156,7 +159,9 @@ internal static class SqlServerSql
         if (value is null or string)
         {
             parameter.DbType = DbType.String;
-            parameter.Size = value is string { Length: > 4000 } ? -1 : 4000;
+            parameter.Size = value is string { Length: > MaxSizedTextLength }
+                ? -1
+                : MaxSizedTextLength;
         }
 
         command.Parameters.Add(parameter);

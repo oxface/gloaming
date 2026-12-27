@@ -103,9 +103,9 @@ Gloaming.Messaging.DeadLetterPage<TItem>.NextCursor.init -> void
 Gloaming.Messaging.DeadLetterPageRequest
 Gloaming.Messaging.DeadLetterPageRequest.After.get -> Gloaming.Messaging.DeadLetterPosition?
 Gloaming.Messaging.DeadLetterPageRequest.FailureCode.get -> string?
+Gloaming.Messaging.DeadLetterPageRequest.MaxReadRows.get -> int
 Gloaming.Messaging.DeadLetterPageRequest.Page<TItem>(System.Collections.Generic.IReadOnlyList<TItem>! observed) -> Gloaming.Messaging.DeadLetterPage<TItem>!
 Gloaming.Messaging.DeadLetterPageRequest.PageSize.get -> int
-Gloaming.Messaging.DeadLetterPageRequest.ReadLimit.get -> int
 Gloaming.Messaging.DeadLetterPosition
 Gloaming.Messaging.DeadLetterPosition.DeadLetteredAt.get -> System.DateTimeOffset
 Gloaming.Messaging.DeadLetterPosition.DeadLetteredAt.init -> void

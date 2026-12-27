@@ -8,7 +8,7 @@ namespace Gloaming.Messaging;
 /// <remarks>
 /// Storage packages call <see cref="Admit"/> before any database work, read the lane's dead letters
 /// in <c>(dead_lettered_at, message_id)</c> order strictly after <see cref="After"/>, at most
-/// <see cref="ReadLimit"/> rows, and pass them to <see cref="Page{TItem}"/>. A continuation is
+/// <see cref="MaxReadRows"/> rows, and pass them to <see cref="Page{TItem}"/>. A continuation is
 /// opaque text that binds the store kind, the table's schema and name, the lane and the failure-code
 /// filter, so a position from another table, lane or filter is rejected before database work. It
 /// grants no authority. Each storage package keeps its own SQL for the lane filter, the position
@@ -41,9 +41,9 @@ public sealed class DeadLetterPageRequest
     /// <see cref="MaxPageSize"/>.</summary>
     public int PageSize { get; }
 
-    /// <summary>The number of rows to read: one more than <see cref="PageSize"/>, so a continuation is
-    /// returned only when another row exists.</summary>
-    public int ReadLimit => PageSize + 1;
+    /// <summary>The most rows to read for the page: one more than <see cref="PageSize"/>, so a
+    /// continuation is returned only when another row exists.</summary>
+    public int MaxReadRows => PageSize + 1;
 
     /// <summary>The exact failure code to filter on, or null for every code.</summary>
     public string? FailureCode { get; }
@@ -98,7 +98,7 @@ public sealed class DeadLetterPageRequest
 
     /// <summary>Turns the rows read for this request into one page.</summary>
     /// <typeparam name="TItem">The store's dead-letter item.</typeparam>
-    /// <param name="observed">The rows read in order, at most <see cref="ReadLimit"/>.</param>
+    /// <param name="observed">The rows read in order, at most <see cref="MaxReadRows"/>.</param>
     /// <returns>At most <see cref="PageSize"/> items, and a continuation after the last of them when
     /// another row was read, otherwise null.</returns>
     public DeadLetterPage<TItem> Page<TItem>(IReadOnlyList<TItem> observed)

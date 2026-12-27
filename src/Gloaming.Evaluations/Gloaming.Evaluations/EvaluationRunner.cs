@@ -9,6 +9,9 @@ namespace Gloaming.Evaluations;
 /// <remarks>The wrapped chat clients of all attempts share one budget of calls.</remarks>
 public static class EvaluationRunner
 {
+    // The longest delay that a .NET timer accepts.
+    private const uint MaxTimerDelayMilliseconds = uint.MaxValue - 1;
+
     /// <summary>Runs every planned attempt and returns the report of all of them.</summary>
     /// <remarks>
     /// The run is validated before any input, target or check runs. The target and checks are
@@ -337,10 +340,9 @@ public static class EvaluationRunner
         ArgumentOutOfRangeException.ThrowIfNegative(options.MaxModelCalls);
         ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxConcurrency, 1);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(options.AttemptTimeout, TimeSpan.Zero);
-        // The longest delay a timer accepts.
         ArgumentOutOfRangeException.ThrowIfGreaterThan(
             options.AttemptTimeout,
-            TimeSpan.FromMilliseconds(uint.MaxValue - 1)
+            TimeSpan.FromMilliseconds(MaxTimerDelayMilliseconds)
         );
 
         if (options.BaselineTargetId is not null)

@@ -58,13 +58,13 @@ public sealed record CommandReceiptKey
 
     // Every store must keep distinct keys distinct. SQL Server compares nvarchar ignoring
     // trailing spaces; the shared text rule refuses NUL and unpaired surrogates.
-    private static void ValidateText(string text, int maximum, string paramName)
+    private static void ValidateText(string text, int maxLength, string paramName)
     {
         ArgumentException.ThrowIfNullOrEmpty(text, paramName);
 
-        if (text.Length > maximum)
+        if (text.Length > maxLength)
             throw new ArgumentException(
-                $"Receipt key text must be at most {maximum} UTF-16 code units.",
+                $"Receipt key text must be at most {maxLength} UTF-16 code units.",
                 paramName
             );
 

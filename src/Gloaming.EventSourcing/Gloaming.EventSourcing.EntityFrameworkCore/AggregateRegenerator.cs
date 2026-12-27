@@ -16,6 +16,9 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
     where TAggregate : class
     where TContext : DbContext
 {
+    // The longest delay that a .NET timer accepts.
+    private const uint MaxTimerDelayMilliseconds = uint.MaxValue - 1;
+
     private readonly IServiceScopeFactory _scopes;
     private readonly TimeProvider _timeProvider;
 
@@ -71,7 +74,7 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
         TimeSpan retryDelay = options.RetryDelay;
 
         ArgumentOutOfRangeException.ThrowIfLessThan(maxAttempts, 1);
-        if (retryDelay < TimeSpan.Zero || retryDelay.TotalMilliseconds > uint.MaxValue - 1L)
+        if (retryDelay < TimeSpan.Zero || retryDelay.TotalMilliseconds > MaxTimerDelayMilliseconds)
             throw new ArgumentOutOfRangeException(
                 nameof(options),
                 "Use a supported nonnegative delay."

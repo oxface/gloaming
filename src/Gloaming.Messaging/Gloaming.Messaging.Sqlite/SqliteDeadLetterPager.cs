@@ -24,7 +24,7 @@ internal static class SqliteDeadLetterPager
             SqliteSql.Parameter(command, "afterId", after.MessageId);
         }
 
-        SqliteSql.Parameter(command, "limit", request.ReadLimit);
+        SqliteSql.Parameter(command, "limit", request.MaxReadRows);
         return sql + " ORDER BY dead_lettered_at, message_id LIMIT @limit";
     }
 
