@@ -32,16 +32,14 @@ mkdirSync(reports, { recursive: true });
 // The Wholesale host keeps AppHost state and recent logs beside the reports.
 if (process.env.CI_REPORTS_DIR) env.WHOLESALE_RUNTIME_RESULTS = reports;
 
-// A hung AppHost must not hold the job until its timeout; SIGINT lets the host clean up.
 run(
-  "timeout",
+  "dotnet",
   [
-    "--signal=INT",
-    "--kill-after=20s",
-    "20m",
-    "dotnet",
     "test",
     "--test-modules=**/bin/Debug/net11.0/*.SystemTests.dll",
+    // A hung AppHost must not hold the job until its own limit. This limits the running tests, not
+    // the whole command, and cancels them, which lets the host clean up.
+    "--timeout=20m",
     "--no-progress",
     "--no-ansi",
     "--output=Normal",
