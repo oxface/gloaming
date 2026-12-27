@@ -133,6 +133,27 @@ public abstract partial class ReceiptBehaviour(ReceiptHarness harness) : Receipt
     }
 
     [Fact]
+    public async Task StoredReceipt_ThatCanNoLongerBeRead_ThrowsInvalidDataWithoutTheStoredText()
+    {
+        var key = Key();
+        Assert.Null(await ExecuteAsync(key, "input", new(1, "private result")));
+
+        await using (var connection = await H.OpenAsync(Token))
+        {
+            await using var damage = connection.CreateCommand();
+            damage.CommandText = H.UnreadableReceiptSql;
+            await damage.ExecuteNonQueryAsync(Token);
+        }
+
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            ExecuteAsync(key, "input", new(1, "again"))
+        );
+        Assert.IsAssignableFrom<ArgumentException>(error.InnerException);
+        Assert.DoesNotContain("private", error.ToString(), StringComparison.Ordinal);
+        await AssertCountsAsync(1);
+    }
+
+    [Fact]
     public async Task Key_AfterItsReceiptIsDeleted_IsUnclaimedAgain()
     {
         var key = Key();

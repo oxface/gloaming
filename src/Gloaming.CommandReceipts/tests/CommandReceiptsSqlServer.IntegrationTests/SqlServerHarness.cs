@@ -121,6 +121,9 @@ internal sealed class SqlServerHarness(SqlServerFixture sqlServer, bool readComm
             ),
         ];
 
+    public override string UnreadableReceiptSql =>
+        $"UPDATE {ReceiptTable} SET result = result + NCHAR(0)";
+
     public override Task VerifyTableAsync(
         DbConnection connection,
         CancellationToken cancellationToken
