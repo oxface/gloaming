@@ -1,6 +1,8 @@
+using System.Data.Common;
 using System.Globalization;
 using Gloaming.EventSourcing.Sqlite;
 using Gloaming.Tests.Infrastructure;
+using Microsoft.Data.Sqlite;
 using static Gloaming.EventSourcing.FeedProof.FeedConsumer;
 
 namespace Gloaming.EventSourcing.FeedBehaviour;
@@ -39,6 +41,24 @@ public sealed class SqliteFeedHarness(SqliteFixture sqlite)
 
     public override object Instant(DateTimeOffset at) =>
         at.ToString("yyyy-MM-dd HH:mm:ss.FFFFFFFzzz", CultureInfo.InvariantCulture);
+
+    // SQLITE_CONSTRAINT_TRIGGER: the feed's checks raise it. A unique or primary key of the source
+    // gives another extended code.
+    public override bool IsFeedRefusal(DbException exception) =>
+        exception is SqliteException { SqliteExtendedErrorCode: 1811 };
+
+    // A feed command is a plain ADO.NET command on the caller's connection.
+    public override async Task<RecordedSession> RecordAsync(string connection, int timeoutSeconds)
+    {
+        var session = new RecordingSqliteConnection(
+            new SqliteConnectionStringBuilder(connection)
+            {
+                DefaultTimeout = timeoutSeconds,
+            }.ConnectionString
+        );
+        await session.OpenAsync(TestContext.Current.CancellationToken);
+        return new(session, () => [.. session.Commands.Select(command => command.CommandTimeout)]);
+    }
 
     public override string ObservationSql => """
         SELECT a.generation AS active_generation, c.definition AS definition_id, c.cursor

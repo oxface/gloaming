@@ -62,5 +62,11 @@ public sealed class PostgresFeedReadTests(PostgreSqlFixture postgres)
 public sealed class PostgresFeedProjectionTests(PostgreSqlFixture postgres)
     : FeedProjectionBehaviour(new PostgresFeedHarness(postgres));
 
+public sealed class PostgresFeedSourceTests(PostgreSqlFixture postgres)
+    : FeedSourceBehaviour(new PostgresFeedHarness(postgres));
+
+public sealed class PostgresFeedTimeoutTests(PostgreSqlFixture postgres)
+    : FeedTimeoutBehaviour(new PostgresFeedHarness(postgres));
+
 public sealed class PostgresFeedCheckpointTests(PostgreSqlFixture postgres)
     : FeedCheckpointBehaviour(new PostgresFeedHarness(postgres));

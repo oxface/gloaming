@@ -13,16 +13,15 @@ namespace Gloaming.EventSourcing.EventStoreBehaviour;
 // cannot run the second writer beside the first, so only the server databases derive this class;
 // SqliteSingleWriterTests has what happens there instead.
 public abstract class CompetingWriterBehaviour(TestDatabase provider)
+    : CompetingWriterProof(provider)
 {
-    protected TestDatabase Provider => provider;
-
     [Fact]
     public async Task Append_DecidedFromCorruptState_FailsAfterASameVersionRebuild()
     {
-        var (connection, id) = await SeedAsync(provider);
-        await ExecuteAsync(provider, connection, SetStateSql(provider, """{"Amount":99}"""));
+        var (connection, id) = await SeedAsync(Provider);
+        await ExecuteAsync(Provider, connection, SetStateSql(Provider, """{"Amount":99}"""));
         var commands = new CommandTrace();
-        await using var writer = Open(provider, connection, commands);
+        await using var writer = Open(Provider, connection, commands);
         await using var writeTransaction = await writer.Database.BeginTransactionAsync(Token);
         var store = new LedgerStore(writer);
         var aggregate = (await store.GetForWritingAsync(id, cancellationToken: Token))!;
@@ -33,7 +32,7 @@ public abstract class CompetingWriterBehaviour(TestDatabase provider)
             .Single()
             .Property(row => row.ConcurrencyStamp)
             .OriginalValue;
-        await using (var repair = Open(provider, connection))
+        await using (var repair = Open(Provider, connection))
         {
             await using var transaction = await repair.Database.BeginTransactionAsync(Token);
             await new LedgerRebuilder(repair).RebuildAsync(id, Token);
@@ -61,8 +60,8 @@ public abstract class CompetingWriterBehaviour(TestDatabase provider)
             StringComparison.Ordinal
         );
         await writeTransaction.RollbackAsync(Token);
-        await AssertCommittedAsync(provider, connection, id);
-        await using var fresh = Open(provider, connection);
+        await AssertCommittedAsync(Provider, connection, id);
+        await using var fresh = Open(Provider, connection);
         var header = await fresh.Set<LedgerStream>().AsNoTracking().SingleAsync(Token);
         Assert.NotEqual(oldStamp, header.ConcurrencyStamp);
         await using var freshTransaction = await fresh.Database.BeginTransactionAsync(Token);
@@ -76,9 +75,9 @@ public abstract class CompetingWriterBehaviour(TestDatabase provider)
     [Fact]
     public async Task SecondAppend_FromTheSameHead_IsAStreamConflict()
     {
-        var (connection, id) = await SeedAsync(provider);
-        await using var first = Open(provider, connection);
-        await using var second = Open(provider, connection);
+        var (connection, id) = await SeedAsync(Provider);
+        await using var first = Open(Provider, connection);
+        await using var second = Open(Provider, connection);
         await using var firstTransaction = await first.Database.BeginTransactionAsync(Token);
         await using var secondTransaction = await second.Database.BeginTransactionAsync(Token);
         int amount = 0;
@@ -98,7 +97,7 @@ public abstract class CompetingWriterBehaviour(TestDatabase provider)
 
         Assert.True(EventStreamConflicts.IsStreamConflict(failure), Chain(failure));
         await secondTransaction.RollbackAsync(Token);
-        await AssertCommittedAsync(provider, connection, id, 16, 3);
+        await AssertCommittedAsync(Provider, connection, id, 16, 3);
     }
 
     [Fact]
@@ -107,10 +106,10 @@ public abstract class CompetingWriterBehaviour(TestDatabase provider)
         var failure = await LoseCreationAsync();
 
         Assert.True(
-            provider.IsUniqueViolation(Assert.IsAssignableFrom<DbException>(failure.InnerException))
+            Provider.IsUniqueViolation(Assert.IsAssignableFrom<DbException>(failure.InnerException))
         );
         Assert.True(
-            EventStreamConflicts.IsStreamConflict(failure, new DatabaseUniqueViolations(provider)),
+            EventStreamConflicts.IsStreamConflict(failure, new DatabaseUniqueViolations(Provider)),
             Chain(failure)
         );
     }
@@ -126,9 +125,9 @@ public abstract class CompetingWriterBehaviour(TestDatabase provider)
         bool rebuild
     )
     {
-        var (connection, id) = await SeedAsync(provider);
+        var (connection, id) = await SeedAsync(Provider);
         DateTimeOffset appended;
-        await using (var setup = Open(provider, connection))
+        await using (var setup = Open(Provider, connection))
         {
             var header = await setup.Set<LedgerStream>().SingleAsync(row => row.Id == id, Token);
             var balance = await setup
@@ -143,7 +142,7 @@ public abstract class CompetingWriterBehaviour(TestDatabase provider)
 
         var completion = new HeaderCompletion(() =>
         {
-            using var writer = Open(provider, connection);
+            using var writer = Open(Provider, connection);
             var header = writer.Set<LedgerStream>().Single(row => row.Id == id);
             header.Version = 3;
             header.UpdatedAt = appended;
@@ -162,7 +161,7 @@ public abstract class CompetingWriterBehaviour(TestDatabase provider)
             );
             writer.SaveChanges();
         });
-        await using var database = Open(provider, connection, completion);
+        await using var database = Open(Provider, connection, completion);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         long loaded = rebuild
             ? (await new LedgerRebuilder(database).RebuildAsync(id, Token))!.Version
@@ -173,16 +172,16 @@ public abstract class CompetingWriterBehaviour(TestDatabase provider)
         Assert.Equal(3, loaded);
         Assert.Equal(2, completion.Reads);
         await transaction.RollbackAsync(Token);
-        await AssertCommittedAsync(provider, connection, id, 16, 3);
+        await AssertCommittedAsync(Provider, connection, id, 16, 3);
     }
 
     // The limit, not the wish: the save checks the streams it appends to, not the ones it read.
     [Fact]
     public async Task Decision_FromAStreamItOnlyRead_CommitsAfterThatStreamChanged()
     {
-        var (connection, read) = await SeedAsync(provider);
+        var (connection, read) = await SeedAsync(Provider);
         Guid written = await OpenLedgerAsync(connection);
-        await using var deciding = Open(provider, connection);
+        await using var deciding = Open(Provider, connection);
         await using var transaction = await deciding.Database.BeginTransactionAsync(Token);
         var store = new LedgerStore(deciding);
         var observed = (await store.GetForWritingAsync(read, cancellationToken: Token))!;
@@ -193,16 +192,16 @@ public abstract class CompetingWriterBehaviour(TestDatabase provider)
         await deciding.SaveChangesAsync(Token);
         await transaction.CommitAsync(Token);
 
-        await AssertCommittedAsync(provider, connection, read, 0, 3);
-        await AssertCommittedAsync(provider, connection, written, 11, 2);
+        await AssertCommittedAsync(Provider, connection, read, 0, 3);
+        await AssertCommittedAsync(Provider, connection, written, 11, 2);
     }
 
     // The README's statement, run after the other stream changed: it updates no row.
     [Fact]
     public async Task ReadStreamCheck_AfterThatStreamChanged_UpdatesNoRow()
     {
-        var (connection, read) = await SeedAsync(provider);
-        await using var deciding = Open(provider, connection);
+        var (connection, read) = await SeedAsync(Provider);
+        await using var deciding = Open(Provider, connection);
         await using var transaction = await deciding.Database.BeginTransactionAsync(Token);
         var observed = (
             await new LedgerStore(deciding).GetForWritingAsync(read, cancellationToken: Token)
@@ -218,10 +217,10 @@ public abstract class CompetingWriterBehaviour(TestDatabase provider)
     [Fact]
     public async Task ReadStreamCheck_BeforeAnotherWriterSaves_MakesThatWriterAStreamConflict()
     {
-        var (connection, read) = await SeedAsync(provider);
+        var (connection, read) = await SeedAsync(Provider);
         Guid written = await OpenLedgerAsync(connection);
-        await using var deciding = Open(provider, connection);
-        await using var other = Open(provider, connection);
+        await using var deciding = Open(Provider, connection);
+        await using var other = Open(Provider, connection);
         await using var transaction = await deciding.Database.BeginTransactionAsync(Token);
         await using var otherTransaction = await other.Database.BeginTransactionAsync(Token);
         var store = new LedgerStore(deciding);
@@ -230,7 +229,7 @@ public abstract class CompetingWriterBehaviour(TestDatabase provider)
 
         Assert.Equal(1, await ConfirmReadAsync(deciding, observed));
         var losing = other.SaveChangesAsync(Token);
-        await provider.WaitForBlockedSessionAsync(connection, Token);
+        await Provider.WaitForBlockedSessionAsync(connection, Token);
         await StageMoveAsync(store, written, 1);
         await deciding.SaveChangesAsync(Token);
         await transaction.CommitAsync(Token);
@@ -238,8 +237,8 @@ public abstract class CompetingWriterBehaviour(TestDatabase provider)
         var failure = await Assert.ThrowsAnyAsync<DbUpdateException>(() => losing);
         Assert.True(EventStreamConflicts.IsStreamConflict(failure), Chain(failure));
         await otherTransaction.RollbackAsync(Token);
-        await AssertCommittedAsync(provider, connection, read);
-        await AssertCommittedAsync(provider, connection, written, 11, 2);
+        await AssertCommittedAsync(Provider, connection, read);
+        await AssertCommittedAsync(Provider, connection, written, 11, 2);
     }
 
     // What EF does inside one save: the state rows, then the headers, both in one stream order that
@@ -248,7 +247,7 @@ public abstract class CompetingWriterBehaviour(TestDatabase provider)
     [Fact]
     public async Task OneSave_OfSeveralStreams_UpdatesTheirRowsInOneOrderHoweverTheyWereAppended()
     {
-        var (connection, first) = await SeedAsync(provider);
+        var (connection, first) = await SeedAsync(Provider);
         Guid second = await OpenLedgerAsync(connection);
 
         var appended = await SaveAsync(first, second);
@@ -265,13 +264,13 @@ public abstract class CompetingWriterBehaviour(TestDatabase provider)
             appended.Skip(2).Take(2).Select(row => row.Stream)
         );
         Assert.Equal(appended.Take(4), reversed.Take(4));
-        await AssertCommittedAsync(provider, connection, first, 17, 4);
-        await AssertCommittedAsync(provider, connection, second, 12, 3);
+        await AssertCommittedAsync(Provider, connection, first, 17, 4);
+        await AssertCommittedAsync(Provider, connection, second, 12, 3);
 
         async Task<List<(string Table, Guid? Stream)>> SaveAsync(params Guid[] streams)
         {
             var trace = new SaveTrace(streams);
-            await using var database = Open(provider, connection, trace);
+            await using var database = Open(Provider, connection, trace);
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var store = new LedgerStore(database);
             foreach (Guid id in streams)
@@ -283,58 +282,24 @@ public abstract class CompetingWriterBehaviour(TestDatabase provider)
         }
     }
 
-    // The consumer's statement: true to the version that was read, it takes a new stamp.
-    protected static Task<int> ConfirmReadAsync(LedgerDatabase database, Ledger observed)
-    {
-        Guid stamp = Guid.NewGuid();
-        return database
-            .Set<LedgerStream>()
-            .Where(row => row.Id == observed.Id && row.Version == observed.Version)
-            .ExecuteUpdateAsync(
-                update => update.SetProperty(row => row.ConcurrencyStamp, stamp),
-                Token
-            );
-    }
-
-    protected static async Task StageMoveAsync(LedgerStore store, Guid id, int amount)
-    {
-        var ledger = (await store.GetForWritingAsync(id, cancellationToken: Token))!;
-        ledger.Move(amount);
-        await store.AppendAsync(ledger, Token);
-    }
-
     // Another writer's whole transaction.
-    protected async Task MoveAsync(string connection, Guid id, int amount)
+    private async Task MoveAsync(string connection, Guid id, int amount)
     {
-        await using var database = Open(provider, connection);
+        await using var database = Open(Provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         await StageMoveAsync(new LedgerStore(database), id, amount);
         await database.SaveChangesAsync(Token);
         await transaction.CommitAsync(Token);
     }
 
-    // A second stream, at version 1 with 10.
-    protected async Task<Guid> OpenLedgerAsync(string connection)
-    {
-        Guid id = Guid.NewGuid();
-        await using var database = Open(provider, connection);
-        await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        var store = new LedgerStore(database);
-        Assert.Null(await store.GetForWritingAsync(id, cancellationToken: Token));
-        await store.AppendAsync(Ledger.Create(id), Token);
-        await database.SaveChangesAsync(Token);
-        await transaction.CommitAsync(Token);
-        return id;
-    }
-
     // Two writers observe one stream as absent and create it; returns the second one's failure,
     // whose header INSERT meets the winner's committed primary key.
     protected async Task<DbUpdateException> LoseCreationAsync()
     {
-        var (connection, _) = await SeedAsync(provider);
+        var (connection, _) = await SeedAsync(Provider);
         Guid id = Guid.NewGuid();
-        await using var first = Open(provider, connection);
-        await using var second = Open(provider, connection);
+        await using var first = Open(Provider, connection);
+        await using var second = Open(Provider, connection);
         await using var firstTransaction = await first.Database.BeginTransactionAsync(Token);
         await using var secondTransaction = await second.Database.BeginTransactionAsync(Token);
         foreach (var database in new[] { first, second })
@@ -350,7 +315,7 @@ public abstract class CompetingWriterBehaviour(TestDatabase provider)
             second.SaveChangesAsync(Token)
         );
         await secondTransaction.RollbackAsync(Token);
-        await AssertCommittedAsync(provider, connection, id, 10, 1);
+        await AssertCommittedAsync(Provider, connection, id, 10, 1);
         return failure;
     }
 

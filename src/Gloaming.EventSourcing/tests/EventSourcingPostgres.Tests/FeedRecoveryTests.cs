@@ -137,29 +137,6 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
     }
 
     [Theory]
-    [InlineData("ALTER TABLE app.ledger ENABLE ROW LEVEL SECURITY")]
-    [InlineData("ALTER TABLE app.ledger ALTER COLUMN stream_id DROP NOT NULL")]
-    [InlineData("ALTER TABLE app.ledger ALTER COLUMN version TYPE text")]
-    [InlineData(
-        "ALTER TABLE app.reviews DROP CONSTRAINT reviews_pkey; ALTER TABLE app.reviews ADD PRIMARY KEY(id, tenant)"
-    )]
-    [InlineData(
-        "INSERT INTO app.ledger VALUES('00000000-0000-0000-0000-000000000091', '00000000-0000-0000-0000-000000000082', 2, 'ledger.adjusted', 1, now(), '{}')"
-    )]
-    public async Task Source_WithAnUnsupportedShapeOrHistory_IsRejectedOnInstallationLeavingNoFeed(
-        string change
-    )
-    {
-        string connection = await _harness.CreateAsync(install: false);
-        await _harness.SqlAsync(connection, change);
-        await Assert.ThrowsAsync<PostgresException>(() => _harness.InstallAsync(connection));
-        Assert.Equal(
-            true,
-            await _harness.ScalarAsync(connection, "SELECT to_regclass('feed.feed_head') IS NULL")
-        );
-    }
-
-    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Activation_WhileAWriterIsOpen_WaitsThenIsCancelledOrFoundNotCaughtUp(
