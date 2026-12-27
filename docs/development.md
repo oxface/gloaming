@@ -119,8 +119,12 @@ Actions are pinned to a full commit SHA; the repository's Actions settings requi
 
 ## Native provider and process tests
 
-PostgreSQL, SQL Server and RabbitMQ tests use Testcontainers and require a reachable
+PostgreSQL, SQL Server, RabbitMQ and Kafka tests use Testcontainers and require a reachable
 Docker Engine; the SQLite suites need none. Docker is the only supported container runtime.
+
+On Linux, suites using [`ChildHost`](../tests/Support/Processes/ChildHost.cs) need an `env` that
+supports `--default-signal=INT` (GNU coreutils 8.31 or later, or a compatible uutils version).
+Check with `env --default-signal=INT true`.
 
 The fixtures dispose their containers during normal test teardown, including when a test
 fails. Keep the Testcontainers [Resource Reaper (Ryuk)](https://dotnet.testcontainers.org/api/resource_reaper/)
