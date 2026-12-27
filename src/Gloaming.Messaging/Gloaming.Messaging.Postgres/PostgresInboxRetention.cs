@@ -15,7 +15,8 @@ public static class PostgresInboxRetention
     /// dead-lettered work is kept. After deletion an old delivery can queue and execute again.
     /// The caller commits; deletion takes effect then. PostgreSQL grants and row-level security
     /// apply, not EF query filters. Concurrent calls can wait and return fewer rows; zero is
-    /// not an exhaustion guarantee.
+    /// not an exhaustion guarantee. They can also deadlock, for example when their batch sizes or
+    /// cutoffs differ, and PostgreSQL then fails one of them.
     /// </remarks>
     /// <param name="transaction">The caller's open ReadCommitted transaction.</param>
     /// <param name="table">The inbox table.</param>

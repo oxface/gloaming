@@ -14,7 +14,8 @@ public static class PostgresOutboxRetention
     /// batch by batch. Pending, leased and dead-lettered work is kept. The caller commits;
     /// deletion takes effect then. PostgreSQL grants and row-level security apply, not EF query
     /// filters. Concurrent cleaners can wait and return fewer rows; zero is not an exhaustion
-    /// guarantee. Repetition can remove another batch and is consumer policy.
+    /// guarantee. They can also deadlock, for example when their batch sizes or cutoffs differ, and
+    /// PostgreSQL then fails one of them. Repetition can remove another batch and is consumer policy.
     /// </remarks>
     /// <param name="transaction">The caller's open ReadCommitted transaction.</param>
     /// <param name="table">The outbox table.</param>

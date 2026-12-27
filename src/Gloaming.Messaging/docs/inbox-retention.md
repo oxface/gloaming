@@ -47,6 +47,8 @@ job per export for that reason.
 - The result is the number of deleted rows, which takes effect when you commit. Zero doesn't prove that
   nothing is left: on PostgreSQL, a call that waited for another cleaner can delete fewer rows than it
   chose, or none.
+- On PostgreSQL, concurrent calls can also deadlock, for example when their batch sizes or cutoffs differ:
+  PostgreSQL then fails one of them, and you roll it back and repeat it.
 - It can wait for locks of other transactions, and holds its own until your transaction ends. Keep the
   transaction short and for this alone. How it locks is stated per database ([SQL
   Server](../Gloaming.Messaging.SqlServer/README.md#intake-and-retention),
