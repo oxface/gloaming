@@ -60,9 +60,22 @@ public static class NativeWorkflowExecution
     /// </summary>
     /// <remarks>
     /// <para>
-    /// A failure the workflow reports throws <see cref="WorkflowTurnFailedException"/>, except a
-    /// reported <see cref="OperationCanceledException"/> after the caller's token is cancelled,
-    /// which surfaces as the caller's cancellation. Every other exception keeps its type.
+    /// A failure the workflow reports throws <see cref="WorkflowTurnFailedException"/>. After the
+    /// caller cancelled, a reported <see cref="OperationCanceledException"/>, or a reported failure
+    /// that has a <see cref="System.Data.Common.DbException"/> in its chain, throws the caller's
+    /// cancellation instead. Its inner exception is the reported cancellation itself, or a
+    /// <see cref="WorkflowTurnFailedException"/> that holds the reported failure and the executor's
+    /// ID. The same two kinds of failure while a checkpoint is restored are the inner exception
+    /// directly. Every other exception keeps its type, and so does everything that the observer or
+    /// the disposal throws.
+    /// </para>
+    /// <para>
+    /// The caller's cancellation does not say why the turn failed or that nothing happened: an
+    /// unrelated database error that arrives after the cancellation is reported the same way, and
+    /// tools, models and checkpoints can have taken effect. Read the inner exception before running
+    /// the turn again.
+    /// </para>
+    /// <para>
     /// A failed or cancelled turn asks MAF to cancel the run. Disposal is awaited and can be
     /// delayed by executors that do not cooperate. A turn failure takes precedence over failures
     /// when requesting cancellation or disposing the run. After the events were read and the run
@@ -100,7 +113,8 @@ public static class NativeWorkflowExecution
     /// <exception cref="InvalidOperationException">Another run holds the workflow
     /// instance.</exception>
     /// <exception cref="WorkflowTurnFailedException">The workflow reported a failure.</exception>
-    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the turn
+    /// returned its events. The remarks describe the inner exception, if there is one.</exception>
     public static async Task<IReadOnlyList<WorkflowEvent>> StartAsync<TInput>(
         Workflow graph,
         TInput input,
@@ -115,15 +129,16 @@ public static class NativeWorkflowExecution
         ArgumentNullException.ThrowIfNull(checkpoints);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var run = await InProcessExecution.RunStreamingAsync(
-            graph,
-            input,
-            checkpoints,
-            cancellationToken: cancellationToken
-        );
         return await Turn(
-            run,
-            () => DrainStart(run, graph, input, observer, cancellationToken),
+            token =>
+                InProcessExecution.RunStreamingAsync(
+                    graph,
+                    input,
+                    checkpoints,
+                    cancellationToken: token
+                ),
+            (run, token) => DrainStart(run, graph, input, observer, stored: true, token),
+            stored: true,
             cancellationToken
         );
     }
@@ -133,9 +148,12 @@ public static class NativeWorkflowExecution
     /// or ends.
     /// </summary>
     /// <remarks>
-    /// Pending requests are neither answered nor saved. Failure, cancellation and disposal follow
-    /// the same rule as <see cref="StartAsync{TInput}"/>, and so do the refusal of an input and
-    /// starting the same graph again.
+    /// Pending requests are neither answered nor saved. The turn stores nothing, so a reported
+    /// failure throws <see cref="WorkflowTurnFailedException"/> also after the caller cancelled,
+    /// with a <see cref="System.Data.Common.DbException"/> in its chain or not. Only a reported
+    /// <see cref="OperationCanceledException"/> throws the caller's cancellation then, with the
+    /// reported one inside. Disposal, the refusal of an input and starting the same graph again
+    /// follow the same rule as in <see cref="StartAsync{TInput}"/>.
     /// </remarks>
     /// <typeparam name="TInput">
     /// The declared type of the input. Unless the start executor takes every type, it must handle
@@ -155,7 +173,8 @@ public static class NativeWorkflowExecution
     /// <exception cref="InvalidOperationException">Another run holds the workflow
     /// instance.</exception>
     /// <exception cref="WorkflowTurnFailedException">The workflow reported a failure.</exception>
-    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the turn
+    /// returned its events. The remarks describe the inner exception, if there is one.</exception>
     public static async Task<IReadOnlyList<WorkflowEvent>> StartWithoutCheckpointsAsync<TInput>(
         Workflow graph,
         TInput input,
@@ -168,14 +187,10 @@ public static class NativeWorkflowExecution
         ArgumentNullException.ThrowIfNull(input);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var run = await InProcessExecution.RunStreamingAsync(
-            graph,
-            input,
-            cancellationToken: cancellationToken
-        );
         return await Turn(
-            run,
-            () => DrainStart(run, graph, input, observer, cancellationToken),
+            token => InProcessExecution.RunStreamingAsync(graph, input, cancellationToken: token),
+            (run, token) => DrainStart(run, graph, input, observer, stored: false, token),
+            stored: false,
             cancellationToken
         );
     }
@@ -212,7 +227,9 @@ public static class NativeWorkflowExecution
     /// <exception cref="KeyNotFoundException">The checkpoint store has no such
     /// checkpoint.</exception>
     /// <exception cref="WorkflowTurnFailedException">The workflow reported a failure.</exception>
-    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the turn
+    /// returned its events. The remarks of <see cref="StartAsync{TInput}"/> describe the inner
+    /// exception, if there is one.</exception>
     public static async Task<IReadOnlyList<WorkflowEvent>> ResumeAsync<TRequest, TResponse>(
         Workflow graph,
         CheckpointInfo head,
@@ -229,17 +246,22 @@ public static class NativeWorkflowExecution
         ArgumentException.ThrowIfNullOrWhiteSpace(requestId);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var run = await InProcessExecution.ResumeStreamingAsync(
-            graph,
-            head,
-            checkpoints,
-            cancellationToken: cancellationToken
+        return await Turn(
+            token =>
+                InProcessExecution.ResumeStreamingAsync(
+                    graph,
+                    head,
+                    checkpoints,
+                    cancellationToken: token
+                ),
+            Continue,
+            stored: true,
+            cancellationToken
         );
-        return await Turn(run, Continue, cancellationToken);
 
-        async Task<IReadOnlyList<WorkflowEvent>> Continue()
+        async Task<IReadOnlyList<WorkflowEvent>> Continue(StreamingRun run, CancellationToken token)
         {
-            var waiting = await Drain(run, observer, cancellationToken);
+            var waiting = await Drain(run, observer, stored: true, token);
             var request = waiting
                 .OfType<RequestInfoEvent>()
                 .Select(x => x.Request)
@@ -253,23 +275,26 @@ public static class NativeWorkflowExecution
                     "The selected typed request is not pending at this checkpoint."
                 );
             await run.SendResponseAsync(request.CreateResponse(response));
-            return await Drain(run, observer, cancellationToken);
+            return await Drain(run, observer, stored: true, token);
         }
     }
 
     // The turn's own failure stays primary over cancellation and disposal failures, and a
     // cancellation observed during disposal still prevents a successful return.
     private static async Task<IReadOnlyList<WorkflowEvent>> Turn(
-        StreamingRun run,
-        Func<Task<IReadOnlyList<WorkflowEvent>>> body,
+        Func<CancellationToken, ValueTask<StreamingRun>> start,
+        Func<StreamingRun, CancellationToken, Task<IReadOnlyList<WorkflowEvent>>> body,
+        bool stored,
         CancellationToken cancellationToken
     )
     {
+        // A restore reads the checkpoint store.
+        var run = await RunAsync(async token => await start(token), stored, cancellationToken);
         IReadOnlyList<WorkflowEvent> events;
         bool failed = false;
         try
         {
-            events = await body();
+            events = await body(run, cancellationToken);
         }
         catch
         {
@@ -309,10 +334,11 @@ public static class NativeWorkflowExecution
         Workflow graph,
         TInput input,
         IWorkflowEventObserver? observer,
+        bool stored,
         CancellationToken cancellationToken
     )
     {
-        var events = await Drain(run, observer, cancellationToken);
+        var events = await Drain(run, observer, stored, cancellationToken);
         if (events.OfType<WorkflowStartedEvent>().Any())
             return events;
 
@@ -326,39 +352,71 @@ public static class NativeWorkflowExecution
     private static async Task<IReadOnlyList<WorkflowEvent>> Drain(
         StreamingRun run,
         IWorkflowEventObserver? observer,
+        bool stored,
         CancellationToken cancellationToken
     )
     {
         var events = new List<WorkflowEvent>();
-        await foreach (
-            var item in run.WatchStreamAsync(blockOnPendingRequest: false, cancellationToken)
-        )
+        await using var stream = run.WatchStreamAsync(
+                blockOnPendingRequest: false,
+                cancellationToken
+            )
+            .GetAsyncEnumerator(cancellationToken);
+        while (await RunAsync(async _ => await stream.MoveNextAsync(), stored, cancellationToken))
         {
-            observer?.OnEvent(item);
-            if (item is WorkflowErrorEvent error)
-                throw Failed(null, error.Exception, cancellationToken);
-
-            if (item is ExecutorFailedEvent failed)
-                throw Failed(failed.ExecutorId, failed.Data, cancellationToken);
-
-            events.Add(item);
+            // The observer gets no token, so what it throws stays outside the translation.
+            observer?.OnEvent(stream.Current);
+            await ThrowIfFailedAsync(stream.Current, stored, cancellationToken);
+            events.Add(stream.Current);
         }
 
         cancellationToken.ThrowIfCancellationRequested();
         return events;
     }
 
+    // A turn with checkpoints reads or writes their store, and its executors run as part of that
+    // work. A turn without them does no database work, so what its executors throw stays what it
+    // is.
+    private static Task<T> RunAsync<T>(
+        Func<CancellationToken, Task<T>> call,
+        bool stored,
+        CancellationToken cancellationToken
+    ) => stored ? DatabaseCancellation.RunAsync(call, cancellationToken) : call(cancellationToken);
+
+    // MAF reports what an executor, a tool or a write of the checkpoint store threw as an event.
+    private static Task<bool> ThrowIfFailedAsync(
+        WorkflowEvent item,
+        bool stored,
+        CancellationToken cancellationToken
+    ) =>
+        RunAsync(
+            token =>
+                item switch
+                {
+                    WorkflowErrorEvent error => throw Failed(null, error.Exception, token),
+                    ExecutorFailedEvent failed => throw Failed(
+                        failed.ExecutorId,
+                        failed.Data,
+                        token
+                    ),
+                    _ => Task.FromResult(true),
+                },
+            stored,
+            cancellationToken
+        );
+
     // A cancelled caller sees its own cancellation, even when the MAF run reports the
     // cancellation as a failure; every other reported failure is wrapped.
-    private static WorkflowTurnFailedException Failed(
+    private static Exception Failed(
         string? executorId,
         Exception? native,
         CancellationToken cancellationToken
-    )
-    {
-        if (native is OperationCanceledException)
-            cancellationToken.ThrowIfCancellationRequested();
-
-        return new WorkflowTurnFailedException(executorId, native);
-    }
+    ) =>
+        native is OperationCanceledException && cancellationToken.IsCancellationRequested
+            ? new OperationCanceledException(
+                "The caller cancelled the operation.",
+                native,
+                cancellationToken
+            )
+            : new WorkflowTurnFailedException(executorId, native);
 }

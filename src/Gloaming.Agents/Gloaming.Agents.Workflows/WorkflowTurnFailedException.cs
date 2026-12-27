@@ -8,8 +8,15 @@ namespace Gloaming.Agents.Workflows;
 /// </para>
 /// <para>
 /// MAF reports a checkpoint store's failure to write during the turn this way too. Argument,
-/// checkpoint-restore, request-selection, observer and disposal failures, and the caller's
-/// cancellation, keep their own types.
+/// checkpoint-restore, request-selection, observer and disposal failures keep their own types.
+/// </para>
+/// <para>
+/// After the caller cancelled, a turn with checkpoints throws
+/// <see cref="OperationCanceledException"/> with the caller's token for a reported failure that is
+/// another cancellation or has a <see cref="System.Data.Common.DbException"/> in its chain. Its
+/// inner exception is that other cancellation or, for the database, this exception. The same two
+/// kinds of failure of a checkpoint restore are the inner exception directly. A turn without
+/// checkpoints does this for a reported cancellation only.
 /// </para>
 /// </remarks>
 public sealed class WorkflowTurnFailedException : Exception

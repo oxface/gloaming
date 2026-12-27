@@ -66,6 +66,11 @@ as [a failure of the turn](../Gloaming.Agents.Workflows/README.md#when-a-turn-fa
 - **A cancellation that stops a call throws `OperationCanceledException` with the store's token.** MAF's
   interface has none, so the store uses the one from its constructor for every call. Create a store for each operation.
   Without a transaction, the checkpoint can have been stored all the same.
+- **Your context factory** can end, after you cancelled, with a cancellation of another token or
+  with an exception that has a `DbException` in its chain. You then get your cancellation with that
+  exception inside. Any other failure of the factory is thrown as it is.
+- **Read the inner exception before you repeat a cancelled call.** An unrelated database error that
+  arrives after the cancellation is reported the same way.
 - **After a failure or a commit whose outcome you don't know,** throw away the workflow run and the context, and rebuild
   them from the checkpoint that you committed last.
 - **While an event reaction is pending** in the operation's sink, or in a buffer that the save of the write collects,
