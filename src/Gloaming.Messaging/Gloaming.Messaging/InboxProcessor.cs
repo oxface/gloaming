@@ -49,7 +49,12 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
         ILogger? logger
     )
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(retryDelay, TimeSpan.Zero);
+        if (!MessagingFailureRules.AdmitsRetryDelay(retryDelay))
+            throw new ArgumentOutOfRangeException(
+                nameof(retryDelay),
+                retryDelay,
+                "Use a nonnegative retry delay."
+            );
 
         _retryDelay = retryDelay;
         _failurePolicy = failurePolicy;
