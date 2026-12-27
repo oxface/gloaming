@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Text.Json;
+using Gloaming.EventSourcing.StorageAuthoring;
 
 namespace Gloaming.EventSourcing;
 
