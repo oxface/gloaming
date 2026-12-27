@@ -1,15 +1,31 @@
+using System.Collections;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace Gloaming.EventSourcing.EntityFrameworkCore;
 
-internal sealed class InlineStateWriter<TStreamRecord, TInlineStateRecord>(
-    DbContext database,
-    IForeignKey streamForeignKey
-)
+internal sealed class InlineStateWriter<TStreamRecord, TInlineStateRecord>
     where TStreamRecord : class, IEventStreamRecord
     where TInlineStateRecord : class, IInlineStateRecord
 {
+    private readonly DbContext _database;
+    private readonly IForeignKey _streamForeignKey;
+
+    // The state row's navigations that a mapping can fill. EF adds one without a member for a
+    // many-to-many that is mapped from the other side.
+    private readonly INavigationBase[] _navigations;
+
+    internal InlineStateWriter(DbContext database, IForeignKey streamForeignKey)
+    {
+        _database = database;
+        _streamForeignKey = streamForeignKey;
+        var row = streamForeignKey.DeclaringEntityType;
+        _navigations = row.GetNavigations()
+            .Concat<INavigationBase>(row.GetSkipNavigations())
+            .Where(navigation => !navigation.IsShadowProperty())
+            .ToArray();
+    }
+
     // Runs before anything is tracked, so a refusal here leaves the context as it was.
     internal void PopulateMetadata(
         TStreamRecord streamRecord,
@@ -23,31 +39,34 @@ internal sealed class InlineStateWriter<TStreamRecord, TInlineStateRecord>(
             throw new InvalidOperationException("AggregateStateMapping.ToRow returned null.");
         if (
             ReferenceEquals(observedRow, candidate)
-            || database.Entry(candidate).State != EntityState.Detached
+            || _database.Entry(candidate).State != EntityState.Detached
         )
             throw new InvalidOperationException("State mapping must return a fresh detached row.");
-        for (int index = 0; index < streamForeignKey.Properties.Count; index++)
-            streamForeignKey
+
+        RequireEmptyNavigations(candidate);
+
+        for (int index = 0; index < _streamForeignKey.Properties.Count; index++)
+            _streamForeignKey
                 .Properties[index]
                 .PropertyInfo!.SetValue(
                     candidate,
-                    streamForeignKey
+                    _streamForeignKey
                         .PrincipalKey.Properties[index]
                         .PropertyInfo!.GetValue(streamRecord)
                 );
         candidate.Version = version;
         candidate.RecordedAt = recordedAt;
-        if (observedRow is not null && database.Entry(observedRow).State != EntityState.Detached)
+        if (observedRow is not null && _database.Entry(observedRow).State != EntityState.Detached)
             throw new InvalidOperationException("Use an untracked state observation.");
-        var keyValues = streamForeignKey.Properties.Select(property =>
+        var keyValues = _streamForeignKey.Properties.Select(property =>
             property.PropertyInfo!.GetValue(candidate)
         );
         if (
-            database
+            _database
                 .ChangeTracker.Entries<TInlineStateRecord>()
                 .Any(entry =>
                     keyValues.SequenceEqual(
-                        InlineStateMetadata.Values(entry, streamForeignKey.Properties)
+                        InlineStateMetadata.Values(entry, _streamForeignKey.Properties)
                     )
                 )
         )
@@ -63,12 +82,28 @@ internal sealed class InlineStateWriter<TStreamRecord, TInlineStateRecord>(
     {
         if (observedRow is null)
         {
-            database.Set<TInlineStateRecord>().Add(candidate);
+            _database.Set<TInlineStateRecord>().Add(candidate);
             return candidate;
         }
+
         // Attached as it was read, so that EF's UPDATE checks the version that was read.
-        database.Set<TInlineStateRecord>().Attach(observedRow);
-        database.Entry(observedRow).CurrentValues.SetValues(candidate);
+        _database.Set<TInlineStateRecord>().Attach(observedRow);
+        _database.Entry(observedRow).CurrentValues.SetValues(candidate);
         return observedRow;
+    }
+
+    // AddOrUpdate copies no navigation, so what the mapping put in one would be lost at a later
+    // append.
+    private void RequireEmptyNavigations(TInlineStateRecord candidate)
+    {
+        var filled = _navigations.FirstOrDefault(navigation =>
+            navigation.GetGetter().GetClrValueUsingContainingEntity(candidate) is { } value
+            && (!navigation.IsCollection || ((IEnumerable)value).Cast<object>().Any())
+        );
+        if (filled is not null)
+            throw new InvalidOperationException(
+                $"State mapping must leave {typeof(TInlineStateRecord).Name}.{filled.Name} empty, "
+                    + "because a later append would not save it. Set a reference's foreign key property instead."
+            );
     }
 }
