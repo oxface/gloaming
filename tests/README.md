@@ -146,9 +146,9 @@ cases have different outcomes, the expected result states the rule they share.
 | [Storage guarantee, a theory on several databases](../src/Gloaming.CommandReceipts/tests/Behaviour/ReceiptBehaviour.cs) | `RollingBackLeavesTheKeyUnclaimed` | `Key_AfterRollback_StaysUnclaimed` |
 | [Architecture, the ordinary case](Architecture.Tests/PackageDependencyTests.cs) | `NoPackageDependsOnDapper` | `Dapper_InAnyPackage_IsNotADependency` |
 
-Test class and file names are outside this rule. **Check:** the test
-[`every test method is named {Subject}_{Scenario}_{ExpectedResult}`](../eng/repository/test-names.test.ts)
-checks the three blocks and their PascalCase; review checks what the blocks say.
+Test class and file names are outside this rule. **Check:**
+[`TestMethodNameTests`](Architecture.Tests/TestMethodNameTests.cs) for the three blocks and their
+PascalCase; review for what the blocks say.
 
 ## Test boundaries
 
@@ -191,7 +191,7 @@ traces.
 
 ## Repository tooling
 
-The tests in [`eng/repository`](../eng/repository/README.md) check test method names, fixture
-declarations, the changelog exclusions, image pins and the root README's example. They run without
-.NET builds or containers. They do not replace native restore/build, package README rendering,
-provider/runtime proofs or independent code/architecture review.
+The tests in [`eng/repository`](../eng/repository/README.md) check the changelog exclusions, image
+pins and the root README's example. They run without .NET builds or containers. They do not replace
+native restore/build, package README rendering, provider/runtime proofs or independent
+code/architecture review.

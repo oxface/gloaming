@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using static Gloaming.ArchitectureTests.RepositorySources;
 
 namespace Gloaming.ArchitectureTests;
 
@@ -103,9 +104,6 @@ public sealed class ProjectNameTests
                 .Any(element => bool.TryParse(element.Value, out bool value) && value);
     }
 
-    private static string Relative(string path) =>
-        Path.GetRelativePath(RepositoryProjects.Root, path).Replace('\\', '/');
-
     private static bool IsInItsPlace(string path) =>
         Places.Any(place => Regex.IsMatch(Relative(path), place));
 
@@ -150,15 +148,7 @@ public sealed class ProjectNameTests
     private static IEnumerable<string> NamespacesElsewhere(string project)
     {
         string root = RootNamespace(project);
-        string directory = Path.GetDirectoryName(project)!;
-        var sources = Directory
-            .EnumerateFiles(directory, "*.cs", SearchOption.AllDirectories)
-            .Where(file =>
-                Path.GetRelativePath(directory, file).Split(Path.DirectorySeparatorChar)[0]
-                    is not ("bin" or "obj")
-            );
-
-        foreach (string file in sources)
+        foreach (string file in Files(Path.GetDirectoryName(project)!))
         foreach (
             Match declaration in Regex.Matches(
                 File.ReadAllText(file),
