@@ -32,7 +32,6 @@ public static class PostgresInboxServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPayloadBytes);
 
-        _ = PostgresSql.Quote(table);
         MessagingStorageRules.AdmitRegistration<IInbox<TStore>>(services);
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),
@@ -59,7 +58,6 @@ public static class PostgresInboxServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        _ = PostgresSql.Quote(table);
         MessagingStorageRules.AdmitRegistration<IInboxDeadLetters<TStore>>(services);
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),
@@ -98,9 +96,8 @@ public static class PostgresInboxServiceCollectionExtensions
     )
     {
         ArgumentNullException.ThrowIfNull(services);
-
-        _ = PostgresSql.Quote(table);
         ArgumentOutOfRangeException.ThrowIfLessThan(retryDelay, TimeSpan.Zero);
+
         MessagingStorageRules.AdmitRegistration<IInboxProcessor<TStore>>(services);
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),
