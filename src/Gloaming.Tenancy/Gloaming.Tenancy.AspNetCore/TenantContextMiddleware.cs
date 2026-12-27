@@ -40,7 +40,8 @@ internal sealed class TenantContextMiddleware
     /// <exception cref="InvalidOperationException">A required registration is missing, the resolver
     /// replaced the request principal, the scope's context was already initialized elsewhere, or
     /// routing after this middleware selected an endpoint.</exception>
-    /// <exception cref="OperationCanceledException">The request was aborted.</exception>
+    /// <exception cref="OperationCanceledException">The request was aborted before the resolver
+    /// ran, or by the time it returned.</exception>
     public async Task InvokeAsync(HttpContext context)
     {
         Endpoint? endpoint = context.GetEndpoint();
