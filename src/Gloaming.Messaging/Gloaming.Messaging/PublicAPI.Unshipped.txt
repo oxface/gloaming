@@ -923,6 +923,7 @@ static Gloaming.Messaging.WorkflowKey.operator ==(Gloaming.Messaging.WorkflowKey
 static Gloaming.Messaging.WorkflowTurn.Complete<TState>(TState! state) -> Gloaming.Messaging.WorkflowTurn<TState!>!
 static Gloaming.Messaging.WorkflowTurn.Request<TState>(TState! state, Gloaming.Messaging.OutgoingMessage! command, string! continueAt) -> Gloaming.Messaging.WorkflowTurn<TState!>!
 static Gloaming.Messaging.WorkflowTurn.WaitForInput<TState>(TState! state, string! continueAt) -> Gloaming.Messaging.WorkflowTurn<TState!>!
+static readonly Gloaming.Messaging.MessagingStorageRules.MaxLeaseDuration -> System.TimeSpan
 virtual Gloaming.Messaging.FailureDecision.EqualityContract.get -> System.Type!
 virtual Gloaming.Messaging.FailureDecision.Equals(Gloaming.Messaging.FailureDecision? other) -> bool
 virtual Gloaming.Messaging.FailureDecision.PrintMembers(System.Text.StringBuilder! builder) -> bool

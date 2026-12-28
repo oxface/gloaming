@@ -34,6 +34,19 @@ public sealed class StorageRulesTests
         );
     }
 
+    [Fact]
+    public void Lease_AtOrAboveTheLongest_IsAdmittedOnlyUpToIt()
+    {
+        var longest = TimeSpan.FromDays(30);
+
+        MessagingStorageRules.AdmitDispatchOptions(new() { LeaseDuration = longest });
+        Assert.Throws<ArgumentOutOfRangeException>("options", () =>
+            MessagingStorageRules.AdmitDispatchOptions(
+                new() { LeaseDuration = longest + TimeSpan.FromTicks(1) }
+            )
+        );
+    }
+
     // A list that came out empty by mistake must not claim every route. KeyRuleTests has the keys
     // that the text rule refuses.
     [Fact]

@@ -88,8 +88,9 @@ public static class SqlServerOutboxServiceCollectionExtensions
     /// <returns>The same service collection.</returns>
     /// <exception cref="ArgumentException">A name is longer than 128 characters, or the options name
     /// more than 2,082 routes.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or the retry delay
-    /// is negative.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or is longer than
+    /// <see cref="MessagingStorageRules.MaxLeaseDuration"/>, or the retry delay is
+    /// negative.</exception>
     /// <exception cref="InvalidOperationException">A dispatcher is already registered for
     /// <typeparamref name="TStore"/>.</exception>
     public static IServiceCollection AddSqlServerOutboxDispatcher<TStore, TPublisher>(

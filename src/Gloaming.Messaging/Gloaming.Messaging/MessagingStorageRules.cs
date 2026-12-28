@@ -26,10 +26,16 @@ public static class MessagingStorageRules
     /// <summary>The largest batch that one dispatch claims.</summary>
     public const int MaxDispatchBatchSize = 1000;
 
+    /// <summary>The longest lease of an outbox dispatcher.</summary>
+    /// <remarks>It limits <see cref="OutboxDispatchOptions.LeaseDuration"/>: a dispatcher and its
+    /// registration refuse a longer lease. The publication deadline of every admitted lease is within
+    /// what a .NET timer takes.</remarks>
+    public static readonly TimeSpan MaxLeaseDuration = TimeSpan.FromDays(30);
+
     /// <summary>Checks a dispatcher's options.</summary>
     /// <param name="options">The lease, the default retry delay and the routes to claim.</param>
-    /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or the retry delay is
-    /// negative.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or is longer than
+    /// <see cref="MaxLeaseDuration"/>, or the retry delay is negative.</exception>
     /// <exception cref="ArgumentException">The routes are neither <see cref="OutboxRoutes.Every"/> nor
     /// <see cref="OutboxRoutes.Only"/>.</exception>
     public static void AdmitDispatchOptions(OutboxDispatchOptions options)
@@ -38,11 +44,12 @@ public static class MessagingStorageRules
 
         if (
             options.LeaseDuration <= TimeSpan.Zero
+            || options.LeaseDuration > MaxLeaseDuration
             || !MessagingFailureRules.AdmitsRetryDelay(options.RetryDelay)
         )
             throw new ArgumentOutOfRangeException(
                 nameof(options),
-                "Use a positive lease duration and nonnegative retry delay."
+                $"Use a positive lease duration of at most {MaxLeaseDuration.Days} days and a nonnegative retry delay."
             );
 
         // A record can be derived through its copy constructor, so another assembly can add a case.
