@@ -33,7 +33,7 @@ public abstract class InboxFailureBehaviour<TStore> : StorageSuite<TStore>
             await CountAsync(
                 harness,
                 harness.InboxTable,
-                "failure_count = 1 AND revision = 1 AND processed_at IS NULL"
+                "failure_count = 1 AND revision = 1 AND processed_at IS NULL AND dead_lettered_at IS NULL"
             )
         );
     }
@@ -168,6 +168,39 @@ public abstract class InboxFailureBehaviour<TStore> : StorageSuite<TStore>
             await StepAsync(harness, processor, handler)
         );
         Assert.Equal(next, await StepAsync(harness, processor, handler));
+    }
+
+    // A policy's own zero delay, like the configured one.
+    [Fact]
+    public async Task InboxRetryDelay_OfZeroDecidedByThePolicy_IsRecordedAndElapsedAtOnce()
+    {
+        await using var harness = await HarnessAsync();
+        await ReceiveCommittedAsync(harness, Incoming());
+        var processor = harness.Processor(
+            new InboxPolicy<TStore>(_ => new FailureDecision.RetryAfter(
+                TimeSpan.Zero,
+                "billing.transient"
+            ))
+        );
+        var handler = new RecordingHandler<TStore> { Failing = true };
+
+        Assert.Equal(
+            InboxProcessingResult.FailureRecorded,
+            await StepAsync(harness, processor, handler)
+        );
+        Assert.Equal(
+            1L,
+            await CountAsync(
+                harness,
+                harness.InboxTable,
+                "failure_count = 1 AND last_failure_code = 'billing.transient' AND dead_lettered_at IS NULL"
+            )
+        );
+        Assert.Equal(
+            InboxProcessingResult.FailureRecorded,
+            await StepAsync(harness, processor, handler)
+        );
+        Assert.Equal(1L, await CountAsync(harness, harness.InboxTable, "failure_count = 2"));
     }
 
     // A policy can park a delivery with a delay past the last time a column holds.

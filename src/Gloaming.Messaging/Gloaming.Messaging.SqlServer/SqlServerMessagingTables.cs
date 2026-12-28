@@ -14,13 +14,14 @@ internal static class SqlServerMessagingTables
     internal static IStorageVerification Outbox(StorageTable table) =>
         Verification("outbox", table, SqlServerMessagingSchema.CreateOutboxTableSql(Expected));
 
-    // The processing step names this one index in a hint.
+    // The processing step names the first of these indexes in a hint, and retention the second.
     internal static IStorageVerification Inbox(StorageTable table) =>
         Verification(
             "inbox",
             table,
             SqlServerMessagingSchema.CreateInboxTableSql(Expected),
-            namedIndex: "ix_pending"
+            "ix_pending",
+            "ix_processed"
         );
 
     internal static IStorageVerification Workflow(StorageTable table) =>
@@ -30,7 +31,7 @@ internal static class SqlServerMessagingTables
         string capability,
         StorageTable table,
         string createExpectedSql,
-        string? namedIndex = null
+        params string[] namedIndexes
     )
     {
         SqlServerSql.Quote(table);
@@ -38,7 +39,7 @@ internal static class SqlServerMessagingTables
         {
             // A tenant application may require a tenant on every row.
             TightenableColumns = ["tenant_key"],
-            NamedIndex = namedIndex,
+            NamedIndexes = namedIndexes,
         };
     }
 }

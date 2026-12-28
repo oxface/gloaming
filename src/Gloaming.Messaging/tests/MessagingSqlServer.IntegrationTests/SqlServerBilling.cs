@@ -110,10 +110,54 @@ public static class SqlServerBilling
         public override void RegisterInbox(IServiceCollection services, int maxPayloadBytes) =>
             services.AddSqlServerInbox<TStore>(SqlServerBilling.Inbox, maxPayloadBytes);
 
-        protected override void RegisterDeadLetters(IServiceCollection services)
+        protected override void RegisterDeadLetters(IServiceCollection services) =>
+            RegisterDeadLetters(services, SqlServerBilling.Outbox, SqlServerBilling.Inbox);
+
+        protected override void RegisterDeadLetters(
+            IServiceCollection services,
+            StorageTable outbox,
+            StorageTable inbox
+        )
         {
-            services.AddSqlServerOutboxDeadLetters<TStore>(SqlServerBilling.Outbox);
-            services.AddSqlServerInboxDeadLetters<TStore>(SqlServerBilling.Inbox);
+            services.AddSqlServerOutboxDeadLetters<TStore>(outbox);
+            services.AddSqlServerInboxDeadLetters<TStore>(inbox);
+        }
+
+        public override async Task<
+            IReadOnlyList<(IOutboxDeadLetters<TStore> Outbox, IInboxDeadLetters<TStore> Inbox)>
+        > CopyTablesAsync()
+        {
+            await ExecuteAsync("CREATE SCHEMA archive");
+            await CopyRowsAsync(
+                SqlServerMessagingSchema.CreateOutboxTableSql(new("archive", "outbox]messages")),
+                "archive.[outbox]]messages]",
+                OutboxTable
+            );
+            await CopyRowsAsync(
+                SqlServerMessagingSchema.CreateInboxTableSql(new("archive", "inbox")),
+                "archive.inbox",
+                InboxTable
+            );
+            await CopyRowsAsync(
+                SqlServerMessagingSchema.CreateOutboxTableSql(
+                    new("billing", "outbox]messages_archive")
+                ),
+                "billing.[outbox]]messages_archive]",
+                OutboxTable
+            );
+            await CopyRowsAsync(
+                SqlServerMessagingSchema.CreateInboxTableSql(new("billing", "inbox_archive")),
+                "billing.inbox_archive",
+                InboxTable
+            );
+            return
+            [
+                DeadLettersOf(new("archive", "outbox]messages"), new("archive", "inbox")),
+                DeadLettersOf(
+                    new("billing", "outbox]messages_archive"),
+                    new("billing", "inbox_archive")
+                ),
+            ];
         }
 
         protected override void RegisterDispatcher(

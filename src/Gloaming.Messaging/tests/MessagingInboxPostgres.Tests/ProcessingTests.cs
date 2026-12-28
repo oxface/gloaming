@@ -43,9 +43,25 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
             cancellationToken: Token
         );
         await cancel.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => processing);
-        await using (var unlock = new NpgsqlCommand("SELECT pg_advisory_unlock(310044)", holder))
+        try
+        {
+            // Npgsql's command timeout also ends this wait, after 30 seconds, and the step reports
+            // that as the caller's cancellation. Only a save that took the token ends this soon.
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                processing.WaitAsync(TimeSpan.FromSeconds(10), Token)
+            );
+        }
+        finally
+        {
+            // Also after a failure, the step ends before its provider is disposed.
+            await using var unlock = new NpgsqlCommand("SELECT pg_advisory_unlock(310044)", holder);
             await unlock.ExecuteNonQueryAsync(Token);
+            await ((Task)processing).ConfigureAwait(
+                ConfigureAwaitOptions.SuppressThrowing
+                    | ConfigureAwaitOptions.ContinueOnCapturedContext
+            );
+        }
+
         await using (var observer = Context(connection))
         {
             var pending = await observer.Set<InboxRow>().SingleAsync(Token);
@@ -59,51 +75,5 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
         await using var recovered = Context(connection);
         Assert.Single(await recovered.Set<HandledItem>().ToArrayAsync(Token));
         Assert.Equal(0, (await recovered.Set<InboxRow>().SingleAsync(Token)).FailureCount);
-    }
-
-    [Fact]
-    public async Task ProcessingStep_WhenAnEfHandlerReturnsAfterCancellation_RollsBackWithoutSavingAgain()
-    {
-        string connection = await DatabaseAsync(fixture);
-        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        int savesAfterCancellation = 0;
-        // The handler saves, cancellation arrives, and the handler returns normally. Rollback
-        // must not depend on EF or Npgsql observing the token at the handler base's save.
-        var scenario = new HandlerScenario
-        {
-            OnHandle = async (database, message, token) =>
-            {
-                database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
-                await database.SaveChangesAsync(token);
-                await cancel.CancelAsync();
-                database.SavingChanges += (_, _) =>
-                    Interlocked.Increment(ref savesAfterCancellation);
-            },
-        };
-        await using var provider = Provider(connection, scenario);
-        await ReceiveAsync(provider, Message());
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            ProcessAsync(provider, cancel.Token)
-        );
-        Assert.Equal(0, savesAfterCancellation);
-        await using (var observer = Context(connection))
-        {
-            var pending = await observer.Set<InboxRow>().SingleAsync(Token);
-            Assert.Null(pending.ProcessedAt);
-            Assert.Null(pending.DeadLetteredAt);
-            Assert.Equal(0, pending.Revision);
-            Assert.Equal(0, pending.FailureCount);
-            Assert.Empty(await observer.Set<HandledItem>().ToArrayAsync(Token));
-            Assert.Empty(await observer.Set<OutboxRow>().ToArrayAsync(Token));
-        }
-
-        scenario.OnHandle = null;
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
-        await using var recovered = Context(connection);
-        var processed = await recovered.Set<InboxRow>().SingleAsync(Token);
-        Assert.NotNull(processed.ProcessedAt);
-        Assert.Equal(0, processed.FailureCount);
-        Assert.Single(await recovered.Set<HandledItem>().ToArrayAsync(Token));
-        Assert.Empty(await recovered.Set<OutboxRow>().ToArrayAsync(Token));
     }
 }

@@ -1,4 +1,3 @@
-using System.Transactions;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Hosting;
 using Gloaming.Messaging.Postgres;
@@ -156,23 +155,5 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
 
         Assert.Equal(2, firstPublisher.Messages.Count);
         Assert.Equal(2, secondPublisher.Messages.Count);
-    }
-
-    [Fact]
-    public async Task Dispatch_WithACallerOrAmbientTransaction_IsRejectedBeforePublication()
-    {
-        string connection = await DatabaseAsync(postgres);
-        await EnqueueAsync(connection);
-        await using var context = Context(connection);
-        var publisher = new RecordingPublisher();
-        await using (var transaction = await context.Database.BeginTransactionAsync(Token))
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                Dispatcher(context, publisher).DispatchNextAsync(Token)
-            );
-        using (var ambient = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                Dispatcher(context, publisher).DispatchNextAsync(Token)
-            );
-        Assert.Empty(publisher.Messages);
     }
 }

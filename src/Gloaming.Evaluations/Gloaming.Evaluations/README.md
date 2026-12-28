@@ -131,6 +131,14 @@ Wrap each chat client with `execution.WrapChatClient(client)`, in targets and in
 - **A refused call throws `EvaluationCallLimitException`** and doesn't reach the client. The attempt ends as
   `CallLimitReached`, even when your code catches the exception.
 - **The wrapper also passes on the cancellation of the attempt,** and disposing it disposes the client.
+- **Your client gets a token that the wrapper links** from the token of the call, the one that you
+  give to `WithCancellation` for a streamed response, and the one of the attempt. When the client
+  ends with an `OperationCanceledException` that names the linked token, you get one with your
+  token, and the client's is the inner exception. When several tokens are cancelled, it names the
+  first of them in that order.
+- **Everything else that the client throws reaches you as it is,** also after you cancelled, and a
+  response that completes is returned. A cancelled call stays counted. It can have reached the
+  model, so the cancellation doesn't tell that nothing happened.
 
 This is a safety limit for development, not a bill or a token quota. A client that you don't wrap and other calls that cost
 money are not limited. With several attempts at once, it isn't fixed which of them gets the last calls.

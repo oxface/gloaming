@@ -185,66 +185,6 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task OutboxFailure_CancelledWhileBeingRecorded_IsStillRecorded()
-    {
-        string connection = await DatabaseAsync(postgres);
-        var message = await EnqueueAsync(connection);
-        await using var barrier = new NpgsqlConnection(connection);
-        await barrier.OpenAsync(Token);
-        NpgsqlTransaction? locked = null;
-        var publication = new IOException("publisher failed");
-        var publisher = new RecordingPublisher
-        {
-            OnPublish = async (_, token) =>
-            {
-                locked = await barrier.BeginTransactionAsync(token);
-                await using var command = new NpgsqlCommand(
-                    "SELECT message_id FROM messages.pending FOR UPDATE",
-                    barrier,
-                    locked
-                );
-                await command.ExecuteScalarAsync(token);
-                throw publication;
-            },
-        };
-        string named = new NpgsqlConnectionStringBuilder(connection)
-        {
-            ApplicationName = "cancel-accounting",
-        }.ConnectionString;
-        await using var database = Context(named);
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        var attempt = RegisteredDispatcher
-            .Create(
-                database,
-                publisher,
-                new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero },
-                failurePolicy: Stop
-            )
-            .DispatchNextAsync(cancellation.Token);
-        try
-        {
-            await PostgreSqlSessions.WaitForBlockedAsync(
-                connection,
-                applicationName: "cancel-accounting",
-                cancellationToken: Token
-            );
-            await cancellation.CancelAsync();
-            await locked!.DisposeAsync();
-            Assert.Equal(OutboxDispatchResult.FailureRecorded, await attempt);
-        }
-        finally
-        {
-            if (locked is not null)
-                await locked.DisposeAsync();
-        }
-
-        var row = await ReadAsync(connection, message.MessageId);
-        Assert.Equal(1, row.FailureCount);
-        Assert.NotNull(row.DeadLetteredAt);
-        Assert.Null(row.LeaseToken);
-    }
-
-    [Fact]
     public async Task OutboxFailure_WhenTheWorkerStopsWhileRecordingIt_IsStillRecorded()
     {
         string connection = await DatabaseAsync(postgres);

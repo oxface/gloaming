@@ -72,7 +72,8 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
     /// <exception cref="global::RabbitMQ.Client.Exceptions.BrokerUnreachableException">The client
     /// could not open a connection.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled before the connection
-    /// opened.</exception>
+    /// opened, and the client reported that. When it named another token, its exception is the
+    /// inner one.</exception>
     public static async Task<RabbitMqSession> OpenAsync(
         ConnectionFactory factory,
         TimeSpan connectionCloseTimeout,
@@ -93,7 +94,7 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
 
         bool automaticRecovery = factory.AutomaticRecoveryEnabled;
         return new(
-            await factory.CreateConnectionAsync(cancellationToken),
+            await CallClientAsync(factory.CreateConnectionAsync, cancellationToken),
             connectionCloseTimeout,
             logger,
             automaticRecovery
@@ -127,7 +128,8 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
     /// <exception cref="global::RabbitMQ.Client.Exceptions.AlreadyClosedException">The connection
     /// is closed and the session is not disposed.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled before the channel was
-    /// created.</exception>
+    /// created. The client's cancellation with another token, if there was one, is the inner
+    /// exception.</exception>
     public async Task<IChannel> CreateChannelAsync(
         CreateChannelOptions? options = null,
         CancellationToken cancellationToken = default
@@ -142,7 +144,10 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
             lock (_gate)
                 ObjectDisposedException.ThrowIf(_disposing, this);
 
-            var channel = await _connection.CreateChannelAsync(options, cancellationToken);
+            var channel = await CallClientAsync(
+                token => _connection.CreateChannelAsync(options, token),
+                cancellationToken
+            );
             bool observe;
             lock (_gate)
             {
@@ -215,6 +220,31 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
             DetachNativeHandlersLocked();
             _terminal.TrySetCanceled();
             return new(_disposal ??= DisposeCoreAsync());
+        }
+    }
+
+    // The client links the caller's token to its own timeouts and reports the linked token. Its
+    // other exceptions, and those of the caller's own socket or credentials provider, keep their
+    // type.
+    private static async Task<T> CallClientAsync<T>(
+        Func<CancellationToken, Task<T>> call,
+        CancellationToken cancellationToken
+    )
+    {
+        try
+        {
+            return await call(cancellationToken);
+        }
+        catch (OperationCanceledException failure)
+            when (cancellationToken.IsCancellationRequested
+                && failure.CancellationToken != cancellationToken
+            )
+        {
+            throw new OperationCanceledException(
+                "The caller cancelled the operation.",
+                failure,
+                cancellationToken
+            );
         }
     }
 

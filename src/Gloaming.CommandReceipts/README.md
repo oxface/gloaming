@@ -204,11 +204,12 @@ timeout or `SQLITE_BUSY`, propagates unchanged; only a lock that `sp_getapplock`
 becomes an `InvalidOperationException`. A stored format version below 1 or too large for an `int`, or a stored
 result that the driver reads with NUL or an unpaired surrogate, makes `AcquireAsync` throw
 `InvalidDataException`; only SQL from elsewhere stores one. A cancelled call throws
-`OperationCanceledException` with your token, and with the driver's exception inside if there was one.
-On SQLite a wait for the write lock doesn't see the token: the call throws only when the lock is
-released or the command timeout passes, and has then written nothing. A `RetainAsync` that gets the
-lock can also complete normally. Cancelling a waiting caller does not cancel the holder or prove that
-its work failed.
+`OperationCanceledException` with your token, and with the driver's exception inside if there was
+one. That can be an unrelated error that arrived after the cancellation, so read it before you
+repeat the attempt. On SQLite a wait for the write lock doesn't see the token: the call throws only
+when the lock is released or the command timeout passes, and has then written nothing. A
+`RetainAsync` that gets the lock can also complete normally. Cancelling a waiting caller does not
+cancel the holder or prove that its work failed.
 
 After an error, a cancellation or an uncertain commit, dispose the transaction, then reconcile from
 fresh state with the original operation ID. The end of the connection or process releases the lock and

@@ -43,7 +43,8 @@ public sealed class ActorContextPolicyEvaluator : IPolicyEvaluator
     /// <exception cref="InvalidOperationException">The resolver replaced the request principal, the
     /// scope's context was already initialized elsewhere, or the principal differs from the one for
     /// which this scope received the actor.</exception>
-    /// <exception cref="OperationCanceledException">The request was aborted.</exception>
+    /// <exception cref="OperationCanceledException">The request was aborted before the resolver
+    /// ran, or by the time it returned.</exception>
     public async Task<AuthenticateResult> AuthenticateAsync(
         AuthorizationPolicy policy,
         HttpContext context

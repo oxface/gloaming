@@ -20,7 +20,10 @@ internal sealed partial class OutboxWorker<TStore>(
         var (dispatcher, connections) = Resolve(services);
         // Neither the worker nor the dispatcher closes the connection; the attempt's scope does,
         // for example by disposing the context that owns it.
-        var connection = await connections.OpenAsync(cancellationToken);
+        var connection = await DatabaseCancellation.RunAsync(
+            connections.OpenAsync,
+            cancellationToken
+        );
         return await dispatcher.DispatchNextAsync(connection, cancellationToken)
             != OutboxDispatchResult.NoWork;
     }

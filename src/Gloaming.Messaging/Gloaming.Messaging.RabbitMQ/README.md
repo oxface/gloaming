@@ -141,7 +141,13 @@ header is a claim, not authentication: broker permissions decide who can publish
 `OpenAsync` opens a connection from your factory and never changes the factory. The connection close timeout
 is positive and at most 4,294,967,294 ms; another value throws `ArgumentOutOfRangeException` before
 connecting. The client has a minimum of its own, so a very small value doesn't promise a shorter shutdown.
-An error of the client while opening keeps its type.
+An error of the client while opening keeps its type, such as `BrokerUnreachableException` when no
+broker answers, also after you cancelled.
+
+The client can report your cancellation with a token of its own, which it links to its timeouts.
+`OpenAsync` and `CreateChannelAsync` then throw `OperationCanceledException` with your token, and
+the client's exception is the inner one. Read that one before you try again: the broker can have
+accepted the connection or the channel all the same.
 
 `CreateChannelAsync` returns a channel that the session owns. Ask for confirms in its options, and create a
 separate channel for each concurrent role: the session serializes neither publishing nor receiving, and the

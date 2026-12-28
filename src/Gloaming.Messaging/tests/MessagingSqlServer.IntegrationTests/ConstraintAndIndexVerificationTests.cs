@@ -1,6 +1,7 @@
 using System.Text;
 using Gloaming.Messaging.StorageBehaviour;
 using Gloaming.Tests.Infrastructure;
+using Microsoft.Data.SqlClient;
 
 namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 
@@ -15,11 +16,13 @@ public sealed class ConstraintAndIndexVerificationTests(SqlServerFixture sqlServ
     protected override async Task<TableVerificationHarness> HarnessAsync() =>
         await SqlServerTableVerificationHarness.CreateAsync(sqlServer);
 
-    // The processing step names the inbox's pending index in a hint and fails without it. No
-    // statement names another index, so an application may name that one as it likes.
+    // The processing step names the inbox's pending index in a hint, and retention the processed one,
+    // and each fails without its index. No statement names another index, so an application may name
+    // that one as it likes.
     [Theory]
     [InlineData("ix_pending", 1)]
-    [InlineData("ix_processed", 0)]
+    [InlineData("ix_processed", 1)]
+    [InlineData("ix_dead_letters", 0)]
     public async Task InboxIndex_UnderAnotherName_FailsVerificationOnlyIfAStatementNamesIt(
         string index,
         int differences
@@ -38,6 +41,51 @@ public sealed class ConstraintAndIndexVerificationTests(SqlServerFixture sqlServ
         Assert.All(found, difference =>
             Assert.Contains(index, difference, StringComparison.Ordinal)
         );
+    }
+
+    // SQL Server finds the index of a hint under the collation of the catalog, which can ignore case
+    // when the database doesn't. The verification has to give the same answer as retention.
+    [Theory]
+    [InlineData(
+        "COLLATE Latin1_General_100_CS_AS WITH CATALOG_COLLATION = SQL_Latin1_General_CP1_CI_AS",
+        true
+    )]
+    [InlineData("CONTAINMENT = PARTIAL COLLATE Latin1_General_100_CS_AS", true)]
+    [InlineData("COLLATE Latin1_General_100_CS_AS", false)]
+    public async Task InboxIndex_NamedInOtherCase_PassesVerificationOnlyIfRetentionFindsIt(
+        string options,
+        bool found
+    )
+    {
+        await using var harness = await SqlServerTableVerificationHarness.CreateAsync(
+            sqlServer,
+            options
+        );
+        var ddl = harness.Texts.Single(text => text.Role == "inbox");
+
+        string[] differences = await harness.DifferencesAsync(
+            ddl,
+            [Inbox],
+            ddl.Create([Inbox]).Replace("ix_processed", "IX_PROCESSED", StringComparison.Ordinal)
+        );
+
+        await using var transaction = await harness.Connection.BeginTransactionAsync(
+            TestContext.Current.CancellationToken
+        );
+        var failure = await Record.ExceptionAsync(() =>
+            SqlServerInboxRetention.DeleteProcessedBatchAsync(
+                transaction,
+                Inbox,
+                "billing",
+                "orders",
+                DateTimeOffset.UtcNow,
+                1,
+                TestContext.Current.CancellationToken
+            )
+        );
+        Assert.Equal(found, failure is null);
+        Assert.Equal(found ? null : 308, (failure as SqlException)?.Number);
+        Assert.Equal(found ? 0 : 1, differences.Length);
     }
 
     // A tuning tool leaves such an index behind: the catalog describes it, but it holds no rows.

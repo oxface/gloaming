@@ -126,6 +126,84 @@ public abstract class EfInboxHandlerBehaviour(WorkflowHarness harness) : Workflo
         );
     }
 
+    // Rollback must not depend on EF or the driver observing the token at the base class's save.
+    [Fact]
+    public async Task ProcessingStep_WhenAnEfHandlerReturnsAfterCancellation_RollsBackWithoutSavingAgain()
+    {
+        var connection = await Database();
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        int savesAfterCancellation = 0;
+        var script = new HandlerScript
+        {
+            BeforeReturning = async (database, _) =>
+            {
+                await database.SaveChangesAsync(Token);
+                await cancellation.CancelAsync();
+                database.SavingChanges += (_, _) => savesAfterCancellation++;
+            },
+        };
+        await using var provider = Handling(connection, script);
+        await ReceiveAsync(provider);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            ProcessAsync(provider, cancellation.Token)
+        );
+
+        Assert.Equal(0, savesAfterCancellation);
+        await using (var observer = Context(connection))
+        {
+            Assert.Equal(0, await observer.Set<Note>().CountAsync(Token));
+            Assert.Equal(0, await Outgoing(observer));
+            Assert.Equal(
+                1,
+                await Incoming(
+                    observer,
+                    "processed_at IS NULL AND dead_lettered_at IS NULL AND failure_count = 0 AND revision = 0"
+                )
+            );
+        }
+
+        script.BeforeReturning = null;
+        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
+        await using var recovered = Context(connection);
+        Assert.Equal(1, await recovered.Set<Note>().CountAsync(Token));
+        Assert.Equal(1, await Outgoing(recovered));
+        Assert.Equal(
+            1,
+            await Incoming(recovered, "processed_at IS NOT NULL AND failure_count = 0")
+        );
+    }
+
+    // The base class's save has run when the token is cancelled: completion and commit do not
+    // observe it.
+    [Fact]
+    public async Task ProcessingStep_CancelledAfterTheHandlersSave_StillCompletesAndCommits()
+    {
+        var connection = await Database();
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var script = new HandlerScript
+        {
+            BeforeReturning = (database, _) =>
+            {
+                database.SavedChanges += (_, _) => cancellation.Cancel();
+                return Task.CompletedTask;
+            },
+        };
+        await using var provider = Handling(connection, script);
+        await ReceiveAsync(provider);
+
+        Assert.Equal(
+            InboxProcessingResult.Processed,
+            await ProcessAsync(provider, cancellation.Token)
+        );
+
+        Assert.True(cancellation.IsCancellationRequested);
+        await using var observer = Context(connection);
+        Assert.Equal(1, await observer.Set<Note>().CountAsync(Token));
+        Assert.Equal(1, await Outgoing(observer));
+        Assert.Equal(1, await Incoming(observer, "processed_at IS NOT NULL"));
+    }
+
     // EF keeps the ended transaction as the context's current one.
     [Fact]
     public async Task Delivery_WhoseTransactionEndedUnderneathEf_IsRejectedBeforeTheHandlerRuns()
@@ -173,10 +251,16 @@ public abstract class EfInboxHandlerBehaviour(WorkflowHarness harness) : Workflo
         return message.MessageId;
     }
 
-    private static async Task<InboxProcessingResult> ProcessAsync(ServiceProvider provider)
+    private static async Task<InboxProcessingResult> ProcessAsync(
+        ServiceProvider provider,
+        CancellationToken? token = null
+    )
     {
         await using var scope = provider.CreateAsyncScope();
-        return await scope.ServiceProvider.ProcessNextAsync<WorkflowDatabase>(Subscription, Token);
+        return await scope.ServiceProvider.ProcessNextAsync<WorkflowDatabase>(
+            Subscription,
+            token ?? Token
+        );
     }
 
     private static IncomingMessage Message() =>

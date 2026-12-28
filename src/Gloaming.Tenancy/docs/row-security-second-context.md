@@ -71,7 +71,9 @@ with `InvalidOperationException`, and the transaction is left as it was:
 
 A check that is refused, fails or is cancelled records nothing, so the context has not joined, and it never ends
 the transaction. Cancelling while the check runs on the server aborts the transaction, as with any cancelled
-statement, so the owner can only roll it back.
+statement, so the owner can only roll it back. When PostgreSQL reports another failure of the check
+after you cancelled, `UseTransactionAsync` throws `OperationCanceledException` with your token. The
+original is inside: read it before you try again, because it can be an unrelated database error.
 
 ### Only the owner ends it
 

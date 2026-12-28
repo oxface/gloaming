@@ -95,13 +95,12 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
             """
         );
         SqlServerSql.Parameter(command, "subscription", subscriptionKey);
-        await using var reader = await DriverCallCancellation.RunAsync(
-            command.ExecuteReaderAsync,
+        var rows = await DriverRows.ReadAsync(
+            command,
+            SqlServerInboxRows.Retained,
             cancellationToken
         );
-        return await DriverCallCancellation.RunAsync(reader.ReadAsync, cancellationToken)
-            ? SqlServerInboxRows.Retained(reader)
-            : null;
+        return rows.FirstOrDefault();
     }
 
     /// <inheritdoc />

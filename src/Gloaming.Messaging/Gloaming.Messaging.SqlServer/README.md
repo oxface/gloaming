@@ -106,6 +106,11 @@ The statements depend on the indexes of the DDL text:
   locks can escalate to an exclusive lock on the whole table until the handler's transaction ends.
 - **The included columns of the inbox's `ix_pending`.** Without them the step also looks up every entry it
   reads in the table, and with thousands of pending deliveries it can then lock the whole table.
+- **The outbox's index on dispatched messages.** Retention finds its batch in it with `FORCESEEK`, so every
+  call fails with error 8622 while the index is missing or disabled.
+- **The inbox's `ix_processed`.** Retention reads it by name, seeking `subscription_key`, `producer_key` and
+  `processed_at`. Every call fails while the index is missing or renamed (error 308), while it is disabled
+  (error 315) or while it doesn't start with those keys (error 362 or 365).
 - **The included columns of the outbox's pending and dead-letter indexes.** The backlog read counts from
   these two indexes. Without the columns SQL Server scans the clustered index, dispatched rows included.
 
@@ -148,7 +153,8 @@ when to call it and has one call for everything that is registered, and it lists
 On SQL Server the login needs `VIEW DEFINITION` on each table. Messaging's own rules are:
 
 - A `tenant_key` tightened to `NOT NULL` is accepted.
-- The inbox's index `ix_pending` must have that name, because the processing step names it.
+- The inbox's indexes `ix_pending` and `ix_processed` must have those names, because the processing step
+  names the first and retention the second.
 - A masked column is accepted, but with a mask on one such as `payload`, a worker whose login lacks
   `UNMASK` would publish or process masked data.
 
@@ -232,15 +238,12 @@ the step reads candidates one at a time in index order and keeps an update lock 
 delivery's in the clustered index. It also keeps intent locks on the table, on that row's page
 and on the pages of deliveries it skipped because another transaction held them.
 
-**Beside an open step,** each operation's plan decides which rows it reads, and so whether it
-waits for the handler. Intake, another step, `RedriveAsync` for another delivery and retention normally
-don't wait. Two cases are known to:
-
-- Retention can wait for the handler when SQL Server finds the processed rows through another
-  index than `ix_processed`, which it can do in a small table with misleading statistics.
-- `RedriveAsync` waits when it names the delivery the step holds, for example when an operator
-  redrives the same dead letter twice and a step has already taken it. It returns `NotApplied`
-  once the step's transaction ends, and the step keeps its work.
+**Beside an open step,** retention doesn't wait for the handler, because it reads only
+[processed deliveries](#intake-and-retention). For the other operations the plan decides which rows they
+read, and so whether they wait. Intake, another step and `RedriveAsync` for another delivery normally don't.
+`RedriveAsync` waits when it names the delivery the step holds, for example when an operator redrives the
+same dead letter twice and a step has already taken it. It returns `NotApplied` once the step's transaction
+ends, and the step keeps its work.
 
 After the step has written its result, an intake of the same identity waits until the caller
 commits if `READ_COMMITTED_SNAPSHOT` is off.
@@ -274,19 +277,38 @@ rollback. No unique violation is raised, and the package classifies no driver er
 retention from deleting the stored row before the comparison reads it.
 
 Retention deletes one batch in a single statement, in the order the retention guides
-([outbox](../docs/outbox-retention.md), [inbox](../docs/inbox-retention.md)) state. It reads without
-`READPAST`, so it can wait for rows other transactions lock.
+([outbox](../docs/outbox-retention.md), [inbox](../docs/inbox-retention.md)) state. It finds the rows through
+the index that holds only finished work (`ROWLOCK, FORCESEEK`), and locks those rows and their index entries
+until your transaction ends. It reads without `READPAST`, so it waits for a finished row that another
+transaction locks: another cleaner's, or one older than the cutoff whose completion isn't committed yet.
+
+- **Outbox.** `EnqueueAsync` and retention don't wait for each other: they lock different rows, and no whole
+  page or table. An `INSERT` of your own that stores thousands of messages can lock the whole table, and
+  retention then waits for its transaction.
+- **Inbox.** Retention waits for an open intake in two cases: when it deletes the receipt that a duplicate
+  intake compares with, and when it deletes the primary key entry that follows a new identity, because the
+  intake's key-range lock ends there. An intake waits for an open retention batch in the same places. One
+  intake of a new message per transaction can't deadlock with retention there; several can.
 
 ### Deadlocks to expect
 
 SQL Server ends one side of a deadlock with error 1205 and rolls its transaction back, so nothing is half
-done. Run it again with your own policy.
+done. Run it again with your own policy. An enqueue, an intake and retention throw the driver's
+`SqlException`, and nothing retries or logs it. Retention is safe to repeat.
 
 **Distinct intakes, and distinct workflow starts.** A key-range lock covers the gap in the key order, and it
 stays until the caller's transaction ends. An intake or a start therefore waits for another transaction's
 open one in the same gap, also when the identities differ. Two transactions that each take one and then a
 second in the gap the other holds deadlock. Other locks a transaction holds, such as its business writes,
-can close the same cycle. Take one intake, or start one workflow, per transaction, and keep it short.
+can close the same cycle. Inbox retention is such another transaction: it locks the primary key entries of
+its whole batch, and a transaction with several intakes can hold the gap before one of them and wait at
+another. SQL Server then usually ends the transaction with the intakes, because retention has written more.
+Take one intake, or start one workflow, per transaction, and keep it short.
+
+**Your own bulk copy into the outbox.** `SqlBulkCopy` can lock whole pages exclusively, not only the rows it
+inserts, and does so from some hundred rows. An enqueue or a retention batch that needs such a page waits
+for the copy's transaction. The copy can deadlock with every transaction that has locked rows on several
+pages of the outbox: retention, a transaction with several enqueues or another bulk insert.
 
 **Retention and `RedriveAsync`.** Retention deletes a row before its primary key entry, and `RedriveAsync`
 changes a row before its entry in `ix_dead_letters`. An operation that locks the same two in the other order
@@ -301,6 +323,8 @@ Take this table as a caution, not as a complete list:
 | --- | --- | --- |
 | Inbox retention | `RedriveAsync` with a stale receipt or revision | On or off |
 | Inbox retention | Intake of a duplicate, or inbox `GetAsync` | Off |
+| Inbox retention | A transaction with several intakes, for any messages of that lane | On or off |
+| Outbox retention, or a transaction with several enqueues | `SqlBulkCopy` of your own, for any messages | On or off |
 | `RedriveAsync`, inbox or outbox | `ListAsync` of the same role | Off |
 | Inbox processing step | `GetAsync` or `ListAsync`, then `RedriveAsync`, in one `SERIALIZABLE` transaction | On or off |
 
@@ -343,8 +367,10 @@ The runtime login needs `SELECT` and `UPDATE`, and `INSERT` to start workflows.
 - **Cancellation.** SqlClient reports a command that is cancelled while it runs as a `SqlException`, an
   `InvalidOperationException` or a cancellation without your token, depending on the moment. This
   package's operations throw `OperationCanceledException` with your token and keep SqlClient's
-  exception as the inner one. Statements of your own report as SqlClient does; for those of a
-  handler, see [what a failure records](../docs/inbox-recovery.md#what-commits-after-a-failure).
+  exception as the inner one. An unrelated error that arrives after the cancellation is reported the
+  same way, so read the inner one before you repeat the call. Statements of your own report as
+  SqlClient does; for those of a handler, see
+  [what a failure records](../docs/inbox-recovery.md#what-commits-after-a-failure).
 - **Times.** Times keep SQL Server's 100 ns precision, where PostgreSQL keeps microseconds, but
   `SYSDATETIMEOFFSET()` advances in steps of the host clock, which can be some milliseconds. Work completed
   within one step shares a time. Retention deletes work completed strictly before its cutoff, so a cutoff

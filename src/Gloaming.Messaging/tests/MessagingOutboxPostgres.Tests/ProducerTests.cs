@@ -1,12 +1,8 @@
-using System.Transactions;
-using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using static Gloaming.Messaging.OutboxPostgres.Tests.OutboxProof;
-using IsolationLevel = System.Data.IsolationLevel;
 
 namespace Gloaming.Messaging.OutboxPostgres.Tests;
 
@@ -14,77 +10,6 @@ namespace Gloaming.Messaging.OutboxPostgres.Tests;
 // its business writes.
 public sealed class ProducerTests(PostgreSqlFixture postgres)
 {
-    [Theory]
-    [InlineData(IsolationLevel.RepeatableRead)]
-    [InlineData(IsolationLevel.Serializable)]
-    public async Task BusinessWriteAndMessage_AtARequestedIsolationLevel_CommitOrRollBackTogether(
-        IsolationLevel isolation
-    )
-    {
-        string connection = await DatabaseAsync(postgres);
-        Guid id = Guid.NewGuid();
-        await using (var writer = Context(connection))
-        {
-            await using var transaction = await writer.Database.BeginTransactionAsync(
-                isolation,
-                Token
-            );
-            writer.Add(
-                new BusinessState
-                {
-                    Id = id,
-                    Version = 1,
-                    Amount = 9,
-                }
-            );
-            await new PostgresOutbox<OutboxConsumer>(Table).EnqueueAsync(
-                transaction.GetDbTransaction(),
-                Message(),
-                Token
-            );
-            await writer.SaveChangesAsync(Token);
-            await using var observer = Context(connection);
-            Assert.Empty(await observer.Set<BusinessState>().ToArrayAsync(Token));
-            Assert.Empty(await observer.Set<OutboxRow>().ToArrayAsync(Token));
-            Assert.Equal(isolation, transaction.GetDbTransaction().IsolationLevel);
-            await transaction.CommitAsync(Token);
-        }
-
-        await using (var writer = Context(connection))
-        {
-            await using var transaction = await writer.Database.BeginTransactionAsync(
-                isolation,
-                Token
-            );
-            writer.Add(
-                new BusinessState
-                {
-                    Id = Guid.NewGuid(),
-                    Version = 1,
-                    Amount = 10,
-                }
-            );
-            await new PostgresOutbox<OutboxConsumer>(Table).EnqueueAsync(
-                transaction.GetDbTransaction(),
-                Message(),
-                Token
-            );
-            await writer.SaveChangesAsync(Token);
-            await transaction.RollbackAsync(Token);
-        }
-
-        await using var fresh = Context(connection);
-        Assert.Equal(id, Assert.Single(await fresh.Set<BusinessState>().ToArrayAsync(Token)).Id);
-        var outgoing = Assert.Single(await fresh.Set<OutboxRow>().ToArrayAsync(Token));
-        Assert.Equal("résumé", outgoing.Payload.GetProperty("name").GetString());
-        Assert.Equal("tenant-alpha", outgoing.TenantKey);
-        Assert.Equal("conversation", outgoing.CorrelationId);
-        Assert.Equal("cause", outgoing.CausationId);
-        Assert.Equal(0, outgoing.Attempts);
-        Assert.NotEqual(default, outgoing.QueuedAt);
-        Assert.NotEqual(default, outgoing.AvailableAt);
-    }
-
     [Fact]
     public async Task Enqueue_UnderTenantRowSecurityWithOnlyAnInsertGrant_IsStoredForItsTenantAndDeniedForAnother()
     {
@@ -119,46 +44,6 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
         Assert.Equal(
             own.MessageId,
             (await owner.Set<OutboxRow>().AsNoTracking().SingleAsync(Token)).MessageId
-        );
-    }
-
-    [Fact]
-    public Task Enqueue_WithoutATransaction_IsRejected() =>
-        Assert.ThrowsAsync<ArgumentNullException>("transaction", () =>
-            new PostgresOutbox<OutboxConsumer>(Table).EnqueueAsync(null!, Message(), Token)
-        );
-
-    [Fact]
-    public async Task Enqueue_WithAnEndedOrAmbientTransaction_IsRejected()
-    {
-        string connection = await DatabaseAsync(postgres);
-        await using var writer = Context(connection);
-        var outbox = new PostgresOutbox<OutboxConsumer>(Table);
-        var ended = await writer.Database.BeginTransactionAsync(Token);
-        var native = ended.GetDbTransaction();
-        await ended.CommitAsync(Token);
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            outbox.EnqueueAsync(native, Message(), Token)
-        );
-        await ended.DisposeAsync();
-
-        var admitted = Message();
-        await using (var transaction = await writer.Database.BeginTransactionAsync(Token))
-        {
-            using (new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
-                await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                    outbox.EnqueueAsync(transaction.GetDbTransaction(), Message(), Token)
-                );
-
-            // Without the ambient transaction, the same transaction takes the message.
-            await outbox.EnqueueAsync(transaction.GetDbTransaction(), admitted, Token);
-            await transaction.CommitAsync(Token);
-        }
-
-        await using var fresh = Context(connection);
-        Assert.Equal(
-            admitted.MessageId,
-            Assert.Single(await fresh.Set<OutboxRow>().ToArrayAsync(Token)).MessageId
         );
     }
 }

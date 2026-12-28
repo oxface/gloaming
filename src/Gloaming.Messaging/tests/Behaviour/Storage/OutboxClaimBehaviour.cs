@@ -261,6 +261,104 @@ public abstract class OutboxClaimBehaviour<TStore> : StorageSuite<TStore>
         );
     }
 
+    // The claim's token fences the late success even after the successor's dead letter is
+    // redriven and the message holds no claim at all.
+    [Fact]
+    public async Task ObsoletePublisher_CompletingAfterItsSuccessorsDeadLetterIsRedriven_ChangesNoRow()
+    {
+        await using var harness = await HarnessAsync();
+        var message = Message();
+        await EnqueueCommittedAsync(harness, message);
+        var late = new BlockedPublisher();
+        var stale = harness
+            .Dispatcher(late)
+            .DispatchNextAsync(await harness.DispatchConnectionAsync(), Token);
+        try
+        {
+            await late.Entered.WaitAsync(TimeSpan.FromSeconds(10), Token);
+            await harness.ExpireOutboxLeaseAsync(message.MessageId);
+            Assert.Equal(
+                OutboxDispatchResult.FailureRecorded,
+                await harness
+                    .Dispatcher(
+                        new RecordingPublisher { Failing = true },
+                        new OutboxPolicy<TStore>("billing.stopped")
+                    )
+                    .DispatchNextAsync(await harness.DispatchConnectionAsync(), Token)
+            );
+            await using (var transaction = await harness.BeginAsync())
+            {
+                var letter = await harness.OutboxDeadLetters.GetAsync(
+                    transaction.Transaction,
+                    Route,
+                    message.MessageId,
+                    Token
+                );
+                Assert.NotNull(letter);
+                Assert.Equal(
+                    DeadLetterRedriveResult.Redriven,
+                    await harness.OutboxDeadLetters.RedriveAsync(
+                        transaction.Transaction,
+                        Route,
+                        message.MessageId,
+                        letter.Revision,
+                        Token
+                    )
+                );
+                await transaction.CommitAsync();
+            }
+
+            Assert.Equal(
+                1L,
+                await CountAsync(
+                    harness,
+                    harness.OutboxTable,
+                    "attempts = 2 AND failure_count = 1 AND failures_since_redrive = 0 AND dead_lettered_at IS NULL AND lease_token IS NULL"
+                )
+            );
+            object[] redriven = await ReadOutboxStateAsync(harness);
+            late.Release();
+            Assert.Equal(
+                OutboxDispatchResult.ClaimLost,
+                await stale.WaitAsync(TimeSpan.FromSeconds(10), Token)
+            );
+            // The late publication succeeded: a failed one would be reported the same way.
+            Assert.True(late.Accepted);
+            Assert.Equal(redriven, await ReadOutboxStateAsync(harness));
+        }
+        finally
+        {
+            // Also after a failed assertion, the dispatch ends before the harness closes its
+            // connection.
+            late.Release();
+            await ((Task)stale).ConfigureAwait(
+                ConfigureAwaitOptions.SuppressThrowing
+                    | ConfigureAwaitOptions.ContinueOnCapturedContext
+            );
+        }
+    }
+
+    [Fact]
+    public async Task Backlog_OfAnEmptyRoute_IsAnObservedEmptySnapshot()
+    {
+        await using var harness = await HarnessAsync();
+
+        var backlog = await ReadAsync(harness, tx => harness.BacklogAsync(tx, Route));
+
+        Assert.Equal(
+            (0L, 0L, 0L, 0L, 0L),
+            (
+                backlog.Pending,
+                backlog.Eligible,
+                backlog.Delayed,
+                backlog.Leased,
+                backlog.DeadLetters
+            )
+        );
+        Assert.Null(backlog.OldestEligibleAge);
+        Assert.NotEqual(default, backlog.ObservedAt);
+    }
+
     [Fact]
     public async Task OutboxDispatch_CancelledDuringPublication_LeavesAnUnchargedClaimReclaimableAfterExpiry()
     {

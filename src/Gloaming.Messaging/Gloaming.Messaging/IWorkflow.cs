@@ -37,10 +37,12 @@ public interface IWorkflow<TStart, TState>
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>The progress after the start, or the current progress of a repeated one.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
-    /// completed; the driver's exception, if it threw one, is the inner exception. Roll the
-    /// transaction back: the workflow can already be written in it, without its request. SQLite
-    /// doesn't interrupt a wait for a lock: there the call ends only when the lock is released or
-    /// the command timeout passes.</exception>
+    /// completed. What the driver threw because of it is the inner exception, and so is what the
+    /// module's outbox ended with after the cancellation, when that was a cancellation of another
+    /// token or had a <see cref="DbException"/> in its chain. Roll the transaction back: the
+    /// workflow can already be written in it, without its request. SQLite doesn't interrupt a wait
+    /// for a lock: there the call ends only when the lock is released or the command timeout
+    /// passes.</exception>
     /// <exception cref="InvalidOperationException">The workflow exists with other input, its ID is
     /// used under another tenant or the login cannot see its row, or the start handler returned
     /// null or an invalid turn. Also when the transaction is refused, as the type's remarks
@@ -71,10 +73,12 @@ public interface IWorkflow<TStart, TState>
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>The progress after the turn.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
-    /// completed; the driver's exception, if it threw one, is the inner exception. Roll the
-    /// transaction back: the workflow can already be written in it, without its request. SQLite
-    /// doesn't interrupt a wait for a lock: there the call ends only when the lock is released or
-    /// the command timeout passes.</exception>
+    /// completed. What the driver threw because of it is the inner exception, and so is what the
+    /// module's outbox ended with after the cancellation, when that was a cancellation of another
+    /// token or had a <see cref="DbException"/> in its chain. Roll the transaction back: the
+    /// workflow can already be written in it, without its request. SQLite doesn't interrupt a wait
+    /// for a lock: there the call ends only when the lock is released or the command timeout
+    /// passes.</exception>
     /// <exception cref="InvalidDataException">The stored definition version is another one, the
     /// reply doesn't match the pending request, doesn't fit its bound type or conflicts with a
     /// stored outcome, or the stored state, operation ledger or pending request ID can no longer be
@@ -107,10 +111,12 @@ public interface IWorkflow<TStart, TState>
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>The progress after the turn.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
-    /// completed; the driver's exception, if it threw one, is the inner exception. Roll the
-    /// transaction back: the workflow can already be written in it, without its request. SQLite
-    /// doesn't interrupt a wait for a lock: there the call ends only when the lock is released or
-    /// the command timeout passes.</exception>
+    /// completed. What the driver threw because of it is the inner exception, and so is what the
+    /// module's outbox ended with after the cancellation, when that was a cancellation of another
+    /// token or had a <see cref="DbException"/> in its chain. Roll the transaction back: the
+    /// workflow can already be written in it, without its request. SQLite doesn't interrupt a wait
+    /// for a lock: there the call ends only when the lock is released or the command timeout
+    /// passes.</exception>
     /// <exception cref="InvalidOperationException">No workflow exists for the key, it is not
     /// waiting for this signal, or the signal handler returned null or an invalid turn. Also when
     /// the transaction is refused, as the type's remarks describe.</exception>
