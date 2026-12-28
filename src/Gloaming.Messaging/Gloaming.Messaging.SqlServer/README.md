@@ -277,7 +277,7 @@ inbox:
 A session that holds the primary key entry can therefore wait for the step, but the two cannot
 deadlock over it. A session that holds a shared lock on the row or a range lock on the gap, and then waits
 for the step, does deadlock with it; the last row of the [table below](#deadlocks-to-expect) is such a case.
-Locks that your handler or your own queries take are outside this rule.
+Locks that your handler, a trigger or your own queries take are outside this rule.
 
 ### Intake and retention
 
@@ -392,7 +392,7 @@ The runtime login needs `SELECT` and `UPDATE`, and `INSERT` to start workflows.
 - **Intake deadlocks.** Intakes of distinct identities can wait for each other and
   [deadlock](#deadlocks-to-expect). On PostgreSQL they never wait for each other.
 - **Transaction-ending handler errors.** SQL Server ends the whole transaction for some errors:
-  for example a deadlock, an error inside a trigger, or most errors while `XACT_ABORT` is on.
+  for example a deadlock, most errors inside a trigger, or most errors while `XACT_ABORT` is on.
   The savepoint is then gone, so a processing step cannot charge the failure: it throws
   [`InboxFailureAccountingException`](../docs/inbox-recovery.md#what-commits-after-a-failure),
   nothing is recorded, and a later step can take the delivery again. Keep `XACT_ABORT` off

@@ -9,7 +9,7 @@ namespace Gloaming.Messaging.SqlServer;
 /// <see cref="InboxProcessor{TStore}"/> holds the step; this class issues its SQL Server
 /// statements. The caller begins a ReadCommitted transaction, passes it with the subscription's
 /// handler and commits when a result returns. A handler error that SQL Server ends the whole
-/// transaction for (a deadlock, or any error under <c>XACT_ABORT ON</c>) leaves no savepoint to
+/// transaction for (a deadlock, or most errors under <c>XACT_ABORT ON</c>) leaves no savepoint to
 /// roll back to, so it is never charged and the step throws
 /// <see cref="InboxFailureAccountingException"/>. The object holds the table identity, retry delay
 /// and failure policy and opens no connection, so it can be constructed directly or registered with
