@@ -7,7 +7,7 @@ namespace Gloaming.Tests.Infrastructure;
 public sealed class KafkaFixture : IAsyncLifetime
 {
     private readonly KafkaContainer _broker = new KafkaBuilder(
-        "apache/kafka:4.3.1@sha256:77e3df9054047a88b520d0cc46e16696d3b22022e1d580aeccd2632df6532837"
+        "apache/kafka:4.4.0@sha256:833b867a9585a141da455dc2b57431c65cbccb27f11c91f694444cca9f777e0f"
     )
         // A new group's first member is assigned at once instead of after three seconds.
         .WithEnvironment("KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS", "0")
