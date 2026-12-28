@@ -11,13 +11,13 @@ public sealed record WorkerPollingOptions
     /// milliseconds by default. Registering a worker checks it.</remarks>
     public TimeSpan IdleDelay { get; init; } = TimeSpan.FromMilliseconds(100);
 
-    /// <summary>The delay after an attempt throws, which means that no durable outcome is
-    /// known.</summary>
+    /// <summary>The delay after an attempt throws.</summary>
     /// <remarks>Greater than zero and at most <see cref="int.MaxValue"/> milliseconds; 1 second by
     /// default. Registering a worker checks it. Unconfirmed failure accounting or outbox completion
-    /// is such an exception: it is logged as critical and waits this delay too. A committed,
-    /// recorded failure is found work and waits for neither delay. When a stored message is tried
-    /// again is a separate setting.</remarks>
+    /// throws: it is logged as critical and waits this delay too. A dispatcher can also throw an
+    /// exception of the host's logger or of a telemetry listener after it has recorded the outcome.
+    /// A committed, recorded failure is found work and waits for neither delay. When a stored
+    /// message is tried again is a separate setting.</remarks>
     public TimeSpan FailureDelay { get; init; } = TimeSpan.FromSeconds(1);
 
     // Checks both delays for a registration's argument. A positive delay keeps the loop from

@@ -1,7 +1,7 @@
 namespace Gloaming.Messaging;
 
 /// <summary>The outcome of one dispatch attempt.</summary>
-/// <remarks>An exception means no outcome is known.</remarks>
+/// <remarks>An exception reports no outcome.</remarks>
 public enum OutboxDispatchResult
 {
     /// <summary>No row could be claimed; delayed, leased or locked work may still exist.</summary>

@@ -114,7 +114,7 @@ internal sealed partial class OutboxWorker<TStore>(
 
     [LoggerMessage(
         Level = LogLevel.Error,
-        Message = "Outbox dispatch failed; acceptance may already have occurred. Retrying in a fresh scope."
+        Message = "Outbox dispatch failed; its outcome may already be recorded. Retrying in a fresh scope."
     )]
     private static partial void DispatchFailed(ILogger logger, Exception exception);
 

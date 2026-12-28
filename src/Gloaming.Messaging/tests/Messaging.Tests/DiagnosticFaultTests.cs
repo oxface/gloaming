@@ -1,0 +1,451 @@
+using System.Data;
+using System.Data.Common;
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
+using Gloaming.Messaging.StorageAuthoring;
+using Gloaming.Messaging.TestSupport;
+using Microsoft.Extensions.Logging;
+
+namespace Gloaming.Messaging.Tests;
+
+// What a single dispatch and an inbox step record and report when the host's logger or a telemetry
+// listener throws; OutboxBatchTests has the same for a batch. Both are the shipped sequences over
+// storage steps without a database. A diagnostic throws at the "start" of the span, at its "stop",
+// on the count of the attempt ("metrics"), on its "duration" or in the "log".
+[Collection(typeof(AttemptsOutsideInstrumentationTests))]
+public sealed class DiagnosticFaultTests
+{
+    private static readonly Guid MessageId = Guid.NewGuid();
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Theory]
+    [InlineData("outbox", "accepted", "stop")]
+    [InlineData("outbox", "accepted", "metrics")]
+    [InlineData("outbox", "refused", "stop")]
+    [InlineData("outbox", "refused", "metrics")]
+    [InlineData("outbox", "unreadable", "start")]
+    [InlineData("outbox", "unreadable", "stop")]
+    [InlineData("inbox", "refused", "stop")]
+    [InlineData("inbox", "refused", "metrics")]
+    [InlineData("inbox", "unreadable", "start")]
+    [InlineData("inbox", "unreadable", "stop")]
+    public async Task UnconfirmedOutcome_BesideADiagnosticFault_IsReportedWithItsMessageAndCause(
+        string role,
+        string message,
+        string diagnostic
+    )
+    {
+        var storage = new Storage(role, message) { Unconfirmed = new IOException("storage") };
+        using var throwing = storage.Throw(diagnostic, new InvalidOperationException(diagnostic));
+
+        var thrown = await Assert.ThrowsAnyAsync<Exception>(() => storage.AttemptAsync(Token));
+
+        (Guid, Exception?) reported = thrown switch
+        {
+            OutboxCompletionException completion => (completion.MessageId, thrown.InnerException),
+            OutboxFailureAccountingException dispatch => (
+                dispatch.MessageId,
+                dispatch.AccountingFailure
+            ),
+            InboxFailureAccountingException step => (step.MessageId, step.AccountingFailure),
+            _ => (Guid.Empty, thrown),
+        };
+        Assert.Equal((MessageId, storage.Unconfirmed), reported);
+    }
+
+    // The span and the metrics of the attempt end too, and name the outcome and not the fault.
+    [Theory]
+    [InlineData("accepted", "stop", "published", null)]
+    [InlineData("accepted", "metrics", "published", null)]
+    [InlineData("accepted", "duration", "published", null)]
+    [InlineData("refused", "log", "failed", "System.IO.IOException")]
+    public async Task DispatchOutcome_BesideADiagnosticFault_IsRecordedBeforeTheFaultIsThrown(
+        string message,
+        string diagnostic,
+        string result,
+        string? errorType
+    )
+    {
+        // Listeners are called in the order in which they were added, so the probe comes first.
+        using var probe = new MessagingTelemetryProbe();
+        var fault = new InvalidOperationException(diagnostic);
+        var storage = new Storage("outbox", message);
+        using var throwing = storage.Throw(diagnostic, fault);
+
+        Assert.Same(
+            fault,
+            await Assert.ThrowsAsync<InvalidOperationException>(() => storage.AttemptAsync(Token))
+        );
+
+        Assert.Equal(storage.StepsOfTheOutcome, storage.Steps);
+        var span = Assert.Single(probe.Spans);
+        Assert.Equal(result, span.GetTagItem("gloaming.messaging.result"));
+        Assert.Equal(errorType, span.GetTagItem("error.type"));
+        Assert.Equal([result, result], probe.Metrics.Select(metric => metric.Result));
+    }
+
+    // The caller commits what an inbox step records, and a throw would make it roll back instead.
+    [Theory]
+    [InlineData("accepted", "stop", InboxProcessingResult.Processed)]
+    [InlineData("accepted", "metrics", InboxProcessingResult.Processed)]
+    [InlineData("refused", "log", InboxProcessingResult.FailureRecorded)]
+    [InlineData("unreadable", "start", InboxProcessingResult.FailureRecorded)]
+    [InlineData("unreadable", "log", InboxProcessingResult.FailureRecorded)]
+    public async Task InboxStep_BesideADiagnosticFault_ReturnsItsOutcomeAndLogsTheFault(
+        string message,
+        string diagnostic,
+        InboxProcessingResult result
+    )
+    {
+        var fault = new InvalidOperationException(diagnostic);
+        var storage = new Storage("inbox", message);
+        using var throwing = storage.Throw(diagnostic, fault);
+
+        Assert.Equal(result, await storage.AttemptAsync(Token));
+
+        Assert.Equal(storage.StepsOfTheOutcome, storage.Steps);
+        Assert.Contains((LogLevel.Error, MessageId, fault), storage.Logger.Entries);
+    }
+
+    // The logger here throws on every entry, those about the faults included. It still gets each
+    // exception once: the handler's, its own and the listener's.
+    [Fact]
+    public async Task InboxStep_WhoseLoggerAlwaysThrows_ReturnsItsOutcomeAndOffersEachException()
+    {
+        var logging = new InvalidOperationException("logger");
+        var listening = new InvalidOperationException("listener");
+        var storage = new Storage("inbox", "refused");
+        storage.Throw("log", logging);
+        using var throwing = storage.Throw("stop", listening);
+
+        Assert.Equal(InboxProcessingResult.FailureRecorded, await storage.AttemptAsync(Token));
+
+        Assert.Equal(storage.StepsOfTheOutcome, storage.Steps);
+        var offered = storage.Logger.Entries.Select(entry => entry.Exception).ToArray();
+        Assert.IsType<IOException>(offered[0]);
+        Assert.Equal([logging, listening], offered.Skip(1));
+    }
+
+    // The failure of an unreadable row is known before its attempt starts.
+    [Fact]
+    public async Task UnreadableRow_WhoseDispatchFaultsAtItsStart_IsDeadLetteredBeforeTheFaultIsThrown()
+    {
+        var fault = new InvalidOperationException("sampler");
+        var storage = new Storage("outbox", "unreadable");
+        using var throwing = storage.Throw("start", fault);
+
+        Assert.Same(
+            fault,
+            await Assert.ThrowsAsync<InvalidOperationException>(() => storage.AttemptAsync(Token))
+        );
+
+        Assert.Equal(storage.StepsOfTheOutcome, storage.Steps);
+    }
+
+    [Theory]
+    [InlineData("outbox")]
+    [InlineData("inbox")]
+    public async Task Message_WhoseAttemptFaultsAtItsStart_IsNeitherOfferedNorRecorded(string role)
+    {
+        var fault = new InvalidOperationException("sampler");
+        var storage = new Storage(role, "accepted");
+        using var throwing = storage.Throw("start", fault);
+
+        Assert.Same(
+            fault,
+            await Assert.ThrowsAsync<InvalidOperationException>(() => storage.AttemptAsync(Token))
+        );
+
+        Assert.Empty(storage.Steps);
+    }
+
+    [Theory]
+    [InlineData("unreadable", "start", "log")]
+    [InlineData("unreadable", "log", "stop")]
+    [InlineData("refused", "log", "stop")]
+    [InlineData("accepted", "metrics", "stop")]
+    public async Task Dispatch_WithTwoDiagnosticFaults_ThrowsTheFirst(
+        string message,
+        string first,
+        string second
+    )
+    {
+        var fault = new InvalidOperationException(first);
+        var storage = new Storage("outbox", message);
+        using var throwing = storage.Throw(first, fault);
+        using var throwingToo = storage.Throw(second, new InvalidOperationException(second));
+
+        Assert.Same(
+            fault,
+            await Assert.ThrowsAsync<InvalidOperationException>(() => storage.AttemptAsync(Token))
+        );
+    }
+
+    [Theory]
+    [InlineData("outbox", typeof(InvalidOperationException))]
+    [InlineData("inbox", typeof(OperationCanceledException))]
+    public async Task CancelledAttempt_WhoseListenerThrows_RecordsNothing(string role, Type thrown)
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var storage = new Storage(role, "accepted")
+        {
+            OnCall = async token =>
+            {
+                await caller.CancelAsync();
+                token.ThrowIfCancellationRequested();
+            },
+        };
+        using var throwing = storage.Throw("stop", new InvalidOperationException("listener"));
+
+        await Assert.ThrowsAsync(thrown, () => storage.AttemptAsync(caller.Token));
+
+        Assert.Equal(["call"], storage.Steps);
+    }
+
+    private sealed class Store;
+
+    // One message of the outbox or the inbox: "accepted" by the publisher or handler, "refused" by
+    // it, or "unreadable". Lists the call of the consumer and the steps of the outcome.
+    private sealed class Storage(string role, string message)
+        : IMessagePublisher,
+            IInboxHandler<Store>
+    {
+        public List<string> Steps { get; } = [];
+
+        // What the recording of the outcome throws.
+        public Exception? Unconfirmed { get; init; }
+
+        public Func<CancellationToken, Task> OnCall { get; init; } =
+            _ =>
+                message == "refused"
+                    ? Task.FromException(new IOException("refused"))
+                    : Task.CompletedTask;
+
+        public string Payload { get; } = message == "unreadable" ? "{" : "{}";
+
+        public ThrowingLogger Logger { get; } = new();
+
+        // The dispatcher commits the outcome itself, the caller that of an inbox step.
+        public IEnumerable<string> StepsOfTheOutcome =>
+            [
+                .. message == "unreadable" ? Array.Empty<string>() : ["call"],
+                message switch
+                {
+                    "accepted" => "complete",
+                    "refused" when role == "outbox" => "fail: publication-failed",
+                    "refused" => "fail: processing-failed",
+                    _ => "fail: materialization-failed",
+                },
+                .. role == "outbox" ? ["commit"] : Array.Empty<string>(),
+            ];
+
+        public async Task<object> AttemptAsync(CancellationToken caller) =>
+            role == "outbox"
+                ? await new Dispatcher(this).DispatchNextAsync(new UnusedConnection(), caller)
+                : await new Processor(this).ProcessNextAsync(
+                    new Transaction(this),
+                    "orders",
+                    this,
+                    caller
+                );
+
+        public Task<bool> RecordAsync(string step)
+        {
+            Steps.Add(step);
+            return Unconfirmed is null
+                ? Task.FromResult(true)
+                : Task.FromException<bool>(Unconfirmed);
+        }
+
+        public Task PublishAsync(OutgoingMessage message, CancellationToken cancellationToken) =>
+            CallAsync(cancellationToken);
+
+        public Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken) =>
+            CallAsync(cancellationToken);
+
+        // Makes one diagnostic of the host throw until the returned value is disposed.
+        public IDisposable? Throw(string diagnostic, Exception fault)
+        {
+            switch (diagnostic)
+            {
+                case "log":
+                    Logger.Fault = fault;
+                    return null;
+                case "metrics" or "duration":
+                    var measurements = new MeterListener
+                    {
+                        InstrumentPublished = (instrument, self) =>
+                        {
+                            if (
+                                instrument.Name
+                                == (
+                                    diagnostic == "metrics"
+                                        ? "gloaming.messaging.attempts"
+                                        : "gloaming.messaging.attempt.duration"
+                                )
+                            )
+                                self.EnableMeasurementEvents(instrument);
+                        },
+                    };
+                    measurements.SetMeasurementEventCallback<long>((_, _, _, _) => throw fault);
+                    measurements.SetMeasurementEventCallback<double>((_, _, _, _) => throw fault);
+                    measurements.Start();
+                    return measurements;
+                default:
+                    var spans = new ActivityListener
+                    {
+                        ShouldListenTo = source =>
+                            source.Name == MessagingInstrumentation.ActivitySourceName,
+                        Sample = (ref ActivityCreationOptions<ActivityContext> _) =>
+                            diagnostic == "start" ? throw fault : ActivitySamplingResult.AllData,
+                        ActivityStopped = _ => throw fault,
+                    };
+                    ActivitySource.AddActivityListener(spans);
+                    return spans;
+            }
+        }
+
+        private Task CallAsync(CancellationToken cancellationToken)
+        {
+            Steps.Add("call");
+            return OnCall(cancellationToken);
+        }
+    }
+
+    private sealed class ThrowingLogger : ILogger
+    {
+        public Exception? Fault { get; set; }
+
+        public List<(LogLevel Level, object? MessageId, Exception? Exception)> Entries { get; } =
+        [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter
+        )
+        {
+            var values = state as IEnumerable<KeyValuePair<string, object?>> ?? [];
+            Entries.Add(
+                (logLevel, values.FirstOrDefault(pair => pair.Key == "MessageId").Value, exception)
+            );
+            if (Fault is not null)
+                throw Fault;
+        }
+    }
+
+    private sealed class Dispatcher(Storage storage)
+        : OutboxDispatcher<Store>(storage, new(), null, storage.Logger, null)
+    {
+        protected override ValueTask<DbTransaction> BeginTransactionAsync(
+            DbConnection connection,
+            CancellationToken cancellationToken
+        ) => ValueTask.FromResult<DbTransaction>(new Transaction(storage));
+
+        protected override Task<RetainedOutgoing?> ClaimAsync(
+            DbTransaction transaction,
+            Guid leaseToken,
+            CancellationToken cancellationToken
+        ) =>
+            Task.FromResult<RetainedOutgoing?>(
+                new(
+                    MessageId,
+                    "orders",
+                    "placed",
+                    1,
+                    storage.Payload,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    0,
+                    0
+                )
+            );
+
+        protected override Task<bool> CompleteAsync(
+            DbTransaction transaction,
+            Guid messageId,
+            Guid leaseToken
+        ) => storage.RecordAsync("complete");
+
+        protected override Task<bool> RecordFailureAsync(
+            DbTransaction transaction,
+            Guid messageId,
+            Guid leaseToken,
+            AccountedFailure failure
+        ) => storage.RecordAsync("fail: " + failure.Code);
+    }
+
+    private sealed class Processor(Storage storage)
+        : InboxProcessor<Store>(TimeSpan.Zero, null, storage.Logger)
+    {
+        protected override void RequireLocking(DbTransaction transaction) { }
+
+        protected override Task<RetainedIncoming?> LockNextAsync(
+            DbTransaction transaction,
+            string subscriptionKey,
+            CancellationToken cancellationToken
+        ) =>
+            Task.FromResult<RetainedIncoming?>(
+                new(
+                    "billing",
+                    MessageId,
+                    0,
+                    0,
+                    "placed",
+                    1,
+                    storage.Payload,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null
+                )
+            );
+
+        protected override Task<bool> CompleteAsync(
+            DbTransaction transaction,
+            string subscriptionKey,
+            RetainedIncoming delivery
+        ) => storage.RecordAsync("complete");
+
+        protected override Task<bool> RecordFailureAsync(
+            DbTransaction transaction,
+            string subscriptionKey,
+            RetainedIncoming delivery,
+            AccountedFailure failure
+        ) => storage.RecordAsync("fail: " + failure.Code);
+    }
+
+    // Lists the commits after the first, which is that of the dispatcher's claim.
+    private sealed class Transaction(Storage storage) : DbTransaction
+    {
+        public override IsolationLevel IsolationLevel => IsolationLevel.ReadCommitted;
+
+        protected override DbConnection DbConnection { get; } = new UnusedConnection();
+
+        public override void Commit()
+        {
+            if (storage.Steps.Count > 0)
+                storage.Steps.Add("commit");
+        }
+
+        public override void Rollback() { }
+
+        public override void Save(string savepointName) { }
+
+        public override void Rollback(string savepointName) { }
+
+        public override void Release(string savepointName) { }
+    }
+}
