@@ -71,6 +71,12 @@ balance.Property(row => row.State).HasColumnType("jsonb");
 - **The inline state row** implements `IInlineStateRecord`, one for each stream. Its primary key is its foreign key to
   the header's whole primary key. Map a value object in it as a complex type: an owned type is refused. The row can
   have navigations for your queries, but `ToRow` leaves them empty and sets the foreign key property.
+- **Triggers on SQL Server.** Declare an enabled `UPDATE` trigger on the streams table or a state table in your EF
+  model. On any of the three tables, declare an enabled `INSERT` trigger if EF reads back a value the database
+  generates on insert. For these writes EF uses `OUTPUT` without `INTO` by default, which SQL Server refuses with
+  error 334 when a trigger is enabled for that action.
+  After the mapping above, add `modelBuilder.Entity<LedgerStream>().ToTable(table => table.HasTrigger("audit_streams"));`
+  for the header, or `balance.ToTable(table => table.HasTrigger("audit_balances"));` for the state row.
 - **Keys with an owner,** such as a tenant: an overload takes the key expressions. Keys are mapped properties without
   a value converter, and each row type is an ordinary entity in one table.
   The store, the rebuilder and the regenerator find a stream by its ID alone, so the header needs a query filter on
