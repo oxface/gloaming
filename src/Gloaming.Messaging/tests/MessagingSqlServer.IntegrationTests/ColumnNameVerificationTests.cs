@@ -167,6 +167,28 @@ public sealed class ColumnNameVerificationTests(SqlServerFixture sqlServer)
         await SqlServerMessagingSchema.VerifyOutboxTableAsync(harness.Connection, Outbox, Token);
     }
 
+    // The temporary table's catalog tells the two names apart, and the live table's can't hold both.
+    [Fact]
+    public async Task ExpectedColumns_ThatTheCatalogHoldsEqual_AreReported()
+    {
+        await using var harness = await SqlServerTableVerificationHarness.CreateAsync(
+            sqlServer,
+            "COLLATE Latin1_General_100_CI_AI"
+        );
+        await harness.ExecuteAsync("CREATE TABLE dbo.sample (e int NULL, CHECK (e > 0));");
+
+        Assert.Contains(
+            "column é ",
+            Assert.Single(
+                await DifferencesAsync(
+                    harness,
+                    "CREATE TABLE #expected (e int NULL, é int NULL, CHECK (e > 0));"
+                )
+            ),
+            StringComparison.Ordinal
+        );
+    }
+
     // The verification reads the text of a filter before it describes the index.
     [Fact]
     public async Task Index_CreatedAgainWithAnotherFilterDuringTheVerification_IsReported()
