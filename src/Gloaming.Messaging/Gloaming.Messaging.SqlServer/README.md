@@ -307,18 +307,29 @@ Retention deletes one batch in a single statement, in the order the retention gu
 the index that holds only finished work, and locks those rows and their index entries until your transaction
 ends.
 
-- **Outbox.** `EnqueueAsync` and retention don't wait for each other: they lock different rows, and no whole
-  page or table. An `INSERT` of your own that stores thousands of messages can lock the whole table, and
-  retention then waits for its transaction. It also waits for a dispatched message that another transaction
-  locks: another cleaner's, or one older than the cutoff whose completion isn't committed yet.
+- **Outbox.** Retention waits for no lock on a message's row or its entry in the index on dispatched
+  messages. It takes both before it deletes (`XLOCK, READPAST, ROWLOCK`), and passes a message when another
+  transaction holds one of them: another cleaner, or a dispatcher whose completion isn't committed yet. It
+  goes on to the next message, the oldest first. `EnqueueAsync` and retention don't wait for each other: they
+  lock different rows, and no whole page or table.
 - **Inbox.** Retention waits for no lock on a receipt's row, its primary key entry or its entry in
-  `ix_processed`. It takes all three before it deletes (`XLOCK, READPAST, ROWLOCK`), and passes a receipt when
+  `ix_processed`. It takes all three before it deletes, with the same hints, and passes a receipt when
   another transaction holds one of them: another cleaner, a step whose completion isn't committed yet, an
   intake that compares a duplicate with it, or an intake of a new message whose key range ends at it. It goes
-  on to the next receipt, so a batch deletes the oldest receipts that are free. The deletion also locks the
-  receipt's entry in every index that you added, and waits when another transaction holds it. Retention can
-  then deadlock with a transaction that reads such an index first and the row second. It also waits for a
-  lock on a whole page or table, such as a bulk operation of your own takes.
+  on to the next receipt, the oldest first.
+
+The deletion also locks the row's entry in every index that you added, and waits when another transaction
+holds it. Retention can then deadlock with a transaction that reads such an index first and the row second.
+It also waits for a lock on a whole page or table, such as a bulk operation of your own takes: an `INSERT`
+that stores thousands of messages can lock the whole outbox.
+
+When the rows are not in memory, SQL Server reads some hundred index entries ahead of the batch, and the
+batch keeps them locked too. Only another cleaner of the same rows, which passes them, and queries of your own
+read those entries.
+
+A dispatcher waits for an open batch of outbox retention in one case: it records the outcome of a message
+that a successor has dispatched in the meantime, and the batch deletes that message. Once the batch commits,
+the claim counts as lost.
 
 An intake or `RedriveAsync` that needs a receipt of an open batch waits for the batch, and so does an intake
 of a new message whose key range ends at one. The batch can also keep a lock on the row of a receipt that it
@@ -326,11 +337,12 @@ passed, and `RedriveAsync` then waits for it. With `READ_COMMITTED_SNAPSHOT` off
 cases, and the intake of a duplicate waits for a passed receipt too. Commit each batch in a transaction of
 its own, so that they wait no longer than one batch takes.
 
-**How often to call inbox retention.** The result counts the deleted receipts, not the passed ones. A result
-smaller than `batchSize`, zero included, says that no other receipt was free at that moment, not that none
-is left. Repeat the call while a batch comes back full, then stop until the next scheduled run, which deletes
-what this one passed. A loop that goes on until the table holds no old receipt would pass the same receipts
-again and again while a long transaction holds them.
+**How often to call retention.** The result counts the rows deleted in this transaction. A batch can return
+fewer than `batchSize`, even zero, while eligible rows remain. It skips each row that is locked when it
+reaches it. Commit each batch and repeat while the batch is full. After a short batch, try again on the next
+scheduled run. A loop that goes on until the table holds no old row would pass the same rows again and
+again while a long transaction holds them. This loop is for the inbox; one for the outbox differs only in the
+call.
 
 ```csharp
 int deleted;
@@ -367,7 +379,8 @@ open processing step when its transaction already read the dead letters under `S
 locks stay until the transaction ends, so the step waits for them while the redrive waits for the step. To
 avoid that one, read and redrive in separate transactions.
 
-Inbox retention is in none of these deadlocks, because it [waits for no row](#intake-and-retention).
+Retention [waits for no row](#intake-and-retention), so inbox retention is in none of these deadlocks, and
+outbox retention only in the one with a bulk copy, whose page locks it waits for.
 Take this table as a caution, not as a complete list:
 
 | One side | The other side, for the same delivery or message | `READ_COMMITTED_SNAPSHOT` |
