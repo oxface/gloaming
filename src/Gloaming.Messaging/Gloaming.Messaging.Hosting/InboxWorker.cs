@@ -39,7 +39,7 @@ internal sealed partial class InboxWorker<TStore>(
         catch (Exception failure) when (IsReportable(failure, cancellationToken))
         {
             // Before the transaction is disposed: a disposal that fails too would replace it.
-            LogFailure(failure);
+            Report(failure);
             return null;
         }
     }

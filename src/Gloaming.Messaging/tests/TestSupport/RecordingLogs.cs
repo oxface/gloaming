@@ -10,6 +10,9 @@ public sealed class RecordingLogs : ILoggerFactory
 {
     public ConcurrentQueue<LogEntry> Entries { get; } = new();
 
+    // What every logger throws for each entry, once the entry is recorded.
+    public Exception? Fault { get; init; }
+
     // Replaces any earlier logger registration, including NullLogger<>, with this recorder.
     public void Install(IServiceCollection services)
     {
@@ -74,6 +77,8 @@ public sealed class RecordingLogs : ILoggerFactory
                     exception
                 )
             );
+            if (logs.Fault is not null)
+                throw logs.Fault;
         }
     }
 }

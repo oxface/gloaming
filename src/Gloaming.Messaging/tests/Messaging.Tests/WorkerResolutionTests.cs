@@ -89,6 +89,75 @@ public sealed class WorkerResolutionTests
         );
     }
 
+    // The logger throws on every entry. It gets the failure and then its own exception, and what it
+    // throws at that has no place left to go.
+    [Theory]
+    [InlineData("outbox", "attempt")]
+    [InlineData("outbox", "disposal")]
+    [InlineData("inbox", "attempt")]
+    [InlineData("inbox", "resolution")]
+    public async Task FailedAttempt_WhoseLoggerThrows_IsRetriedAfterTheFailureDelay(
+        string role,
+        string failing
+    )
+    {
+        var attemptFailure = failing == "attempt" ? new IOException("attempt") : null;
+        var scopes = new FailingScopes(failing, failingScope: 3, attemptFailure);
+        var clock = new TimerSignallingTimeProvider();
+        // A cancellation that the logger throws is a fault like any other.
+        using var logs = new RecordingLogs { Fault = new OperationCanceledException("logger") };
+        await using var provider = Services(role, scopes, clock, logs).BuildServiceProvider();
+        var worker = Assert.IsAssignableFrom<BackgroundService>(
+            provider.GetRequiredService<IHostedService>()
+        );
+        await worker.StartAsync(Token);
+        try
+        {
+            var delay = clock.TimerStartedAsync([Idle, Failure], Token).WaitAsync(Patience, Token);
+            // A worker that faults ends here with the logger's exception.
+            await await Task.WhenAny(delay, worker.ExecuteTask!);
+            Assert.Equal(Failure, await delay);
+            Assert.Equal(
+                [attemptFailure ?? (Exception)scopes.Unavailable, logs.Fault],
+                logs.Alerts().Select(entry => entry.Exception)
+            );
+
+            clock.Advance(Failure);
+            await scopes.Recovered.WaitAsync(Patience, Token);
+        }
+        finally
+        {
+            await worker.StopAsync(Token).WaitAsync(Patience, Token);
+        }
+
+        Assert.False(worker.ExecuteTask!.IsFaulted);
+    }
+
+    // The clock stands still, so only the stop can end the delay.
+    [Theory]
+    [InlineData("outbox")]
+    [InlineData("inbox")]
+    public async Task FailureDelay_AfterALoggerFault_EndsWithTheStop(string role)
+    {
+        var scopes = new FailingScopes("attempt", failingScope: 3, new IOException("attempt"));
+        var clock = new TimerSignallingTimeProvider();
+        using var logs = new RecordingLogs { Fault = new InvalidOperationException("logger") };
+        await using var provider = Services(role, scopes, clock, logs).BuildServiceProvider();
+        var worker = Assert.IsAssignableFrom<BackgroundService>(
+            provider.GetRequiredService<IHostedService>()
+        );
+        await worker.StartAsync(Token);
+        await Task.WhenAny(
+            clock.TimerStartedAsync([Failure], Token).WaitAsync(Patience, Token),
+            worker.ExecuteTask!
+        );
+
+        await worker.StopAsync(Token).WaitAsync(Patience, Token);
+
+        Assert.True(worker.ExecuteTask!.IsCanceled);
+        Assert.Equal(3, scopes.Count);
+    }
+
     // Nothing was published and the claim expires by itself, so this is an ordinary failed attempt.
     [Fact]
     public async Task OutboxWorker_WhoseClaimIsUnconfirmed_LogsAnErrorNamingTheMessageAndRetries()
