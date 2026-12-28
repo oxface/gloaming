@@ -213,10 +213,14 @@ their columns, and not a rule of the verification:
 | SQL Server | Those that the server holds equal under the collation of the database's catalog, which can ignore case, accents or width |
 
 So on SQL Server a table with the column `Causation_Id` passes where the catalog ignores case, and
-lacks `causation_id` where it doesn't. The text of a check or an index filter keeps each name as
-that text spelled it. There `REPLACE`, under the same collation, finds the column names in brackets,
-and the rest of the text is compared exactly. A check, or an index with a filter, whose text still
-differs is reported as missing, with the definition that is expected.
+lacks `causation_id` where it doesn't.
+
+The text of a check or an index filter keeps each name as that text spelled it. Two such texts are equal
+when they differ only in the spelling of names that the catalog holds equal; everything else, such as a
+string in it, is compared exactly. The verification doesn't read T-SQL in general: it finds the names in the
+form in which SQL Server 2022 and 2025 store such a text, each name in brackets and each string in single
+quotes. A text in another form is compared as it is. A check, or an index with a filter, whose text differs
+is reported as missing, with the definition that is expected.
 
 A unique index, check, trigger or policy can refuse a write, whether it is your own or one left from an
 earlier version, and no verification reports it. Drop what a changed definition replaces.

@@ -167,10 +167,8 @@ public abstract class VerificationConnectionBehaviour : TableVerificationSuite
             );
 
             Assert.Equal(caller.Token, cancelled.CancellationToken);
-            Assert.True(
-                harness.IsWaitFailure(cancelled.InnerException),
-                $"{cancelled.InnerException}"
-            );
+            var failure = cancelled.InnerException ?? cancelled;
+            Assert.True(harness.IsWaitFailure(failure), $"{failure}");
         }
 
         Assert.Equal(0, await harness.CountAsync(harness.TemporaryTablesSql));

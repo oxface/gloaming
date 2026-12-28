@@ -154,6 +154,7 @@
   </Folder>
   <Folder Name="/Libraries/StorageVerification/Tests/">
     <Project Path="src/Gloaming.StorageVerification/tests/StorageVerificationSqlite.Tests/StorageVerificationSqlite.Tests.csproj" />
+    <Project Path="src/Gloaming.StorageVerification/tests/StorageVerificationSqlServer.Tests/StorageVerificationSqlServer.Tests.csproj" />
   </Folder>
   <Folder Name="/Libraries/Tenancy/">
     <Project Path="src/Gloaming.Tenancy/Gloaming.Tenancy/Gloaming.Tenancy.csproj" />

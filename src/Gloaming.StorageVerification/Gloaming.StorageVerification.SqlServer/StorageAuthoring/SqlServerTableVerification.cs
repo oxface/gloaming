@@ -8,12 +8,15 @@ namespace Gloaming.StorageVerification.SqlServer.StorageAuthoring;
 /// creates.</summary>
 /// <remarks>
 /// <para>
-/// SQL Server compares names under the collation of the database's catalog. The verification has it
-/// compare columns, and the columns of keys and indexes, with <c>=</c> under that collation. The
-/// text of a check or an index filter keeps each name in brackets as that text wrote it.
-/// <c>REPLACE</c> under the same collation finds the names there, and the rest of the text is
-/// compared exactly. A check, or an index with a filter, whose text still differs is reported as
-/// missing, with the definition that is expected.
+/// SQL Server compares names under the collation of the database's catalog, and the verification has
+/// it do so with <c>=</c> under that collation, for columns, keys, indexes and the names in the text
+/// of a check or an index filter. Two such texts are equal when they differ only in the spelling of
+/// names that the catalog holds equal.
+/// </para>
+/// <para>
+/// The names are found in the form in which SQL Server stores such a text: each one in brackets,
+/// each string in single quotes. A text in another form is compared as it is. A check, or an index
+/// with a filter, whose text differs is reported as missing, with the definition that is expected.
 /// </para>
 /// <para>
 /// It compares no foreign key, because no Gloaming table on SQL Server has one. It needs
@@ -33,53 +36,51 @@ public sealed partial class SqlServerTableVerification : TableVerification
     // table without locks. A live table is read with them: an uncommitted migration doesn't count.
     // {2} is that hint for a lookup by the parent table. In a small database SQL Server would scan
     // for it, and wait for an uncommitted migration of any other table. {3} is the list of the @named
-    // parameters as rows.
-    private const string Unreadable = """
-        SELECT CASE WHEN EXISTS (SELECT 1 FROM {0}sys.check_constraints{2} WHERE parent_object_id = OBJECT_ID(@table) AND definition IS NULL)
-            OR EXISTS (SELECT 1 FROM {0}sys.default_constraints{2} WHERE parent_object_id = OBJECT_ID(@table) AND definition IS NULL)
-            OR EXISTS (SELECT 1 FROM {0}sys.indexes{1} WHERE object_id = OBJECT_ID(@table) AND has_filter = 1 AND filter_definition IS NULL)
-            THEN 1 ELSE 0 END
+    // parameters as rows, and {4} the texts in the expected spelling: a temporary table, or a
+    // row of nulls, which equals no text.
+    //
+    // The texts of checks and index filters. Without VIEW DEFINITION the rows are there and their text
+    // is NULL, also that of a default.
+    private const string Texts = """
+        SELECT definition FROM {0}sys.check_constraints{2} WHERE parent_object_id = OBJECT_ID(@table)
+        UNION ALL
+        SELECT filter_definition FROM {0}sys.indexes{1} WHERE object_id = OBJECT_ID(@table) AND has_filter = 1
+        UNION ALL
+        SELECT definition FROM {0}sys.default_constraints{2} WHERE parent_object_id = OBJECT_ID(@table) AND definition IS NULL
         """;
 
-    // Gives the names of the table's columns, and those in the text of its checks and index
-    // filters, in the spelling of the temporary table. The server matches them under
-    // CATALOG_DEFAULT, the collation in which it finds the columns of a statement. It stores the
-    // text of a check or a filter with each name in brackets, in the spelling of that text and not
-    // of the column. So each text goes through one REPLACE for each expected column, which writes
-    // the expected spelling wherever REPLACE finds the name under that collation.
-    private const string Names = """
-        DECLARE @columns TABLE (position int PRIMARY KEY, name sysname COLLATE DATABASE_DEFAULT);
-        INSERT @columns
-        SELECT ROW_NUMBER() OVER (ORDER BY column_id), name
-        FROM tempdb.sys.columns WITH (NOLOCK)
-        WHERE object_id = OBJECT_ID(@expected, N'U');
+    // Pairs the names in the texts with the expected columns that the server holds equal to them.
+    // CATALOG_DEFAULT is the collation in which it finds the columns of a statement. {0} is the list
+    // of the @name parameters as rows.
+    private const string Columns = """
+        SELECT n.name, c.name
+        FROM (VALUES {0}) AS n (name)
+        JOIN tempdb.sys.columns c WITH (NOLOCK) ON c.name = n.name COLLATE CATALOG_DEFAULT
+        WHERE c.object_id = OBJECT_ID(@expected, N'U')
+        """;
 
+    // An application's own checks and filters bring as many texts as it likes, and a statement takes at
+    // most 2,100 parameters. A table in the session holds any number.
+    private const string CreateWritten = """
+        DROP TABLE IF EXISTS #gloaming_written;
+        CREATE TABLE #gloaming_written (stored nvarchar(max) COLLATE Latin1_General_100_BIN2 NOT NULL, written nvarchar(max) COLLATE DATABASE_DEFAULT NOT NULL);
+        """;
+
+    private const string NoneWritten =
+        "(SELECT CAST(NULL AS nvarchar(max)) AS stored, CAST(NULL AS nvarchar(max)) AS written)";
+
+    // The names or texts that one statement takes as parameters. INSERT takes no more rows.
+    private const int BatchSize = 1000;
+
+    // Gives the table's columns in the spelling of the temporary table.
+    private const string Names = """
         DECLARE @names TABLE (column_id int PRIMARY KEY, name sysname COLLATE DATABASE_DEFAULT);
         INSERT @names
-        SELECT c.column_id, COALESCE(e.name, c.name COLLATE DATABASE_DEFAULT)
+        SELECT c.column_id, COALESCE(e.name COLLATE DATABASE_DEFAULT, c.name COLLATE DATABASE_DEFAULT)
         FROM {0}sys.columns c{1}
-        LEFT JOIN @columns e ON e.name = c.name COLLATE CATALOG_DEFAULT
+        LEFT JOIN tempdb.sys.columns e WITH (NOLOCK)
+            ON e.object_id = OBJECT_ID(@expected, N'U') AND e.name = c.name COLLATE CATALOG_DEFAULT
         WHERE c.object_id = OBJECT_ID(@table, N'U');
-
-        DECLARE @texts TABLE (object_id int, index_id int, definition nvarchar(max) COLLATE DATABASE_DEFAULT, PRIMARY KEY (object_id, index_id));
-        INSERT @texts
-        SELECT object_id, 0, definition
-        FROM {0}sys.check_constraints{2}
-        WHERE parent_object_id = OBJECT_ID(@table, N'U');
-        INSERT @texts
-        SELECT object_id, index_id, filter_definition
-        FROM {0}sys.indexes{1}
-        WHERE object_id = OBJECT_ID(@table, N'U') AND has_filter = 1;
-
-        DECLARE @position int = (SELECT COUNT(*) FROM @columns);
-        WHILE @position > 0
-        BEGIN
-            UPDATE t
-            SET definition = REPLACE(t.definition COLLATE CATALOG_DEFAULT, QUOTENAME(c.name), QUOTENAME(c.name))
-            FROM @texts t
-            JOIN @columns c ON c.position = @position;
-            SET @position -= 1;
-        END;
         """;
 
     // A column of a temporary table that states no collation takes one that says nothing about the
@@ -88,7 +89,8 @@ public sealed partial class SqlServerTableVerification : TableVerification
     // containment, and two collations don't concatenate; DATABASE_DEFAULT settles each value. SQL
     // Server finds the index that a hint names under the catalog's collation, CATALOG_DEFAULT, so
     // the name is compared under that one. A contained database also adds @suffix and a number to the
-    // name of a temporary table's index.
+    // name of a temporary table's index. A text is written in the expected spelling only while the
+    // catalog still has it as it was read: an index can be created again in between.
     private const string Description = $$"""
         {{Names}}
 
@@ -115,11 +117,11 @@ public sealed partial class SqlServerTableVerification : TableVerification
         WHERE c.object_id = OBJECT_ID(@table, N'U')
         ORDER BY c.column_id;
 
-        SELECT N'check constraint', d.definition,
+        SELECT N'check constraint', COALESCE(w.written, k.definition COLLATE DATABASE_DEFAULT),
             CASE WHEN k.is_disabled = 1 THEN N'disabled; enable it with ALTER TABLE … WITH CHECK CHECK CONSTRAINT'
                 WHEN k.is_not_trusted = 1 THEN N'not trusted; validate it with ALTER TABLE … WITH CHECK CHECK CONSTRAINT' END
         FROM {0}sys.check_constraints k{2}
-        JOIN @texts d ON d.object_id = k.object_id AND d.index_id = 0
+        LEFT JOIN {4} AS w ON w.stored = k.definition COLLATE Latin1_General_100_BIN2
         WHERE k.parent_object_id = OBJECT_ID(@table, N'U')
         UNION ALL
         SELECT CASE WHEN i.is_primary_key = 1 THEN N'primary key' ELSE N'index' END,
@@ -133,11 +135,11 @@ public sealed partial class SqlServerTableVerification : TableVerification
                 N' INCLUDE (' + (SELECT STRING_AGG(CAST(n.name AS nvarchar(max)), N', ') WITHIN GROUP (ORDER BY n.name)
                     FROM {0}sys.index_columns x{1} JOIN @names n ON n.column_id = x.column_id
                     WHERE x.object_id = i.object_id AND x.index_id = i.index_id AND x.is_included_column = 1) COLLATE DATABASE_DEFAULT + N')',
-                N' WHERE ' + d.definition),
+                N' WHERE ' + COALESCE(w.written, i.filter_definition COLLATE DATABASE_DEFAULT)),
             CASE WHEN i.is_disabled = 1 THEN N'disabled; enable it with ALTER INDEX … REBUILD'
                 WHEN i.ignore_dup_key = 1 THEN N'set to IGNORE_DUP_KEY = ON and drops a duplicate row instead of refusing it; create it again with IGNORE_DUP_KEY = OFF' END
         FROM {0}sys.indexes i{1}
-        LEFT JOIN @texts d ON d.object_id = i.object_id AND d.index_id = i.index_id
+        LEFT JOIN {4} AS w ON w.stored = i.filter_definition COLLATE Latin1_General_100_BIN2
         WHERE i.object_id = OBJECT_ID(@table, N'U') AND i.type > 0 AND i.is_hypothetical = 0;
         """;
 
@@ -219,31 +221,16 @@ public sealed partial class SqlServerTableVerification : TableVerification
         CancellationToken cancellationToken
     )
     {
-        // Without VIEW DEFINITION the rows are there and their text is NULL, which would compare
-        // nothing. A session reads its own temporary table's text without it.
-        await using (var unreadable = Command(transaction, Unreadable, schema, table))
-        {
-            if (
-                (int)
-                    (
-                        await DriverCallCancellation.RunAsync(
-                            unreadable.ExecuteScalarAsync,
-                            cancellationToken
-                        )
-                    )! == 1
-            )
-                throw new InvalidOperationException(
-                    $"Table verification reads the text of checks, defaults and index filters and needs the VIEW DEFINITION permission on table {schema}.{table}."
-                );
-        }
-
+        string written = await WrittenAsync(transaction, schema, table, cancellationToken);
         string named =
             NamedIndexes.Count == 0
                 ? "(CAST(NULL AS sysname))"
                 : string.Join(", ", NamedIndexes.Select((_, index) => $"(@named{index})"));
         var command = Command(
             transaction,
-            Description.Replace("{3}", named, StringComparison.Ordinal),
+            Description
+                .Replace("{3}", named, StringComparison.Ordinal)
+                .Replace("{4}", written, StringComparison.Ordinal),
             schema,
             table
         );
@@ -255,6 +242,98 @@ public sealed partial class SqlServerTableVerification : TableVerification
         AddParameter(command, "collated", IsTemporary(table) ? _collated : null);
         AddParameter(command, "expected", ObjectName(ExpectedSchema, _expectedTable));
         return command;
+    }
+
+    // Puts each text whose names the expected table spells otherwise beside what it is in that
+    // spelling, and gives what the description joins.
+    private async Task<string> WrittenAsync(
+        DbTransaction transaction,
+        string schema,
+        string table,
+        CancellationToken cancellationToken
+    )
+    {
+        List<string?> texts;
+        await using (var command = Command(transaction, Texts, schema, table))
+            texts = await DriverRows.ReadAsync(
+                command,
+                row => row.IsDBNull(0) ? null : row.GetString(0),
+                cancellationToken
+            );
+
+        // A session reads its own temporary table's text without the permission.
+        if (texts.Contains(null))
+            throw new InvalidOperationException(
+                $"Table verification reads the text of checks, defaults and index filters and needs the VIEW DEFINITION permission on table {schema}.{table}."
+            );
+
+        var columns = await ColumnsAsync(transaction, texts, cancellationToken);
+        (string Stored, string Written)[] changed =
+        [
+            .. texts
+                .Distinct(StringComparer.Ordinal)
+                .Select(text => (Stored: text!, Written: StoredText.Respell(text!, columns)))
+                .Where(text => text.Written != text.Stored),
+        ];
+        if (changed.Length == 0)
+            return NoneWritten;
+
+        // Without parameters the driver sends the text as it is, and the table outlives the command.
+        await using (var create = CreateCommand(transaction, CreateWritten))
+            await DriverCallCancellation.RunAsync(create.ExecuteNonQueryAsync, cancellationToken);
+
+        foreach (var batch in changed.Chunk(BatchSize))
+        {
+            string rows = string.Join(
+                ", ",
+                batch.Select((_, index) => $"(@stored{index}, @written{index})")
+            );
+            await using var insert = CreateCommand(
+                transaction,
+                $"INSERT #gloaming_written (stored, written) VALUES {rows}"
+            );
+            for (int index = 0; index < batch.Length; index++)
+            {
+                AddParameter(insert, $"stored{index}", batch[index].Stored);
+                AddParameter(insert, $"written{index}", batch[index].Written);
+            }
+
+            await DriverCallCancellation.RunAsync(insert.ExecuteNonQueryAsync, cancellationToken);
+        }
+
+        return "#gloaming_written";
+    }
+
+    // For each name in the texts, the expected columns that the server holds equal to it.
+    private async Task<ILookup<string, string>> ColumnsAsync(
+        DbTransaction transaction,
+        List<string?> texts,
+        CancellationToken cancellationToken
+    )
+    {
+        List<(string Name, string Column)> pairs = [];
+        var names = texts.SelectMany(text => StoredNames.Read(text!)).Select(name => name.Name);
+        foreach (string[] batch in names.Distinct(StringComparer.Ordinal).Chunk(BatchSize))
+        {
+            string rows = string.Join(", ", batch.Select((_, index) => $"(@name{index})"));
+            await using var command = CreateCommand(
+                transaction,
+                Columns.Replace("{0}", rows, StringComparison.Ordinal)
+            );
+            for (int index = 0; index < batch.Length; index++)
+                AddParameter(command, $"name{index}", batch[index]);
+
+            AddParameter(command, "expected", ObjectName(ExpectedSchema, _expectedTable));
+            pairs.AddRange(
+                await DriverRows.ReadAsync(
+                    command,
+                    row => (row.GetString(0), row.GetString(1)),
+                    cancellationToken
+                )
+            );
+        }
+
+        return pairs.ToLookup(pair => pair.Name, pair => pair.Column, StringComparer.Ordinal);
     }
 
     private static DbCommand Command(
@@ -280,12 +359,9 @@ public sealed partial class SqlServerTableVerification : TableVerification
     }
 
     private static string ObjectName(string schema, string table) =>
-        $"{(IsTemporary(table) ? "tempdb." : "")}{Quote(schema)}.{Quote(table)}";
+        $"{(IsTemporary(table) ? "tempdb." : "")}{StoredText.Quote(schema)}.{StoredText.Quote(table)}";
 
     private static bool IsTemporary(string table) => table.StartsWith('#');
-
-    private static string Quote(string identifier) =>
-        $"[{identifier.Replace("]", "]]", StringComparison.Ordinal)}]";
 
     [GeneratedRegex(@"(\w+) nvarchar\(\d+\) COLLATE ", RegexOptions.CultureInvariant)]
     private static partial Regex StatedCollation();
