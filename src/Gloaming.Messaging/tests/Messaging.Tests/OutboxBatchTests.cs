@@ -149,10 +149,12 @@ public sealed class OutboxBatchTests
     public async Task Batch_WhoseFailureRecordIsRefused_NamesEveryFailedMessageAndKeepsTheCompletion()
     {
         var refusal = new IOException("connection lost");
+        int records = 0;
+        // The second record is refused, so that one is written and then not committed.
         var storage = new Storage("unreadable", "refused", "a")
         {
             OnStep = step =>
-                step.StartsWith("fail refused", StringComparison.Ordinal)
+                step.StartsWith("fail", StringComparison.Ordinal) && ++records == 2
                     ? Task.FromException(refusal)
                     : Task.CompletedTask,
         };
@@ -614,11 +616,11 @@ public sealed class OutboxBatchTests
             Logger = logger,
             OnPublish = Refusing("odd", "refused"),
         };
-        string? recording = null;
+        List<string?> recording = [];
         storage.OnStep = step =>
         {
             if (step.StartsWith("fail", StringComparison.Ordinal))
-                recording = Activity.Current?.OperationName;
+                recording.Add(Activity.Current?.OperationName);
 
             return Task.CompletedTask;
         };
@@ -630,12 +632,14 @@ public sealed class OutboxBatchTests
             await Assert.ThrowsAsync<IOException>(() => storage.DispatchAsync(2, Token))
         );
 
+        // Both records are written, in either order, and then committed.
         Assert.Equal(
-            ["fail odd: publication-failed", "fail refused: publication-failed", "commit"],
-            storage.StepsAfterTheClaim
+            ["fail odd: publication-failed", "fail refused: publication-failed"],
+            storage.StepsAfterTheClaim.SkipLast(1).Order(StringComparer.Ordinal)
         );
+        Assert.Equal("commit", storage.StepsAfterTheClaim.Last());
         // The driver's spans for the records belong to the batch, not to a message.
-        Assert.Equal("gloaming.messaging.outbox.dispatch_batch", recording);
+        Assert.Equal(Enumerable.Repeat("gloaming.messaging.outbox.dispatch_batch", 2), recording);
         Assert.Equal(2, logger.Errors.Count);
     }
 
