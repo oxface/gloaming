@@ -31,6 +31,9 @@ The [test strategy](../tests/STRATEGY.md#one-suite-per-package-and-database) say
 named, and the [test guide](../tests/README.md#test-rules) what their helpers and fixtures hold.
 [Wholesale](../samples/Wholesale/README.md) is the reference application, with Access, Sales and
 Inventory plus native API, worker, migration/setup and Aspire composition.
+[`eng/benchmarks/MessagingThroughput`](../eng/benchmarks/MessagingThroughput/README.md) measures
+Messaging's throughput. It is outside the solution, so CI neither builds nor runs it; it is run by
+hand.
 
 ## Build
 

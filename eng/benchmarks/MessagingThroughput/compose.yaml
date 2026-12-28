@@ -1,0 +1,101 @@
+# The containers that the program measures against; Containers.cs names their addresses. Start the
+# broker and one database: docker compose up -d --wait kafka pg
+name: gloaming-throughput
+
+# A health check runs often until the first success and then hourly, so that it takes no processor
+# time during a measurement.
+x-healthcheck: &healthcheck
+  start_period: 2m
+  start_interval: 1s
+  interval: 1h
+  timeout: 10s
+
+x-postgres: &postgres
+  image: postgres:18.6@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42
+  mem_limit: 4g
+  environment:
+    POSTGRES_PASSWORD: Throwaway-local-1!
+  healthcheck:
+    <<: *healthcheck
+    test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+  networks:
+    default:
+      ipv4_address: 172.31.77.10
+
+services:
+  pg:
+    <<: *postgres
+    container_name: gloaming-throughput-pg
+    volumes:
+      - pg:/var/lib/postgresql
+
+  # PostgreSQL with statement statistics, for the plan `server`. It has the address of `pg`, so only
+  # one of the two runs at a time.
+  pgstat:
+    <<: *postgres
+    container_name: gloaming-throughput-pgstat
+    command: ["-c", "shared_preload_libraries=pg_stat_statements"]
+    volumes:
+      - pgstat:/var/lib/postgresql
+
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2022-latest@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff
+    container_name: gloaming-throughput-mssql
+    mem_limit: 4g
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: Throwaway-local-1!
+    healthcheck:
+      <<: *healthcheck
+      test:
+        - CMD-SHELL
+        - /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$$MSSQL_SA_PASSWORD" -Q "SELECT 1"
+    networks:
+      default:
+        ipv4_address: 172.31.77.11
+    volumes:
+      - mssql:/var/opt/mssql
+
+  kafka:
+    image: apache/kafka:4.4.0@sha256:833b867a9585a141da455dc2b57431c65cbccb27f11c91f694444cca9f777e0f
+    container_name: gloaming-throughput-kafka
+    mem_limit: 4g
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@172.31.77.12:9093
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://172.31.77.12:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    healthcheck:
+      <<: *healthcheck
+      test:
+        - CMD
+        - /opt/kafka/bin/kafka-broker-api-versions.sh
+        - --bootstrap-server
+        - localhost:9092
+    networks:
+      default:
+        ipv4_address: 172.31.77.12
+    volumes:
+      - kafka:/var/lib/kafka/data
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.31.77.0/24
+
+volumes:
+  pg:
+  pgstat:
+  mssql:
+  kafka:
