@@ -112,6 +112,7 @@ public sealed class PostgresStatements : IDisposable
                 Text(node, "Index Name"),
                 null,
                 Text(node, "Index Cond"),
+                node.GetProperty("Actual Rows").GetDouble(),
                 node.TryGetProperty("Rows Removed by Filter", out var removed)
                     ? removed.GetDouble()
                     : 0

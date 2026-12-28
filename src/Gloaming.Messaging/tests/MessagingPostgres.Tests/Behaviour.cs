@@ -163,6 +163,7 @@ public sealed class NpgsqlDriverCallTests()
         new Dictionary<string, DriverCall[]>
         {
             ["dispatch"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
+            ["dispatch batch"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
             ["process"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
             ["enqueue"] = [DriverCall.NonQuery],
             ["receive"] = [DriverCall.Scalar, DriverCall.Reader, DriverCall.Read, DriverCall.Close],
@@ -211,6 +212,7 @@ public sealed class NpgsqlStatementCancellationTests(PostgreSqlFixture postgres)
     {
         ["enqueue"] = 1,
         ["dispatch"] = 1,
+        ["dispatch batch"] = 1,
         ["list outbox"] = 1,
         ["get outbox"] = 1,
         ["redrive outbox"] = 1,

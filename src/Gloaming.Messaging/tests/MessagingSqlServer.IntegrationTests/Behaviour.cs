@@ -187,6 +187,7 @@ public sealed class SqlClientDriverCallTests()
         new Dictionary<string, DriverCall[]>
         {
             ["dispatch"] = [DriverCall.TransactionCheck, DriverCall.NonQuery],
+            ["dispatch batch"] = [DriverCall.TransactionCheck, DriverCall.NonQuery],
             ["process"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
             ["enqueue"] = [DriverCall.NonQuery],
             ["receive"] =

@@ -97,6 +97,60 @@ public sealed class PlanTests : IAsyncLifetime
         );
     }
 
+    // A batch claim stops reading the pending index at its size, sorts nothing and finds its rows
+    // by key, and so does the completion. The publisher gets the messages in the queue's order, in
+    // which SQLite doesn't return them.
+    [Fact]
+    public async Task BatchStatements_BySqliteQueryPlan_WalkThePendingIndexAndFindRowsByKey()
+    {
+        var session = await OpenAsync();
+        const string id =
+            "lower(printf('%s-%s-%s-%s-%s', hex(randomblob(4)), hex(randomblob(2)), hex(randomblob(2)), hex(randomblob(2)), hex(randomblob(6))))";
+        await ExecuteAsync(
+            session,
+            $$"""
+            WITH RECURSIVE numbers (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < 2000)
+            INSERT INTO "main"."billing""outbox"
+              (message_id, route_key, message_name, schema_version, payload, attempts, available_at, queued_at)
+            SELECT {{id}}, 'route', 'name', 1, '{}', 0, 2000 - n / 10, 10 - n % 10 / 5 FROM numbers
+            """
+        );
+        var publisher = new RecordingPublisher();
+        var dispatcher = new SqliteOutboxDispatcher<PlanTests>(OutboxTable, publisher, new());
+        var queue = await QueueAsync(session);
+        foreach (int size in new[] { 10, 100, 1000 })
+        {
+            int before = publisher.Messages.Count;
+            var traced = await TraceAsync(session, () =>
+                dispatcher.DispatchBatchAsync(session, size, Token)
+            );
+
+            Assert.Equal(
+                queue.Skip(before).Take(size),
+                publisher.Messages.Skip(before).Select(message => message.MessageId)
+            );
+            string[] statements =
+            [
+                .. traced.Where(text => text.StartsWith("UPDATE", StringComparison.Ordinal)),
+            ];
+            Assert.Equal(2, statements.Length);
+            var claim = await PlanAsync(session, statements[0]);
+            Assert.Contains(claim, step =>
+                step.Contains($"USING INDEX {OutboxTable.Name}_pending", StringComparison.Ordinal)
+            );
+            foreach (var steps in new[] { claim, await PlanAsync(session, statements[1]) })
+            {
+                Assert.Contains(steps, step =>
+                    step.EndsWith("(message_id=?)", StringComparison.Ordinal)
+                );
+                Assert.DoesNotContain(steps, step =>
+                    step.Contains("TEMP B-TREE", StringComparison.Ordinal)
+                    || step.EndsWith(OutboxTable.Name, StringComparison.Ordinal)
+                );
+            }
+        }
+    }
+
     // A releaser polls beside a scope's whole backlog and history, holding the only write lock. Its
     // statements and retention's walk the partial index in order from the scope's earliest row and
     // stop at the maximum, so they sort nothing they don't take and scan no table.
@@ -183,6 +237,19 @@ public sealed class PlanTests : IAsyncLifetime
             steps.Add(reader.GetString(3));
 
         return steps;
+    }
+
+    private static async Task<List<Guid>> QueueAsync(SqliteConnection session)
+    {
+        await using var command = session.CreateCommand();
+        command.CommandText =
+            "SELECT message_id FROM \"billing\"\"outbox\" ORDER BY available_at, queued_at, rowid";
+        var queue = new List<Guid>();
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        while (await reader.ReadAsync(Token))
+            queue.Add(reader.GetGuid(0));
+
+        return queue;
     }
 
     private static async Task ExecuteAsync(SqliteConnection session, string sql)

@@ -427,10 +427,10 @@ The runtime login needs `SELECT` and `UPDATE`, and `INSERT` to start workflows.
     ends its claim there. It publishes the messages that it claimed before this one, and doesn't count
     this one. A message that stays first and eligible can keep the same dispatcher from reaching later
     messages. PostgreSQL and SQLite also return `NoWork` when a trigger suppresses the update, but when
-    one undoes the lease after the write, they publish the message. A batch there ends its claim when it
-    selects the message a second time, and publishes it once. The outcome is recorded if the row carries
-    the claim's token when it is written. Otherwise `DispatchNextAsync` returns `ClaimLost`, and a batch
-    counts the message in `ClaimsLost`.
+    one undoes the lease after the write, they publish the message. A batch there claims with one
+    statement, which takes the message once, and publishes it once. The outcome is recorded if the row
+    carries the claim's token when it is written. Otherwise `DispatchNextAsync` returns `ClaimLost`, and
+    a batch counts the message in `ClaimsLost`.
   - **An inbox trigger that drops completion.** When an `INSTEAD OF` trigger skips the completion
     update or an `AFTER` trigger clears `processed_at`, the step returns `Processed`. The delivery stays
     pending, so a later step runs the handler again.

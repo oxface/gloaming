@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 
 namespace Gloaming.Messaging.StorageBehaviour;
 
@@ -214,8 +215,8 @@ public abstract class BatchDispatchBehaviour<TStore> : StorageSuite<TStore>
         );
     }
 
-    // Each message has its lease from its own claim statement, and a short one ends before the last
-    // statement of the claim runs. A claim takes no message that it already holds.
+    // The leases have ended before the claim commits, and where a claim repeats a statement for
+    // each message, before its last statement runs. A claim takes no message that it already holds.
     [Fact]
     public async Task Batch_WhoseLeasesEndDuringItsClaim_TakesEachMessageOnce()
     {
@@ -253,6 +254,61 @@ public abstract class BatchDispatchBehaviour<TStore> : StorageSuite<TStore>
                 "dispatched_at IS NOT NULL AND attempts = 1"
             )
         );
+    }
+
+    // The completion is one statement for all, and the token decides for each row: the outcome of
+    // the one message whose token a successor replaced is a lost claim, and the others complete.
+    [Fact]
+    public async Task Batch_WithOneTokenReplaced_LosesExactlyThatClaim()
+    {
+        await using var harness = await HarnessAsync();
+        var messages = Enumerable.Range(0, 10).Select(_ => Message()).ToArray();
+        var taken = messages[4];
+        await EnqueueCommittedAsync(harness, messages);
+        var results = new ConcurrentDictionary<string, string?>();
+        using var spans = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "Gloaming.Messaging",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) =>
+                ActivitySamplingResult.AllData,
+            ActivityStopped = span =>
+            {
+                if (span.GetTagItem("messaging.message.id") is string id)
+                    results[id] = span.GetTagItem("gloaming.messaging.result") as string;
+            },
+        };
+        ActivitySource.AddActivityListener(spans);
+        var publisher = new RecordingPublisher
+        {
+            OnPublish = (message, _) =>
+                message.MessageId == taken.MessageId
+                    ? harness.SetAsync(
+                        harness.OutboxTable,
+                        taken.MessageId,
+                        $"lease_token = '{Guid.NewGuid():D}'"
+                    )
+                    : Task.CompletedTask,
+        };
+
+        Assert.Equal(
+            new OutboxBatchResult(9, 0, 1),
+            await harness
+                .Dispatcher(publisher)
+                .DispatchBatchAsync(await harness.DispatchConnectionAsync(), 10, Token)
+        );
+
+        foreach (var message in messages)
+        {
+            var row = await RowAsync(
+                harness,
+                harness.OutboxTable,
+                message.MessageId,
+                "CASE WHEN dispatched_at IS NULL THEN 'pending' ELSE 'dispatched' END, revision"
+            );
+            bool lost = message == taken;
+            Assert.Equal([lost ? "pending" : "dispatched", lost ? 1L : 2L], row);
+            Assert.Equal(lost ? "claim_lost" : "published", results[message.MessageId.ToString()]);
+        }
     }
 
     // The database refuses the completion of one accepted message. No completion of the batch is

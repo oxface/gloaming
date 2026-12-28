@@ -179,6 +179,45 @@ public sealed class UnreadableIdentifierTests : IAsyncLifetime
         Assert.DoesNotContain(Own, refused.Message, StringComparison.Ordinal);
     }
 
+    // One statement claims the whole batch, so the transaction that refuses the unreadable row
+    // gives back the messages in front of it too. A single dispatch publishes them.
+    [Fact]
+    public async Task BatchClaim_ThatReachesAnUnreadableIdentifier_ClaimsNothing()
+    {
+        var front = Guid.NewGuid();
+        await ExecuteAsync(
+            $$"""
+            INSERT INTO "main"."billing""outbox"
+              (message_id, route_key, message_name, schema_version, payload, attempts, available_at)
+            VALUES ('{{front}}', 'route', 'name', 1, '{}', 0, 1), ({{Unreadable}}, 'route', 'name', 1, '{}', 0, 2)
+            """
+        );
+        var publisher = new RecordingPublisher();
+        var dispatcher = new SqliteOutboxDispatcher<UnreadableIdentifierTests>(
+            SqliteBilling.Outbox,
+            publisher,
+            new()
+        );
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            dispatcher.DispatchBatchAsync(_session, 10, Token)
+        );
+
+        Assert.Empty(publisher.Messages);
+        await using (var claimed = _session.CreateCommand())
+        {
+            claimed.CommandText =
+                "SELECT count(*) FROM \"billing\"\"outbox\" WHERE attempts > 0 OR lease_token IS NOT NULL";
+            Assert.Equal(0L, await claimed.ExecuteScalarAsync(Token));
+        }
+
+        Assert.Equal(
+            OutboxDispatchResult.Published,
+            await dispatcher.DispatchNextAsync(_session, Token)
+        );
+        Assert.Equal(front, Assert.Single(publisher.Messages).MessageId);
+    }
+
     private static string InboxDeadLetter(string messageId, string receiptId) => $$"""
         INSERT INTO "main"."billing_inbox"
           (subscription_key, producer_key, message_id, receipt_id, message_name, schema_version,

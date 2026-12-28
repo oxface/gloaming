@@ -101,8 +101,7 @@ public abstract class ConcurrentBatchBehaviour<TStore> : StorageSuite<TStore>
     }
 
     // Every second lease of a batch expires while it publishes, and a second batch claims those
-    // messages. Both then record at once: the first may wait for rows of the second, never the
-    // reverse, and completes only what it still holds.
+    // messages. Both then record at once, and the first completes only what it still holds.
     [Fact]
     public async Task Batch_BesideItsSuccessor_CompletesOnlyTheMessagesItStillHolds()
     {

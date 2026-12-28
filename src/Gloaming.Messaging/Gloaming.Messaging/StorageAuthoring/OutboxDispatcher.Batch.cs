@@ -102,9 +102,9 @@ public abstract partial class OutboxDispatcher<TStore>
     /// <paramref name="transaction"/>, without waiting for a row another claim holds.</summary>
     /// <remarks>
     /// Each message is eligible, and is changed, as in <see cref="ClaimAsync"/>, and all carry
-    /// <paramref name="leaseToken"/>. This implementation repeats <see cref="ClaimAsync"/> until it
-    /// returns no message, returns one that the batch already holds, or the batch is full. The
-    /// dispatcher commits the claim before it rebuilds an envelope.
+    /// <paramref name="leaseToken"/>. The base implementation repeats <see cref="ClaimAsync"/>
+    /// until it returns no message, returns one that the batch already holds, or the batch is full.
+    /// The dispatcher commits the claim before it rebuilds an envelope.
     /// </remarks>
     /// <param name="transaction">The claim's transaction from
     /// <see cref="BeginTransactionAsync"/>.</param>
@@ -137,9 +137,9 @@ public abstract partial class OutboxDispatcher<TStore>
 
     /// <summary>Marks messages dispatched on <paramref name="transaction"/> and clears their lease,
     /// for each row that still carries <paramref name="leaseToken"/>.</summary>
-    /// <remarks>Each row is changed as in <see cref="CompleteAsync"/>, which this implementation calls
-    /// for one message after another. Waits for a successor's uncommitted claim. The dispatcher
-    /// commits.</remarks>
+    /// <remarks>Each row is changed as in <see cref="CompleteAsync"/>. The base implementation
+    /// calls it for one message after another. Waits for a successor's uncommitted claim. The
+    /// dispatcher commits.</remarks>
     /// <param name="transaction">The completion's transaction from
     /// <see cref="BeginTransactionAsync"/>.</param>
     /// <param name="messageIds">The messages of the batch that the publisher accepted.</param>
@@ -345,7 +345,13 @@ public abstract partial class OutboxDispatcher<TStore>
                 connection,
                 CancellationToken.None
             );
-            for (int index = 0; index < recorded.Length; index++)
+            // In the order in which a completion of one statement locks its rows, so that the two
+            // can't wait for each other.
+            foreach (
+                int index in Enumerable
+                    .Range(0, recorded.Length)
+                    .OrderBy(place => decided[place].Publication.Retained.MessageId)
+            )
                 recorded[index] = await RecordFailureAsync(
                     transaction,
                     decided[index].Publication.Retained.MessageId,

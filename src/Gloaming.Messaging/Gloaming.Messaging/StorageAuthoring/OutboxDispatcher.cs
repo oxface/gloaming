@@ -208,10 +208,11 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
     /// <paramref name="transaction"/>, without waiting for a row another claim holds.</summary>
     /// <remarks>
     /// A message is eligible when it is neither dispatched nor dead-lettered, is available, carries
-    /// no live lease and is of a route that <see cref="Options"/> select. A row that already carries
-    /// <paramref name="leaseToken"/> is not eligible, even when its lease has expired: a batch repeats
-    /// the claim with one token and must not select its own rows again. The claim writes
-    /// <paramref name="leaseToken"/>, a lease until the database clock plus
+    /// no live lease and is of a route that <see cref="Options"/> select. Where
+    /// <see cref="ClaimBatchAsync"/> repeats this claim, a row that already carries
+    /// <paramref name="leaseToken"/> is not eligible either, even when its lease has expired: the
+    /// batch repeats the claim with one token and must not select its own rows again. The claim
+    /// writes <paramref name="leaseToken"/>, a lease until the database clock plus
     /// <see cref="OutboxDispatchOptions.LeaseDuration"/>, and adds one to the attempts and the
     /// revision. The dispatcher commits the claim before it rebuilds the envelope.
     /// </remarks>

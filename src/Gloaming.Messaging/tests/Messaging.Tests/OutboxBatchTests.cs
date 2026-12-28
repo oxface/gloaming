@@ -94,14 +94,21 @@ public sealed class OutboxBatchTests
 
         Assert.Equal(new OutboxBatchResult(1, 2, 2), result);
         Assert.Equal([("refused", "refused", 2L), ("refused-taken", "refused-taken", 5L)], asked);
+        // The policy decides in claim order, and the failures are written in the order of the IDs.
+        (string Name, string Code)[] failures =
+        [
+            ("refused", "refused"),
+            ("unreadable", "materialization-failed"),
+            ("refused-taken", "refused"),
+        ];
         Assert.Equal(
             [
                 "complete accepted",
                 "complete taken",
                 "commit",
-                "fail refused: refused",
-                "fail unreadable: materialization-failed",
-                "fail refused-taken: refused",
+                .. failures
+                    .OrderBy(failure => storage.Id(failure.Name))
+                    .Select(failure => $"fail {failure.Name}: {failure.Code}"),
                 "commit",
             ],
             storage.StepsAfterTheClaim

@@ -122,11 +122,11 @@ public abstract class CancelledStatementBehaviour<TStore>(
     )
     {
         var token = caller?.Token ?? Token;
-        if (operation == "dispatch")
+        if (Dispatches(operation))
         {
             session.FailAt(statement, caller);
             return await Record.ExceptionAsync(() =>
-                DispatchAsync(harness, session.Connection, token)
+                DispatchAsync(harness, operation, session.Connection, token)
             );
         }
 
@@ -140,11 +140,22 @@ public abstract class CancelledStatementBehaviour<TStore>(
         return thrown;
     }
 
+    // A dispatch begins its own transactions.
+    protected static bool Dispatches(string operation) =>
+        operation is "dispatch" or "dispatch batch";
+
     protected static Task DispatchAsync(
         SchedulingHarness<TStore> harness,
+        string operation,
         DbConnection connection,
         CancellationToken token
-    ) => harness.Storage.Dispatcher(new RecordingPublisher()).DispatchNextAsync(connection, token);
+    )
+    {
+        var dispatcher = harness.Storage.Dispatcher(new RecordingPublisher());
+        return operation == "dispatch"
+            ? dispatcher.DispatchNextAsync(connection, token)
+            : dispatcher.DispatchBatchAsync(connection, 10, token);
+    }
 
     // A pending message and a pending delivery, two dead letters of each kind, a pending
     // occurrence, a set that lacks one contribution, and a generation.

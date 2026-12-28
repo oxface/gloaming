@@ -1,6 +1,7 @@
 using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
+using Npgsql;
 using static Gloaming.Messaging.OutboxPostgres.Tests.OutboxProof;
 using static Gloaming.Messaging.OutboxPostgres.Tests.OutboxRecoveryProof;
 
@@ -183,6 +184,88 @@ public sealed class PlanTests(PostgreSqlFixture postgres)
                 StringComparison.Ordinal
             ) == true
         );
+    }
+
+    // A batch claim stops reading the pending index at its size and finds each row it takes by key.
+    // It sorts only those rows, for the order of the result, and never the backlog. The completion
+    // finds its rows by key too. The payloads have a width at which looking up 1,000 rows costs
+    // less than reading the table.
+    [Fact]
+    public async Task BatchStatements_OverADeepEligibleBacklog_ReadOnlyTheRowsTheyTake()
+    {
+        string connection = await DatabaseAsync(postgres);
+        await SqlAsync(
+            connection,
+            """
+            INSERT INTO messages.pending (message_id, route_key, message_name, schema_version, payload, attempts, available_at, queued_at)
+            SELECT gen_random_uuid(), 'exports', 'exports.render', 2, to_jsonb(repeat('x', 1000)), 0,
+                clock_timestamp() - interval '1 hour' + (g / 10) * interval '1 millisecond',
+                clock_timestamp() - interval '2 hours' + (g % 10) * interval '1 millisecond'
+            FROM generate_series(1, 20000) AS g;
+            ANALYZE messages.pending;
+            """
+        );
+        var options = new OutboxDispatchOptions { LeaseDuration = TimeSpan.FromSeconds(30) };
+        foreach (int size in new[] { 10, 100, 1000 })
+        {
+            var publisher = new RecordingPublisher();
+            using var statements = new PostgresStatements(connection);
+            await using (var session = new NpgsqlConnection(connection))
+            {
+                await session.OpenAsync(Token);
+                Assert.Equal(
+                    new OutboxBatchResult(size, 0, 0),
+                    await new PostgresOutboxDispatcher<OutboxConsumer>(
+                        Table,
+                        publisher,
+                        options
+                    ).DispatchBatchAsync(session, size, Token)
+                );
+            }
+
+            var claim = await PostgresStatements.PlanAsync(
+                connection,
+                statements.Sent("SKIP LOCKED"),
+                new Dictionary<string, object>
+                {
+                    ["token"] = Guid.NewGuid(),
+                    ["duration"] = options.LeaseDuration,
+                },
+                Token
+            );
+            Assert.DoesNotContain(claim, node => node.Type == "Seq Scan");
+            var order = Assert.Single(claim, node =>
+                node.Type.Contains("Sort", StringComparison.Ordinal)
+            );
+            Assert.Equal(size, order.Rows);
+            var pending = Assert.Single(claim, node =>
+                node.IndexDefinition?.EndsWith(
+                    "ON messages.pending USING btree (available_at, queued_at, message_id) WHERE ((dispatched_at IS NULL) AND (dead_lettered_at IS NULL))",
+                    StringComparison.Ordinal
+                ) == true
+            );
+            Assert.Equal(size, pending.Rows);
+            Assert.Contains(claim, node =>
+                node.IndexCondition == "(message_id = candidate.message_id)"
+            );
+
+            var completion = await PostgresStatements.PlanAsync(
+                connection,
+                statements.Sent("SET dispatched_at"),
+                new Dictionary<string, object>
+                {
+                    ["token"] = Guid.NewGuid(),
+                    ["ids"] = publisher.Messages.Select(message => message.MessageId).ToArray(),
+                },
+                Token
+            );
+            Assert.DoesNotContain(completion, node => node.Type == "Seq Scan");
+            var keys = completion.Where(node => node.Index is not null).ToArray();
+            Assert.Equal(2, keys.Length);
+            Assert.All(keys, node =>
+                Assert.StartsWith("(message_id = ", node.IndexCondition, StringComparison.Ordinal)
+            );
+        }
     }
 
     // The batch filters one route by completion time and takes the oldest rows first.
