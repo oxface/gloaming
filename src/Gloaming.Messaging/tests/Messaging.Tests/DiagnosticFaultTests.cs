@@ -9,13 +9,22 @@ using Microsoft.Extensions.Logging;
 namespace Gloaming.Messaging.Tests;
 
 // What a single dispatch and an inbox step record and report when the host's logger or a telemetry
-// listener throws; OutboxBatchTests has the same for a batch. Both are the shipped sequences over
-// storage steps without a database. A diagnostic throws at the "start" of the span, at its "stop",
-// on the count of the attempt ("metrics"), on its "duration" or in the "log".
+// listener throws; OutboxBatchTests has the same for a batch, whose attempts start here too. All are
+// the shipped sequences over storage steps without a database. A diagnostic throws before the span
+// exists, in the sampler ("start"), once the span has "started", as it becomes the "current"
+// activity, at its "stop", on the count of the attempt ("metrics"), on its "duration" or in the
+// "log".
 [Collection(typeof(AttemptsOutsideInstrumentationTests))]
 public sealed class DiagnosticFaultTests
 {
     private static readonly Guid MessageId = Guid.NewGuid();
+
+    public static MatrixTheoryData<string, string, string> StartFaults =>
+        new(
+            ["outbox", "batch", "inbox"],
+            ["accepted", "unreadable"],
+            ["start", "started", "current"]
+        );
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -160,8 +169,73 @@ public sealed class DiagnosticFaultTests
         Assert.Empty(storage.Steps);
     }
 
+    // An attempt that starts ends too, whatever throws at its start. It has failed: with the fault,
+    // which kept the message from the publisher or handler, or with the error of an unreadable row,
+    // whose failure is recorded all the same.
+    [Theory]
+    [MemberData(nameof(StartFaults))]
+    public async Task Attempt_WhoseStartFaults_EndsItsSpanAndIsCountedOnce(
+        string role,
+        string message,
+        string diagnostic
+    )
+    {
+        using var probe = new MessagingTelemetryProbe();
+        var fault = new InvalidOperationException(diagnostic);
+        var storage = new Storage(role, message);
+        using var throwing = storage.Throw(diagnostic, fault);
+
+        var thrown = await Record.ExceptionAsync(() => storage.AttemptAsync(Token));
+
+        bool unreadable = message == "unreadable";
+        Assert.Same(role == "inbox" && unreadable ? null : fault, thrown);
+        Assert.Equal(unreadable ? storage.StepsOfTheOutcome : [], storage.Steps);
+        // The entry about an unreadable row carries no exception; one about a fault does.
+        Assert.Equal(
+            unreadable,
+            storage.Logger.Entries.Contains((LogLevel.Error, MessageId, null))
+        );
+        // A fault is logged only by the operation that doesn't throw it.
+        Assert.Equal(
+            thrown is null,
+            storage.Logger.Entries.Contains((LogLevel.Error, MessageId, fault))
+        );
+        Assert.Equal(["failed", "failed"], probe.Metrics.Select(metric => metric.Result));
+        // The batch has a span of its own beside that of the message.
+        var spans = probe.Spans.Where(Storage.IsOfTheMessage).ToArray();
+        // Without a sampling decision there is no span.
+        if (diagnostic == "start")
+        {
+            Assert.Empty(spans);
+            return;
+        }
+
+        var span = Assert.Single(spans);
+        Assert.Equal(ActivityStatusCode.Error, span.Status);
+        Assert.Equal("failed", span.GetTagItem("gloaming.messaging.result"));
+        Assert.Equal(
+            unreadable ? "System.Text.Json.JsonReaderException" : fault.GetType().FullName,
+            span.GetTagItem("error.type")
+        );
+    }
+
+    // .NET leaves a span current when a listener throws at its stop.
+    [Fact]
+    public async Task InboxStep_WhoseListenerThrowsAtTheStop_LogsTheFaultUnderTheCallersActivity()
+    {
+        using var caller = new Activity("caller").Start();
+        var storage = new Storage("inbox", "accepted");
+        using var throwing = storage.Throw("stop", new InvalidOperationException("listener"));
+
+        await storage.AttemptAsync(Token);
+
+        Assert.Same(caller, Assert.Single(storage.Logger.Activities));
+    }
+
     [Theory]
     [InlineData("unreadable", "start", "log")]
+    [InlineData("unreadable", "started", "log")]
+    [InlineData("accepted", "started", "stop")]
     [InlineData("unreadable", "log", "stop")]
     [InlineData("refused", "log", "stop")]
     [InlineData("accepted", "metrics", "stop")]
@@ -233,22 +307,35 @@ public sealed class DiagnosticFaultTests
                 message switch
                 {
                     "accepted" => "complete",
-                    "refused" when role == "outbox" => "fail: publication-failed",
-                    "refused" => "fail: processing-failed",
+                    "refused" when role == "inbox" => "fail: processing-failed",
+                    "refused" => "fail: publication-failed",
                     _ => "fail: materialization-failed",
                 },
-                .. role == "outbox" ? ["commit"] : Array.Empty<string>(),
+                .. role == "inbox" ? Array.Empty<string>() : ["commit"],
             ];
 
         public async Task<object> AttemptAsync(CancellationToken caller) =>
-            role == "outbox"
-                ? await new Dispatcher(this).DispatchNextAsync(new UnusedConnection(), caller)
-                : await new Processor(this).ProcessNextAsync(
+            role switch
+            {
+                "outbox" => await new Dispatcher(this).DispatchNextAsync(
+                    new UnusedConnection(),
+                    caller
+                ),
+                "batch" => await new Dispatcher(this).DispatchBatchAsync(
+                    new UnusedConnection(),
+                    1,
+                    caller
+                ),
+                _ => await new Processor(this).ProcessNextAsync(
                     new Transaction(this),
                     "orders",
                     this,
                     caller
-                );
+                ),
+            };
+
+        public static bool IsOfTheMessage(Activity? span) =>
+            MessageId.ToString().Equals(span?.GetTagItem("messaging.message.id"));
 
         public Task<bool> RecordAsync(string step)
         {
@@ -292,14 +379,34 @@ public sealed class DiagnosticFaultTests
                     measurements.SetMeasurementEventCallback<double>((_, _, _, _) => throw fault);
                     measurements.Start();
                     return measurements;
+                case "current":
+                    EventHandler<ActivityChangedEventArgs> subscriber = (_, change) =>
+                    {
+                        if (IsOfTheMessage(change.Current))
+                            throw fault;
+                    };
+                    Activity.CurrentChanged += subscriber;
+                    return new Subscription(() => Activity.CurrentChanged -= subscriber);
                 default:
                     var spans = new ActivityListener
                     {
                         ShouldListenTo = source =>
                             source.Name == MessagingInstrumentation.ActivitySourceName,
-                        Sample = (ref ActivityCreationOptions<ActivityContext> _) =>
-                            diagnostic == "start" ? throw fault : ActivitySamplingResult.AllData,
-                        ActivityStopped = _ => throw fault,
+                        Sample = (ref ActivityCreationOptions<ActivityContext> options) =>
+                            diagnostic == "start"
+                            && options.Tags?.Any(tag => tag.Key == "messaging.message.id") == true
+                                ? throw fault
+                                : ActivitySamplingResult.AllData,
+                        ActivityStarted = span =>
+                        {
+                            if (diagnostic == "started" && IsOfTheMessage(span))
+                                throw fault;
+                        },
+                        ActivityStopped = _ =>
+                        {
+                            if (diagnostic == "stop")
+                                throw fault;
+                        },
                     };
                     ActivitySource.AddActivityListener(spans);
                     return spans;
@@ -313,12 +420,20 @@ public sealed class DiagnosticFaultTests
         }
     }
 
+    private sealed class Subscription(Action end) : IDisposable
+    {
+        public void Dispose() => end();
+    }
+
     private sealed class ThrowingLogger : ILogger
     {
         public Exception? Fault { get; set; }
 
         public List<(LogLevel Level, object? MessageId, Exception? Exception)> Entries { get; } =
         [];
+
+        // The current activity of each entry.
+        public List<Activity?> Activities { get; } = [];
 
         public IDisposable? BeginScope<TState>(TState state)
             where TState : notnull => null;
@@ -337,6 +452,7 @@ public sealed class DiagnosticFaultTests
             Entries.Add(
                 (logLevel, values.FirstOrDefault(pair => pair.Key == "MessageId").Value, exception)
             );
+            Activities.Add(Activity.Current);
             if (Fault is not null)
                 throw Fault;
         }

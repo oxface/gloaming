@@ -25,9 +25,9 @@ public interface IOutboxDispatcher<TStore>
     /// logged; the caller logs it.
     /// <para>
     /// The call throws an exception of the host's logger or of a telemetry listener once the
-    /// outcome is recorded. It then takes precedence over cancellation. A listener that throws
-    /// before the message's publication starts prevents that publication, and the claim expires
-    /// with its lease.
+    /// outcome is recorded, the first one of several. It then takes precedence over cancellation. A
+    /// listener that throws before the message's publication starts prevents that publication, and
+    /// the claim expires with its lease.
     /// </para>
     /// </remarks>
     /// <param name="connection">An open connection to the outbox's database with no transaction on it.</param>
@@ -80,10 +80,10 @@ public interface IOutboxDispatcher<TStore>
     /// </para>
     /// <para>
     /// The call throws an exception of the host's logger or of a telemetry listener once every
-    /// outcome is recorded. It then takes precedence over cancellation. A listener that throws
-    /// before a message's publication starts prevents that publication, and one that throws when
-    /// the batch's span starts or its size is measured prevents all of them. Those claims expire
-    /// with their lease.
+    /// outcome is recorded, the first one of several. It then takes precedence over cancellation. A
+    /// listener that throws before a message's publication starts prevents that publication, and one
+    /// that throws when the batch's span starts or its size is measured prevents all of them. Those
+    /// claims expire with their lease.
     /// </para>
     /// </remarks>
     /// <param name="connection">An open connection to the outbox's database with no transaction on it.

@@ -107,11 +107,12 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
             expiry.Token
         );
         var diagnostics = new DiagnosticSteps();
-        bool unconfirmed = false;
-        // A listener that throws here keeps the message from the publisher. The claim expires.
+        bool thrown = false;
         var attempt = MessagingInstrumentation.StartDispatch(message);
         try
         {
+            // A listener that threw keeps the message from the publisher. The claim expires.
+            attempt.ThrowStartFault();
             var publicationFailure = await PublishAsync(message, deadline.Token, cancellationToken);
             if (publicationFailure is not null)
             {
@@ -178,15 +179,16 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
         catch (Exception failure)
         {
             // Whoever catches a thrown failure logs it; the dispatcher logs only what it returns.
-            unconfirmed = true;
+            thrown = true;
             attempt.Fail(failure);
             throw;
         }
         finally
         {
             diagnostics.Run(attempt.Dispose);
-            // A fault never replaces the exception that names an unconfirmed write.
-            if (!unconfirmed)
+            // A fault replaces neither the exception that names an unconfirmed write nor the fault
+            // of the start, which came before it.
+            if (!thrown)
                 diagnostics.ThrowFirstFault();
         }
     }
@@ -367,9 +369,9 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
     )
     {
         var diagnostics = new DiagnosticSteps();
-        MessagingAttempt? attempt = null;
+        var attempt = MessagingInstrumentation.StartDispatch(retained.MessageId);
         // A listener can throw when the attempt starts. The failure is recorded all the same.
-        diagnostics.Run(() => attempt = MessagingInstrumentation.StartDispatch(retained.MessageId));
+        diagnostics.Run(attempt.ThrowStartFault);
         bool recorded;
         try
         {
@@ -389,12 +391,12 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
                 storageFailure,
                 retainedEnvelopeUnreadable: true
             );
-            attempt?.Fail(failure);
-            diagnostics.Run(() => attempt?.Dispose());
+            attempt.Fail(failure);
+            diagnostics.Run(attempt.Dispose);
             throw failure;
         }
 
-        attempt?.Fail(rebuildFailure);
+        attempt.Fail(rebuildFailure);
         diagnostics.Run(() =>
             AttemptLog.EnvelopeUnreadable(
                 _logger,
@@ -404,7 +406,7 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
                 deadLettered: recorded
             )
         );
-        diagnostics.Run(() => attempt?.Dispose());
+        diagnostics.Run(attempt.Dispose);
         diagnostics.ThrowFirstFault();
 
         return recorded;

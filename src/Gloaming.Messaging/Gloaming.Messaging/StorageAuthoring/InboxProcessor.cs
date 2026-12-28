@@ -98,10 +98,9 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
             catch (Exception materializationFailure)
                 when (materializationFailure is JsonException or ArgumentException)
             {
+                attempt = MessagingInstrumentation.StartProcess(locked.MessageId);
                 // A listener can throw when the attempt starts. The failure is still recorded.
-                diagnostics.Run(() =>
-                    attempt = MessagingInstrumentation.StartProcess(locked.MessageId)
-                );
+                diagnostics.Run(attempt.ThrowStartFault);
                 // The same stored values fail again on every selection, so stop the row with
                 // a fixed technical code, as the outbox does. Operator redrive restarts it.
                 await AccountAsync(
@@ -111,7 +110,7 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
                     delivery: null,
                     materializationFailure
                 );
-                attempt?.Fail(materializationFailure);
+                attempt.Fail(materializationFailure);
                 diagnostics.Run(() =>
                     AttemptLog.EnvelopeUnreadable(
                         _logger,
@@ -135,8 +134,9 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
                 },
                 cancellationToken
             );
-            // A listener that throws here keeps the delivery from the handler.
             attempt = MessagingInstrumentation.StartProcess(delivery);
+            // A listener that threw keeps the delivery from the handler.
+            attempt.ThrowStartFault();
 
             // The caller's token governs the handler. Once its outcome is known, rollback to the
             // savepoint, accounting and completion ignore it: cancelling them cannot undo the

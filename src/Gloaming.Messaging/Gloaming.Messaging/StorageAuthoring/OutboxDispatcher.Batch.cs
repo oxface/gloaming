@@ -39,16 +39,21 @@ public abstract partial class OutboxDispatcher<TStore>
 
         // Each publication starts on this flow before the next one, so a publisher sees the calls in
         // claim order. None waits for an earlier one to finish.
+        var outcomes = new BatchOutcomes();
         var publications = new List<Publication>(claimed.Count);
         foreach (var retained in claimed)
         {
             var publication = new Publication(retained);
-            publication.Ended = PublishAsync(publication, deadline.Token, cancellationToken);
+            publication.Ended = PublishAsync(
+                publication,
+                outcomes,
+                deadline.Token,
+                cancellationToken
+            );
             publications.Add(publication);
         }
 
         var allEnded = Task.WhenAll(publications.Select(publication => publication.Ended));
-        var outcomes = new BatchOutcomes();
         await Task.WhenAny(
             allEnded,
             Task.Delay(Timeout.InfiniteTimeSpan, _timeProvider, deadline.Token)
@@ -77,8 +82,8 @@ public abstract partial class OutboxDispatcher<TStore>
         if (unconfirmed is not null)
             throw unconfirmed;
 
-        // The faults of the host's logger and listeners, now that every outcome is recorded: one
-        // while recording, or one that kept a message from the publisher.
+        // The first fault of the host's logger or listeners, now that every outcome is recorded: one
+        // that kept a message from the publisher, or one while recording.
         outcomes.Diagnostics.ThrowFirstFault();
         await allEnded;
 
@@ -154,9 +159,11 @@ public abstract partial class OutboxDispatcher<TStore>
         return completed;
     }
 
-    // Each publisher runs on its own asynchronous flow with its attempt current.
+    // Each publisher runs on its own asynchronous flow with its attempt current. The attempt starts
+    // before this method first waits, so the batch's faults are kept in the order of the calls.
     private async Task PublishAsync(
         Publication publication,
+        BatchOutcomes outcomes,
         CancellationToken deadline,
         CancellationToken cancellationToken
     )
@@ -174,15 +181,25 @@ public abstract partial class OutboxDispatcher<TStore>
         }
         catch (Exception rebuildFailure) when (rebuildFailure is JsonException or ArgumentException)
         {
-            // A listener can throw when the attempt starts. The failure is recorded all the same.
             publication.Failure = rebuildFailure;
             publication.Attempt = MessagingInstrumentation.StartDispatch(
                 publication.Retained.MessageId
             );
+            // A listener can throw when the attempt starts. The failure is recorded all the same.
+            outcomes.Diagnostics.Run(publication.Attempt.ThrowStartFault);
             return;
         }
 
         publication.Attempt = MessagingInstrumentation.StartDispatch(publication.Message);
+        if (publication.Attempt.StartFault is { } fault)
+        {
+            // It keeps the message from the publisher. The claim expires.
+            outcomes.Diagnostics.Run(publication.Attempt.ThrowStartFault);
+            publication.Attempt.Fail(fault);
+            outcomes.End(publication);
+            return;
+        }
+
         try
         {
             publication.Failure = await PublishAsync(
@@ -221,7 +238,8 @@ public abstract partial class OutboxDispatcher<TStore>
                 failed.Add(publication);
             else if (publication.Accepted)
                 accepted.Add(publication);
-            // Otherwise a fault kept the message from the publisher. It has no outcome to record.
+            // Otherwise a fault kept the message from the publisher. It has no outcome to record,
+            // and its attempt has ended.
         }
 
         if (accepted.Count > 0)
@@ -295,23 +313,26 @@ public abstract partial class OutboxDispatcher<TStore>
         List<(Publication Publication, AccountedFailure Decision)> decided = [];
         foreach (var publication in failed)
         {
-            AccountedFailure decision;
             try
             {
-                using (publication.Attempt?.Resume())
-                    decision = MessagingFailureRules.Normalize(
-                        Decide(publication.Retained, publication.Message, publication.Failure!)
+                using (publication.Attempt!.Resume(outcomes.Diagnostics))
+                    decided.Add(
+                        (
+                            publication,
+                            MessagingFailureRules.Normalize(
+                                Decide(
+                                    publication.Retained,
+                                    publication.Message,
+                                    publication.Failure!
+                                )
+                            )
+                        )
                     );
             }
             catch (Exception policyFailure)
             {
                 LeaveUnaccounted(publication, policyFailure, outcomes);
-                continue;
             }
-
-            // Only now: a subscriber to the current activity can throw when the span stops being it,
-            // and the message would then have two outcomes.
-            decided.Add((publication, decision));
         }
 
         if (decided.Count == 0)
@@ -352,12 +373,10 @@ public abstract partial class OutboxDispatcher<TStore>
             else
                 outcomes.ClaimsLost++;
 
-            publication.Attempt?.Fail(publication.Failure!);
-            outcomes.Diagnostics.Run(() =>
-            {
-                using (publication.Attempt?.Resume())
-                    LogFailure(publication, confirmed);
-            });
+            publication.Attempt!.Fail(publication.Failure!);
+            using (publication.Attempt.Resume(outcomes.Diagnostics))
+                outcomes.Diagnostics.Run(() => LogFailure(publication, confirmed));
+
             outcomes.End(publication);
         }
     }
@@ -394,7 +413,7 @@ public abstract partial class OutboxDispatcher<TStore>
             retainedEnvelopeUnreadable: publication.Message is null
         );
         outcomes.AccountingFailures.Add(failure);
-        publication.Attempt?.Fail(failure);
+        publication.Attempt!.Fail(failure);
         outcomes.End(publication);
     }
 
