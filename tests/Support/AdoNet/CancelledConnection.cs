@@ -8,13 +8,16 @@ namespace Gloaming.Tests.Infrastructure;
 // An open connection without a server. At the chosen call it cancels the caller's token and throws the
 // failure, as a driver does for a command cancelled on the server; every call before it succeeds.
 // Without a caller the call only fails, as for a real database error. With a failure to close, a reader
-// that met the failure can't be closed either.
+// that met the failure can't be closed either. With a statement, only a command whose text contains it
+// fails. The rows are those of a command's first result set, by its text; without them it has none.
 public sealed class CancelledConnection(
     CancellationTokenSource? caller,
     DriverCall at,
     Exception failure,
     CancelledDriver driver,
-    Exception? closeFailure = null
+    Exception? closeFailure = null,
+    string statement = "",
+    Func<string, string[][]>? rows = null
 ) : DbConnection
 {
     private bool _failed;
@@ -47,9 +50,11 @@ public sealed class CancelledConnection(
 
     private Exception? CloseFailure => closeFailure;
 
-    private async Task<T> CallAsync<T>(DriverCall call, T result)
+    private string[][] Rows(string text) => rows?.Invoke(text) ?? [];
+
+    private async Task<T> CallAsync<T>(DriverCall call, T result, string text = "")
     {
-        if (call != at)
+        if (call != at || !text.Contains(statement, StringComparison.Ordinal))
             return result;
 
         _failed = true;
@@ -97,12 +102,12 @@ public sealed class CancelledConnection(
 
         public override Task<object?> ExecuteScalarAsync(CancellationToken cancellationToken) =>
             CommandText == "SELECT @@TRANCOUNT"
-                ? connection.CallAsync<object?>(DriverCall.TransactionCheck, 0)
-                : connection.CallAsync(DriverCall.Scalar, driver.Scalar);
+                ? connection.CallAsync<object?>(DriverCall.TransactionCheck, 0, CommandText)
+                : connection.CallAsync(DriverCall.Scalar, driver.Scalar, CommandText);
 
         public override async Task<int> ExecuteNonQueryAsync(CancellationToken cancellationToken)
         {
-            int rows = await connection.CallAsync(DriverCall.NonQuery, 0);
+            int rows = await connection.CallAsync(DriverCall.NonQuery, 0, CommandText);
 
             // A command that selects nothing answers through its output parameters.
             foreach (DbParameter parameter in DbParameterCollection)
@@ -115,7 +120,12 @@ public sealed class CancelledConnection(
         protected override Task<DbDataReader> ExecuteDbDataReaderAsync(
             CommandBehavior behavior,
             CancellationToken cancellationToken
-        ) => connection.CallAsync<DbDataReader>(DriverCall.Reader, new Reader(connection));
+        ) =>
+            connection.CallAsync<DbDataReader>(
+                DriverCall.Reader,
+                new Reader(connection, CommandText),
+                CommandText
+            );
 
         public override void Cancel() => throw new NotSupportedException();
 
@@ -138,18 +148,21 @@ public sealed class CancelledConnection(
         }
     }
 
-    // Has two result sets without rows.
-    private sealed class Reader(CancelledConnection connection) : DbDataReader
+    // Has two result sets, the second one without rows.
+    private sealed class Reader(CancelledConnection connection, string text) : DbDataReader
     {
+        private readonly string[][] _rows = connection.Rows(text);
+        private int _row = -1;
         private DriverCall _read = DriverCall.Read;
 
         public override Task<bool> ReadAsync(CancellationToken cancellationToken) =>
-            connection.CallAsync(_read, false);
+            connection.CallAsync(_read, ++_row < _rows.Length, text);
 
         public override Task<bool> NextResultAsync(CancellationToken cancellationToken)
         {
             _read = DriverCall.ReadNextResult;
-            return connection.CallAsync(DriverCall.NextResult, true);
+            _row = _rows.Length;
+            return connection.CallAsync(DriverCall.NextResult, true, text);
         }
 
         public override void Close() { }
@@ -159,7 +172,7 @@ public sealed class CancelledConnection(
             if (connection is { _failed: true, CloseFailure: { } closeFailure })
                 throw closeFailure;
 
-            await connection.CallAsync(DriverCall.Close, true);
+            await connection.CallAsync(DriverCall.Close, true, text);
             await base.DisposeAsync();
         }
 
@@ -225,13 +238,13 @@ public sealed class CancelledConnection(
 
         public override int GetOrdinal(string name) => throw new NotSupportedException();
 
-        public override string GetString(int ordinal) => throw new NotSupportedException();
+        public override string GetString(int ordinal) => _rows[_row][ordinal];
 
         public override object GetValue(int ordinal) => throw new NotSupportedException();
 
         public override int GetValues(object[] values) => throw new NotSupportedException();
 
-        public override bool IsDBNull(int ordinal) => throw new NotSupportedException();
+        public override bool IsDBNull(int ordinal) => false;
 
         public override bool NextResult() => throw new NotSupportedException();
 
