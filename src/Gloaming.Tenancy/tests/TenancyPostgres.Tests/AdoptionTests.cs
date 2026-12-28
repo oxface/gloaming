@@ -497,12 +497,11 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
         );
 
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        var elapsed = Stopwatch.StartNew();
         var adoption = journal.Database.UseTransactionAsync(native, cancellation.Token);
         await WaitingAsync(proof, connection.ProcessID, "Lock");
-        cancellation.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => adoption);
-        Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(20), "The check was not interrupted.");
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            CancelledWait.CancelAsync(adoption, cancellation)
+        );
         await hold.RollbackAsync(Token);
 
         Assert.Null(journal.Database.CurrentTransaction);

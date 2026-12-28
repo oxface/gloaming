@@ -11,10 +11,14 @@ public sealed class ApplyCancellationTests(PostgreSqlFixture postgres)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Theory]
-    [InlineData("apply")]
-    [InlineData("verify")]
+    [InlineData("apply", "workspace.accounts")]
+    // The verification reads only the catalog, so it waits for a catalog's own table: the read of
+    // a relation for pg_inherits, and the read of its policies for pg_policy.
+    [InlineData("verify", "pg_catalog.pg_inherits")]
+    [InlineData("verify", "pg_catalog.pg_policy")]
     public async Task Policies_CancelledWhileAStatementWaits_ThrowOperationCanceled(
-        string operation
+        string operation,
+        string table
     )
     {
         await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
@@ -23,8 +27,6 @@ public sealed class ApplyCancellationTests(PostgreSqlFixture postgres)
         await using var holder = new NpgsqlConnection(proof.Admin);
         await holder.OpenAsync(Token);
         await using var holding = await holder.BeginTransactionAsync(Token);
-        // The verification reads only the catalog, so it waits for the catalog's table.
-        string table = operation == "apply" ? "workspace.accounts" : "pg_catalog.pg_policy";
         await using (
             var hold = new NpgsqlCommand($"LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE", holder)
         )
@@ -39,9 +41,10 @@ public sealed class ApplyCancellationTests(PostgreSqlFixture postgres)
                 ? TenantRls.ApplyAsync(deployment, caller.Token)
                 : TenantRls.VerifyAsync(deployment, runtime, caller.Token);
         await PostgreSqlSessions.WaitForBlockedAsync(proof.Admin, cancellationToken: Token);
-        await caller.CancelAsync();
 
-        var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+        var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            CancelledWait.CancelAsync(waiting, caller)
+        );
         Assert.Equal(caller.Token, cancelled.CancellationToken);
         // The connection is the caller's, and still serves it.
         await holding.RollbackAsync(Token);
