@@ -2,6 +2,7 @@ using System.Data;
 using System.Data.Common;
 using System.Runtime.CompilerServices;
 using System.Transactions;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -77,7 +78,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
             await using var command = SessionSetup(eventData.Context, connection, setting);
             Record(
                 connection,
-                await DriverCallCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken)
+                await DriverCallCancellation.ExecuteScalarAsync(command, cancellationToken)
             );
         }
         catch
@@ -127,9 +128,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
                 return result;
 
             await using var command = Setup(eventData.Context, connection, result, setting);
-            Verify(
-                await DriverCallCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken)
-            );
+            Verify(await DriverCallCancellation.ExecuteScalarAsync(command, cancellationToken));
             Began(eventData, result, setting);
             return result;
         }
@@ -170,9 +169,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
 
         var lifetime = Adoptable(eventData.Context, connection, result, setting);
         await using var command = AdoptionCheck(connection, result, setting, lifetime.Tenant);
-        VerifyAdoption(
-            await DriverCallCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken)
-        );
+        VerifyAdoption(await DriverCallCancellation.ExecuteScalarAsync(command, cancellationToken));
         _adopted.AddOrUpdate(eventData.Context!, new(eventData.TransactionId, lifetime));
         return result;
     }
