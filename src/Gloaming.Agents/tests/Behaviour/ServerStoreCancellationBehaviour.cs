@@ -69,9 +69,10 @@ public abstract class ServerStoreCancellationBehaviour(TestDatabase provider)
 
         var waiting = run(caller.Token);
         await Provider.WaitForBlockedSessionAsync(connection, Token);
-        await caller.CancelAsync();
 
-        var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+        var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            CancelledWait.CancelAsync(waiting, caller)
+        );
         Assert.Equal(caller.Token, cancelled.CancellationToken);
     }
 }
