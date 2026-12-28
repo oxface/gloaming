@@ -1,0 +1,387 @@
+using MessagingThroughput;
+using static MessagingThroughput.Scenarios;
+
+// pg|pgstat|mssql plan...               runs plans against that database
+// report out/pg.jsonl [prefix] [fields]  prints a results file as a Markdown table
+if (args is ["report", var file, .. var filter])
+{
+    Report.Print(file, filter.ElementAtOrDefault(0), filter.ElementAtOrDefault(1));
+    return;
+}
+
+if (args is not [("pg" or "pgstat" or "mssql") and var which, _, ..])
+{
+    Console.WriteLine("usage: pg|pgstat|mssql plan...  or  report file.jsonl [prefix] [fields]");
+    Environment.ExitCode = 2;
+    return;
+}
+
+bool postgres = which != "mssql";
+Db Connect() =>
+    postgres
+        ? new PostgresDb(Containers.PostgresHost, Containers.PostgresPort) { Name = "pg" }
+        : new SqlServerDb(Containers.SqlServerHost, Containers.SqlServerPort) { Name = "mssql" };
+
+Db db = Connect();
+Sys.DatabaseContainer = Containers.Prefix + which;
+const string Out = "out";
+Directory.CreateDirectory(Out);
+var runner = new Runner(Path.Combine(Out, which + ".jsonl"));
+Gate.Current = new Gate(Connect(), Path.Combine(Out, db.Name + ".best"));
+await Gate.Current.PrepareAsync();
+
+async Task Template(string name, Func<Task> fill)
+{
+    if (await db.HasTemplateAsync(name))
+        return;
+
+    Console.WriteLine($"{DateTime.Now:HH:mm:ss} building {name}");
+    string source = name.Replace("tpl", "src");
+    await db.CreateAsync(source);
+    await fill();
+    await db.SaveTemplateAsync(name);
+    if (db is SqlServerDb)
+        await db.DropAsync(source);
+}
+
+// Each returns the name of a database that a scenario restores before it measures.
+async Task<string> Pending(int n)
+{
+    await Template($"tpl_pending_{n}", () => db.FillOutboxAsync(n));
+    return $"tpl_pending_{n}";
+}
+
+// A table of n messages of which nine tenths have been claimed and completed, with the dead
+// versions that this leaves.
+async Task<string> Tail(int n)
+{
+    await Template($"tpl_tail_{n}", async () =>
+    {
+        await db.FillOutboxAsync(n);
+        int left = n * 9 / 10;
+        while (left > 0)
+        {
+            await using var connection = await db.OpenAsync();
+            var claimed = await BatchClaimAsync(db, connection, Math.Min(500, left));
+            await BatchCompleteAsync(
+                db,
+                connection,
+                claimed[0].Token,
+                [.. claimed.Select(m => m.Message.MessageId)]
+            );
+            left -= claimed.Count;
+        }
+    });
+    return $"tpl_tail_{n}";
+}
+
+async Task<string> Finished(int n)
+{
+    await Template($"tpl_finished_{n}", () => db.FillFinishedAsync(n));
+    return $"tpl_finished_{n}";
+}
+
+async Task<string> Inbox(int n)
+{
+    await Template($"tpl_inbox_{n}", () => db.FillInboxAsync(n));
+    return $"tpl_inbox_{n}";
+}
+
+foreach (string plan in args.Skip(1))
+{
+    Console.WriteLine($"{DateTime.Now:HH:mm:ss} === {which} {plan}");
+    switch (plan)
+    {
+        // Enqueue, the whole path, a drain, a batch claim and processing for a few seconds each,
+        // without the gate. It shows that the program works; its rates say nothing.
+        case "smoke":
+        {
+            var gate = Gate.Current;
+            Gate.Current = null;
+            string smoke = Path.Combine(Out, "smoke.jsonl");
+            File.Delete(smoke);
+            var quick = new Runner(smoke);
+            Task Once(string cell, Func<Task<Dictionary<string, object>>> run) =>
+                quick.CellAsync(cell, "rate", run, 1);
+
+            await Once("enqueue", () => EnqueueAsync(db, 4, 1, seconds: 1, warmup: 1));
+            await Once("pipeline", () => PipelineAsync(db, 40, 4, seconds: 2, warm: 1));
+            string pending = await Pending(1_000);
+            await Once("drain ef", () =>
+                DrainAsync(db, pending, 1_000, 0, 2, Pub.KafkaNoLinger, 1, ef: true)
+            );
+            await Once("batch", () => BatchAsync(db, pending, 1_000, 4, 100, 1, broker: true));
+            string full = await Inbox(1_000);
+            await Once("process", () => ProcessAsync(db, full, 4, WorkKind.OneRow, seconds: 1));
+            Gate.Current = gate;
+            break;
+        }
+
+        case "baseline":
+            await runner.CellAsync("baseline db", "rate", () => BaselineDbAsync(db));
+            break;
+
+        // The short pass: one run for each case, a commit probe before and after, no gate.
+        case "short":
+        {
+            var probe = Gate.Current!;
+            Gate.Current = null;
+            async Task<Dictionary<string, object>> Commit() =>
+                new() { ["medianMs"] = await probe.ProbeAsync(), ["loadStart"] = Sys.Load() };
+
+            await runner.CellAsync("short probe before", "medianMs", Commit, 1);
+            foreach (int each in new[] { 1, 4 })
+                await runner.CellAsync(
+                    $"short pipeline each={each}",
+                    "rate",
+                    () => PipelineAsync(db, 0, each, 30, 8),
+                    1
+                );
+
+            if (postgres)
+            {
+                string pending = await Pending(50_000);
+                foreach (int batch in new[] { 1, 10, 100 })
+                    await runner.CellAsync(
+                        $"short batch={batch} workers=1",
+                        "rate",
+                        () => BatchAsync(db, pending, 50_000, 1, batch, 18),
+                        1
+                    );
+            }
+
+            await runner.CellAsync("short probe after", "medianMs", Commit, 1);
+            Gate.Current = probe;
+            break;
+        }
+
+        case "broker":
+            foreach (double? linger in new double?[] { 0, null })
+            foreach (int tasks in new[] { 1, 8, 32 })
+                await runner.CellAsync(
+                    $"broker tasks={tasks} linger={(linger is null ? "default" : "0")}",
+                    "rate",
+                    () => BaselineKafkaAsync(tasks, linger, 6)
+                );
+
+            break;
+
+        case "probe":
+        {
+            await Pending(10_000);
+            var (host, port) = postgres
+                ? (Containers.PostgresHost, Containers.PostgresPort)
+                : (Containers.SqlServerHost, Containers.SqlServerPort);
+            using var proxy = new CountingProxy(host, port);
+            await runner.CellAsync(
+                "probe operations",
+                "n",
+                () =>
+                    Probe.OperationsAsync(
+                        db,
+                        through =>
+                            postgres
+                                ? new PostgresDb("127.0.0.1", through)
+                                : new SqlServerDb("127.0.0.1", through),
+                        proxy
+                    ),
+                1
+            );
+            break;
+        }
+
+        case "pipeline":
+            foreach (int each in new[] { 8, 16 })
+            {
+                double sustained = 0;
+                foreach (
+                    double rate in new double[]
+                    {
+                        100,
+                        200,
+                        400,
+                        600,
+                        800,
+                        1000,
+                        1300,
+                        1700,
+                        2200,
+                        3000,
+                        4000,
+                        6000,
+                        10000,
+                    }
+                )
+                {
+                    bool ok = false;
+                    async Task<Dictionary<string, object>> Step()
+                    {
+                        var step = await PipelineAsync(db, rate, each, 12);
+                        ok = (bool)step["sustained"];
+                        return step;
+                    }
+
+                    string cell = $"pipeline step each={each} rate={rate}";
+                    await runner.CellAsync(cell, "rate", Step, 1);
+                    if (!ok)
+                        await runner.CellAsync(cell + " again", "rate", Step, 1);
+
+                    if (!ok)
+                        break;
+
+                    sustained = rate;
+                }
+
+                if (sustained > 0)
+                    await runner.CellAsync($"pipeline each={each} rate={sustained}", "rate", () =>
+                        PipelineAsync(db, sustained, each, 40)
+                    );
+            }
+
+            break;
+
+        case "enqueue":
+            foreach (var (producers, per) in new[] { (1, 1), (8, 1), (32, 1), (32, 4) })
+                await runner.CellAsync($"enqueue producers={producers} perTx={per}", "rate", () =>
+                    EnqueueAsync(db, producers, per, 12, 3)
+                );
+
+            break;
+
+        case "dispatch":
+        {
+            string pending = await Pending(400_000);
+            Task<Dictionary<string, object>> Drain(int workers, Pub pub, bool ef = false) =>
+                DrainAsync(db, pending, 400_000, 0, workers, pub, 12, ef);
+
+            foreach (int workers in new[] { 1, 4, 8, 32 })
+                await runner.CellAsync($"drain kafka0 workers={workers}", "rate", () =>
+                    Drain(workers, Pub.KafkaNoLinger)
+                );
+
+            await runner.CellAsync("drain kafka5 workers=8", "rate", () =>
+                Drain(8, Pub.KafkaDefaultLinger)
+            );
+            foreach (int workers in new[] { 1, 4, 8, 32 })
+                await runner.CellAsync($"drain noop workers={workers}", "rate", () =>
+                    Drain(workers, Pub.Noop)
+                );
+
+            await runner.CellAsync("drain ef kafka0 workers=8", "rate", () =>
+                Drain(8, Pub.KafkaNoLinger, ef: true)
+            );
+            string tail = await Tail(400_000);
+            await runner.CellAsync("drain tail kafka0 workers=8", "rate", () =>
+                DrainAsync(db, tail, 40_000, 360_000, 8, Pub.KafkaNoLinger, 12)
+            );
+            break;
+        }
+
+        case "steady":
+        {
+            foreach (double rate in new double[] { 50, 100 })
+                await runner.CellAsync($"steady rate={rate}", "rate", () =>
+                    SteadyAsync(db, rate, 40, 4)
+                );
+
+            string finished = await Finished(1_000_000);
+            foreach (var retention in Enum.GetValues<Retention>())
+                await runner.CellAsync($"steady history retention={retention}", "rate", () =>
+                    SteadyAsync(db, 50, 40, 4, finished, retention, sizes: true)
+                );
+
+            break;
+        }
+
+        case "inbox":
+        {
+            string topic = await PrepareTopicAsync(100_000);
+            foreach (int n in new[] { 1, 4, 8 })
+                await runner.CellAsync($"inbox OneRow processors={n}", "rate", () =>
+                    InboxAsync(db, topic, 0, n, n, WorkKind.OneRow, 12)
+                );
+
+            await runner.CellAsync("inbox TwentyMs processors=8", "rate", () =>
+                InboxAsync(db, topic, 0, 8, 8, WorkKind.TwentyMs, 12)
+            );
+            await runner.CellAsync("intake only consumers=8", "intakeRate", () =>
+                InboxAsync(db, topic, 0, 8, 0, WorkKind.Nothing, 12)
+            );
+            await Kafka.DeleteAsync(topic);
+            break;
+        }
+
+        case "process":
+        {
+            string full = await Inbox(200_000);
+            foreach (int n in new[] { 1, 4, 8 })
+                await runner.CellAsync($"process OneRow processors={n}", "rate", () =>
+                    ProcessAsync(db, full, n, WorkKind.OneRow, 12)
+                );
+
+            await runner.CellAsync("process TwentyMs processors=8", "rate", () =>
+                ProcessAsync(db, full, 8, WorkKind.TwentyMs, 12)
+            );
+            break;
+        }
+
+        case "batch":
+        {
+            string pending = await Pending(400_000);
+            foreach (int batch in new[] { 1, 10, 100 })
+            foreach (int workers in new[] { 1, 4, 8 })
+                await runner.CellAsync($"batch={batch} workers={workers}", "rate", () =>
+                    BatchAsync(db, pending, 400_000, workers, batch, 10)
+                );
+
+            foreach (int batch in new[] { 10, 100 })
+            foreach (int workers in new[] { 1, 8 })
+                await runner.CellAsync($"batch={batch} kafka0 workers={workers}", "rate", () =>
+                    BatchAsync(db, pending, 400_000, workers, batch, 10, broker: true)
+                );
+
+            break;
+        }
+
+        case "server":
+        {
+            string pending = await Pending(400_000);
+            await runner.CellAsync("server drain kafka0 workers=8", "rate", () =>
+                Probe.WithServerViewAsync(db, collect =>
+                    DrainAsync(
+                        db,
+                        pending,
+                        400_000,
+                        0,
+                        8,
+                        Pub.KafkaNoLinger,
+                        15,
+                        sizes: true,
+                        beside: collect
+                    )
+                )
+            );
+            string topic = await PrepareTopicAsync(100_000);
+            await runner.CellAsync("server inbox processors=8", "rate", () =>
+                Probe.WithServerViewAsync(db, collect =>
+                    InboxAsync(
+                        db,
+                        topic,
+                        0,
+                        8,
+                        8,
+                        WorkKind.OneRow,
+                        15,
+                        sizes: true,
+                        beside: collect
+                    )
+                )
+            );
+            await Kafka.DeleteAsync(topic);
+            break;
+        }
+
+        default:
+            throw new ArgumentException($"There is no plan named {plan}.");
+    }
+}
