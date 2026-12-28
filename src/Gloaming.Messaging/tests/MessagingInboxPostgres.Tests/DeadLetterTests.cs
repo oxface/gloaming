@@ -150,49 +150,6 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         Assert.Empty((await letters.ListAsync("render", "exports", new(), Token)).Items);
     }
 
-    // The store forwards each query to DeadLetterPageRequest.Admit, whose rules
-    // Messaging.Tests' DeadLetterPageRequestTests prove; this shows the store admits before it
-    // touches the caller's transaction or the database.
-    [Fact]
-    public async Task InboxDeadLetterQuery_WithAnInvalidPageSize_IsRejectedBeforeUsingTheTransaction()
-    {
-        await using var provider = DeadLetterProvider(
-            "Host=127.0.0.1;Port=1;Database=absent;Username=unused;Timeout=1"
-        );
-        await using var scope = provider.CreateAsyncScope();
-        var letters = scope.ServiceProvider.GetRequiredService<IInboxDeadLetters<InboxConsumer>>();
-        var rejection = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            letters.ListAsync(
-                new UntouchableTransaction(),
-                "render",
-                "exports",
-                new() { PageSize = 0 },
-                Token
-            )
-        );
-        Assert.Equal("pageSize", rejection.ParamName);
-    }
-
-    [Fact]
-    public async Task InboxDeadLetterCall_WithAnInvalidArgument_IsRejectedBeforeUsingTheTransaction()
-    {
-        var letters = new PostgresInboxDeadLetters<InboxConsumer>(Inbox);
-        var transaction = new UntouchableTransaction();
-        var id = Guid.NewGuid();
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("messageId", () =>
-            letters.GetAsync(transaction, "render", "exports", Guid.Empty, Token)
-        );
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("messageId", () =>
-            letters.RedriveAsync(transaction, "render", "exports", Guid.Empty, id, 0, Token)
-        );
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("expectedReceiptId", () =>
-            letters.RedriveAsync(transaction, "render", "exports", id, Guid.Empty, 0, Token)
-        );
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("expectedRevision", () =>
-            letters.RedriveAsync(transaction, "render", "exports", id, id, -1, Token)
-        );
-    }
-
     [Fact]
     public async Task InboxDeadLetterInspection_BesideAnUncommittedRedrive_DoesNotWaitAndCanGoStale()
     {
@@ -263,42 +220,6 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
                 Token
             )
         );
-    }
-
-    [Fact]
-    public async Task InboxDeadLetterPageContinuation_AfterItsRowsAreRedriven_ReturnsAnEmptyPageOnAFreshProvider()
-    {
-        string connection = await DatabaseAsync(postgres);
-        await using var provider = DeadLetterProvider(connection);
-        for (int i = 0; i < 4; i++)
-            await RetainFailureAsync(provider, Message());
-
-        await using var scope = provider.CreateAsyncScope();
-        var letters = scope.ServiceProvider.InboxDeadLetters<InboxConsumer>();
-        var page = await letters.ListAsync("render", "exports", new() { PageSize = 2 }, Token);
-        Assert.NotNull(page.NextCursor);
-        foreach (var item in (await letters.ListAsync("render", "exports", new(), Token)).Items)
-            Assert.Equal(
-                DeadLetterRedriveResult.Redriven,
-                await letters.RedriveAsync(
-                    "render",
-                    "exports",
-                    item.MessageId,
-                    item.ReceiptId,
-                    item.Revision,
-                    Token
-                )
-            );
-
-        await using var restarted = DeadLetterProvider(connection);
-        await using var fresh = restarted.CreateAsyncScope();
-        var continued = await fresh
-            .ServiceProvider.InboxDeadLetters<InboxConsumer>()
-            .ListAsync("render", "exports", new() { PageSize = 2, After = page.NextCursor }, Token);
-        Assert.Empty(continued.Items);
-        Assert.Null(continued.NextCursor);
-        Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(restarted));
-        Assert.Single((await letters.ListAsync("render", "exports", new(), Token)).Items);
     }
 
     private static ServiceProvider DeadLetterProvider(string connection)

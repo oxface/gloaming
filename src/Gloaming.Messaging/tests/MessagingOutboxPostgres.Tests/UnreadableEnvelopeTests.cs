@@ -96,47 +96,6 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
         Assert.NotEqual(lost.LeaseToken, stopped.LeaseToken);
     }
 
-    [Fact]
-    public async Task UnreadableMessage_WhenAccountingFails_KeepsItsClaimWhileLaterWorkProceeds()
-    {
-        string connection = await DatabaseAsync(postgres);
-        var unreadable = await EnqueueAsync(connection);
-        var later = await EnqueueAsync(connection);
-        await CorruptAsync(connection, unreadable.MessageId, "depth");
-        await SqlAsync(
-            connection,
-            "ALTER TABLE messages.pending ADD CONSTRAINT reject_accounting CHECK (failure_count = 0)"
-        );
-
-        await using (var database = Context(connection))
-        {
-            var failure = await Assert.ThrowsAsync<OutboxFailureAccountingException>(() =>
-                Dispatcher(database, new()).DispatchNextAsync(Token)
-            );
-            Assert.Equal(unreadable.MessageId, failure.MessageId);
-            Assert.IsAssignableFrom<JsonException>(failure.PublicationFailure);
-            Assert.Equal(
-                PostgresErrorCodes.CheckViolation,
-                Assert.IsType<PostgresException>(failure.AccountingFailure).SqlState
-            );
-        }
-
-        var claimed = await LifecycleAsync(connection, unreadable.MessageId);
-        Assert.Equal(1, claimed.Attempts);
-        Assert.Equal(0, claimed.FailureCount);
-        Assert.Null(claimed.DeadLetteredAt);
-        Assert.NotNull(claimed.LeaseToken);
-
-        // The committed lease excludes the unreadable row, so the next row is claimable.
-        var publisher = new RecordingPublisher();
-        await using (var next = Context(connection))
-            Assert.Equal(
-                OutboxDispatchResult.Published,
-                await Dispatcher(next, publisher).DispatchNextAsync(Token)
-            );
-        Assert.Equal(later.MessageId, Assert.Single(publisher.Messages).MessageId);
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -113,6 +113,85 @@ public abstract class UnreadableRowBehaviour<TStore> : StorageSuite<TStore>
         Assert.Single(publisher.Messages);
     }
 
+    // The claim stays committed, so it excludes the unreadable row while the next one is
+    // published.
+    [Fact]
+    public async Task UnreadableMessage_WhenAccountingFails_KeepsItsClaimWhileLaterWorkProceeds()
+    {
+        await using var harness = await HarnessAsync();
+        var unreadable = Message();
+        var later = Message();
+        await EnqueueCommittedAsync(harness, unreadable, later);
+        await harness.SetAsync(
+            harness.OutboxTable,
+            unreadable.MessageId,
+            Defects["depth"] + ", available_at = @at",
+            (await harness.DatabaseNowAsync()).AddMinutes(-1)
+        );
+        await harness.RefuseWritesUnlessAsync(harness.OutboxTable, "failure_count = 0");
+        var publisher = new RecordingPublisher();
+        var dispatcher = harness.Dispatcher(publisher);
+        var connection = await harness.DispatchConnectionAsync();
+
+        var failure = await Assert.ThrowsAsync<OutboxFailureAccountingException>(() =>
+            dispatcher.DispatchNextAsync(connection, Token)
+        );
+
+        Assert.Equal(unreadable.MessageId, failure.MessageId);
+        Assert.True(failure.RetainedEnvelopeUnreadable);
+        Assert.IsAssignableFrom<System.Text.Json.JsonException>(failure.PublicationFailure);
+        AssertRefusedWrite(harness, failure.AccountingFailure);
+        Assert.Equal(
+            1L,
+            await CountAsync(
+                harness,
+                harness.OutboxTable,
+                "lease_token IS NOT NULL AND attempts = 1 AND failure_count = 0 AND dead_lettered_at IS NULL"
+            )
+        );
+        Assert.Equal(
+            OutboxDispatchResult.Published,
+            await dispatcher.DispatchNextAsync(connection, Token)
+        );
+        Assert.Equal(later.MessageId, Assert.Single(publisher.Messages).MessageId);
+    }
+
+    // No local work ran before an unreadable row's accounting, so it has no savepoint rollback.
+    [Fact]
+    public async Task UnreadableDelivery_WhenAccountingFails_KeepsTheProcessingErrorAndStaysUncharged()
+    {
+        await using var harness = await HarnessAsync();
+        var message = Incoming();
+        await ReceiveCommittedAsync(harness, message);
+        await harness.SetAsync(harness.InboxTable, message.MessageId, "correlation_id = ''");
+        await harness.RefuseWritesUnlessAsync(harness.InboxTable, "failure_count = 0");
+        var handler = new RecordingHandler<TStore>();
+        var processor = harness.Processor(
+            new InboxPolicy<TStore>(_ => throw new InvalidOperationException("must not run"))
+        );
+
+        var failure = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
+            StepAsync(harness, processor, handler)
+        );
+
+        Assert.Equal(Subscription, failure.SubscriptionKey);
+        Assert.Equal(Producer, failure.ProducerKey);
+        Assert.Equal(message.MessageId, failure.MessageId);
+        Assert.True(failure.RetainedEnvelopeUnreadable);
+        Assert.IsType<ArgumentException>(failure.ProcessingFailure);
+        Assert.Same(failure.ProcessingFailure, failure.InnerException);
+        Assert.Empty(handler.Handled);
+        await AssertPendingAndUnchargedAsync(harness);
+        Assert.Equal(
+            1L,
+            await CountAsync(
+                harness,
+                harness.InboxTable,
+                "correlation_id = '' AND failures_since_redrive = 0"
+            )
+        );
+    }
+
     [Theory]
     [InlineData("name")]
     [InlineData("depth")]
