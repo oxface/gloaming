@@ -40,6 +40,21 @@ public sealed partial class DdlText
     public string Rename(string column, string name) =>
         Regex.Replace(string.Join('\n', _lines), $@"\b{column}\b", name);
 
+    // Every name of a column in another spelling, wherever the text writes one.
+    public string Respelled(Func<string, string> spell) =>
+        Columns
+            .Select(column => column.Name)
+            .Distinct()
+            .Aggregate(this, (text, name) => new(text.Rename(name, spell(name))))
+            .ToString();
+
+    // Such as Causation_Id for causation_id.
+    public static string InTitleCase(string name) =>
+        string.Join(
+            '_',
+            name.Split('_').Select(word => char.ToUpperInvariant(word[0]) + word[1..])
+        );
+
     // Every column of that name, because both columns of a foreign key have one type.
     public string With(Column column, string definition) =>
         Columns

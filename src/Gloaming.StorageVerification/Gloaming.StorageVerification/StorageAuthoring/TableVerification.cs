@@ -153,6 +153,13 @@ public abstract class TableVerification : IStorageVerification
     /// without its name, and what makes it ineffective with what to do about it, or null. Both
     /// tables render an equal definition as equal text.
     /// </para>
+    /// <para>
+    /// The caller of this step compares exactly, so a description writes a column that the database
+    /// holds equal to one of the expected table's as it writes that one. Two names are equal when
+    /// the database takes one for the other in a statement. How a database package finds the names
+    /// in the text of a check or an index filter is in that package's own remarks. The temporary
+    /// table exists when either table is described.
+    /// </para>
     /// </remarks>
     /// <param name="transaction">The transaction from <see cref="BeginAsync"/>.</param>
     /// <param name="schema">The table's schema.</param>

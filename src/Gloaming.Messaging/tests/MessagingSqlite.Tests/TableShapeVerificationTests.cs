@@ -37,6 +37,49 @@ public sealed class TableShapeVerificationTests : TableShapeVerificationBehaviou
         await SqliteMessagingSchema.VerifyOutboxTableAsync(harness.Connection, table, Token);
     }
 
+    // SQLite compares the names of collations without regard to case, and lists that of a key as it
+    // was written.
+    [Theory]
+    [InlineData("producer_key TEXT", "producer_key TEXT COLLATE BINARY")]
+    [InlineData("producer_key TEXT", "producer_key TEXT COLLATE Binary")]
+    [InlineData("producer_key TEXT", "producer_key TEXT COLLATE 'BINARY'")]
+    [InlineData("producer_key, message_id)", "producer_key COLLATE Binary, message_id)")]
+    public async Task DefaultCollation_StatedInTheText_PassesVerification(
+        string written,
+        string stated
+    )
+    {
+        await using var harness = await SqliteTableVerificationHarness.CreateAsync();
+        var ddl = harness.Texts.Single(text => text.Role == "inbox");
+        var tables = harness.NewTables(ddl);
+        string sql = ddl.Create(tables);
+        string other = sql.Replace(written, stated, StringComparison.Ordinal);
+        Assert.NotEqual(sql, other);
+
+        Assert.Empty(await harness.DifferencesAsync(ddl, tables, other));
+    }
+
+    // SQLite takes a string as the name of a collation, and as that of a column.
+    [Theory]
+    [InlineData("producer_key TEXT COLLATE 'NOCASE'")]
+    [InlineData("'producer_key' TEXT COLLATE NOCASE")]
+    public async Task OtherCollation_WithANameWrittenAsAString_FailsVerificationByItsColumnAndName(
+        string stated
+    )
+    {
+        await using var harness = await SqliteTableVerificationHarness.CreateAsync();
+        var ddl = harness.Texts.Single(text => text.Role == "inbox");
+        var tables = harness.NewTables(ddl);
+
+        var differences = await harness.DifferencesAsync(
+            ddl,
+            tables,
+            ddl.Create(tables).Replace("producer_key TEXT", stated, StringComparison.Ordinal)
+        );
+
+        AssertNamed(differences, "column producer_key ", "NOCASE");
+    }
+
     [Theory]
     [InlineData(") STRICT;", ");", "STRICT")]
     [InlineData(") STRICT;", ") STRICT, WITHOUT ROWID;", "WITHOUT ROWID")]

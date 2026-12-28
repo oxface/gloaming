@@ -203,6 +203,21 @@ old column and keep its data.
 A verification looks in one direction, from the DDL text to the live table. The lists below hold for every
 family. A family's page adds what it accepts or requires beyond them.
 
+Whether two names are the same follows the database's rule, by which the stores' statements find
+their columns, and not a rule of the verification:
+
+| Database | Names that are the same |
+| --- | --- |
+| PostgreSQL | Identical ones |
+| SQLite | Those that differ only in the case of ASCII letters |
+| SQL Server | Those that the server holds equal under the collation of the database's catalog, which can ignore case, accents or width |
+
+So on SQL Server a table with the column `Causation_Id` passes where the catalog ignores case, and
+lacks `causation_id` where it doesn't. The text of a check or an index filter keeps each name as
+that text spelled it. There `REPLACE`, under the same collation, finds the column names in brackets,
+and the rest of the text is compared exactly. A check, or an index with a filter, whose text still
+differs is reported as missing, with the definition that is expected.
+
 A unique index, check, trigger or policy can refuse a write, whether it is your own or one left from an
 earlier version, and no verification reports it. Drop what a changed definition replaces.
 
@@ -230,12 +245,13 @@ whatever `tempdb` uses.
 | | |
 | --- | --- |
 | Reported | A missing table or column; another type, collation, nullability or default; a missing or different primary key, foreign key, check or index; a primary key or unique constraint declared `ON CONFLICT` with another action than `ABORT`, which changes what a duplicate does; a table that isn't `STRICT` or is `WITHOUT ROWID`; a column of your own that is `NOT NULL` without a default, because the stores' inserts leave it out |
-| Accepted | Your other columns, indexes and constraints; other names for constraints and indexes; a unique index in place of a unique constraint, because SQLite can't add a unique constraint to an existing table |
+| Accepted | Your other columns, indexes and constraints; other names for constraints and indexes; a unique index in place of a unique constraint, because SQLite can't add a unique constraint to an existing table; a stated `COLLATE BINARY`, which is the default |
 | Not seen | Triggers, rows, whether a foreign key is deferrable, an `ON CONFLICT` clause on `NOT NULL`, and `PRAGMA` settings such as `foreign_keys` and `journal_mode` |
 
-SQLite stores a check or an index predicate only as the text it was written in. The verification compares
-that text without regard to case, quotes, spacing and comments. A check rewritten to mean the same in other
-words is reported, so keep the wording of the DDL text.
+SQLite stores a check or an index predicate only as the text it was written in. The verification
+compares that text without regard to quotes around names, spacing, comments and, outside string
+literals, the case of ASCII letters. A check rewritten to mean the same in other words is reported,
+so keep the wording of the DDL text.
 
 ## For storage packages
 

@@ -5,8 +5,10 @@ namespace Gloaming.StorageVerification.Postgres.StorageAuthoring;
 
 /// <summary>Compares a live PostgreSQL table with the table that a storage package's DDL text
 /// creates.</summary>
-/// <remarks>It needs <c>TEMPORARY</c> on the database and a connection that can write. It needs no
-/// <c>CREATE</c> on a schema and no right on the table.</remarks>
+/// <remarks>PostgreSQL holds only identical names equal, and prints every definition with the names
+/// that the columns have now. The verification needs <c>TEMPORARY</c> on the database and a
+/// connection that can write. It needs no <c>CREATE</c> on a schema and no right on the
+/// table.</remarks>
 public sealed class PostgresTableVerification : TableVerification
 {
     /// <summary>The schema for which <c>createExpectedSql</c> is written: PostgreSQL's name for the

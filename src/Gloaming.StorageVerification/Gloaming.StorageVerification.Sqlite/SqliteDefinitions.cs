@@ -140,8 +140,9 @@ internal sealed partial class SqliteDefinitions
             .Replace(" )", ")", StringComparison.Ordinal)
             .Replace(" ,", ",", StringComparison.Ordinal);
 
+    // Where only a name can stand, SQLite takes a string as the name too.
     private static string Name(string token) =>
-        Lower(token[0] is '"' or '`' or '[' ? token[1..^1] : token);
+        Lower(token[0] is '"' or '\'' or '`' or '[' ? token[1..^1] : token);
 
     // SQLite folds only ASCII letters in a name.
     private static string Lower(string name) =>

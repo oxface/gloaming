@@ -7,22 +7,25 @@ namespace Gloaming.StorageVerification.Sqlite.StorageAuthoring;
 /// <summary>Compares a live SQLite table with the table that a storage package's DDL text
 /// creates.</summary>
 /// <remarks>Its temporary table is in the connection's own <c>temp</c> database, so it takes no write
-/// lock on the live table's database. SQLite stores checks, collations and index predicates only as
-/// the text they were written in, which is compared without regard to quotes around names, spacing,
-/// comments and, outside string literals, case.</remarks>
+/// lock on the live table's database. SQLite holds two names equal that differ only in the case of
+/// ASCII letters. It stores checks, collations and index predicates only as the text they were
+/// written in, which is compared without regard to quotes around names, spacing, comments and,
+/// outside string literals, the case of ASCII letters.</remarks>
 public sealed class SqliteTableVerification : TableVerification
 {
     /// <summary>The schema for which <c>createExpectedSql</c> is written: the connection's temporary
     /// database.</summary>
     public const string ExpectedSchema = "temp";
 
-    // SQLite matches names without regard to ASCII case. A unique constraint counts as the unique
-    // index it creates, because such a constraint can't be added to an existing table. An INTEGER
-    // PRIMARY KEY is the rowid and has no index. The stores address rows by rowid.
+    // SQLite matches names without regard to ASCII case, those of collations too, and lists an
+    // index's collation as it was written. BINARY is the default, so a column that states it is as
+    // one that doesn't. A unique constraint counts as the unique index it creates, because such a
+    // constraint can't be added to an existing table. An INTEGER PRIMARY KEY is the rowid and has
+    // no index. The stores address rows by rowid.
     private const string Description = """
         SELECT lower(c.name),
             upper(c.type)
-                || coalesce(' COLLATE ' || (SELECT value FROM json_each(@definitions, '$.collations') WHERE key = lower(c.name)), '')
+                || coalesce(' COLLATE ' || (SELECT value FROM json_each(@definitions, '$.collations') WHERE key = lower(c.name) AND value <> 'BINARY'), '')
                 || CASE WHEN c.hidden <> 0 THEN ' GENERATED' ELSE '' END,
             NOT c."notnull",
             (SELECT value FROM json_each(@definitions, '$.defaults') WHERE key = lower(c.name)),
@@ -52,7 +55,7 @@ public sealed class SqliteTableVerification : TableVerification
                 SELECT group_concat(item, ', ')
                 FROM (
                     SELECT coalesce(lower(x.name), 'an expression')
-                        || CASE WHEN x.coll <> 'BINARY' THEN ' COLLATE ' || x.coll ELSE '' END
+                        || CASE WHEN upper(x.coll) <> 'BINARY' THEN ' COLLATE ' || upper(x.coll) ELSE '' END
                         || CASE WHEN x."desc" THEN ' DESC' ELSE '' END AS item
                     FROM pragma_index_xinfo(l.name, @schema) x
                     WHERE x.key

@@ -1,9 +1,12 @@
+using System.Text.Json;
 using Gloaming.Messaging.StorageBehaviour;
 using Gloaming.Tests.Infrastructure;
+using Npgsql;
 
 namespace Gloaming.Messaging.Postgres.Tests;
 
-// Beside the shared cases, a column whose type is a domain, and a collation of the application's.
+// Beside the shared cases, a column whose type is a domain, a collation of the application's, and a
+// quoted name.
 public sealed class ColumnVerificationTests(PostgreSqlFixture postgres)
     : ColumnVerificationBehaviour
 {
@@ -80,6 +83,42 @@ public sealed class ColumnVerificationTests(PostgreSqlFixture postgres)
         Assert.Contains(
             "column scope_key ",
             Assert.Single(failure.Message.Split('\n')[1..]),
+            StringComparison.Ordinal
+        );
+    }
+
+    // PostgreSQL holds only identical names equal, and folds the store's unquoted one to lower
+    // case.
+    [Fact]
+    public async Task Column_QuotedInOtherCase_FailsVerificationByItsNameAsItFailsTheStore()
+    {
+        await using var harness = await PostgresTableVerificationHarness.CreateAsync(postgres);
+        var ddl = harness.Texts.Single(text => text.Role == "outbox");
+
+        string[] differences = await harness.DifferencesAsync(
+            ddl,
+            [Outbox],
+            new DdlText(ddl.Create([Outbox])).Rename("causation_id", "\"Causation_Id\"")
+        );
+
+        await using var transaction = await harness.Connection.BeginTransactionAsync(Token);
+        var failure = await Assert.ThrowsAsync<PostgresException>(() =>
+            new PostgresOutbox<BillingStore>(Outbox).EnqueueAsync(
+                transaction,
+                new(
+                    Guid.NewGuid(),
+                    "billing",
+                    "invoiced",
+                    1,
+                    JsonSerializer.SerializeToElement(new { })
+                ),
+                Token
+            )
+        );
+        Assert.Equal(PostgresErrorCodes.UndefinedColumn, failure.SqlState);
+        Assert.Contains(
+            "column causation_id ",
+            Assert.Single(differences),
             StringComparison.Ordinal
         );
     }
