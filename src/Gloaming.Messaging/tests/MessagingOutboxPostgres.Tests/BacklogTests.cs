@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Transactions;
 using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
