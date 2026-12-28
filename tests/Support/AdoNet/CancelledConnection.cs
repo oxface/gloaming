@@ -100,8 +100,17 @@ public sealed class CancelledConnection(
                 ? connection.CallAsync<object?>(DriverCall.TransactionCheck, 0)
                 : connection.CallAsync(DriverCall.Scalar, driver.Scalar);
 
-        public override Task<int> ExecuteNonQueryAsync(CancellationToken cancellationToken) =>
-            connection.CallAsync(DriverCall.NonQuery, 0);
+        public override async Task<int> ExecuteNonQueryAsync(CancellationToken cancellationToken)
+        {
+            int rows = await connection.CallAsync(DriverCall.NonQuery, 0);
+
+            // A command that selects nothing answers through its output parameters.
+            foreach (DbParameter parameter in DbParameterCollection)
+                if (parameter.Direction == ParameterDirection.Output)
+                    parameter.Value = driver.Scalar;
+
+            return rows;
+        }
 
         protected override Task<DbDataReader> ExecuteDbDataReaderAsync(
             CommandBehavior behavior,

@@ -131,15 +131,23 @@ internal static class SqlServerSql
     // The rows the command's last statement changed. ExecuteNonQuery's count is -1 under SET
     // NOCOUNT ON, which a pooled session or the server's user options can leave on, and includes
     // the rows a trigger's statements change. @@ROWCOUNT, read in the same batch, counts the
-    // statement alone either way. A failing statement still throws.
+    // statement alone either way. It leaves through an output parameter: a result set that a
+    // trigger returns arrives before anything the batch selects after the statement, so a selected
+    // count would not be the first result. ExecuteNonQuery reads every result, so the parameter
+    // has its value and a failing statement still throws.
     internal static async Task<int> ExecuteCountAsync(
         DbCommand command,
         CancellationToken cancellationToken
     )
     {
-        command.CommandText += ";\nSELECT @@ROWCOUNT;";
-        return (int)
-            (await DriverCallCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken))!;
+        var count = command.CreateParameter();
+        count.ParameterName = "rowCount";
+        count.DbType = DbType.Int32;
+        count.Direction = ParameterDirection.Output;
+        command.Parameters.Add(count);
+        command.CommandText += ";\nSET @rowCount = @@ROWCOUNT;";
+        await DriverCallCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
+        return (int)count.Value!;
     }
 
     // Null binds SQL NULL typed as text; callers pass null only for optional text values. Text is

@@ -166,7 +166,7 @@ public sealed class SqlClientDriverCallTests()
             ["dispatch"] = [DriverCall.TransactionCheck, DriverCall.Reader, DriverCall.Read],
             ["process"] = [DriverCall.Reader, DriverCall.Read],
             ["enqueue"] = [DriverCall.NonQuery],
-            ["receive"] = [DriverCall.Scalar, DriverCall.Reader, DriverCall.Read],
+            ["receive"] = [DriverCall.NonQuery, DriverCall.Reader, DriverCall.Read],
             ["list"] = [DriverCall.Reader, DriverCall.Read],
             ["get inbox"] = [DriverCall.Reader, DriverCall.Read],
             ["get outbox"] = [DriverCall.Reader, DriverCall.Read],

@@ -27,7 +27,7 @@ public sealed class RowCountTests(SqlServerFixture sqlServer) : SqlServerProof(s
     }
 
     // A trigger's statements add to ExecuteNonQuery's count unless the trigger sets NOCOUNT ON;
-    // the inbox's results count the statement alone. The outbox refuses triggers (below).
+    // the inbox's results count the statement alone. The outbox refuses an UPDATE trigger (below).
     [Fact]
     public async Task InboxResults_WithATriggerOnTheInboxTable_AreUnaffectedByItsRows()
     {
@@ -48,12 +48,22 @@ public sealed class RowCountTests(SqlServerFixture sqlServer) : SqlServerProof(s
     }
 
     // Documented limit: the claim returns the claimed row with OUTPUT, which SQL Server refuses
-    // with error 334 on a table that has an enabled trigger.
-    [Fact]
-    public async Task OutboxClaim_WithATriggerOnItsTable_FailsWithSqlServerError334()
+    // with error 334 on a table that has an enabled trigger for the statement. It fails before the
+    // trigger runs, so a row that the trigger returns is never read as the claimed one.
+    [Theory]
+    [InlineData("AFTER")]
+    [InlineData("INSTEAD OF")]
+    public async Task OutboxClaim_WithAnUpdateTriggerOnItsTable_FailsWithSqlServerError334(
+        string timing
+    )
     {
         await ExecuteAsync(
-            "CREATE TRIGGER billing.outbox_trigger ON billing.[outbox]]messages] AFTER UPDATE AS SET NOCOUNT ON"
+            $"""
+            CREATE TRIGGER billing.outbox_trigger
+            ON billing.[outbox]]messages]
+            {timing} UPDATE
+            AS BEGIN SET NOCOUNT ON; SELECT 1; END
+            """
         );
         await EnqueueAsync(Message());
 
