@@ -72,6 +72,20 @@ public sealed class EfCallerTests : IAsyncLifetime
         Assert.NotSame(connection, otherConnection);
     }
 
+    // The dispatcher begins its own transactions, so it takes a connection nobody else has in use.
+    // Opened without a transaction, only the connection's state tells that somebody has it open.
+    [Fact]
+    public async Task DispatchConnection_OnAContextWhoseConnectionIsOpen_IsRefused()
+    {
+        await using var scope = _services.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<InvoiceContext>();
+        await database.Database.OpenConnectionAsync(Token);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            database.OpenDispatchConnectionAsync(Token)
+        );
+    }
+
     // EF begins the transaction on the connection it was given, and the store's command runs on
     // that connection under its default timeout.
     [Theory]

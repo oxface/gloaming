@@ -1,5 +1,6 @@
 using System.Runtime.ExceptionServices;
 using System.Transactions;
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
@@ -56,8 +57,11 @@ internal static class OwnedTransaction
             outcome = await DatabaseCancellation.RunAsync(
                 async caller =>
                 {
-                    transaction = await database.Database.BeginTransactionAsync(
-                        IsolationLevel.ReadCommitted,
+                    transaction = await CallerCancellation.AwaitAndTranslateAsync(
+                        database.Database.BeginTransactionAsync(
+                            IsolationLevel.ReadCommitted,
+                            caller
+                        ),
                         caller
                     );
                     return await operation(database, transaction, caller);

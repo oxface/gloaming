@@ -146,8 +146,19 @@ the same again, and then saves the context in that transaction. The commit stays
   throws `InvalidOperationException` before the handler runs, so nothing the handler would save is stored.
 - **No `UseTransaction`.** The transaction is the context's own, so EF's interceptors run for the handler's
   writes.
-- **Cancellation.** A cancelled token throws before the save and records no failure, so the delivery can be
-  claimed again after the caller's rollback.
+- **Cancellation.** When the token is cancelled as your `HandleAsync` returns, the handler throws
+  `OperationCanceledException` and doesn't save. It also does so when your `HandleAsync` or the save
+  ends, after the cancellation, with a cancellation of another token or with an exception that has a
+  `DbException` in its chain, or the save with another `DbUpdateException` or an
+  `InvalidOperationException`. That exception is then the inner one. The processing step records no
+  failure, so the delivery can be claimed again after your rollback, which also undoes what the
+  handler wrote in the transaction. Any other failure is thrown as it is and recorded. A save that
+  completes counts, also when the token is cancelled by then.
+- **A refusal or a database error after a cancellation.** When a save guard or an interceptor
+  refuses the save with `InvalidOperationException` after the token was cancelled, the refusal is
+  inside the cancellation, and the next attempt records it. An unrelated database error or a
+  conflict is reported the same way, so read the inner exception before you repeat the call. Without
+  a cancellation, a refusal is recorded at once.
 
 ## Retrying execution strategies
 

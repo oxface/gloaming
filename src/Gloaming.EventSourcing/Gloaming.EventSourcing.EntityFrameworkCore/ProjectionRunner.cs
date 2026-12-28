@@ -216,11 +216,14 @@ public sealed class ProjectionRunner<TContext>
                     )
                 )
                 .ToArray();
-            await database.SaveChangesAsync(cancellationToken);
+            await CallerCancellation.AwaitAndTranslateAsync(SaveAsync(), cancellationToken);
             if (staged.Any(item => item.Entry.State != item.Saved))
                 throw new InvalidOperationException(
                     "The projection save left staged writes unsaved or detached."
                 );
+
+            // The save is virtual, and an override can throw before it returns its task.
+            async Task<int> SaveAsync() => await database.SaveChangesAsync(cancellationToken);
         }
     }
 }

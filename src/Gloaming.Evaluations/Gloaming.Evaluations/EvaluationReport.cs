@@ -62,7 +62,9 @@ public sealed record EvaluationReport<TOutput>(
     /// <exception cref="NotSupportedException">
     /// The stream cannot be written, or a value's type cannot be serialized.
     /// </exception>
-    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the report was
+    /// written. An exception that <paramref name="destination"/> throws gets out as it is, also
+    /// after a cancellation.</exception>
     public Task WriteJsonAsync(
         Stream destination,
         JsonSerializerOptions? serializerOptions = null,

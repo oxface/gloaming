@@ -134,12 +134,8 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
         );
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task BlockedCompletion_ThenCancelledOrDisconnected_StillCompletesOrFailsUnconfirmed(
-        bool backendDies
-    )
+    [Fact]
+    public async Task BlockedCompletion_WhoseBackendDies_FailsUnconfirmed()
     {
         string connection = await DatabaseAsync(postgres);
         var message = await EnqueueAsync(connection);
@@ -164,7 +160,6 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
             ApplicationName = "blocked-completion",
         }.ConnectionString;
         await using var database = Context(named);
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
         using var telemetry = new MessagingTelemetryProbe();
         var attempt = RegisteredDispatcher
             .Create(
@@ -173,7 +168,7 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
                 new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero },
                 failurePolicy: Stop
             )
-            .DispatchNextAsync(cancellation.Token);
+            .DispatchNextAsync(Token);
         try
         {
             await PostgreSqlSessions.WaitForBlockedAsync(
@@ -181,33 +176,20 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
                 applicationName: "blocked-completion",
                 cancellationToken: Token
             );
-            if (backendDies)
-            {
-                Assert.True(
-                    await ScalarAsync(
-                        connection,
-                        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'blocked-completion'"
-                    )
-                );
-                var error = await Assert.ThrowsAsync<OutboxCompletionException>(() => attempt);
-                Assert.Equal(message.MessageId, error.MessageId);
-                Assert.IsAssignableFrom<NpgsqlException>(error.InnerException);
-            }
-            else
-            {
-                // The publication already happened. Cancelling cannot undo it, so completion
-                // waits for the lock instead of turning a known outcome into an uncertain one.
-                await cancellation.CancelAsync();
-                await locked!.DisposeAsync();
-                Assert.Equal(OutboxDispatchResult.Published, await attempt);
-            }
-
-            string outcome = backendDies ? "failed" : "published";
+            Assert.True(
+                await ScalarAsync(
+                    connection,
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'blocked-completion'"
+                )
+            );
+            var error = await Assert.ThrowsAsync<OutboxCompletionException>(() => attempt);
+            Assert.Equal(message.MessageId, error.MessageId);
+            Assert.IsAssignableFrom<NpgsqlException>(error.InnerException);
             Assert.Equal(
-                outcome,
+                "failed",
                 Assert.Single(telemetry.Spans).GetTagItem("gloaming.messaging.result")
             );
-            Assert.All(telemetry.Metrics, metric => Assert.Equal(outcome, metric.Result));
+            Assert.All(telemetry.Metrics, metric => Assert.Equal("failed", metric.Result));
         }
         finally
         {
@@ -218,14 +200,6 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
         var row = await ReadAsync(connection, message.MessageId);
         Assert.Equal(1, row.Attempts);
         Assert.Equal(0, row.FailureCount);
-        if (!backendDies)
-        {
-            Assert.NotNull(row.DispatchedAt);
-            Assert.Null(row.LeaseToken);
-            Assert.Single(publisher.Messages);
-            return;
-        }
-
         Assert.Null(row.DispatchedAt);
         Assert.Null(row.DeadLetteredAt);
         Assert.NotNull(row.LeaseToken);

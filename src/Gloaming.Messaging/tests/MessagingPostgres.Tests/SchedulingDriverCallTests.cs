@@ -19,11 +19,9 @@ public sealed class SchedulingDriverCallTests : SchedulingSuite<BillingStore>
             { "release", DriverCall.Read },
             { "complete set", DriverCall.Read },
             { "stop recurrence", DriverCall.Read },
-            { "read workflow", DriverCall.Read },
             { "release", DriverCall.Close },
             { "complete set", DriverCall.Close },
             { "stop recurrence", DriverCall.Close },
-            { "read workflow", DriverCall.Close },
             { "start workflow", DriverCall.Savepoint },
         };
 
@@ -116,7 +114,6 @@ public sealed class SchedulingDriverCallTests : SchedulingSuite<BillingStore>
                     1,
                     caller
                 ),
-                "read workflow" => workflow.ReadAsync(transaction, new(Guid.NewGuid()), caller),
                 _ => (Task)
                     workflow.StartAsync(transaction, new(Guid.NewGuid()), new("workspace"), caller),
             }

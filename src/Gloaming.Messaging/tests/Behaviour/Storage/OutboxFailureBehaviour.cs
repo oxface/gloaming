@@ -223,6 +223,74 @@ public abstract class OutboxFailureBehaviour<TStore> : StorageSuite<TStore>
         );
     }
 
+    [Fact]
+    public async Task OutboxRetryDelay_OfZero_LeavesTheMessageClaimableAtOnce()
+    {
+        await using var harness = await HarnessAsync();
+        var message = Message();
+        await EnqueueCommittedAsync(harness, message);
+        var publisher = new RecordingPublisher { Failing = true };
+        var dispatcher = harness.Dispatcher(
+            publisher,
+            new OutboxPolicy<TStore>(_ => new FailureDecision.RetryAfter(
+                TimeSpan.Zero,
+                "billing.transient"
+            ))
+        );
+        var connection = await harness.DispatchConnectionAsync();
+        Assert.Equal(
+            OutboxDispatchResult.FailureRecorded,
+            await dispatcher.DispatchNextAsync(connection, Token)
+        );
+        Assert.Equal(
+            1L,
+            await CountAsync(
+                harness,
+                harness.OutboxTable,
+                "failure_count = 1 AND last_failure_code = 'billing.transient' AND dead_lettered_at IS NULL AND lease_token IS NULL"
+            )
+        );
+
+        publisher.Failing = false;
+
+        Assert.Equal(
+            OutboxDispatchResult.Published,
+            await dispatcher.DispatchNextAsync(connection, Token)
+        );
+        Assert.Equal(message.MessageId, Assert.Single(publisher.Messages).MessageId);
+    }
+
+    // The smallest step above zero, both as the configured delay and as a policy's decision.
+    [Fact]
+    public async Task OutboxRetryDelay_OfOneMicrosecond_IsAdmittedAndRecorded()
+    {
+        await using var harness = await HarnessAsync();
+        await EnqueueCommittedAsync(harness, Message());
+        var delay = TimeSpan.FromMicroseconds(1);
+        var dispatcher = harness.Dispatcher(
+            new RecordingPublisher { Failing = true },
+            new OutboxPolicy<TStore>(_ => new FailureDecision.RetryAfter(
+                delay,
+                "billing.transient"
+            )),
+            new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = delay }
+        );
+
+        Assert.Equal(
+            OutboxDispatchResult.FailureRecorded,
+            await dispatcher.DispatchNextAsync(await harness.DispatchConnectionAsync(), Token)
+        );
+
+        Assert.Equal(
+            1L,
+            await CountAsync(
+                harness,
+                harness.OutboxTable,
+                "failure_count = 1 AND last_failure_code = 'billing.transient' AND dead_lettered_at IS NULL AND lease_token IS NULL"
+            )
+        );
+    }
+
     // A policy can park a message with a delay past the last time a column holds.
     [Fact]
     public async Task OutboxRetryDelay_OfTheLongestTimeSpan_IsRecordedAndDefersTheMessage()

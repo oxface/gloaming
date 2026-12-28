@@ -190,7 +190,9 @@ token. A worker that is stopped while it waits to claim or to begin a step ends 
 **After `OperationCanceledException`, roll the transaction back.** A call that writes with several statements can
 be cancelled between them, and your transaction then holds the first ones: `SuppressPendingAsync`, `PlanAsync`,
 `StopAsync`, every contribution-set operation and a workflow's turn. After a processing step it can hold what the
-handler wrote. Every other call on your transaction has written nothing.
+handler wrote. Every other call on your transaction has written nothing. Read the inner exception,
+if there is one, before you repeat the call: it can be an unrelated error that arrived after the
+cancellation.
 
 A dispatcher that waits to record the outcome of a publication doesn't take the token at all. When the lock
 is released, it resumes the attempt: it records the outcome, or returns `ClaimLost` if its lease token no

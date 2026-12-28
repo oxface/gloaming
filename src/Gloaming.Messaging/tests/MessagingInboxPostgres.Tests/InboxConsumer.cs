@@ -10,7 +10,5 @@ public sealed class InboxConsumer(DbContextOptions<InboxConsumer> options) : DbC
         modelBuilder.MapInboxRows(InboxProof.Inbox.Schema, InboxProof.Inbox.Name);
         modelBuilder.MapOutboxRows(InboxProof.Outbox.Schema, InboxProof.Outbox.Name);
         modelBuilder.Entity<HandledItem>().ToTable("handled", "receiver").HasKey(row => row.Id);
-        modelBuilder.Entity<SharedState>().ToTable("state", "receiver").HasKey(row => row.Id);
-        modelBuilder.Entity<SharedState>().Property(row => row.Version).IsConcurrencyToken();
     }
 }

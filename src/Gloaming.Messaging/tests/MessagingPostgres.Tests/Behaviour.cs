@@ -139,6 +139,7 @@ public sealed class NpgsqlDriverCallTests()
             ["get inbox"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
             ["get outbox"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
             ["backlog"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
+            ["read workflow"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
             ["verify"] =
             [
                 DriverCall.Scalar,
@@ -150,6 +151,16 @@ public sealed class NpgsqlDriverCallTests()
                 DriverCall.Close,
             ],
         };
+
+    protected override Task ReadWorkflowAsync(
+        DbTransaction transaction,
+        CancellationToken cancellationToken
+    ) =>
+        new PostgresWorkflow<BillingStore, SetupWorkspace, WorkspaceState>(
+            new("billing", "processes"),
+            new PostgresOutbox<BillingStore>(PostgresBilling.Outbox),
+            new WorkspaceMethods().Define()
+        ).ReadAsync(transaction, new(Guid.NewGuid()), cancellationToken);
 
     protected override Task VerifyOutboxTableAsync(
         DbConnection connection,

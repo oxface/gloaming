@@ -75,7 +75,7 @@ one fails. Only as an error page in the same scope can it find the actor of the
 | Authenticated, and the resolver returns a human or system actor | That actor, with its initiator, is set in the request's scope, also on an endpoint with `AllowAnonymous()`. |
 | Authenticated, and the resolver returns null or the anonymous actor | `HttpActorResolutionException`. No authorization handler and no endpoint runs. Choose the response yourself. |
 | The resolver throws | The exception propagates unchanged, without a retry, and no actor is set. |
-| The request is aborted before the actor is set | `OperationCanceledException`, and no actor is set. This is checked at the start and again after the resolver. An abort after that doesn't clear the actor. |
+| The request is aborted before the resolver runs, or by the time it returns | `OperationCanceledException`, and no actor is set. What the resolver throws itself propagates unchanged, also after the abort. An abort after that doesn't clear the actor. |
 | The resolver replaces `HttpContext.User` | `InvalidOperationException`, and no actor is set. |
 | `HttpContext.User` was replaced after the actor was set, in the same scope | `InvalidOperationException` when the policy evaluator or the middleware runs next, instead of keeping an actor that may no longer fit. |
 

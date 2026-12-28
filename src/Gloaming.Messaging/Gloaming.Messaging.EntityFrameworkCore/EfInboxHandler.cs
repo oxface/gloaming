@@ -33,19 +33,37 @@ public abstract class EfInboxHandler<TContext> : IInboxHandler<TContext>
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The delivery's transaction is not this context's
     /// transaction, or the handler replaced or ended it.</exception>
-    /// <exception cref="OperationCanceledException">The token was cancelled before the context was
-    /// saved.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the save, or the
+    /// handler or the save ended after the cancellation with a cancellation of another token or an
+    /// exception that has a <see cref="DbException"/> in its chain, or the save with another
+    /// <see cref="DbUpdateException"/> or an <see cref="InvalidOperationException"/>, also when a
+    /// save guard or an interceptor refused with it. That exception is the inner one, and the
+    /// processing step doesn't record it: the next attempt records a refusal. Any other failure is
+    /// thrown as it is, so the processing step records it. Roll the transaction back: the handler's
+    /// writes can already be in it.</exception>
     public async Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(delivery);
 
         RequireOwnTransaction(delivery.Transaction);
-        await HandleAsync(delivery.Message, delivery.Transaction, cancellationToken);
+        await DatabaseCancellation.RunAsync(
+            async token =>
+            {
+                await HandleAsync(delivery.Message, delivery.Transaction, token);
+                return true;
+            },
+            cancellationToken
+        );
         RequireOwnTransaction(delivery.Transaction);
 
         // Rollback under cancellation must not depend on EF or the driver observing the token.
         cancellationToken.ThrowIfCancellationRequested();
-        await Database.SaveChangesAsync(cancellationToken);
+        // After a cancellation, a save guard's refusal can't be told from EF's own report of a
+        // cancelled command, so it is inside the cancellation and the next attempt records it.
+        await CallerCancellation.AwaitAndTranslateAsync(SaveAsync(), cancellationToken);
+
+        // The save is virtual, and an override can throw before it returns its task.
+        async Task<int> SaveAsync() => await Database.SaveChangesAsync(cancellationToken);
     }
 
     // Outside the delivery's transaction a write commits without the delivery, again on every retry.

@@ -90,16 +90,32 @@ catch (WorkflowTurnFailedException failure)
 ```
 
 - **Every other exception keeps its type,** such as one from restoring a checkpoint, from choosing the request or from
-  the observer.
-- **Your cancellation is an `OperationCanceledException`.** One that an executor throws by itself, such as a timeout of a
-  model client, is a failure of the workflow.
+  the observer. Only your cancellation, as the next point says, takes the place of some of them.
+- **A turn that your cancellation stops throws `OperationCanceledException` with your token.** For a
+  turn with checkpoints, what an executor, a tool or the checkpoint store threw after you cancelled
+  can be the inner exception:
+
+  | They threw | `InnerException` of your cancellation |
+  | --- | --- |
+  | A cancellation of another token | That cancellation |
+  | An exception with a `DbException` in its chain, reported by the workflow | A `WorkflowTurnFailedException` with the `ExecutorId`, and the exception inside it |
+  | The same, from restoring the checkpoint | That exception |
+  | Anything else | None: you get the failure itself, as without a cancellation |
+
+  An exception of the observer or of the disposal is never translated.
+- **A turn without checkpoints stores nothing,** so only the first row holds for it. An executor's
+  `DbException` stays in a `WorkflowTurnFailedException`, also after you cancelled.
+- **Without your cancellation,** one that an executor throws by itself, such as a timeout of a model
+  client, is a failure of the workflow.
 - **After a failure or a cancellation, MAF is asked to cancel the run, and its disposal is awaited.** An executor or a
   tool that ignores its cancellation token delays the return.
 - **The first failure counts.** A failure while cancelling or disposing doesn't replace it. When the turn itself went
   well, a failure of the disposal fails the turn, and so does your cancellation during it.
 
-Nothing is retried. What a tool or a model did before the failure is not undone, and your own transaction is yours to
-roll back.
+Nothing is retried. What a tool or a model did before the failure or the cancellation is not undone,
+a checkpoint can have been stored, and your own transaction is yours to roll back. The cancellation
+can also stand for a database error that only arrived after it, so read the inner exception before
+you run the turn again.
 
 ## Serializer options of checkpoints
 

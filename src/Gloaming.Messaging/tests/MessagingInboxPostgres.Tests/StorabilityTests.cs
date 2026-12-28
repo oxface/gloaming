@@ -172,30 +172,6 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
                 characters[index] = (char)(0x4E00 + (index * 7919 % 20000));
         });
 
-    [Fact]
-    public async Task Intake_WhenTheDatabaseFailsOnTraceState_PropagatesTheErrorAndRetainsNothing()
-    {
-        string connection = await DatabaseAsync(fixture);
-        await using var provider = Provider(connection);
-        // A deployment-owned constraint stands in for a real server-side storage failure.
-        await SqlAsync(
-            connection,
-            "ALTER TABLE receiver.inbox ADD CONSTRAINT trace_fault CHECK (trace_state <> 'vendor=fault')"
-        );
-
-        var failure = await Assert.ThrowsAsync<PostgresException>(() =>
-            ReceiveAsync(provider, Envelope(parent: Parent, state: "vendor=fault"))
-        );
-        Assert.Equal(PostgresErrorCodes.CheckViolation, failure.SqlState);
-        await using (var read = Context(connection))
-            Assert.Empty(await read.Set<InboxRow>().ToArrayAsync(Token));
-
-        Assert.Equal(
-            InboxReceiveResult.Queued,
-            await ReceiveAsync(provider, Envelope(parent: Parent, state: "vendor=ok"))
-        );
-    }
-
     private static IncomingMessage Envelope(
         string producer = "exports",
         string name = "exports.render",

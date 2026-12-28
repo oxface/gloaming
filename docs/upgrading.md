@@ -97,12 +97,26 @@ These compile as before and behave differently:
 - **A second registration throws.** Registering the same Messaging role, workflow, command receipt
   store, event store, rebuilder, HTTP tenant or actor resolver, or row security twice throws
   `InvalidOperationException`. 0.3.0 ignored or replaced one of the two.
-- **A cancelled call throws `OperationCanceledException`.** The store operations of agents,
-  conversations and event sourcing report your cancellation with your token. 0.3.0 let the exception
-  of EF or the driver through, such as `DbUpdateException` or `SqlException`. When another failure
-  arrives after you cancelled, it is the inner exception, so a `catch` for it no longer matches. The
-  cancellation doesn't tell whether a save took effect. Your own `SaveChangesAsync` still reports as EF
-  does.
+- **A cancellation has your token in three cases.** After you cancelled, these throw
+  `OperationCanceledException` with your token and the original exception inside, where 0.3.0 let
+  the original through:
+  1. A call that Gloaming makes itself to EF, a driver or a broker client, when it ends with another
+     exception because of the cancellation, such as `DbUpdateException` or `SqlException`.
+  2. An operation that does database work, when it ends with a cancellation of another token or with
+     an exception that has a `DbException` in its chain. That includes your code that it runs as
+     part of the work, such as a handler, a publisher, a reducer or a save capability.
+  3. A call that gives your code a token that Gloaming made, when the failure names that token, such
+     as a call of a client from `WrapChatClient`.
+
+  A `catch` of the original type no longer matches there: catch `OperationCanceledException`. Read
+  its inner exception before you repeat the call, because an unrelated database error that arrives
+  after the cancellation is reported the same way, and the refusal of a save guard or an
+  interceptor in a call that Gloaming makes to EF can be too. It doesn't tell that nothing
+  happened either: a save, a message or a model call can have taken effect. A step that no longer
+  takes your token, such as a commit or the recording of an outcome, is not cancelled: its failure
+  keeps its type, such as `CommitNotConfirmedException`. A call that completes returns its result,
+  and any other failure of your code is thrown as it is. The sections of the features name the
+  calls.
 - **A transaction that ended underneath EF is refused,** also by reads. When it was committed, rolled
   back or disposed through ADO.NET, these throw `InvalidOperationException` before any command:
   `EventHistoryReader.ReadAsync`, `InlineStateReader.ReadAsync`, and the reads of
@@ -198,6 +212,10 @@ What the compiler doesn't tell you:
   does every later save of it. Continue with a fresh context. After any other failure of a guard the
   same context can save again. With event reactions, take a fresh scope after any failure: the events
   are gone, and after a failed write nothing tells you.
+- **Catch `OperationCanceledException` for a cancelled save whose own capability fails.** When an
+  `ISaveCapability<TContext>` or an event reaction of yours ends with a cancellation of another
+  token or a failure of the database after you cancelled, that is the inner exception. 0.3.0 threw
+  it as it was. EF has written nothing by then, but what your capabilities did stays done.
 
 The database doesn't change. The next migration rewrites some `Gloaming:` annotations in the model
 snapshot, without an operation.
@@ -239,6 +257,9 @@ await TenantRls.VerifyAsync(migrations, runtime, cancellationToken);
   example through `GRANT ALL`, and tables that are partitioned or inherit
   ([verify the deployment](../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)).
 - A schema, table or policy column whose name is longer than 63 bytes throws `ArgumentException`.
+- **Catch `OperationCanceledException` for a cancelled `BeginTransactionAsync`** of a context with
+  row security. When setting the tenant fails after you cancelled, the exception of PostgreSQL is
+  the inner one. 0.3.0 threw it as it was.
 
 ### HTTP tenancy
 
@@ -305,6 +326,13 @@ services.AddDbContextFactory<DocumentsDbContext>(
   and the transcript still does.
 - **A write throws while an event reaction of the operation is pending.** Save your context first.
 - **A turn's own exception wins** over one from cancelling or disposing the run.
+- **Catch `OperationCanceledException` for a cancelled turn with checkpoints or history write.**
+  When an executor, a tool, the checkpoint store or your `IChatReducer` ends with a cancellation of
+  another token or a failure of the database after you cancelled, that is inside the exception that
+  you catch, which has your token. For a failure of the database that the workflow reports, the
+  inner exception is `WorkflowTurnFailedException` with the original in it. 0.3.0 threw these
+  without your cancellation around them. Tools, models and a write without a transaction can have
+  taken effect by then.
 - **An input type that the workflow doesn't accept throws `ArgumentException`** before a handler runs.
 - **Sizes are bounded.** A history snapshot or a checkpoint over 8 MiB throws
   `AgentHistorySnapshotTooLargeException` or `AgentCheckpointTooLargeException`, and a transcript entry
@@ -327,6 +355,11 @@ policies that name a column.
 | `RunAsync(suite, targets, options, token)` | `RunAsync(suite, targets, options, cancellationToken: token)` |
 
 `EvaluationCase.Tags` is empty instead of null when you pass none.
+
+Catch `OperationCanceledException`, not `TaskCanceledException`, for a call of a client from
+`WrapChatClient` that you cancel. When your client reports the token that the wrapper made for it,
+you get an exception with your token and the client's inside. 0.3.0 threw the client's. Any other
+exception of your client still reaches you as it is.
 
 ### Event reactions
 
@@ -374,6 +407,10 @@ policies that name a column.
   streams](../src/Gloaming.EventSourcing/docs/maintenance.md#regenerate-one-stream), whose stored state
   can be old. `ToRow` leaves the row's navigations empty and sets a reference's foreign key property.
 - **A clock behind the stream no longer throws.** The append records the header's `UpdatedAt`.
+- **Catch `OperationCanceledException` for a cancelled load or rebuild.** When your
+  `LoadAggregateAsync` or your `IEventHistoryReader` ends with a cancellation of another token or a
+  failure of the database after you cancelled, that is the inner exception. 0.3.0 threw it as it
+  was.
 - **Two different `ConfigureEventSourcingStorage` calls in one model throw.**
 
 **Database.** The check constraints have new names, `ck_<table>_version` on the streams table and
@@ -667,6 +704,12 @@ scaffolds a `DropTable` for each. Put the text of `PostgresMessagingSchema.Creat
 `WaitForTerminalShutdownAsync` throws `InvalidOperationException` on a session with automatic recovery,
 which is the client's default. Set `AutomaticRecoveryEnabled = false` on the factory to be told of a
 loss.
+
+Catch `OperationCanceledException`, not `TaskCanceledException`, for an `OpenAsync` or
+`CreateChannelAsync` that you cancel. When the client reports your cancellation with a token of its
+own, its exception is now the inner one, and the exception you catch has your token. 0.3.0 threw the
+client's. Keep your `catch` of `BrokerUnreachableException`: an ordinary broker error keeps its
+type.
 
 ### Storage verification
 

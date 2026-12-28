@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Diagnostics;
 
 namespace Gloaming.Messaging.StorageBehaviour;
 
@@ -99,7 +100,18 @@ public abstract class ServerCancellationBehaviour<TStore> : CancellationBehaviou
         var waiting = operation();
         await harness.WaitForBlockedSessionAsync();
         await caller.CancelAsync();
-        await waiting;
+        var sinceCancelled = Stopwatch.StartNew();
+        try
+        {
+            await waiting;
+        }
+        finally
+        {
+            // The driver's command timeout also ends this wait, after 30 seconds, and the package
+            // reports that as the caller's cancellation. Only a statement that took the token ends
+            // this soon.
+            Assert.InRange(sinceCancelled.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(10));
+        }
     }
 
     private static async Task CountInvoicesAsync(

@@ -85,6 +85,43 @@ public abstract class ArgumentBehaviour<TStore>(
             );
     }
 
+    // An empty message or receipt ID names nothing, and no retained revision is negative.
+    [Fact]
+    public async Task DeadLetterCall_WithAnInvalidArgument_IsRejectedBeforeUsingTheTransaction()
+    {
+        var id = Guid.NewGuid();
+        var none = Guid.Empty;
+        var outgoing = unopened.OutboxDeadLetters;
+        var incoming = unopened.InboxDeadLetters;
+        (string Parameter, Func<Task> Call)[] calls =
+        [
+            ("messageId", () => outgoing.GetAsync(untouchable, Route, none, Token)),
+            ("messageId", () => outgoing.RedriveAsync(untouchable, Route, none, 0, Token)),
+            ("expectedRevision", () => outgoing.RedriveAsync(untouchable, Route, id, -1, Token)),
+            ("messageId", () =>
+                incoming.GetAsync(untouchable, Subscription, Producer, none, Token)
+            ),
+            ("messageId", () =>
+                incoming.RedriveAsync(untouchable, Subscription, Producer, none, id, 0, Token)
+            ),
+            ("expectedReceiptId", () =>
+                incoming.RedriveAsync(untouchable, Subscription, Producer, id, none, 0, Token)
+            ),
+            ("expectedRevision", () =>
+                incoming.RedriveAsync(untouchable, Subscription, Producer, id, id, -1, Token)
+            ),
+        ];
+
+        foreach (var (parameter, call) in calls)
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(parameter, call);
+    }
+
+    [Fact]
+    public async Task Enqueue_WithoutATransaction_IsRejected() =>
+        await Assert.ThrowsAsync<ArgumentNullException>("transaction", () =>
+            unopened.Outbox.EnqueueAsync(null!, Message(), Token)
+        );
+
     // The rule itself is StorageRulesTests'.
     [Theory]
     [InlineData(0)]

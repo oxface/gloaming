@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Transactions;
 using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
@@ -14,58 +13,6 @@ namespace Gloaming.Messaging.OutboxPostgres.Tests;
 
 public sealed class BacklogTests(PostgreSqlFixture postgres)
 {
-    [Fact]
-    public async Task Backlog_OfAnEmptyRouteWithoutADispatcher_IsAnObservedEmptySnapshot()
-    {
-        string connection = await DatabaseAsync(postgres);
-        await using var database = Context(connection);
-        var snapshot = await database.ReadBacklogAsync("exports", Token);
-        Assert.Equal(0, snapshot.Pending);
-        Assert.Equal(0, snapshot.Eligible);
-        Assert.Equal(0, snapshot.Delayed);
-        Assert.Equal(0, snapshot.Leased);
-        Assert.Equal(0, snapshot.DeadLetters);
-        Assert.Null(snapshot.OldestEligibleAge);
-        Assert.NotEqual(default, snapshot.ObservedAt);
-    }
-
-    // A missing table is unknown, not an empty backlog.
-    [Fact]
-    public async Task Backlog_WhenTheOutboxTableIsMissing_ThrowsInsteadOfReadingAsEmpty()
-    {
-        string connection = await postgres.CreateDatabaseAsync(Token);
-        await using var database = Context(connection);
-        var error = await Assert.ThrowsAsync<PostgresException>(() =>
-            database.ReadBacklogAsync("exports", Token)
-        );
-        Assert.Equal(PostgresErrorCodes.UndefinedTable, error.SqlState);
-    }
-
-    [Fact]
-    public async Task BacklogSnapshot_WhenSerialized_CarriesOnlyCountsObservationTimeAndAge()
-    {
-        string connection = await DatabaseAsync(postgres);
-        await EnqueueAsync(
-            connection,
-            new(Guid.NewGuid(), "exports", "render", 1, Message().Payload, "tenant-alpha")
-        );
-        await using var database = Context(connection);
-        var snapshot = await database.ReadBacklogAsync("exports", Token);
-        using var json = JsonSerializer.SerializeToDocument(snapshot);
-        Assert.Equal(
-            [
-                "DeadLetters",
-                "Delayed",
-                "Eligible",
-                "Leased",
-                "ObservedAt",
-                "OldestEligibleAge",
-                "Pending",
-            ],
-            json.RootElement.EnumerateObject().Select(property => property.Name).Order()
-        );
-    }
-
     [Fact]
     public async Task BacklogRead_BesideAnOpenWriter_DoesNotWaitAndSeesItsChangesOnlyAfterCommit()
     {

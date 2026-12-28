@@ -164,6 +164,37 @@ public sealed class SaveTests(SqliteFixture sqlite) : SaveProof(sqlite)
         await AssertStateAsync(connection, false, 0, 1, 0);
     }
 
+    // The dispatcher lets the reaction's exception out as it is. The save is what translates it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Reaction_WhoseQueryReportsTheCancellationItsOwnWay_EndsTheSaveWithTheCallersCancellation(
+        bool statement
+    )
+    {
+        string connection = await SetupAsync();
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        Exception failure = statement
+            ? new CancelledStatement()
+            : new OperationCanceledException(new CancellationToken(canceled: true));
+        await using var operation = new Scenario(
+            Provider,
+            connection,
+            interceptors: [new CancelReactionQuery(caller, failure)]
+        );
+        await using var transaction = await operation.Context.Database.BeginTransactionAsync(Token);
+        await operation.SubmitAsync(First, Token);
+
+        var cancelled = await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            operation.Context.SaveChangesAsync(caller.Token)
+        );
+
+        Assert.Equal(caller.Token, cancelled.CancellationToken);
+        Assert.Same(failure, cancelled.InnerException);
+        await transaction.RollbackAsync(CancellationToken.None);
+        await AssertStateAsync(connection, false, 0, 1, 0);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -259,6 +290,26 @@ public sealed class SaveTests(SqliteFixture sqlite) : SaveProof(sqlite)
             int result,
             CancellationToken cancellationToken = default
         ) => throw new CompletionRejectedException();
+    }
+
+    private sealed class CancelledStatement() : DbException("Operation cancelled by user.");
+
+    private sealed class CancelReactionQuery(CancellationTokenSource caller, Exception failure)
+        : DbCommandInterceptor
+    {
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            if (!command.CommandText.Contains("allowances", StringComparison.Ordinal))
+                return result;
+
+            await caller.CancelAsync();
+            throw failure;
+        }
     }
 
     private sealed class CancelNativeWrite(CancellationTokenSource cancellation)

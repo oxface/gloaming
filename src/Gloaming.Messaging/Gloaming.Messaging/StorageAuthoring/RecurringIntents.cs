@@ -127,11 +127,15 @@ public abstract class RecurringIntents<TStore> : IRecurringIntents<TStore>
         if (row.State == RecurringIntentState.Stopped)
             return new(0, false);
 
-        var batch = await _dueIntents.SuppressPendingAsync(
-            transaction,
-            key.ScopeKey,
-            key.Schedule,
-            maxCount,
+        var batch = await DatabaseCancellation.RunAsync(
+            token =>
+                _dueIntents.SuppressPendingAsync(
+                    transaction,
+                    key.ScopeKey,
+                    key.Schedule,
+                    maxCount,
+                    token
+                ),
             cancellationToken
         );
         await UpdateAsync(
@@ -232,11 +236,18 @@ public abstract class RecurringIntents<TStore> : IRecurringIntents<TStore>
                 "The pure envelope factory must retain the supplied recurring delivery identity."
             );
 
-        await _dueIntents.StageAsync(
-            transaction,
-            new(key.ScopeKey, key.Schedule, occurrence.OccurrenceId),
-            dueAt,
-            message,
+        await DatabaseCancellation.RunAsync(
+            async token =>
+            {
+                await _dueIntents.StageAsync(
+                    transaction,
+                    new(key.ScopeKey, key.Schedule, occurrence.OccurrenceId),
+                    dueAt,
+                    message,
+                    token
+                );
+                return true;
+            },
             cancellationToken
         );
     }
