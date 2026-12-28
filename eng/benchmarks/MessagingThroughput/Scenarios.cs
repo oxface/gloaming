@@ -177,7 +177,8 @@ internal static class Scenarios
         bool ef = false,
         bool sizes = false,
         Func<Task>? beside = null,
-        double limitSeconds = 45
+        double limitSeconds = 45,
+        int batchSize = 1
     )
     {
         await db.CloneAsync(template, Work);
@@ -198,8 +199,8 @@ internal static class Scenarios
         }
 
         using IHost host = kafka is null
-            ? Hosts.Dispatchers(db, new NoopPublisher(sink), workers, log, attempts, ef)
-            : Hosts.Dispatchers(db, kafka, workers, log, attempts, ef);
+            ? Hosts.Dispatchers(db, new NoopPublisher(sink), workers, log, attempts, ef, batchSize)
+            : Hosts.Dispatchers(db, kafka, workers, log, attempts, ef, batchSize);
         var measured = await MeasureAsync(db, async result =>
         {
             const double warm = 2;
@@ -261,7 +262,10 @@ internal static class Scenarios
             return sink.Count;
         });
         measured["workers"] = workers;
-        measured["attemptsNoWork"] = ef ? -1 : attempts.Value - sink.Count;
+        // One attempt for each message is what the count compares against, so a batch has none.
+        measured["attemptsNoWork"] = ef || batchSize > 1 ? -1 : attempts.Value - sink.Count;
+        if (batchSize > 1)
+            measured["batch"] = batchSize;
         if (kafka is not null)
             measured["publishMs"] = Math.Round(
                 Stopwatch.GetElapsedTime(0, kafka.PublishTicks).TotalMilliseconds

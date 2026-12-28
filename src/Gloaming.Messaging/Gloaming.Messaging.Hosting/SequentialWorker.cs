@@ -66,7 +66,7 @@ internal abstract class SequentialWorker(
     protected abstract void RequireServices(IServiceProvider services);
 
     // Resolves and runs one attempt and reports whether it found work, or null when it failed and
-    // has logged the failure itself.
+    // the failure is logged already, by the attempt or by what it called.
     protected abstract Task<bool?> AttemptAsync(
         IServiceProvider services,
         CancellationToken cancellationToken

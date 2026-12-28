@@ -1,7 +1,9 @@
+using System.Globalization;
 using MessagingThroughput;
 using static MessagingThroughput.Scenarios;
 
-// pg|pgstat|mssql plan...               runs plans against that database
+// pg|pgstat|mssql plan...               runs plans against that database; dispatch:N drains in
+//                                        batches of N
 // report out/pg.jsonl [prefix] [fields]  prints a results file as a Markdown table
 if (args is ["report", var file, .. var filter])
 {
@@ -87,9 +89,13 @@ async Task<string> Inbox(int n)
     return $"tpl_inbox_{n}";
 }
 
-foreach (string plan in args.Skip(1))
+foreach (string argument in args.Skip(1))
 {
-    Console.WriteLine($"{DateTime.Now:HH:mm:ss} === {which} {plan}");
+    // The dispatch plan takes the workers' batch size after a colon, as in dispatch:100.
+    var (plan, batchSize) = argument.Split(':') is ["dispatch", var size]
+        ? ("dispatch", int.Parse(size, CultureInfo.InvariantCulture))
+        : (argument, 1);
+    Console.WriteLine($"{DateTime.Now:HH:mm:ss} === {which} {argument}");
     switch (plan)
     {
         // Enqueue, the whole path, a drain, a batch claim and processing for a few seconds each,
@@ -251,28 +257,39 @@ foreach (string plan in args.Skip(1))
         case "dispatch":
         {
             string pending = await Pending(400_000);
+            // A cell of another batch size than 1 names it, so that the sizes keep their own results.
+            string batched = batchSize == 1 ? "" : $" batch={batchSize}";
             Task<Dictionary<string, object>> Drain(int workers, Pub pub, bool ef = false) =>
-                DrainAsync(db, pending, 400_000, 0, workers, pub, 12, ef);
+                DrainAsync(db, pending, 400_000, 0, workers, pub, 12, ef, batchSize: batchSize);
 
             foreach (int workers in new[] { 1, 4, 8, 32 })
-                await runner.CellAsync($"drain kafka0 workers={workers}", "rate", () =>
+                await runner.CellAsync($"drain kafka0 workers={workers}{batched}", "rate", () =>
                     Drain(workers, Pub.KafkaNoLinger)
                 );
 
-            await runner.CellAsync("drain kafka5 workers=8", "rate", () =>
+            await runner.CellAsync($"drain kafka5 workers=8{batched}", "rate", () =>
                 Drain(8, Pub.KafkaDefaultLinger)
             );
             foreach (int workers in new[] { 1, 4, 8, 32 })
-                await runner.CellAsync($"drain noop workers={workers}", "rate", () =>
+                await runner.CellAsync($"drain noop workers={workers}{batched}", "rate", () =>
                     Drain(workers, Pub.Noop)
                 );
 
-            await runner.CellAsync("drain ef kafka0 workers=8", "rate", () =>
+            await runner.CellAsync($"drain ef kafka0 workers=8{batched}", "rate", () =>
                 Drain(8, Pub.KafkaNoLinger, ef: true)
             );
             string tail = await Tail(400_000);
-            await runner.CellAsync("drain tail kafka0 workers=8", "rate", () =>
-                DrainAsync(db, tail, 40_000, 360_000, 8, Pub.KafkaNoLinger, 12)
+            await runner.CellAsync($"drain tail kafka0 workers=8{batched}", "rate", () =>
+                DrainAsync(
+                    db,
+                    tail,
+                    40_000,
+                    360_000,
+                    8,
+                    Pub.KafkaNoLinger,
+                    12,
+                    batchSize: batchSize
+                )
             );
             break;
         }

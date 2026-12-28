@@ -65,6 +65,60 @@ public sealed class WorkerProcessTests(PostgreSqlFixture postgres, RabbitMqFixtu
         await topology.AssertCountsAsync(1, 1, 1, cancellation);
     }
 
+    // The dispatch role claims the waiting messages together, and their publications share the
+    // process's one RabbitMQ channel.
+    [Fact]
+    public async Task Publications_OfOneBatch_AreConfirmedAndCompletedTogether()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        var cancellation = deadline.Token;
+        await using var topology = await WorkerTopology.CreateAsync(postgres, rabbit, cancellation);
+        await topology.SetupAsync(cancellation);
+        var (api, client) = await topology.StartApiAsync(cancellation);
+        using (client)
+        {
+            foreach (int pages in new[] { 2, 3, 4 })
+                await WorkerTopology.SubmitAsync(client, pages, cancellation);
+        }
+
+        await api.StopAsync(cancellation);
+        var dispatcher = await topology.StartWorkerAsync("dispatch", "proof-batch", cancellation);
+        await dispatcher.WaitWhileRunningAsync(
+            waiting =>
+                WorkerTopology.EventuallyAsync(
+                    async () =>
+                        await WorkerTopology.SqlCountAsync(
+                            topology.Exports,
+                            "SELECT count(*) FROM exports.outgoing_work WHERE dispatched_at IS NOT NULL",
+                            waiting
+                        ) == 3,
+                    waiting
+                ),
+            cancellation
+        );
+        // One transaction wrote all three completions.
+        Assert.Equal(
+            1,
+            await WorkerTopology.SqlCountAsync(
+                topology.Exports,
+                "SELECT count(DISTINCT xmin::text) FROM exports.outgoing_work",
+                cancellation
+            )
+        );
+
+        var receiver = await topology.StartWorkerAsync("receive", "proof-receive", cancellation);
+        var processor = await topology.StartWorkerAsync("process", "proof-process", cancellation);
+        await processor.WaitWhileRunningAsync(
+            waiting => topology.WaitForJobsAsync(3, waiting),
+            cancellation
+        );
+        await dispatcher.StopAsync(cancellation);
+        await receiver.StopAsync(cancellation);
+        await processor.StopAsync(cancellation);
+        await topology.AssertCountsAsync(3, 3, 3, cancellation);
+        await topology.AssertQueueEmptyAsync(cancellation);
+    }
+
     [Fact]
     public async Task Publication_WhoseDispatcherIsKilledBeforeCompletion_IsRepeatedAndProcessedOnce()
     {

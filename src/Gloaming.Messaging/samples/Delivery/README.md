@@ -60,9 +60,13 @@ from what this version needs, so its login needs the `TEMPORARY` privilege on th
 
 ## Guarantees and limits
 
-- **Repeats.** A crash after publication can deliver a message twice. The inbox drops the repeat by its
-  message ID, and Rendering's own key keeps the same export from getting a second job under another ID. An
-  effect outside the database could still happen twice.
+- **Batches.** Dispatch claims up to ten messages at once, and their publications overlap. The RabbitMQ
+  publisher allows that because the client's channel does, and the Kafka publisher because Confluent's
+  producer is safe for concurrent calls.
+- **Repeats.** A crash after publication can deliver a message twice, and every message of a batch whose
+  completion didn't commit. The inbox drops a repeat by its message ID, and Rendering's own key keeps the
+  same export from getting a second job under another ID. An effect outside the database could still happen
+  twice.
 - **Versions.** The producer writes version 1 and the reader accepts 1 and 2, so every reader can be
   upgraded before a producer writes 2 ([schema compatibility](../../docs/schema-compatibility.md)). Nothing
   rewrites a stored payload.
@@ -81,7 +85,8 @@ from what this version needs, so its login needs the `TEMPORARY` privilege on th
   needs all three.
 - **Times.** A dispatch lease is 30 seconds (`Worker__LeaseSeconds`), a publication has five seconds, and
   dispatch, receive and process each wait 100 milliseconds when they find nothing to do. Dispatch and
-  process also wait one second after an attempt that throws; after a recorded failure they go on at once.
+  process also wait one second after an attempt that throws. After a recorded failure process goes on at
+  once, and so does dispatch unless the whole batch published nothing; then it waits one second.
 - **Polling the queue.** Receive uses `BasicGet`, which is simple. RabbitMQ [recommends a long-lived
   consumer](https://www.rabbitmq.com/docs/consumers); with a prefetch of 1 it keeps the same order of commit
   and acknowledgement.

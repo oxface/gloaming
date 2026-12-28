@@ -111,6 +111,17 @@ public sealed class WorkerResolutionTests
         Assert.Equal(string.Join(", ", messageIds), entry.Values["MessageIds"]);
     }
 
+    [Fact]
+    public async Task OutboxWorker_WhoseClaimOfMoreThanTenIsUnconfirmed_LogsTheirCountAndTheFirstTen()
+    {
+        Guid[] messageIds = [.. Enumerable.Range(0, 25).Select(_ => Guid.NewGuid())];
+
+        var entry = await LogUnconfirmedClaimAsync(messageIds);
+
+        Assert.Equal(25, entry.Values["MessageCount"]);
+        Assert.Equal(string.Join(", ", messageIds.Take(10)), entry.Values["MessageIds"]);
+    }
+
     // Runs a worker over one unconfirmed claim until it has retried, and returns its one entry.
     private static async Task<LogEntry> LogUnconfirmedClaimAsync(params Guid[] messageIds)
     {

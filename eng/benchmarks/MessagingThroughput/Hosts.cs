@@ -15,7 +15,8 @@ internal static class Hosts
         int workers,
         LogCollector log,
         Attempts attempts,
-        bool ef = false
+        bool ef = false,
+        int batchSize = 1
     )
         where TPublisher : class, IMessagePublisher
     {
@@ -33,14 +34,17 @@ internal static class Hosts
             db.AddDispatcher<BenchContext, TPublisher>(builder.Services);
             builder.Services.AddEfOutboxConnectionSource<BenchContext>();
             for (int i = 0; i < workers; i++)
-                builder.Services.AddOutboxWorker<BenchContext>(new WorkerPollingOptions());
+                builder.Services.AddOutboxWorker<BenchContext>(
+                    new WorkerPollingOptions(),
+                    batchSize
+                );
         }
         else
         {
             db.AddDispatcher<Store, TPublisher>(builder.Services);
             builder.Services.AddScoped<IOutboxConnectionSource<Store>, PlainConnectionSource>();
             for (int i = 0; i < workers; i++)
-                builder.Services.AddOutboxWorker<Store>(new WorkerPollingOptions());
+                builder.Services.AddOutboxWorker<Store>(new WorkerPollingOptions(), batchSize);
         }
 
         return builder.Build();
