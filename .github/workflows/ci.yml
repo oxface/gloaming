@@ -23,7 +23,7 @@ jobs:
     concurrency:
       group: ci-${{ github.event.pull_request.number || github.sha }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    uses: oxface/workflows/.github/workflows/ci.yml@a712f8acc6582975e266994c5164ccb61328a8ef # v2.1.0
+    uses: oxface/workflows/.github/workflows/ci.yml@4dece43f960787718eb86ba5d35ff22981140ac1 # v2.1.1
     with:
       package: true
       # The scripts test:integration:<index>-of-<total> in package.json divide the suite.
