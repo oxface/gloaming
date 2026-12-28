@@ -21,4 +21,9 @@ public sealed class SqlServerReceiptCancellationTests : ServerReceiptCancellatio
 
     protected override string LockTableSql =>
         $"ALTER TABLE {_harness.ReceiptTable} SET (LOCK_ESCALATION = TABLE)";
+
+    // The verification reads the live table with locks, so it waits for a migration that is not
+    // committed.
+    protected override string HoldVerificationSql =>
+        $"ALTER TABLE {_harness.ReceiptTable} ADD region int NULL";
 }
