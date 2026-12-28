@@ -75,24 +75,32 @@ internal abstract class SequentialWorker(
 
     // Logs an attempt's exception before the failure delay: critical when the operation could not
     // confirm its failure accounting or completion, an error otherwise. Call Report instead, because
-    // the host's logger can throw.
+    // the host's logger can throw. A case that writes more than one entry writes each through Report,
+    // so that a logger that throws at one still gets the others.
     protected abstract void LogFailure(Exception failure);
 
-    // Logs an attempt's exception, and then the logger's own if it throws at that, because it can
+    // Logs what the host's logger threw as one error entry, whatever its type. LogFailure would read
+    // an exception type of this library as an attempt's outcome, and can write through Report again.
+    protected abstract void LogLoggerFault(Exception fault);
+
+    // Logs an attempt's exception.
+    protected void Report(Exception failure) => Report(() => LogFailure(failure));
+
+    // Writes one entry, and then the logger's own exception if it throws at that, because it can
     // refuse one entry and take the next. The refused entry is gone, also when it named a message
     // whose outcome is unconfirmed. What the logger throws at its own exception is dropped: the
     // worker has no other place to report to, and an exception that left the loop would end it.
-    protected void Report(Exception failure)
+    protected void Report(Action writeEntry)
     {
         try
         {
-            LogFailure(failure);
+            writeEntry();
         }
         catch (Exception loggerFault)
         {
             try
             {
-                LogFailure(loggerFault);
+                LogLoggerFault(loggerFault);
             }
             catch (Exception)
             {

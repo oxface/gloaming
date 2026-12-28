@@ -116,6 +116,42 @@ public sealed class OutboxWorkerBatchTests
         Assert.DoesNotContain(Secret, logged, StringComparison.Ordinal);
     }
 
+    // The logger throws on every entry, and its own exception follows each one that it threw at.
+    // Reaching the failure delay shows that the worker goes on.
+    [Fact]
+    public async Task UnconfirmedBatch_WhoseLoggerThrows_StillWritesBothEntries()
+    {
+        var completion = new OutboxCompletionException(Guid.NewGuid(), new TimeoutException());
+        var accounting = new OutboxFailureAccountingException(
+            Guid.NewGuid(),
+            new IOException(),
+            new TimeoutException()
+        );
+        var fault = new InvalidOperationException("logger");
+
+        var entries = await LogAsync(new(new(0, 0, 0), [completion], [accounting]), fault);
+
+        Assert.Equal(
+            [completion, fault, accounting, fault],
+            entries.Select(entry => entry.Exception!)
+        );
+    }
+
+    // A logger can throw the exception that it was given. That is the logger's fault, not a second
+    // unconfirmed outcome.
+    [Fact]
+    public async Task LoggerFault_OfAnUnconfirmedOutcomesType_IsLoggedAsAnError()
+    {
+        var completion = new OutboxCompletionException(Guid.NewGuid(), new TimeoutException());
+
+        var entries = await LogAsync(new(new(0, 0, 0), [completion], []), completion);
+
+        Assert.Equal(
+            [(LogLevel.Critical, completion), (LogLevel.Error, completion)],
+            entries.Select(entry => (entry.Level, entry.Exception!))
+        );
+    }
+
     private static void AssertNames(LogEntry entry, Exception first, IEnumerable<Guid> messageIds)
     {
         Guid[] all = [.. messageIds];
@@ -126,9 +162,12 @@ public sealed class OutboxWorkerBatchTests
     }
 
     // Runs a worker over one unconfirmed batch until it waits, and returns what it logged.
-    private static async Task<LogEntry[]> LogAsync(OutboxBatchNotConfirmedException unconfirmed)
+    private static async Task<LogEntry[]> LogAsync(
+        OutboxBatchNotConfirmedException unconfirmed,
+        Exception? loggerFault = null
+    )
     {
-        using var logs = new RecordingLogs();
+        using var logs = new RecordingLogs { Fault = loggerFault };
         await RunAsync(
             new() { Unconfirmed = unconfirmed },
             25,
