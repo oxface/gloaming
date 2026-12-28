@@ -3,20 +3,21 @@ using Microsoft.Data.SqlClient;
 
 namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 
-// Acts before SqlClient sends a chosen command, by the diagnostic events that the driver writes.
+// Acts before SqlClient sends a chosen command, by the diagnostic events that the driver writes. The
+// action can read the command or change it.
 internal sealed class BeforeCommand
     : IObserver<DiagnosticListener>,
         IObserver<KeyValuePair<string, object?>>,
         IDisposable
 {
     private readonly Func<SqlCommand, bool> _chosen;
-    private readonly Action _act;
+    private readonly Action<SqlCommand> _act;
     private readonly IDisposable _listeners;
 
     // The driver has several listeners of the one name.
     private readonly List<IDisposable> _events = [];
 
-    public BeforeCommand(Func<SqlCommand, bool> chosen, Action act)
+    public BeforeCommand(Func<SqlCommand, bool> chosen, Action<SqlCommand> act)
     {
         _chosen = chosen;
         _act = act;
@@ -42,7 +43,7 @@ internal sealed class BeforeCommand
             return;
 
         Count++;
-        _act();
+        _act(command);
     }
 
     public void OnCompleted() { }

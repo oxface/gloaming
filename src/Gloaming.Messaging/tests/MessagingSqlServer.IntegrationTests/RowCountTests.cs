@@ -131,7 +131,7 @@ public sealed class RowCountTests(SqlServerFixture sqlServer) : SqlServerProof(s
     }
 
     // Every outbox result decided on a changed-row count, on one session: failure accounting,
-    // redrive, completion and retention.
+    // redrive, completion, alone and in a batch, and retention.
     private async Task AssertOutboxRowCountsAsync(SqlConnection session)
     {
         var message = Message();
@@ -171,10 +171,18 @@ public sealed class RowCountTests(SqlServerFixture sqlServer) : SqlServerProof(s
             OutboxDispatchResult.Published,
             await Harness.Dispatcher(new RecordingPublisher()).DispatchNextAsync(session, Token)
         );
+        await EnqueueAsync(Message());
+        await EnqueueAsync(Message());
+        Assert.Equal(
+            new OutboxBatchResult(2, 0, 0),
+            await Harness
+                .Dispatcher(new RecordingPublisher())
+                .DispatchBatchAsync(session, 10, Token)
+        );
 
         var cutoff = await Harness.CutoffAfterCompletedWorkAsync();
         Assert.Equal(
-            1,
+            3,
             await InTransactionAsync(session, transaction =>
                 Harness.DeleteCompletedAsync(transaction, Route, cutoff)
             )

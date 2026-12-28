@@ -185,6 +185,32 @@ internal static class SqlServerSql
         command.Parameters.Add(parameter);
     }
 
+    // The bytes of one uniqueidentifier.
+    internal const int IdLength = 16;
+
+    // Binds any number of IDs as one value, so that a command has one text for every number of them. A
+    // list in JSON or text would need compatibility level 130 to be read, and a table type would
+    // be an object in the consumer's database. SQL Server's binary form of a uniqueidentifier has the
+    // byte order of Guid.TryWriteBytes, which is not the order of its text.
+    internal static void Ids(DbCommand command, string name, IReadOnlyList<Guid> ids)
+    {
+        byte[] bytes = new byte[ids.Count * IdLength];
+        for (int index = 0; index < ids.Count; index++)
+            ids[index].TryWriteBytes(bytes.AsSpan(index * IdLength));
+
+        var parameter = command.CreateParameter();
+        parameter.ParameterName = name;
+        parameter.DbType = DbType.Binary;
+        // varbinary(max), whatever the value's length.
+        parameter.Size = -1;
+        parameter.Value = bytes;
+        command.Parameters.Add(parameter);
+    }
+
+    // The ID at a position, from zero, of a value that Ids bound.
+    internal static string IdAt(string ids, string position) =>
+        $"CAST(SUBSTRING({ids}, {position} * {IdLength} + 1, {IdLength}) AS uniqueidentifier)";
+
     // A SQL expression for start + span, exact to the 100 ns that datetimeoffset(7) and TimeSpan
     // share. DATEADD takes an int, so the span is bound as whole days, milliseconds and the
     // remaining nanoseconds. A sum past the year 9999 fails the statement.

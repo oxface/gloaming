@@ -23,21 +23,33 @@ public sealed class RouteLimitTests(SqlServerFixture sqlServer)
             Token
         );
         var selected = Message(Route);
+        var inABatch = Message(Route);
         await using (var transaction = await harness.BeginAsync())
         {
-            foreach (var message in new[] { Message("billing.refunded"), selected })
+            foreach (var message in new[] { Message("billing.refunded"), selected, inABatch })
                 await harness.Outbox.EnqueueAsync(transaction.Transaction, message, Token);
             await transaction.CommitAsync();
         }
 
+        await harness.SetAsync(
+            harness.OutboxTable,
+            selected.MessageId,
+            "available_at = DATEADD(hour, -1, available_at)"
+        );
+
         var publisher = new RecordingPublisher();
+        var dispatcher = harness.Dispatcher(publisher, options: Selecting(MaxRoutes));
+        var session = await harness.OpenAsync();
         Assert.Equal(
             OutboxDispatchResult.Published,
-            await harness
-                .Dispatcher(publisher, options: Selecting(MaxRoutes))
-                .DispatchNextAsync(await harness.OpenAsync(), Token)
+            await dispatcher.DispatchNextAsync(session, Token)
         );
         Assert.Equal(selected.MessageId, Assert.Single(publisher.Messages).MessageId);
+        Assert.Equal(
+            new OutboxBatchResult(1, 0, 0),
+            await dispatcher.DispatchBatchAsync(session, 10, Token)
+        );
+        Assert.Equal(inABatch.MessageId, publisher.Messages.Last().MessageId);
     }
 
     // Neither call has a connection, so no statement was sent.

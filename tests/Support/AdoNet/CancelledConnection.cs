@@ -160,9 +160,10 @@ public sealed class CancelledConnection(
 
         public override Task<bool> NextResultAsync(CancellationToken cancellationToken)
         {
+            bool second = _read == DriverCall.Read;
             _read = DriverCall.ReadNextResult;
             _row = _rows.Length;
-            return connection.CallAsync(DriverCall.NextResult, true, text);
+            return connection.CallAsync(DriverCall.NextResult, second, text);
         }
 
         public override void Close() { }
@@ -178,7 +179,8 @@ public sealed class CancelledConnection(
 
         public override int Depth => throw new NotSupportedException();
 
-        public override int FieldCount => throw new NotSupportedException();
+        // No set has a column that a command could look for.
+        public override int FieldCount => 0;
 
         public override bool HasRows => throw new NotSupportedException();
 
