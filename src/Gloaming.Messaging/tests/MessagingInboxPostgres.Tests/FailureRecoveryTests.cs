@@ -1,6 +1,5 @@
 using System.Data.Common;
 using System.Diagnostics;
-using System.Text.Json;
 using System.Transactions;
 using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
@@ -70,7 +69,17 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         string connection = await DatabaseAsync(postgres);
         var message = Message();
         var handler = new HandlerScenario { OnHandle = SaveThenFail() };
-        var policy = new FailureScenario { Decide = _ => new FailureDecision.DeadLetter("review") };
+        // The policy decides after the handler's work is rolled back and before the failure is
+        // written, so what it finds is the delivery's own lock and not the writing statement's.
+        string? lockAtDecision = null;
+        var policy = new FailureScenario
+        {
+            Decide = _ =>
+            {
+                lockAtDecision = ProbeDeliveryLock(connection);
+                return new FailureDecision.DeadLetter("review");
+            },
+        };
         await using var provider = RecoveryProvider(connection, handler, policy);
         await ReceiveAsync(provider, message);
         await using var barrier = new NpgsqlConnection(connection);
@@ -150,8 +159,29 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         }
 
         Assert.Equal(InboxProcessingResult.FailureRecorded, await pending);
+        Assert.Equal(PostgresErrorCodes.LockNotAvailable, lockAtDecision);
         Assert.NotNull((await ReadAsync(connection, message.MessageId)).DeadLetteredAt);
         Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(provider));
+    }
+
+    // The error that refuses another session the delivery's row, or null when the row is free.
+    private static string? ProbeDeliveryLock(string connection)
+    {
+        using var session = new NpgsqlConnection(connection);
+        session.Open();
+        using var probe = new NpgsqlCommand(
+            "SELECT 1 FROM receiver.inbox FOR UPDATE NOWAIT",
+            session
+        );
+        try
+        {
+            probe.ExecuteNonQuery();
+            return null;
+        }
+        catch (PostgresException refused)
+        {
+            return refused.SqlState;
+        }
     }
 
     [Fact]
