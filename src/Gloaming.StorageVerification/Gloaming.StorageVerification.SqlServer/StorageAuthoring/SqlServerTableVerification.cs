@@ -72,14 +72,17 @@ public sealed partial class SqlServerTableVerification : TableVerification
     // The names or texts that one statement takes as parameters. INSERT takes no more rows.
     private const int BatchSize = 1000;
 
-    // Gives the table's columns in the spelling of the temporary table.
+    // Gives the table's columns in the spelling of the temporary table. A name that equals two of its
+    // columns stays, so that a column is reported.
     private const string Names = """
         DECLARE @names TABLE (column_id int PRIMARY KEY, name sysname COLLATE DATABASE_DEFAULT);
         INSERT @names
-        SELECT c.column_id, COALESCE(e.name COLLATE DATABASE_DEFAULT, c.name COLLATE DATABASE_DEFAULT)
+        SELECT c.column_id, COALESCE(e.name, c.name) COLLATE DATABASE_DEFAULT
         FROM {0}sys.columns c{1}
-        LEFT JOIN tempdb.sys.columns e WITH (NOLOCK)
-            ON e.object_id = OBJECT_ID(@expected, N'U') AND e.name = c.name COLLATE CATALOG_DEFAULT
+        OUTER APPLY (SELECT MIN(x.name) COLLATE CATALOG_DEFAULT
+            FROM tempdb.sys.columns x WITH (NOLOCK)
+            WHERE x.object_id = OBJECT_ID(@expected, N'U') AND x.name = c.name COLLATE CATALOG_DEFAULT
+            HAVING COUNT(*) = 1) e (name)
         WHERE c.object_id = OBJECT_ID(@table, N'U');
         """;
 
