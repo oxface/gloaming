@@ -48,11 +48,16 @@ public static class SqlServerOutboxRetention
         SqlServerSql.RequireTransaction(transaction, "Outbox retention", readCommitted: true);
         completedBefore = completedBefore.ToUniversalTime();
 
+        // Only the rows to delete may be locked. A delete keeps update locks on what its scan reads, so
+        // a scan of the clustered index, which SQL Server prefers for a small table, waits for every
+        // open enqueue and, once it locks pages, deadlocks with one. FORCESEEK leaves the index on
+        // dispatched messages, which holds no enqueued one; ROWLOCK keeps the locks off the pages that
+        // enqueues insert into.
         await using var command = SqlServerSql.Command(
             transaction,
             $"""
             WITH candidates AS (
-                SELECT TOP (@batch) * FROM {quoted}
+                SELECT TOP (@batch) * FROM {quoted} WITH (ROWLOCK, FORCESEEK)
                 WHERE route_key = @route AND dispatched_at < @cutoff
                     AND dead_lettered_at IS NULL AND lease_token IS NULL AND lease_until IS NULL
                 ORDER BY dispatched_at, message_id

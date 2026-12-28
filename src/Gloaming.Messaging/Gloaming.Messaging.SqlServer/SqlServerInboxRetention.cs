@@ -52,11 +52,16 @@ public static class SqlServerInboxRetention
         SqlServerSql.RequireTransaction(transaction, "Inbox retention", readCommitted: true);
         processedBefore = processedBefore.ToUniversalTime();
 
+        // Only the rows to delete may be locked, as in the outbox: a scan of the clustered index waits
+        // for open intakes and processing steps, and deadlocks with an intake over a page. The seek
+        // names ix_processed because the primary key starts with the same two keys and holds the
+        // pending deliveries too.
         await using var command = SqlServerSql.Command(
             transaction,
             $"""
             WITH candidates AS (
                 SELECT TOP (@batch) * FROM {quoted}
+                    WITH (ROWLOCK, FORCESEEK(ix_processed(subscription_key, producer_key, processed_at)))
                 WHERE subscription_key = @subscription AND producer_key = @producer
                     AND processed_at < @cutoff AND dead_lettered_at IS NULL
                 ORDER BY processed_at, message_id

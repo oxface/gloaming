@@ -22,9 +22,9 @@ namespace Gloaming.Messaging.SqlServer;
 /// text to the live table: it reports what the text has and the table lacks or has differently, and
 /// of what the table has in addition only a column that is <c>NOT NULL</c> without a default. It
 /// accepts a <c>tenant_key</c> tightened to <c>NOT NULL</c> and compares no constraint or index name,
-/// except the inbox's <c>ix_pending</c>, which the processing step names. It sees no grants, triggers
-/// or rows. It needs <c>VIEW DEFINITION</c> on the table: without it, SQL Server hides the text of
-/// checks, defaults and index filters.
+/// except the inbox's <c>ix_pending</c> and <c>ix_processed</c>, which the processing step and
+/// retention name. It sees no grants, triggers or rows. It needs <c>VIEW DEFINITION</c> on the
+/// table: without it, SQL Server hides the text of checks, defaults and index filters.
 /// </para>
 /// </remarks>
 public static class SqlServerMessagingSchema

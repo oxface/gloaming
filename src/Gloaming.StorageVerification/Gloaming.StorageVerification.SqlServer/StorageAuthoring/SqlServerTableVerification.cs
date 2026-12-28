@@ -20,7 +20,8 @@ public sealed partial class SqlServerTableVerification : TableVerification
     // table, and SQL Server would end one as a deadlock victim, so a session reads its own temporary
     // table without locks. A live table is read with them: an uncommitted migration doesn't count.
     // {2} is that hint for a lookup by the parent table. In a small database SQL Server would scan
-    // for it, and wait for an uncommitted migration of any other table.
+    // for it, and wait for an uncommitted migration of any other table. {3} is the list of the @named
+    // parameters as rows.
     private const string Unreadable = """
         SELECT CASE WHEN EXISTS (SELECT 1 FROM {0}sys.check_constraints{2} WHERE parent_object_id = OBJECT_ID(@table) AND definition IS NULL)
             OR EXISTS (SELECT 1 FROM {0}sys.default_constraints{2} WHERE parent_object_id = OBJECT_ID(@table) AND definition IS NULL)
@@ -31,8 +32,10 @@ public sealed partial class SqlServerTableVerification : TableVerification
     // A column of a temporary table that states no collation takes one that says nothing about the
     // live table: tempdb's, or that of a contained database. It stands for the database's default.
     // The catalog's names can have another collation than the database, by CATALOG_COLLATION or
-    // containment, and two collations don't concatenate; DATABASE_DEFAULT settles each value. A
-    // contained database also adds @suffix and a number to the name of a temporary table's index.
+    // containment, and two collations don't concatenate; DATABASE_DEFAULT settles each value. SQL
+    // Server finds the index that a hint names under the catalog's collation, CATALOG_DEFAULT, so
+    // the name is compared under that one. A contained database also adds @suffix and a number to the
+    // name of a temporary table's index.
     private const string Description = """
         SELECT c.name,
             CONCAT(t.name COLLATE DATABASE_DEFAULT,
@@ -63,7 +66,8 @@ public sealed partial class SqlServerTableVerification : TableVerification
         WHERE k.parent_object_id = OBJECT_ID(@table, N'U')
         UNION ALL
         SELECT CASE WHEN i.is_primary_key = 1 THEN N'primary key' ELSE N'index' END,
-            CONCAT(CASE WHEN i.name = @named OR LEFT(i.name, LEN(@named + @suffix)) = @named + @suffix THEN @named + N' ' END,
+            CONCAT((SELECT n.name + N' ' FROM (VALUES {3}) AS n (name)
+                    WHERE i.name COLLATE CATALOG_DEFAULT = n.name OR LEFT(i.name COLLATE CATALOG_DEFAULT, LEN(n.name + @suffix)) = n.name + @suffix),
                 CASE WHEN i.is_unique = 1 AND i.is_primary_key = 0 THEN N'UNIQUE ' END,
                 i.type_desc COLLATE DATABASE_DEFAULT,
                 N' (' + (SELECT STRING_AGG(CONCAT(CAST(c.name AS nvarchar(max)), CASE WHEN x.is_descending_key = 1 THEN N' DESC' END), N', ') WITHIN GROUP (ORDER BY x.key_ordinal)
@@ -110,9 +114,9 @@ public sealed partial class SqlServerTableVerification : TableVerification
             $",{string.Join(',', StatedCollation().Matches(createExpectedSql).Select(match => match.Groups[1].Value))},";
     }
 
-    /// <summary>An index that a statement of the store names in a hint.</summary>
-    /// <remarks>It is compared with its name; every other index only by its definition.</remarks>
-    public string? NamedIndex { get; init; }
+    /// <summary>The indexes that a statement of the store names in a hint.</summary>
+    /// <remarks>Each is compared with its name; every other index only by its definition.</remarks>
+    public IReadOnlyList<string> NamedIndexes { get; init; } = [];
 
     // SqlClient refuses only a transaction begun through it. After BEGIN TRANSACTION as text, it would
     // begin a nested one, whose rollback ends both. Without a table in it, the query opens no
@@ -172,8 +176,19 @@ public sealed partial class SqlServerTableVerification : TableVerification
                 );
         }
 
-        var command = Command(transaction, Description, schema, table);
-        AddParameter(command, "named", NamedIndex);
+        string named =
+            NamedIndexes.Count == 0
+                ? "(CAST(NULL AS sysname))"
+                : string.Join(", ", NamedIndexes.Select((_, index) => $"(@named{index})"));
+        var command = Command(
+            transaction,
+            Description.Replace("{3}", named, StringComparison.Ordinal),
+            schema,
+            table
+        );
+        for (int index = 0; index < NamedIndexes.Count; index++)
+            AddParameter(command, $"named{index}", NamedIndexes[index]);
+
         AddParameter(command, "suffix", IsTemporary(table) ? "#&$" : null);
         // A live table's own collations all count.
         AddParameter(command, "collated", IsTemporary(table) ? _collated : null);
