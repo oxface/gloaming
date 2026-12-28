@@ -42,11 +42,12 @@ the publisher; no producer database transaction spans Kafka I/O. See the
 
 The host owns one native producer for its selected lifetime. `KafkaExportPublisher.CreateProducer`
 builds it from the host's `ProducerConfig` and sets the two settings the publisher relies on:
-`Acks.All` and `EnableIdempotence`. Bootstrap servers, credentials/TLS, native timeouts and
-disposal stay in host composition. `PublishAsync` validates the route, maps the message with the
-package and awaits `ProduceAsync` on the configured topic with a five-second bound. It returns
-normally only when the delivery report says `PersistenceStatus.Persisted`. A failed or unconfirmed
-report throws, so the outbox retries; a producer built without acknowledgements reports
+`Acks.All` and `EnableIdempotence`. It also sets `LingerMs` to 0, because the publisher awaits each
+record and a wait for a batch would only delay it. Bootstrap servers, credentials/TLS, native
+timeouts and disposal stay in host composition. `PublishAsync` validates the route, maps the message
+with the package and awaits `ProduceAsync` on the configured topic with a five-second bound. It
+returns normally only when the delivery report says `PersistenceStatus.Persisted`. A failed or
+unconfirmed report throws, so the outbox retries; a producer built without acknowledgements reports
 `PossiblyPersisted` and never completes outbox work. Cancellation does not withdraw a record the
 producer already queued.
 

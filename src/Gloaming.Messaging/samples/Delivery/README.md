@@ -96,8 +96,8 @@ support](../../README.md#not-supported).
 [`KafkaRenderReceiver`](Worker/Transport/KafkaRenderReceiver.cs) carry the same message over Kafka. The
 worker roles above don't use them: they run RabbitMQ.
 
-- The publisher returns only when the broker reports the record as persisted, and its `CreateProducer` asks
-  for the acknowledgement of every in-sync replica.
+- The publisher returns only when the broker reports the record as persisted. Its `CreateProducer` asks for
+  the acknowledgement of every in-sync replica and sends each record without waiting for a batch.
 - The receiver takes one record at a time and commits its inbox intake, then its position. A record that
   fails, also one that can never be accepted, stops the loop before any later record.
 - [`KafkaIntakeWorker`](Worker/KafkaIntakeWorker.cs) runs the loop on a thread of its own. A failed record

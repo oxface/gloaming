@@ -13,7 +13,8 @@ public sealed class KafkaExportPublisher(IProducer<byte[], byte[]> producer, str
     /// <summary>
     /// Builds the producer this publisher expects: every in-sync replica acknowledges a record
     /// (<see cref="Acks.All"/>) and the idempotent producer keeps its own retries from writing
-    /// duplicates. Bootstrap servers, credentials, TLS and timeouts stay with the host.
+    /// duplicates, and a record is sent without lingering for a batch. Bootstrap servers,
+    /// credentials, TLS and timeouts stay with the host.
     /// </summary>
     public static IProducer<byte[], byte[]> CreateProducer(ProducerConfig config) =>
         new ProducerBuilder<byte[], byte[]>(
@@ -21,6 +22,8 @@ public sealed class KafkaExportPublisher(IProducer<byte[], byte[]> producer, str
             {
                 Acks = Acks.All,
                 EnableIdempotence = true,
+                // Each record is awaited alone, so lingering for a batch only delays it.
+                LingerMs = 0,
             }
         ).Build();
 
