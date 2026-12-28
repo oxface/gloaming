@@ -377,8 +377,11 @@ public abstract class BatchDispatchBehaviour<TStore> : StorageSuite<TStore>
     {
         await using var harness = await HarnessAsync();
         var accepted = Message();
-        var failing = Message();
-        var refused = Second();
+        // Records are written in the order of the IDs, so the database takes one before it refuses
+        // the other.
+        Guid[] ids = [.. new[] { Guid.NewGuid(), Guid.NewGuid() }.Order()];
+        var failing = new OutgoingMessage(ids[0], Route, Route, 1, Amount(), "tenant-alpha");
+        var refused = Second(ids[1]);
         await EnqueueCommittedAsync(harness, accepted, failing, refused);
         await harness.RefuseWritesUnlessAsync(
             harness.OutboxTable,
@@ -426,6 +429,6 @@ public abstract class BatchDispatchBehaviour<TStore> : StorageSuite<TStore>
         messages.Select(message => message.MessageId).Order();
 
     // A message of the second schema version, which a condition can tell from the others.
-    private static OutgoingMessage Second() =>
-        new(Guid.NewGuid(), Route, Route, 2, Amount(), "tenant-alpha");
+    private static OutgoingMessage Second(Guid? messageId = null) =>
+        new(messageId ?? Guid.NewGuid(), Route, Route, 2, Amount(), "tenant-alpha");
 }
