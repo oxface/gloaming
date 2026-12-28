@@ -319,6 +319,12 @@ public sealed class FailureLoggingTests
             CancellationToken cancellationToken
         ) => Task.FromException<OutboxDispatchResult>(failure);
 
+        public Task<OutboxBatchResult> DispatchBatchAsync(
+            DbConnection connection,
+            int batchSize,
+            CancellationToken cancellationToken
+        ) => Task.FromException<OutboxBatchResult>(failure);
+
         public Task<InboxProcessingResult> ProcessNextAsync(
             DbTransaction transaction,
             string subscriptionKey,

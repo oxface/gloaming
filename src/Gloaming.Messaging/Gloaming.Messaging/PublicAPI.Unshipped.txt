@@ -34,6 +34,7 @@ const Gloaming.Messaging.MessagingFailureCodes.PublicationFailed = "publication-
 const Gloaming.Messaging.MessagingFailureRules.MaxCodeLength = 128 -> int
 const Gloaming.Messaging.MessagingInstrumentation.ActivitySourceName = "Gloaming.Messaging" -> string!
 const Gloaming.Messaging.MessagingInstrumentation.MeterName = "Gloaming.Messaging" -> string!
+const Gloaming.Messaging.MessagingStorageRules.MaxDispatchBatchSize = 1000 -> int
 const Gloaming.Messaging.MessagingStorageRules.MaxRetentionBatchSize = 1000 -> int
 const Gloaming.Messaging.StorageAuthoring.DeadLetterPageRequest.MaxPageSize = 100 -> int
 Gloaming.Messaging.ContributionConflictException
@@ -268,6 +269,7 @@ Gloaming.Messaging.IOutboxDeadLetters<TStore>.GetAsync(System.Data.Common.DbTran
 Gloaming.Messaging.IOutboxDeadLetters<TStore>.ListAsync(System.Data.Common.DbTransaction! transaction, string! routeKey, Gloaming.Messaging.DeadLetterQuery! query, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.DeadLetterPage<Gloaming.Messaging.OutboxDeadLetter!>!>!
 Gloaming.Messaging.IOutboxDeadLetters<TStore>.RedriveAsync(System.Data.Common.DbTransaction! transaction, string! routeKey, System.Guid messageId, long expectedRevision, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.DeadLetterRedriveResult>!
 Gloaming.Messaging.IOutboxDispatcher<TStore>
+Gloaming.Messaging.IOutboxDispatcher<TStore>.DispatchBatchAsync(System.Data.Common.DbConnection! connection, int batchSize, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.OutboxBatchResult!>!
 Gloaming.Messaging.IOutboxDispatcher<TStore>.DispatchNextAsync(System.Data.Common.DbConnection! connection, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.OutboxDispatchResult>!
 Gloaming.Messaging.IOutboxFailurePolicy<TStore>
 Gloaming.Messaging.IOutboxFailurePolicy<TStore>.Decide(Gloaming.Messaging.OutboxFailure! failure) -> Gloaming.Messaging.FailureDecision!
@@ -325,6 +327,23 @@ Gloaming.Messaging.OutboxBacklogSnapshot.OldestEligibleAge.init -> void
 Gloaming.Messaging.OutboxBacklogSnapshot.OutboxBacklogSnapshot(System.DateTimeOffset ObservedAt, long Pending, long Eligible, long Delayed, long Leased, long DeadLetters, System.TimeSpan? OldestEligibleAge) -> void
 Gloaming.Messaging.OutboxBacklogSnapshot.Pending.get -> long
 Gloaming.Messaging.OutboxBacklogSnapshot.Pending.init -> void
+Gloaming.Messaging.OutboxBatchNotConfirmedException
+Gloaming.Messaging.OutboxBatchNotConfirmedException.AccountingFailures.get -> System.Collections.Generic.IReadOnlyList<Gloaming.Messaging.OutboxFailureAccountingException!>!
+Gloaming.Messaging.OutboxBatchNotConfirmedException.CompletionFailures.get -> System.Collections.Generic.IReadOnlyList<Gloaming.Messaging.OutboxCompletionException!>!
+Gloaming.Messaging.OutboxBatchNotConfirmedException.Confirmed.get -> Gloaming.Messaging.OutboxBatchResult!
+Gloaming.Messaging.OutboxBatchNotConfirmedException.OutboxBatchNotConfirmedException(Gloaming.Messaging.OutboxBatchResult! confirmed, System.Collections.Generic.IReadOnlyList<Gloaming.Messaging.OutboxCompletionException!>! completionFailures, System.Collections.Generic.IReadOnlyList<Gloaming.Messaging.OutboxFailureAccountingException!>! accountingFailures) -> void
+Gloaming.Messaging.OutboxBatchResult
+Gloaming.Messaging.OutboxBatchResult.<Clone>$() -> Gloaming.Messaging.OutboxBatchResult!
+Gloaming.Messaging.OutboxBatchResult.Claimed.get -> int
+Gloaming.Messaging.OutboxBatchResult.ClaimsLost.get -> int
+Gloaming.Messaging.OutboxBatchResult.ClaimsLost.init -> void
+Gloaming.Messaging.OutboxBatchResult.Deconstruct(out int Published, out int FailuresRecorded, out int ClaimsLost) -> void
+Gloaming.Messaging.OutboxBatchResult.Equals(Gloaming.Messaging.OutboxBatchResult? other) -> bool
+Gloaming.Messaging.OutboxBatchResult.FailuresRecorded.get -> int
+Gloaming.Messaging.OutboxBatchResult.FailuresRecorded.init -> void
+Gloaming.Messaging.OutboxBatchResult.OutboxBatchResult(int Published, int FailuresRecorded, int ClaimsLost) -> void
+Gloaming.Messaging.OutboxBatchResult.Published.get -> int
+Gloaming.Messaging.OutboxBatchResult.Published.init -> void
 Gloaming.Messaging.OutboxClaimNotConfirmedException
 Gloaming.Messaging.OutboxClaimNotConfirmedException.MessageIds.get -> System.Collections.Generic.IReadOnlyList<System.Guid>!
 Gloaming.Messaging.OutboxClaimNotConfirmedException.OutboxClaimNotConfirmedException(System.Collections.Generic.IReadOnlyList<System.Guid>! messageIds, System.Exception! commitFailure) -> void
@@ -504,6 +523,7 @@ Gloaming.Messaging.StorageAuthoring.InboxProcessor<TStore>
 Gloaming.Messaging.StorageAuthoring.InboxProcessor<TStore>.InboxProcessor(System.TimeSpan retryDelay, Gloaming.Messaging.IInboxFailurePolicy<TStore>? failurePolicy, Microsoft.Extensions.Logging.ILogger? logger) -> void
 Gloaming.Messaging.StorageAuthoring.InboxProcessor<TStore>.ProcessNextAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, Gloaming.Messaging.IInboxHandler<TStore>! handler, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.InboxProcessingResult>!
 Gloaming.Messaging.StorageAuthoring.OutboxDispatcher<TStore>
+Gloaming.Messaging.StorageAuthoring.OutboxDispatcher<TStore>.DispatchBatchAsync(System.Data.Common.DbConnection! connection, int batchSize, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.OutboxBatchResult!>!
 Gloaming.Messaging.StorageAuthoring.OutboxDispatcher<TStore>.DispatchNextAsync(System.Data.Common.DbConnection! connection, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.OutboxDispatchResult>!
 Gloaming.Messaging.StorageAuthoring.OutboxDispatcher<TStore>.Options.get -> Gloaming.Messaging.OutboxDispatchOptions!
 Gloaming.Messaging.StorageAuthoring.OutboxDispatcher<TStore>.OutboxDispatcher(Gloaming.Messaging.IMessagePublisher! publisher, Gloaming.Messaging.OutboxDispatchOptions! options, Gloaming.Messaging.IOutboxFailurePolicy<TStore>? failurePolicy, Microsoft.Extensions.Logging.ILogger? logger, System.TimeProvider? timeProvider) -> void
@@ -745,6 +765,10 @@ override Gloaming.Messaging.InboxFailureAccountingException.ToString() -> string
 override Gloaming.Messaging.OutboxBacklogSnapshot.Equals(object? obj) -> bool
 override Gloaming.Messaging.OutboxBacklogSnapshot.GetHashCode() -> int
 override Gloaming.Messaging.OutboxBacklogSnapshot.ToString() -> string!
+override Gloaming.Messaging.OutboxBatchNotConfirmedException.ToString() -> string!
+override Gloaming.Messaging.OutboxBatchResult.Equals(object? obj) -> bool
+override Gloaming.Messaging.OutboxBatchResult.GetHashCode() -> int
+override Gloaming.Messaging.OutboxBatchResult.ToString() -> string!
 override Gloaming.Messaging.OutboxDeadLetter.Equals(object? obj) -> bool
 override Gloaming.Messaging.OutboxDeadLetter.GetHashCode() -> int
 override Gloaming.Messaging.OutboxDeadLetter.ToString() -> string!
@@ -840,6 +864,7 @@ static Gloaming.Messaging.MessagingFailureRules.AdmitCode(string? code, string! 
 static Gloaming.Messaging.MessagingServiceCollectionExtensions.AddInboxFailurePolicy<TStore, TPolicy>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.MessagingServiceCollectionExtensions.AddInboxHandler<TStore, THandler>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! subscriptionKey) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.MessagingServiceCollectionExtensions.AddOutboxFailurePolicy<TStore, TPolicy>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Gloaming.Messaging.MessagingStorageRules.AdmitDispatchBatchSize(int batchSize) -> void
 static Gloaming.Messaging.MessagingStorageRules.AdmitDispatchOptions(Gloaming.Messaging.OutboxDispatchOptions! options) -> void
 static Gloaming.Messaging.MessagingStorageRules.AdmitKey(string? key, string! paramName) -> void
 static Gloaming.Messaging.MessagingStorageRules.AdmitRegistration<TService>(Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> void
@@ -849,6 +874,8 @@ static Gloaming.Messaging.MissedOccurrences.Coalesce.get -> Gloaming.Messaging.M
 static Gloaming.Messaging.MissedOccurrences.Skip.get -> Gloaming.Messaging.MissedOccurrences!
 static Gloaming.Messaging.OutboxBacklogSnapshot.operator !=(Gloaming.Messaging.OutboxBacklogSnapshot? left, Gloaming.Messaging.OutboxBacklogSnapshot? right) -> bool
 static Gloaming.Messaging.OutboxBacklogSnapshot.operator ==(Gloaming.Messaging.OutboxBacklogSnapshot? left, Gloaming.Messaging.OutboxBacklogSnapshot? right) -> bool
+static Gloaming.Messaging.OutboxBatchResult.operator !=(Gloaming.Messaging.OutboxBatchResult? left, Gloaming.Messaging.OutboxBatchResult? right) -> bool
+static Gloaming.Messaging.OutboxBatchResult.operator ==(Gloaming.Messaging.OutboxBatchResult? left, Gloaming.Messaging.OutboxBatchResult? right) -> bool
 static Gloaming.Messaging.OutboxDeadLetter.operator !=(Gloaming.Messaging.OutboxDeadLetter? left, Gloaming.Messaging.OutboxDeadLetter? right) -> bool
 static Gloaming.Messaging.OutboxDeadLetter.operator ==(Gloaming.Messaging.OutboxDeadLetter? left, Gloaming.Messaging.OutboxDeadLetter? right) -> bool
 static Gloaming.Messaging.OutboxDispatchOptions.operator !=(Gloaming.Messaging.OutboxDispatchOptions? left, Gloaming.Messaging.OutboxDispatchOptions? right) -> bool
@@ -902,6 +929,8 @@ virtual Gloaming.Messaging.FailureDecision.PrintMembers(System.Text.StringBuilde
 virtual Gloaming.Messaging.OutboxRoutes.EqualityContract.get -> System.Type!
 virtual Gloaming.Messaging.OutboxRoutes.Equals(Gloaming.Messaging.OutboxRoutes? other) -> bool
 virtual Gloaming.Messaging.OutboxRoutes.PrintMembers(System.Text.StringBuilder! builder) -> bool
+virtual Gloaming.Messaging.StorageAuthoring.OutboxDispatcher<TStore>.ClaimBatchAsync(System.Data.Common.DbTransaction! transaction, System.Guid leaseToken, int batchSize, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Gloaming.Messaging.StorageAuthoring.RetainedOutgoing!>!>!
+virtual Gloaming.Messaging.StorageAuthoring.OutboxDispatcher<TStore>.CompleteBatchAsync(System.Data.Common.DbTransaction! transaction, System.Collections.Generic.IReadOnlyList<System.Guid>! messageIds, System.Guid leaseToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlySet<System.Guid>!>!
 virtual Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>.GuardTransactionAsync(System.Data.Common.DbTransaction! transaction, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 virtual Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>.WaitForOpenStartAsync(System.Data.Common.DbTransaction! transaction, string! workflowType, Gloaming.Messaging.WorkflowKey! key, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
 ~Gloaming.Messaging.WorkflowSnapshot<TState>.<Clone>$() -> Gloaming.Messaging.WorkflowSnapshot<TState>!

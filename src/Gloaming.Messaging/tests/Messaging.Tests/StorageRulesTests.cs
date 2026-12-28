@@ -86,6 +86,24 @@ public sealed class StorageRulesTests
             Assert.IsType<ArgumentOutOfRangeException>(failure);
     }
 
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    [InlineData(1000, true)]
+    [InlineData(1001, false)]
+    public void DispatchBatchSize_AtOrOutsideTheLimits_IsAdmittedOnlyFromOneThroughOneThousand(
+        int batchSize,
+        bool admitted
+    )
+    {
+        var failure = Record.Exception(() =>
+            MessagingStorageRules.AdmitDispatchBatchSize(batchSize)
+        );
+        Assert.Equal(admitted, failure is null);
+        if (!admitted)
+            Assert.IsType<ArgumentOutOfRangeException>(failure);
+    }
+
     // What another assembly can write although the constructor without arguments is closed to it.
     private sealed record UnknownRoutes() : OutboxRoutes(new Every());
 }

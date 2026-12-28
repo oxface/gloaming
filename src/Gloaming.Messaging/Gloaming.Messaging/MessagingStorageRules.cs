@@ -7,7 +7,7 @@ namespace Gloaming.Messaging;
 
 /// <summary>
 /// The rules every outbox and inbox store applies before it touches the database: route,
-/// subscription and producer keys, dispatcher options, retention batch sizes and one
+/// subscription and producer keys, dispatcher options, dispatch and retention batch sizes and one
 /// registration per service.
 /// </summary>
 /// <remarks>
@@ -22,6 +22,9 @@ public static class MessagingStorageRules
 {
     /// <summary>The largest batch one retention call deletes.</summary>
     public const int MaxRetentionBatchSize = 1000;
+
+    /// <summary>The largest batch that one dispatch claims.</summary>
+    public const int MaxDispatchBatchSize = 1000;
 
     /// <summary>Checks a dispatcher's options.</summary>
     /// <param name="options">The lease, the default retry delay and the routes to claim.</param>
@@ -120,6 +123,19 @@ public static class MessagingStorageRules
                 serviceKey is null
                     ? $"{typeof(TService)} is already registered; register it once."
                     : $"{typeof(TService)} is already registered for '{serviceKey}'; register it once."
+            );
+    }
+
+    /// <summary>Checks a dispatch's batch size.</summary>
+    /// <param name="batchSize">The most messages to claim.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The size is not from 1 through
+    /// <see cref="MaxDispatchBatchSize"/>.</exception>
+    public static void AdmitDispatchBatchSize(int batchSize)
+    {
+        if (batchSize is < 1 or > MaxDispatchBatchSize)
+            throw new ArgumentOutOfRangeException(
+                nameof(batchSize),
+                $"Use a batch size from 1 through {MaxDispatchBatchSize}."
             );
     }
 

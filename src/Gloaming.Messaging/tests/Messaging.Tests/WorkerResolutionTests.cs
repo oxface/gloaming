@@ -245,6 +245,12 @@ public sealed class WorkerResolutionTests
                 scopes.Attempt(scope) ? OutboxDispatchResult.Published : OutboxDispatchResult.NoWork
             );
 
+        public Task<OutboxBatchResult> DispatchBatchAsync(
+            DbConnection connection,
+            int batchSize,
+            CancellationToken cancellationToken
+        ) => throw new NotSupportedException();
+
         public Task<InboxProcessingResult> ProcessNextAsync(
             DbTransaction transaction,
             string subscriptionKey,

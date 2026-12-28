@@ -212,6 +212,12 @@ public sealed class WorkerCancellationTests
             CancellationToken cancellationToken
         ) => CancelledAsync<OutboxDispatchResult>(cancellationToken);
 
+        public Task<OutboxBatchResult> DispatchBatchAsync(
+            DbConnection connection,
+            int batchSize,
+            CancellationToken cancellationToken
+        ) => throw new NotSupportedException();
+
         public Task<InboxProcessingResult> ProcessNextAsync(
             DbTransaction transaction,
             string subscriptionKey,

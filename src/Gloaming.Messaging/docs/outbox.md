@@ -58,7 +58,7 @@ transactions on it. It never opens or closes the connection. Each call handles a
 | An exception | No outcome is confirmed ([what to do](outbox-recovery.md#accounting-and-completion-faults-supervision)). |
 
 Nothing retries inside a call. Call again in a loop of your own, or use the [hosted
-worker](../Gloaming.Messaging.Hosting/README.md).
+worker](../Gloaming.Messaging.Hosting/README.md), which dispatches one message at a time.
 
 ### The time a publication has
 
@@ -72,6 +72,51 @@ the message, the message can be published twice and the first result is `ClaimLo
 deadline well below three quarters of the lease. The [Delivery
 sample](../samples/Delivery/README.md#guarantees-and-limits) has a lease of 30 seconds and a deadline of
 five.
+
+### Dispatch a batch
+
+`DispatchBatchAsync(connection, batchSize, ct)` claims up to `batchSize` messages, from 1 through 1,000, in
+one transaction. It suits a transport that takes time to confirm each message: the calls to your publisher
+overlap, so the batch waits about as long as its slowest message takes. It never waits for more messages.
+
+```csharp
+OutboxBatchResult result = await dispatcher.DispatchBatchAsync(connection, 100, cancellationToken);
+```
+
+1. A transaction claims the messages in queue order. They share a lease token and publication
+   deadline. Each claim statement sets its row's expiry by the database clock.
+2. The dispatcher starts the calls in claim order. It waits for all calls to end or for the
+   publisher's token to be cancelled.
+3. For the calls that have ended, it commits completions together, then records failures together
+   in a separate transaction. It skips each empty group. It waits for all remaining calls to end
+   and repeats this step for them. The [failure policy](outbox-recovery.md#consumer-failure-policy)
+   decides on each publication failure. Unreadable envelopes go straight to dead letters.
+
+`OutboxBatchResult` counts the messages by outcome: `Published`, `FailuresRecorded` and `ClaimsLost` mean
+what the results above mean for one message. `Claimed` is their sum. Zero means that no message
+could be claimed.
+
+**Use a batch only when the publisher supports overlapping calls on the same instance.**
+The publisher must use a separate connection from the dispatcher. Check the broker client's
+concurrency rules. A publisher that shares an EF context between calls requires
+`DispatchNextAsync`.
+
+Choose the size by the lease:
+
+- **The time is shared.** All messages of a batch have the same three quarters of one lease. Start with 100
+  or less, and lengthen the lease before you go higher. A publisher that blocks its thread makes the calls
+  run one after another, and the last messages can then run out of time.
+- **A crash can repeat several publications.** Messages whose completions did not commit become
+  eligible again when their leases expire.
+- **The payloads are in memory together.**
+- **Mixed routes wait for each other.** A slow route can delay other messages. Give it a dispatcher
+  of its own.
+
+A call that blocks before returning a task can hold up the whole batch. A task that never ends
+keeps the batch waiting, even after cancellation. Calls still running when the dispatcher takes
+its first set of outcomes wait for one another, so their leases can expire together.
+
+The order in which calls start promises no order at the receiver, even for one key.
 
 ### Dispatch some routes
 

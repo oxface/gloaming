@@ -215,14 +215,4 @@ public abstract class RecordedTimeBehaviour<TStore> : StorageSuite<TStore>
         var row = await RowAsync(harness, harness.InboxTable, message.MessageId, "last_failed_at");
         Assert.True(Time(row[0]) >= during, $"{Time(row[0]):O} is before {during:O}.");
     }
-
-    // A stored time as the driver reads it: SQLite holds Unix milliseconds.
-    private static DateTimeOffset Time(object stored) =>
-        stored switch
-        {
-            DateTimeOffset time => time,
-            DateTime time => new DateTimeOffset(time),
-            long milliseconds => DateTimeOffset.FromUnixTimeMilliseconds(milliseconds),
-            _ => throw new InvalidOperationException($"{stored} is not a stored time."),
-        };
 }

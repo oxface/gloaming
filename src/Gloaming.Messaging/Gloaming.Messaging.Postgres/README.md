@@ -136,7 +136,7 @@ Messaging's tables also accept a `tenant_key` tightened to `NOT NULL`. The
 | Operation | Takes | Requires | Commits |
 | --- | --- | --- | --- |
 | `PostgresOutbox.EnqueueAsync` | The caller's transaction | Any isolation level | The caller |
-| `PostgresOutboxDispatcher.DispatchNextAsync` | An open connection with no transaction on it | Begins its own ReadCommitted transactions | The dispatcher, per transaction |
+| `PostgresOutboxDispatcher.DispatchNextAsync`, `DispatchBatchAsync` | An open connection with no transaction on it | Begins its own ReadCommitted transactions | The dispatcher, per transaction |
 | `PostgresInbox.ReceiveAsync` | The caller's transaction | ReadCommitted | The caller |
 | `PostgresInboxProcessor.ProcessNextAsync` | The caller's transaction | ReadCommitted | The caller |
 | `PostgresDueIntents.StageAsync`, `PostgresContributionSets.RegisterAsync` | The caller's transaction | Any isolation level | The caller |
@@ -278,7 +278,9 @@ verifies the storage of everything registered.
 Each claim runs in a short ReadCommitted transaction: `FOR UPDATE SKIP LOCKED` skips locked
 candidates, and the claim commits before publication. Completion and failure accounting are each one
 `UPDATE` on the message ID and lease token in another short transaction, so an expired lease that no
-successor claimed still records the outcome.
+successor claimed still records the outcome. [A batch](../docs/outbox.md#dispatch-a-batch)
+repeats the claim statement in one transaction. Each recording step groups completions in
+one transaction and failures in another, skipping empty groups.
 
 ## Inbox intake and processing
 

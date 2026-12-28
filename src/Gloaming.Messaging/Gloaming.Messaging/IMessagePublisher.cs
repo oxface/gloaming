@@ -9,6 +9,10 @@ public interface IMessagePublisher
     /// means. Throw when acceptance fails or is not confirmed. Acceptance does not mean the
     /// receiver has done its business work. The dispatcher may call again with the same message
     /// after an uncertain outcome, so honor cancellation.
+    /// <see cref="IOutboxDispatcher{TStore}.DispatchBatchAsync"/> calls this method for a message
+    /// while calls for others are still running, in claim order and each without waiting for the
+    /// last. Use a batch only with an implementation that allows this and that doesn't use the
+    /// dispatcher's connection: one that shares an EF context between calls doesn't.
     /// </remarks>
     /// <param name="message">The message to publish, with the same message ID on every
     /// retry.</param>

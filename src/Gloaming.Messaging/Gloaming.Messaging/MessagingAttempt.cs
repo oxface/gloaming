@@ -17,8 +17,9 @@ namespace Gloaming.Messaging;
 /// </para>
 /// <para>
 /// Metrics are recorded even when no listener samples the span. The span is the current activity
-/// from start until disposal, so start and dispose the attempt on the same asynchronous flow, as
-/// with a <see langword="using"/> declaration. An attempt is not thread-safe. Disposal records the
+/// from start until disposal on the asynchronous flow that starts the attempt, as with a
+/// <see langword="using"/> declaration. A batch starts an attempt on one flow and ends it on another,
+/// where <see cref="Resume"/> makes the span current. An attempt is not thread-safe. Disposal records the
 /// attempt once; a later disposal does nothing, so record the outcome first.
 /// </para>
 /// </remarks>
@@ -129,6 +130,11 @@ internal sealed class MessagingAttempt : IDisposable
         _activity?.SetTag("error.type", failure.GetType().FullName);
     }
 
+    /// <summary>Makes the span the current activity of this flow too, until the returned value is
+    /// disposed.</summary>
+    /// <returns>Restores the activity that was current.</returns>
+    public ResumedActivity Resume() => new(_activity);
+
     /// <summary>Ends the span and records the attempt's metrics once.</summary>
     public void Dispose()
     {
@@ -149,5 +155,19 @@ internal sealed class MessagingAttempt : IDisposable
             tags
         );
         _activity?.Dispose();
+    }
+
+    /// <summary>A span that is current again; without one, nothing changes.</summary>
+    internal readonly struct ResumedActivity : IDisposable
+    {
+        private readonly Activity? _outer = Activity.Current;
+
+        internal ResumedActivity(Activity? resumed)
+        {
+            if (resumed is not null)
+                Activity.Current = resumed;
+        }
+
+        public void Dispose() => Activity.Current = _outer;
     }
 }

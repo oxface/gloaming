@@ -165,7 +165,7 @@ On SQL Server the login needs `VIEW DEFINITION` on each table. Messaging's own r
 | Operation | Takes | Requires | Commits |
 | --- | --- | --- | --- |
 | `SqlServerOutbox.EnqueueAsync` | The caller's transaction | Any isolation level | The caller |
-| `SqlServerOutboxDispatcher.DispatchNextAsync` | An open connection with no transaction on it | Begins its own ReadCommitted transactions | The dispatcher, per transaction |
+| `SqlServerOutboxDispatcher.DispatchNextAsync`, `DispatchBatchAsync` | An open connection with no transaction on it | Begins its own ReadCommitted transactions | The dispatcher, per transaction |
 | `SqlServerInbox.ReceiveAsync` | The caller's transaction | ReadCommitted | The caller |
 | `SqlServerInboxProcessor.ProcessNextAsync` | The caller's transaction | ReadCommitted | The caller |
 | `SqlServerWorkflow.StartAsync`, `HandleReplyAsync`, `SignalAsync` | The caller's transaction | ReadCommitted | The caller |
@@ -191,7 +191,7 @@ that finds no work and two for one that claims a message.
 
 A publisher that leaves a transaction open on the dispatch connection makes the second check fail: the
 outcome isn't recorded, and the dispatcher throws `OutboxCompletionException` or
-`OutboxFailureAccountingException`.
+`OutboxFailureAccountingException`, or for a batch `OutboxBatchNotConfirmedException`.
 
 ### Row versioning, timeouts and counts
 
@@ -227,6 +227,10 @@ A claim reads the pending index without keeping locks on the rows it passes
 reads the leased row by its key and new lease token. The claim itself keeps row locks only on the
 message it takes, whatever the number of routes it selects. It skips conflicting row locks and can
 wait for page or table locks.
+
+[A batch](../docs/outbox.md#dispatch-a-batch) repeats the claim in one transaction and holds the locks of all
+its messages until that commits. Each recording step groups completions in one transaction and failures in
+another, skipping empty groups.
 
 Completion and failure accounting are each one `UPDATE` on the message ID and lease token. An `UPDATE` reads
 its target rows under update locks even with `READ_COMMITTED_SNAPSHOT` on, so one that waits on a successor's
@@ -419,16 +423,21 @@ The runtime login needs `SELECT` and `UPDATE`, and `INSERT` to start workflows.
   an `INSTEAD OF` trigger must make the change itself. No result set of a trigger is read, neither as a
   message nor as a [count](#row-versioning-timeouts-and-counts).
   - **An outbox trigger that takes the lease away.** If the selected message lacks the claim's token
-    after the `UPDATE`, `DispatchNextAsync` returns `NoWork` and publishes nothing. A message that
-    stays first and eligible can keep the same dispatcher from reaching later messages. PostgreSQL
-    and SQLite also return `NoWork` when a trigger suppresses the update, but when one undoes the lease
-    after the write, they publish the message and return `ClaimLost`.
+    after the `UPDATE`, `DispatchNextAsync` returns `NoWork` and publishes nothing. `DispatchBatchAsync`
+    ends its claim there. It publishes the messages that it claimed before this one, and doesn't count
+    this one. A message that stays first and eligible can keep the same dispatcher from reaching later
+    messages. PostgreSQL and SQLite also return `NoWork` when a trigger suppresses the update, but when
+    one undoes the lease after the write, they publish the message. A batch there ends its claim when it
+    selects the message a second time, and publishes it once. The outcome is recorded if the row carries
+    the claim's token when it is written. Otherwise `DispatchNextAsync` returns `ClaimLost`, and a batch
+    counts the message in `ClaimsLost`.
   - **An inbox trigger that drops completion.** When an `INSTEAD OF` trigger skips the completion
     update or an `AFTER` trigger clears `processed_at`, the step returns `Processed`. The delivery stays
     pending, so a later step runs the handler again.
   - **A trigger that fails.** When a trigger rejects the claim and the transaction rolls back,
-    `DispatchNextAsync` throws SQL Server's error and the message stays free. When a trigger rejects
-    inbox completion, the step tries to roll back to its savepoint and record the failure. It returns
+    `DispatchNextAsync` throws SQL Server's error and the message stays free. `DispatchBatchAsync`
+    throws it too, and every message of the batch stays free. When a trigger rejects inbox completion, the
+    step tries to roll back to its savepoint and record the failure. It returns
     `FailureRecorded` if that succeeds. If the rollback or failure accounting fails, it throws
     `InboxFailureAccountingException`. Roll back any open transaction in that case.
   - **A trigger that updates other rows** can hold additional locks until the transaction ends.

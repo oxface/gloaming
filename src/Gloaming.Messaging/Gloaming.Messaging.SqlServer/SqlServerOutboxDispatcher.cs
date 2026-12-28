@@ -5,8 +5,8 @@ using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.SqlServer;
 
-/// <summary>Dispatches one message at a time from a SQL Server outbox table, holding no transaction
-/// while it publishes.</summary>
+/// <summary>Claims messages from one SQL Server outbox, calls the publisher after the claim
+/// commits and commits the outcomes.</summary>
 /// <remarks>
 /// <see cref="OutboxDispatcher{TStore}"/> holds the dispatch sequence; this class issues its SQL
 /// Server statements, each step in a ReadCommitted transaction. Construct it directly or register
@@ -106,6 +106,10 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         // The row leaves through output parameters. SQL Server refuses OUTPUT beside an enabled
         // UPDATE trigger, and a result set could be a trigger's. The second statement reads the row
         // by the new token, so a claim whose lease a trigger suppressed or undid returns no row.
+        //
+        // A batch repeats the claim in one transaction, which sees its own rows. "claimed" tests the
+        // token so that no row is taken again when its lease has already ended. The pending index
+        // doesn't hold the token, so a test in "pending" would look up each entry.
         await using var command = SqlServerSql.Command(transaction, "");
         SqlServerSql.Parameter(command, "token", leaseToken);
         string leaseUntil = SqlServerSql.Later(
@@ -143,6 +147,7 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
                 WHERE claimed.dispatched_at IS NULL AND claimed.dead_lettered_at IS NULL
                   AND claimed.available_at <= {SqlServerSql.Now}
                   AND (claimed.lease_until IS NULL OR claimed.lease_until <= {SqlServerSql.Now})
+                  AND (claimed.lease_token IS NULL OR claimed.lease_token <> @token)
                 ORDER BY pending.available_at, pending.queued_at, pending.message_id
             )
             UPDATE candidate

@@ -52,12 +52,14 @@ has the reasons.
 | Activity | Kind | What it covers |
 | --- | --- | --- |
 | `gloaming.messaging.outbox.dispatch` | Internal | From the committed claim to the recorded outcome: the publication, and the completion or the failure |
+| `gloaming.messaging.outbox.dispatch_batch` | Internal | The same for all messages of [a batch](outbox.md#dispatch-a-batch) together |
 | `gloaming.messaging.inbox.process` | Consumer | From the selected delivery to the completion or the recorded failure. Your commit comes after it |
 
 Every attempt has its own span, under the current activity if there is one, with a link to the message's
 trace context. A sampler sees the link, and an upstream span that wasn't sampled is linked too. A call that
-finds no work, or whose database fails before a message is read, has no span. Intake has none either; look
-at the driver's and the transport's own spans.
+finds no work, or whose database fails before a message is read, has no span. The batch span
+parents the attempts that start. Cancellation can prevent an attempt from starting. Intake has
+no span. Look at the driver's and the transport's own spans.
 
 | Attribute | Value |
 | --- | --- |
@@ -67,6 +69,10 @@ at the driver's and the transport's own spans.
 | `gloaming.messaging.causation_id` | The causation ID, if there is one |
 | `gloaming.messaging.result` | The result, below |
 | `error.type` | The exception's type, for a failure |
+| `messaging.batch.message_count` | On a batch's span alone: the messages that it claimed |
+
+A batch's span has no result, because each message has one. Its status is Error when the call throws
+`OutboxBatchNotConfirmedException`, and otherwise unset.
 
 | Result | Meaning | Span status |
 | --- | --- | --- |
@@ -102,10 +108,14 @@ hold sensitive text, so filter your logs accordingly.
 | --- | --- | --- |
 | `gloaming.messaging.attempts` | Counter, `{attempt}` | Finished attempts |
 | `gloaming.messaging.attempt.duration` | Histogram, `s` | The time of an attempt, the recording of its outcome included |
+| `gloaming.messaging.batch.size` | Histogram, `{message}` | The messages that a batch claimed |
 
-Both have only the tags `messaging.operation.name` and `gloaming.messaging.result`. They don't depend on
+The first two measure each attempt that starts. Its duration includes the wait until its own
+outcome is recorded. They carry only `messaging.operation.name` and `gloaming.messaging.result`.
+The size counts every claimed message and carries only the operation name. The metrics ignore
 trace sampling. An attempt that a crash ended is not counted, nor is a call that found no work. The
-histogram suggests buckets from 5 milliseconds through 10 seconds; a view in the host replaces them.
+histograms suggest buckets from 5 milliseconds through 10 seconds and from 1 through 1,000 messages; a view in
+the host replaces them.
 
 They show how much is attempted, what fails and how long it takes. They don't show the backlog or the time
 from producer to receiver. For a backlog gauge or a health check, call the [outbox backlog
@@ -113,7 +123,8 @@ read](outbox-observability.md); the inbox has no such read.
 
 ## Read a trace
 
-A dispatch span has the broker client's send span and the driver's spans as children, when the host
-subscribes to them. Its link leads to the producer's activity, and the link of a process span to whatever
-context the transport delivered: with RabbitMQ.Client's own tracing, the send span. A retry or a later
+A dispatch span parents the broker client's send span when the host subscribes to both.
+The driver's spans for recording outcomes belong to the batch span when dispatching a batch.
+A dispatch span links to the producer's activity. A process span links to the context the transport
+delivers, such as the send span with RabbitMQ.Client tracing. A retry or a later
 attempt is usually a trace of its own, so follow the links instead of looking for one long trace.
