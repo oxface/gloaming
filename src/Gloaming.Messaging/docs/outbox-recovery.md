@@ -87,7 +87,8 @@ What becomes of an attempt:
 A claim that fails on the database is not a failure of the message and isn't counted as one. When its commit
 isn't confirmed, the call throws `OutboxClaimNotConfirmedException`: nothing was published and nothing needs
 repair. If the claim was written after all, `attempts` counts it and the message waits for its lease to
-expire. `MessageId` names the message, or is null when the claim found none. Wait and dispatch again.
+expire. `MessageIds` holds the message that the claim selected, or is empty when the claim found none. Wait and
+dispatch again.
 
 **On SQLite, one unreadable message ID can stop the whole queue.** The ID is stored as text. When it can't
 be read, every dispatch that reaches the row throws `InvalidDataException`, and the row keeps its place: a

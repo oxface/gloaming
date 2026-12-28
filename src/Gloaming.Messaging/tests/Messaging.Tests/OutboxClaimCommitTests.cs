@@ -76,9 +76,28 @@ public sealed class OutboxClaimCommitTests
         );
 
         Assert.Same(failure, unconfirmed.InnerException);
-        Assert.Equal(found ? MessageId : null, unconfirmed.MessageId);
+        Assert.Equal(found ? [MessageId] : [], unconfirmed.MessageIds);
         Assert.Equal(["claim", "roll back"], storage.Steps);
     }
+
+    [Fact]
+    public void MessageIds_WhenTheCallersListChanges_StayAsGiven()
+    {
+        List<Guid> selected = [Guid.NewGuid(), Guid.NewGuid()];
+        Guid[] given = [.. selected];
+        var unconfirmed = new OutboxClaimNotConfirmedException(selected, new TimeoutException());
+
+        selected.Reverse();
+        selected.Add(Guid.NewGuid());
+
+        Assert.Equal(given, unconfirmed.MessageIds);
+    }
+
+    [Fact]
+    public void MessageIds_GivenNull_AreRefused() =>
+        Assert.Throws<ArgumentNullException>(() =>
+            new OutboxClaimNotConfirmedException(null!, new TimeoutException())
+        );
 
     private static Task<OutboxDispatchResult> DispatchAsync(
         Storage storage,
