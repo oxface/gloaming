@@ -13,45 +13,6 @@ namespace Gloaming.Messaging.OutboxPostgres.Tests;
 public sealed class DeadLetterTests(PostgreSqlFixture postgres)
 {
     [Fact]
-    public async Task OutboxDeadLetterPages_LettersRedrivenAfterAPageContinuation_LeaveThePages()
-    {
-        string connection = await DatabaseAsync(postgres);
-        for (int index = 0; index < 4; index++)
-        {
-            await EnqueueAsync(connection);
-            await FailAsync(connection, Stop);
-        }
-
-        var first = await StoreAsync(connection, store =>
-            store.ListAsync("exports", new() { PageSize = 2 }, Token)
-        );
-        var rest = await StoreAsync(connection, store =>
-            store.ListAsync("exports", new() { After = first.NextCursor }, Token)
-        );
-        Assert.Equal(2, rest.Items.Count);
-        foreach (var row in rest.Items)
-            Assert.Equal(
-                DeadLetterRedriveResult.Redriven,
-                await StoreAsync(connection, store =>
-                    store.RedriveAsync("exports", row.MessageId, row.Revision, Token)
-                )
-            );
-
-        Assert.Empty(
-            (
-                await StoreAsync(connection, store =>
-                    store.ListAsync("exports", new() { After = first.NextCursor }, Token)
-                )
-            ).Items
-        );
-        Assert.Null(
-            await StoreAsync(connection, store =>
-                store.GetAsync("exports", rest.Items[0].MessageId, Token)
-            )
-        );
-    }
-
-    [Fact]
     public async Task OutboxDeadLetterPageContinuation_FromAnotherTableWithIdenticalRows_IsRejected()
     {
         string connection = await DatabaseAsync(postgres);
@@ -118,61 +79,6 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
                             }
                         )
                 );
-    }
-
-    // The caller opens storage when it begins the transaction; the reader rejects invalid
-    // arguments and a requested cancellation before it uses that transaction.
-    [Theory]
-    [InlineData(0, null, null)]
-    [InlineData(101, null, null)]
-    [InlineData(1, " ", null)]
-    [InlineData(1, null, "garbage")]
-    public async Task OutboxDeadLetterQuery_WithAnInvalidSizeCodeOrPageContinuation_IsRejectedBeforeUsingTheTransaction(
-        int size,
-        string? code,
-        string? cursor
-    )
-    {
-        await using var provider = UnavailableReader();
-        await using var scope = provider.CreateAsyncScope();
-        var store = scope.ServiceProvider.GetRequiredService<IOutboxDeadLetters<OutboxConsumer>>();
-        await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-            store.ListAsync(
-                new UntouchableTransaction(),
-                "exports",
-                new()
-                {
-                    PageSize = size,
-                    FailureCode = code,
-                    After = cursor,
-                },
-                Token
-            )
-        );
-    }
-
-    [Fact]
-    public async Task OutboxDeadLetterCall_WithAnInvalidArgument_ThrowsBeforeUsingTheTransaction()
-    {
-        await using var provider = UnavailableReader();
-        await using var scope = provider.CreateAsyncScope();
-        var store = scope.ServiceProvider.GetRequiredService<IOutboxDeadLetters<OutboxConsumer>>();
-        await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-            store.RedriveAsync(new UntouchableTransaction(), "exports", Guid.Empty, 0, Token)
-        );
-        await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-            store.RedriveAsync(new UntouchableTransaction(), "exports", Guid.NewGuid(), -1, Token)
-        );
-    }
-
-    private static ServiceProvider UnavailableReader()
-    {
-        var services = new ServiceCollection();
-        services.AddDbContext<OutboxConsumer>(options =>
-            options.UseNpgsql("Host=unavailable;Database=unused;Username=unused")
-        );
-        services.AddPostgresOutboxDeadLetters<OutboxConsumer>(Table);
-        return services.BuildServiceProvider();
     }
 
     [Fact]

@@ -135,6 +135,74 @@ public abstract class RetentionBehaviour<TStore> : StorageSuite<TStore>
             harness.SetAsync(harness.InboxTable, message.MessageId, assignments, at);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Deduplication_OfAProcessedReceipt_LastsUntilDeletionThenTheDeliveryRunsAgain(
+        bool changedEnvelope
+    )
+    {
+        await using var harness = await HarnessAsync();
+        var original = Incoming();
+        var changed = new IncomingMessage(
+            original.MessageId,
+            Producer,
+            original.MessageName,
+            original.SchemaVersion,
+            Json("{\"amount\":8}"),
+            original.TenantKey
+        );
+        var handler = new RecordingHandler<TStore>();
+        var processor = harness.Processor();
+        Assert.Equal(InboxReceiveResult.Queued, await ReceiveCommittedAsync(harness, original));
+        Assert.Equal(InboxProcessingResult.Processed, await StepAsync(harness, processor, handler));
+        object[] retained = await ReceiptAsync();
+
+        // Age alone ends nothing.
+        var now = await harness.DatabaseNowAsync();
+        await harness.SetAsync(
+            harness.InboxTable,
+            original.MessageId,
+            "processed_at = @at",
+            now.AddDays(-30)
+        );
+        Assert.Equal(
+            InboxReceiveResult.AlreadyReceived,
+            await ReceiveCommittedAsync(harness, original)
+        );
+        await Assert.ThrowsAsync<InboxMessageConflictException>(() =>
+            ReceiveCommittedAsync(harness, changed)
+        );
+        Assert.Equal(0, await DeleteAsync(now.AddDays(-31)));
+        Assert.Equal(1, await DeleteAsync(now));
+        Assert.Equal(0, await DeleteAsync(now));
+
+        Assert.Equal(
+            InboxReceiveResult.Queued,
+            await ReceiveCommittedAsync(harness, changedEnvelope ? changed : original)
+        );
+        Assert.NotEqual(retained, await ReceiptAsync());
+        Assert.Equal(
+            1L,
+            await CountAsync(
+                harness,
+                harness.InboxTable,
+                "revision = 0 AND failure_count = 0 AND redrive_count = 0 AND processed_at IS NULL"
+            )
+        );
+        Assert.Equal(InboxProcessingResult.Processed, await StepAsync(harness, processor, handler));
+        Assert.Equal(InboxProcessingResult.NoWork, await StepAsync(harness, processor, handler));
+        Assert.Equal(2, handler.Handled.Count);
+
+        Task<object[]> ReceiptAsync() =>
+            RowAsync(harness, harness.InboxTable, original.MessageId, "receipt_id");
+
+        Task<int> DeleteAsync(DateTimeOffset cutoff) =>
+            ReadAsync(harness, tx =>
+                harness.DeleteProcessedAsync(tx, Subscription, Producer, cutoff)
+            );
+    }
+
     // The table holds exactly these messages. Only the harness's quoted table name is concatenated.
     private static async Task AssertMessagesAsync(
         StorageHarness<TStore> harness,

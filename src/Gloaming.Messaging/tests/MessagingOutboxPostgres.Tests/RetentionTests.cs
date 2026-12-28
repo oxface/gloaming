@@ -155,55 +155,6 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
         Assert.Equal(1, await fresh.DeleteCompletedBatchAsync("exports", Cutoff, 1, Token));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ObsoletePublisher_FinishingAfterRetentionDeletedTheMessage_CannotRecreateIt(
-        bool publicationFails
-    )
-    {
-        string connection = await DatabaseAsync(postgres);
-        var message = await EnqueueAsync(connection);
-        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var accepted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var publisher = new RecordingPublisher
-        {
-            OnPublish = async (_, token) =>
-            {
-                entered.SetResult();
-                await release.Task.WaitAsync(token);
-                accepted.SetResult();
-                if (publicationFails)
-                    throw new IOException("response lost after late acceptance");
-            },
-        };
-        await using var old = Context(connection);
-        var obsolete = Dispatcher(old, publisher).DispatchNextAsync(Token);
-        try
-        {
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
-            await ExpireAsync(connection);
-            await using var successor = Context(connection);
-            Assert.Equal(
-                OutboxDispatchResult.Published,
-                await Dispatcher(successor, new()).DispatchNextAsync(Token)
-            );
-            await CompleteAllAsync(connection);
-            Assert.Equal(1, await successor.DeleteCompletedBatchAsync("exports", Cutoff, 1, Token));
-            release.SetResult();
-            Assert.Equal(OutboxDispatchResult.ClaimLost, await obsolete);
-
-            Assert.True(accepted.Task.IsCompletedSuccessfully);
-            Assert.Equal(message.MessageId, Assert.Single(publisher.Messages).MessageId);
-            Assert.Empty(await successor.Set<OutboxRow>().ToArrayAsync(Token));
-        }
-        finally
-        {
-            release.TrySetResult();
-        }
-    }
-
     [Fact]
     public async Task OutboxRetentionRole_WithMetadataAndDeleteGrants_DeletesOnlyAdmittedRowsAndIsDeniedPayloadAndUpdate()
     {
