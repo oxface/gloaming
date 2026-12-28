@@ -146,22 +146,36 @@ its suite.
 | `build` | – |
 | `package` | – |
 | `test` (Fast) | – |
-| `integration` (Library) | 7:30 |
+| `integration` (Library), the slower of its two jobs | 7:30 |
 | `system tests` (Wholesale system) | – |
 | Whole run | 11:00 |
 
 Compare a budget with the median of the last ten successful runs on `main`, not with one run,
 because one run varies by minutes with the runners. A pull request says what it will cut when it is
 expected to move a median over its budget, or adds time where the median already is over it. This
-command prints the median of the whole run in decimal minutes. For `integration`, list the same runs
-with `--json databaseId` and read the job's times with `gh run view <run> --json jobs`.
+command prints the median of the whole run in decimal minutes.
 
 ```sh
 gh run list --workflow CI --branch main --status success --limit 10 --json startedAt,updatedAt \
   --jq 'map((.updatedAt | fromdate) - (.startedAt | fromdate)) | sort | (.[4] + .[5]) / 120'
 ```
 
-A stage runs three suites at a time and starts them in the order in which the platform's file search
+This one prints the median of the slower `integration` job.
+
+```sh
+gh run list --workflow CI --branch main --status success --limit 10 --json databaseId \
+  --jq '.[].databaseId' | xargs -P 5 -I{} gh run view {} --json jobs --jq '[.jobs[]
+  | select(.name | startswith("ci / integration"))
+  | (.completedAt | fromdate) - (.startedAt | fromdate)] | max' |
+  sort -n | awk '{ t[NR] = $1 } END { print (t[5] + t[6]) / 120 }'
+```
+
+The `integration` stage runs as two parallel jobs, and a suite's name decides its job. The first job
+runs the suites whose names start with `Messaging`, and the second runs every other one, so a new
+suite is always in exactly one of them. The patterns are the `test:integration:…` scripts in the
+root [`package.json`](../package.json).
+
+A job runs three suites at a time and starts them in the order in which the platform's file search
 returns them. The platform has no option for another order, so the longest suite may start last.
 
 There is no nightly run, because every pull request and every push to `main` runs everything. Add

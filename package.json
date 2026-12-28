@@ -8,7 +8,10 @@
   "scripts": {
     "build": "dotnet restore Gloaming.slnx && dotnet build Gloaming.slnx --no-restore",
     "test": "if [ -z \"$CI\" ]; then npm run build; fi && dotnet test --test-modules '**/bin/Debug/net11.0/*.Tests.dll' --max-parallel-test-modules 3 --no-progress --no-ansi --output Normal --show-stdout Failed --show-stderr Failed --report-xunit-trx --report-xunit-markdown --results-directory-layout per-module --results-directory \"${CI_REPORTS_DIR:-.artifacts/reports}/fast\"",
-    "test:integration": "if [ -z \"$CI\" ]; then npm run build; fi && dotnet test --test-modules '**/bin/Debug/net11.0/*.IntegrationTests.dll' --max-parallel-test-modules 3 --no-progress --no-ansi --output Normal --show-stdout Failed --show-stderr Failed --report-xunit-trx --report-xunit-markdown --results-directory-layout per-module --results-directory \"${CI_REPORTS_DIR:-.artifacts/reports}/library\"",
+    "test:integration": "if [ -z \"$CI\" ]; then npm run build; fi && npm run \"test:integration:${CI_SHARD_INDEX:-1}-of-${CI_SHARD_TOTAL:-1}\" -- --max-parallel-test-modules 3 --no-progress --no-ansi --output Normal --show-stdout Failed --show-stderr Failed --report-xunit-trx --report-xunit-markdown --results-directory-layout per-module --results-directory \"${CI_REPORTS_DIR:-.artifacts/reports}/library\"",
+    "test:integration:1-of-1": "dotnet test --test-modules '**/bin/Debug/net11.0/*.IntegrationTests.dll'",
+    "test:integration:1-of-2": "dotnet test --test-modules '**/bin/Debug/net11.0/Messaging*.IntegrationTests.dll'",
+    "test:integration:2-of-2": "dotnet test --test-modules '**/bin/Debug/net11.0/*.IntegrationTests.dll;!**/bin/Debug/net11.0/Messaging*.IntegrationTests.dll'",
     "test:app": "if [ -z \"$CI\" ]; then npm run build; fi && node eng/repository/test-suite.ts",
     "package": "rm -rf .artifacts/packages && dotnet pack Gloaming.slnx --output .artifacts/packages && dotnet build tests/PackageSmoke --no-incremental && if [ -n \"$CI_PACKAGES_DIR\" ]; then cp -R .artifacts/packages/. \"$CI_PACKAGES_DIR\"; fi",
     "verify": "dotnet tool restore && dotnet csharpier check . --include-generated && npm ci --prefix eng/repository --ignore-scripts --no-audit --no-fund && npm --prefix eng/repository run check"
