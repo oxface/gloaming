@@ -12,6 +12,8 @@ public sealed class BlockedPublisher(bool fails = false) : IMessagePublisher
 
     public Task<OutgoingMessage> Entered => _entered.Task;
 
+    public bool Accepted { get; private set; }
+
     public void Release() => _release.TrySetResult();
 
     public async Task PublishAsync(OutgoingMessage message, CancellationToken cancellationToken)
@@ -20,5 +22,7 @@ public sealed class BlockedPublisher(bool fails = false) : IMessagePublisher
         await _release.Task.WaitAsync(cancellationToken);
         if (fails)
             throw new InvalidOperationException("The stale publisher failed.");
+
+        Accepted = true;
     }
 }

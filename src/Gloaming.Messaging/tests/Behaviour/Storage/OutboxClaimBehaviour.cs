@@ -308,12 +308,22 @@ public abstract class OutboxClaimBehaviour<TStore> : StorageSuite<TStore>
                 await transaction.CommitAsync();
             }
 
+            Assert.Equal(
+                1L,
+                await CountAsync(
+                    harness,
+                    harness.OutboxTable,
+                    "attempts = 2 AND failure_count = 1 AND failures_since_redrive = 0 AND dead_lettered_at IS NULL AND lease_token IS NULL"
+                )
+            );
             object[] redriven = await ReadOutboxStateAsync(harness);
             late.Release();
             Assert.Equal(
                 OutboxDispatchResult.ClaimLost,
                 await stale.WaitAsync(TimeSpan.FromSeconds(10), Token)
             );
+            // The late publication succeeded: a failed one would be reported the same way.
+            Assert.True(late.Accepted);
             Assert.Equal(redriven, await ReadOutboxStateAsync(harness));
         }
         finally

@@ -165,6 +165,13 @@ public abstract class EfInboxHandlerBehaviour(WorkflowHarness harness) : Workflo
 
         script.BeforeReturning = null;
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
+        await using var recovered = Context(connection);
+        Assert.Equal(1, await recovered.Set<Note>().CountAsync(Token));
+        Assert.Equal(1, await Outgoing(recovered));
+        Assert.Equal(
+            1,
+            await Incoming(recovered, "processed_at IS NOT NULL AND failure_count = 0")
+        );
     }
 
     // The base class's save has run when the token is cancelled: completion and commit do not

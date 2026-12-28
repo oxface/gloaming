@@ -227,7 +227,8 @@ public abstract class OutboxFailureBehaviour<TStore> : StorageSuite<TStore>
     public async Task OutboxRetryDelay_OfZero_LeavesTheMessageClaimableAtOnce()
     {
         await using var harness = await HarnessAsync();
-        await EnqueueCommittedAsync(harness, Message());
+        var message = Message();
+        await EnqueueCommittedAsync(harness, message);
         var publisher = new RecordingPublisher { Failing = true };
         var dispatcher = harness.Dispatcher(
             publisher,
@@ -241,6 +242,14 @@ public abstract class OutboxFailureBehaviour<TStore> : StorageSuite<TStore>
             OutboxDispatchResult.FailureRecorded,
             await dispatcher.DispatchNextAsync(connection, Token)
         );
+        Assert.Equal(
+            1L,
+            await CountAsync(
+                harness,
+                harness.OutboxTable,
+                "failure_count = 1 AND last_failure_code = 'billing.transient' AND dead_lettered_at IS NULL AND lease_token IS NULL"
+            )
+        );
 
         publisher.Failing = false;
 
@@ -248,6 +257,7 @@ public abstract class OutboxFailureBehaviour<TStore> : StorageSuite<TStore>
             OutboxDispatchResult.Published,
             await dispatcher.DispatchNextAsync(connection, Token)
         );
+        Assert.Equal(message.MessageId, Assert.Single(publisher.Messages).MessageId);
     }
 
     // The smallest step above zero, both as the configured delay and as a policy's decision.
