@@ -156,8 +156,7 @@ public abstract class TestDatabase
     {
         var waiting = operation();
         await WaitForBlockedSessionAsync(connection, cancellationToken);
-        await caller.CancelAsync();
-        await waiting;
+        await CancelledWait.CancelAsync(waiting, caller);
     }
 
     // A connection string to the same database whose BEGIN waits at most the given seconds for

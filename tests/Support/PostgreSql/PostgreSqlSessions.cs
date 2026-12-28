@@ -57,6 +57,44 @@ public static class PostgreSqlSessions
         }
     }
 
+    // For a lock on a catalog, which can keep another observer's query waiting too: only the holder
+    // watches, until a session of its database waits for the relation. pg_locks covers the whole
+    // server, and unlike pg_stat_activity it is read afresh within a transaction.
+    public static async Task WaitForWaiterAsync(
+        NpgsqlTransaction holding,
+        string relation,
+        Task waiting,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT EXISTS (SELECT 1 FROM pg_locks l JOIN pg_database d ON d.oid = l.database
+                WHERE NOT l.granted AND l.relation = CAST(@relation AS regclass)
+                  AND d.datname = current_database())
+            """,
+            holding.Connection,
+            holding
+        );
+        command.Parameters.AddWithValue("relation", relation);
+        long started = Stopwatch.GetTimestamp();
+        while (!(bool)(await command.ExecuteScalarAsync(cancellationToken))!)
+        {
+            if (waiting.IsCompleted)
+                throw new InvalidOperationException(
+                    $"The call ended without waiting for {relation}.",
+                    waiting.Exception
+                );
+
+            if (Stopwatch.GetElapsedTime(started) > Limit)
+                throw new TimeoutException(
+                    $"No session waited for {relation} within {Limit.TotalSeconds} s."
+                );
+
+            await Task.Delay(20, cancellationToken);
+        }
+    }
+
     private static async Task<string> DescribeAsync(
         NpgsqlConnection observer,
         CancellationToken cancellationToken
