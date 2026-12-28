@@ -22,7 +22,7 @@ public sealed class KafkaExportPublisher(IProducer<byte[], byte[]> producer, str
             {
                 Acks = Acks.All,
                 EnableIdempotence = true,
-                // Each record is awaited alone, so lingering for a batch only delays it.
+                // Each call waits for its own record, so lingering for more only delays it.
                 LingerMs = 0,
             }
         ).Build();

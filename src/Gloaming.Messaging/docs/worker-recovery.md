@@ -15,6 +15,9 @@ keeps the work; no recovery command is needed after a restart.
 | After intake is committed, before the acknowledgement | The delivery in the inbox | The broker's repeat is recognized, as long as [the receipt is kept](inbox-retention.md#what-expiry-means) |
 | During processing, before the commit | The delivery, eligible as before; the handler's local writes are rolled back | It is processed again. An effect outside the database can happen twice |
 
+A dispatcher that works in [batches](outbox.md#dispatch-a-batch) claims and completes its messages together,
+so a stop can leave a whole batch claimed, and publish all of it again.
+
 - **A publication that ends because you cancelled it records no failure**, and its claim expires. A
   publisher's own failure or timeout records one ([what is counted](outbox-recovery.md#what-is-counted)).
   Neither proves that the transport refused the message.

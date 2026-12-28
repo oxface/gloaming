@@ -19,6 +19,8 @@ public sealed class WorkerCancellationTests
     [Theory]
     [InlineData("outbox", true)]
     [InlineData("outbox", false)]
+    [InlineData("outbox batch", true)]
+    [InlineData("outbox batch", false)]
     [InlineData("inbox", true)]
     [InlineData("inbox", false)]
     public async Task Worker_StoppedDuringAnAttempt_EndsWithoutALoggedFailure(
@@ -158,11 +160,11 @@ public sealed class WorkerCancellationTests
     {
         var services = new ServiceCollection();
         logs.Install(services);
-        if (role == "outbox")
+        if (role is "outbox" or "outbox batch")
         {
             services.AddSingleton<IOutboxDispatcher<Store>>(work);
             services.AddSingleton<IOutboxConnectionSource<Store>>(work);
-            services.AddOutboxWorker<Store>(new());
+            services.AddOutboxWorker<Store>(new(), batchSize: role == "outbox" ? 1 : 10);
         }
         else
         {
@@ -216,7 +218,7 @@ public sealed class WorkerCancellationTests
             DbConnection connection,
             int batchSize,
             CancellationToken cancellationToken
-        ) => throw new NotSupportedException();
+        ) => CancelledAsync<OutboxBatchResult>(cancellationToken);
 
         public Task<InboxProcessingResult> ProcessNextAsync(
             DbTransaction transaction,

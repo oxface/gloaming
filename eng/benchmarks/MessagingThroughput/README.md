@@ -55,7 +55,7 @@ docker compose down --volumes
 | `short` | One run for each case without the gate: a commit probe, the whole path with one and with four workers of each kind, on PostgreSQL a batch claim of 1, 10 and 100, and the commit probe again |
 | `pipeline` | The whole path: a business transaction with its enqueue, dispatch to the broker, inbox intake and a handler that writes one row. The offered rate rises until the path no longer sustains it |
 | `enqueue` | The business transaction with its enqueue |
-| `dispatch` | The hosted dispatchers on a filled outbox: with Kafka, with a publisher that does nothing, with the EF Core connection source and on a table with a history |
+| `dispatch` | The hosted dispatchers on a filled outbox: with Kafka, with a publisher that does nothing, with the EF Core connection source and on a table with a history. `dispatch:10` gives each worker a batch size of 10 and names it in every case |
 | `steady` | Enqueue and dispatch at an offered rate, with latency, backlog and retention beside it |
 | `inbox` | Intake and processing from a full topic, and intake alone |
 | `process` | Processing alone, on a filled inbox |
@@ -65,9 +65,9 @@ docker compose down --volumes
 | `baseline` | A trivial query and a one-row commit |
 | `broker` | Single records awaited from Kafka |
 
-The hosted workers and the storage are the shipped ones. The batch claim is not: it is SQL of this
-program, for the comparison with a claim of one message. One lease covers the whole batch, and it
-has no failure accounting.
+The hosted workers and the storage are the shipped ones, also in `dispatch:10`. The batch claim of
+`batch` and `short` is not: it is SQL of this program, for the comparison with a claim of one
+message. One lease covers the whole batch, and it has no failure accounting.
 
 ## The commit probe
 

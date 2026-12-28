@@ -49,8 +49,8 @@ public sealed class ExportFailurePolicy : IOutboxFailurePolicy<ExportDbContext>
 - Return a [valid code](../Gloaming.Messaging/README.md#failure-codes) and a nonnegative delay.
   When a policy throws or returns an invalid decision, the failure stays unrecorded. A single
   dispatch throws `OutboxFailureAccountingException`. A batch includes it in `AccountingFailures`.
-- A delay of zero makes the message eligible again at once, and under a hosted worker it then [runs without
-  pause](../Gloaming.Messaging.Hosting/README.md#a-zero-retry-delay-runs-without-pause).
+- A delay of zero makes the message eligible again at once, and under a hosted worker it can then [run
+  without pause](../Gloaming.Messaging.Hosting/README.md#a-zero-retry-delay-runs-without-pause).
 
 ## What is counted
 
@@ -133,7 +133,7 @@ the same. Nothing tries it a second time, and if it didn't commit, the lease las
   telemetry listener. A message whose publication cancellation prevents or interrupts, or such a
   listener prevents, appears in neither list and contributes to none of the counts.
 
-The [hosted worker](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract) logs the first two as
+The [hosted worker](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract) logs all three as
 critical and goes on. A loop of your own does the same: log the message ID, wait, and dispatch again.
 `OutboxClaimNotConfirmedException` isn't one of them: [nothing was published](#what-is-counted), and nothing
 needs repair.

@@ -58,7 +58,8 @@ transactions on it. It never opens or closes the connection. Each call handles a
 | An exception | No outcome is confirmed ([what to do](outbox-recovery.md#accounting-and-completion-faults-supervision)). |
 
 Nothing retries inside a call. Call again in a loop of your own, or use the [hosted
-worker](../Gloaming.Messaging.Hosting/README.md), which dispatches one message at a time.
+worker](../Gloaming.Messaging.Hosting/README.md), which dispatches one message at a time unless you give it a
+batch size.
 
 ### The time a publication has
 
@@ -103,12 +104,15 @@ concurrency rules. A publisher that shares an EF context between calls requires
 
 Choose the size by the lease:
 
-- **The time is shared.** All messages of a batch have the same three quarters of one lease. Start with 100
-  or less, and lengthen the lease before you go higher. A publisher that blocks its thread makes the calls
-  run one after another, and the last messages can then run out of time.
+- **The time is shared.** All messages of a batch have the same three quarters of one lease, so choose a
+  size that the broker accepts well within it. Start with 100 or less, and lengthen the lease before you go
+  higher. A publisher that blocks its thread makes the calls run one after another, and the last messages can
+  then run out of time.
 - **A crash can repeat several publications.** Messages whose completions did not commit become
   eligible again when their leases expire.
 - **The payloads are in memory together.**
+- **The messages are leased together.** `Leased` in the [backlog](outbox-observability.md) can reach the
+  number of dispatchers times the batch size.
 - **Mixed routes wait for each other.** A slow route can delay other messages. Give it a dispatcher
   of its own.
 
@@ -117,6 +121,14 @@ keeps the batch waiting, even after cancellation. Calls still running when the d
 its first set of outcomes wait for one another, so their leases can expire together.
 
 The order in which calls start promises no order at the receiver, even for one key.
+
+The hosted worker dispatches batches when you pass it a size, and
+[pauses](../Gloaming.Messaging.Hosting/README.md#dispatch-in-batches) after one that published nothing and
+recorded a failure:
+
+```csharp
+services.AddOutboxWorker<OrdersDbContext>(new WorkerPollingOptions(), batchSize: 100);
+```
 
 ### Dispatch some routes
 

@@ -345,14 +345,16 @@ The guarantees of the shared guides hold on SQLite, within these limits:
 This is advice, not a contract. A pause gives another writer a turn only while no transaction is open and
 when it is longer than the 150 ms between two tries of the driver:
 
-- **Outbox dispatcher.** With `DispatchNextAsync`, which the hosted worker calls, pause in the publisher,
-  because no transaction is open while it runs. With `DispatchBatchAsync`, pause between the calls. Start
-  with about 200 ms every few seconds.
+- **Outbox dispatcher.** With `DispatchNextAsync`, which the hosted worker calls unless you give it a batch
+  size, pause in the publisher, because no transaction is open while it runs. With `DispatchBatchAsync`, pause
+  between the calls. Under a hosted worker with a batch size, pause in the `IOutboxConnectionSource<TStore>`,
+  before it opens the connection; with EF, write a source that pauses and then calls
+  `EfOutboxConnectionSource<TContext>`. Start with about 200 ms every few seconds.
 - **Inbox worker.** Pause in the `IInboxTransactionSource<TStore>`, before it begins the transaction. With
   EF, write a source that pauses and then calls `EfInboxTransactionSource<TContext>`. A pause in the handler
   only holds the lock longer.
 - **Release and retention.** Pause between the transactions. Start with 200 to 300 ms every two seconds. An
   empty release takes the write lock too, so don't poll in a tight loop.
 
-The worker resolves a scoped publisher or source anew for each message, so keep the time of the last pause
+The worker resolves a scoped publisher or source anew for each attempt, so keep the time of the last pause
 in a static field or a singleton.

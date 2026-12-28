@@ -7,9 +7,15 @@ internal sealed partial class OutboxWorker<TStore>(
     IServiceScopeFactory scopes,
     ILogger<OutboxWorker<TStore>> logger,
     WorkerPollingOptions polling,
+    int batchSize,
     TimeProvider timeProvider
 ) : SequentialWorker(scopes, polling, timeProvider)
 {
+    // How many message IDs an entry about several messages names. Ten make a text under 400
+    // characters, which a log backend keeps whole, and are enough to find rows with. The entry's
+    // count says how many there are, and the exception holds all of them.
+    private const int MaxLoggedMessageIds = 10;
+
     protected override void RequireServices(IServiceProvider services) => _ = Resolve(services);
 
     protected override async Task<bool?> AttemptAsync(
@@ -24,8 +30,18 @@ internal sealed partial class OutboxWorker<TStore>(
             connections.OpenAsync,
             cancellationToken
         );
-        return await dispatcher.DispatchNextAsync(connection, cancellationToken)
-            != OutboxDispatchResult.NoWork;
+        if (batchSize == 1)
+            return await dispatcher.DispatchNextAsync(connection, cancellationToken)
+                != OutboxDispatchResult.NoWork;
+
+        var batch = await dispatcher.DispatchBatchAsync(connection, batchSize, cancellationToken);
+        // A batch that published nothing and recorded a failure suggests that the transport takes
+        // nothing. Going straight on would then spend the failure budgets of the backlog a batch at
+        // a time. The dispatcher has logged each of those failures.
+        if (batch is { Published: 0, FailuresRecorded: > 0 })
+            return null;
+
+        return batch.Claimed > 0;
     }
 
     protected override void LogFailure(Exception failure)
@@ -46,8 +62,16 @@ internal sealed partial class OutboxWorker<TStore>(
             case OutboxCompletionException completion:
                 CompletionNotConfirmed(logger, completion, completion.MessageId);
                 break;
+            case OutboxBatchNotConfirmedException batch:
+                LogUnconfirmedBatch(batch);
+                break;
             case OutboxClaimNotConfirmedException { MessageIds.Count: > 1 } claim:
-                ClaimOfSeveralNotConfirmed(logger, claim, string.Join(", ", claim.MessageIds));
+                ClaimOfSeveralNotConfirmed(
+                    logger,
+                    claim,
+                    claim.MessageIds.Count,
+                    FirstIds(claim.MessageIds)
+                );
                 break;
             case OutboxClaimNotConfirmedException claim:
                 ClaimNotConfirmed(logger, claim, claim.MessageIds is [var only] ? only : null);
@@ -57,6 +81,35 @@ internal sealed partial class OutboxWorker<TStore>(
                 break;
         }
     }
+
+    // One entry for the completions and one for the failure records, however many messages they
+    // hold. Each carries the first failure of its group as a single dispatch's entry would: the
+    // batch's own text has a line for every message.
+    private void LogUnconfirmedBatch(OutboxBatchNotConfirmedException batch)
+    {
+        if (batch.CompletionFailures is [var completion, ..])
+            CompletionsNotConfirmed(
+                logger,
+                completion,
+                batch.CompletionFailures.Count,
+                FirstIds(batch.CompletionFailures.Select(failure => failure.MessageId))
+            );
+
+        if (batch.AccountingFailures is [var accounting, ..])
+            AccountingsNotConfirmed(
+                logger,
+                // The error of an unreadable envelope can quote a stored value.
+                accounting.RetainedEnvelopeUnreadable
+                    ? accounting.AccountingFailure
+                    : accounting,
+                batch.AccountingFailures.Count,
+                FirstIds(batch.AccountingFailures.Select(failure => failure.MessageId))
+            );
+    }
+
+    // One text, because a structured log can write a list as the name of its type.
+    private static string FirstIds(IEnumerable<Guid> messageIds) =>
+        string.Join(", ", messageIds.Take(MaxLoggedMessageIds));
 
     [LoggerMessage(
         Level = LogLevel.Critical,
@@ -89,6 +142,28 @@ internal sealed partial class OutboxWorker<TStore>(
         Guid messageId
     );
 
+    [LoggerMessage(
+        Level = LogLevel.Critical,
+        Message = "Outbox failure accounting was not confirmed for {MessageCount} messages of a batch, first {MessageIds}; retrying in a fresh scope."
+    )]
+    private static partial void AccountingsNotConfirmed(
+        ILogger logger,
+        Exception firstFailure,
+        int messageCount,
+        string messageIds
+    );
+
+    [LoggerMessage(
+        Level = LogLevel.Critical,
+        Message = "Outbox completion was not confirmed for {MessageCount} messages of a batch, first {MessageIds}; retrying in a fresh scope."
+    )]
+    private static partial void CompletionsNotConfirmed(
+        ILogger logger,
+        Exception firstFailure,
+        int messageCount,
+        string messageIds
+    );
+
     // Not critical: nothing was published, and the claim expires by itself.
     [LoggerMessage(
         Level = LogLevel.Error,
@@ -100,15 +175,15 @@ internal sealed partial class OutboxWorker<TStore>(
         Guid? messageId
     );
 
-    // A claim of several messages is one entry too. The IDs are one text, because a structured log
-    // can write a list as the name of its type. MessageId holds a single ID, or null.
+    // A claim of several messages is one entry too. MessageId holds a single ID, or null.
     [LoggerMessage(
         Level = LogLevel.Error,
-        Message = "Outbox claim was not confirmed for {MessageIds}; nothing was published. Retrying in a fresh scope."
+        Message = "Outbox claim was not confirmed for {MessageCount} messages, first {MessageIds}; nothing was published. Retrying in a fresh scope."
     )]
     private static partial void ClaimOfSeveralNotConfirmed(
         ILogger logger,
         Exception exception,
+        int messageCount,
         string messageIds
     );
 

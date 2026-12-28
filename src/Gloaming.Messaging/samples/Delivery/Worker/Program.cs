@@ -45,8 +45,9 @@ builder
     )
     .WithMetrics(metrics => metrics.AddMeter(MessagingInstrumentation.MeterName));
 
-// Each long-lived transport belongs to this process. Scoped dispatch/intake operations
-// reuse its channel sequentially; they do not create a broker connection per message.
+// Each long-lived transport belongs to this process, which creates no broker connection per message.
+// Dispatch publishes a batch over its channel at once, which the client allows; intake takes one
+// delivery at a time.
 // It opens after the host is built, because it logs through the host, which also disposes it.
 bool usesBroker = role is "dispatch" or "receive";
 BrokerSession? broker = null;
@@ -78,7 +79,8 @@ switch (role)
             }
         );
         builder.Services.AddEfOutboxConnectionSource<ExportDbContext>();
-        builder.Services.AddOutboxWorker<ExportDbContext>(polling);
+        // Up to ten publications overlap, so WorkerPublisher must take overlapping calls.
+        builder.Services.AddOutboxWorker<ExportDbContext>(polling, batchSize: 10);
         break;
     }
     case "receive":
