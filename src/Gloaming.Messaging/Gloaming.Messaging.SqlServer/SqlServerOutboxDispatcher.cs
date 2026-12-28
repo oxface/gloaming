@@ -21,6 +21,13 @@ namespace Gloaming.Messaging.SqlServer;
 /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
 public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
 {
+    // What a claim binds beside its routes: the lease token and the three parts of the lease, and the
+    // twelve columns that it returns.
+    private const int ClaimParameters = 4 + 12;
+
+    // A claim binds each route key as a parameter of its own.
+    internal const int MaxRoutes = SqlServerSql.MaxParameters - ClaimParameters;
+
     private readonly string[]? _routeKeys;
     private readonly string _table;
 
@@ -35,7 +42,8 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     /// <param name="logger">Records each failure returned as a result, while its activity is
     /// current, or null. A thrown failure is left to the caller to log.</param>
     /// <param name="timeProvider">Times the publication deadline; the system provider when null.</param>
-    /// <exception cref="ArgumentException">A table name is longer than 128 characters.</exception>
+    /// <exception cref="ArgumentException">A table name is longer than 128 characters, or the options
+    /// name more than 2,082 routes.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or the retry delay is
     /// negative.</exception>
     public SqlServerOutboxDispatcher(
@@ -48,8 +56,20 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     )
         : base(publisher, options, failurePolicy, logger, timeProvider)
     {
+        AdmitRoutes(options);
+
         _routeKeys = Options.Routes is OutboxRoutes.Only only ? [.. only.RouteKeys] : null;
         _table = SqlServerSql.Quote(table);
+    }
+
+    // Without this check, SQL Server would refuse each claim, and a worker would repeat it for ever.
+    internal static void AdmitRoutes(OutboxDispatchOptions options)
+    {
+        if (options.Routes is OutboxRoutes.Only { RouteKeys.Count: > MaxRoutes and int count })
+            throw new ArgumentException(
+                $"The options name {count} routes, and a SQL Server dispatcher takes at most {MaxRoutes}: a claim binds each as a parameter, and SQL Server limits the parameters of one request.",
+                nameof(options)
+            );
     }
 
     /// <inheritdoc />
@@ -82,6 +102,10 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         // test after the lock. READCOMMITTEDLOCK lets READPAST skip locked rows with
         // READ_COMMITTED_SNAPSHOT on too, and FORCESEEK keeps a plan from scanning the table. One
         // clock read gives eligibility and the new lease one instant.
+        //
+        // The row leaves through output parameters. SQL Server refuses OUTPUT beside an enabled
+        // UPDATE trigger, and a result set could be a trigger's. The second statement reads the row
+        // by the new token, so a claim whose lease a trigger suppressed or undid returns no row.
         await using var command = SqlServerSql.Command(transaction, "");
         SqlServerSql.Parameter(command, "token", leaseToken);
         string leaseUntil = SqlServerSql.Later(
@@ -122,33 +146,50 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
                 ORDER BY pending.available_at, pending.queued_at, pending.message_id
             )
             UPDATE candidate
-            SET lease_token = @token, lease_until = {leaseUntil},
-                attempts = attempts + 1, revision = revision + 1
-            OUTPUT inserted.message_id, inserted.route_key, inserted.message_name, inserted.schema_version,
-                   inserted.payload, inserted.tenant_key, inserted.correlation_id, inserted.causation_id,
-                   inserted.trace_parent, inserted.trace_state,
-                   inserted.failure_count, inserted.failures_since_redrive;
+            SET @messageId = message_id, lease_token = @token, lease_until = {leaseUntil},
+                attempts = attempts + 1, revision = revision + 1;
+            SELECT @routeKey = route_key, @messageName = message_name, @schemaVersion = schema_version,
+                   @payload = payload, @tenantKey = tenant_key, @correlationId = correlation_id,
+                   @causationId = causation_id, @traceParent = trace_parent, @traceState = trace_state,
+                   @failureCount = failure_count, @failuresSinceRedrive = failures_since_redrive
+            FROM {_table}
+            WHERE message_id = @messageId AND lease_token = @token;
             """;
-
-        var rows = await DriverRows.ReadAsync(
+        var messageId = SqlServerSql.Output(command, "messageId", DbType.Guid);
+        var routeKey = SqlServerSql.Output(command, "routeKey", DbType.String);
+        var messageName = SqlServerSql.Output(command, "messageName", DbType.String);
+        var schemaVersion = SqlServerSql.Output(command, "schemaVersion", DbType.Int32);
+        var payload = SqlServerSql.Output(command, "payload", DbType.String);
+        var tenantKey = SqlServerSql.Output(command, "tenantKey", DbType.String);
+        var correlationId = SqlServerSql.Output(command, "correlationId", DbType.String);
+        var causationId = SqlServerSql.Output(command, "causationId", DbType.String);
+        var traceParent = SqlServerSql.Output(command, "traceParent", DbType.String);
+        var traceState = SqlServerSql.Output(command, "traceState", DbType.String);
+        var failureCount = SqlServerSql.Output(command, "failureCount", DbType.Int64);
+        var failuresSinceRedrive = SqlServerSql.Output(
             command,
-            reader => new RetainedOutgoing(
-                reader.GetGuid(0),
-                reader.GetString(1),
-                reader.GetString(2),
-                reader.GetInt32(3),
-                reader.GetString(4),
-                SqlServerSql.Text(reader, 5),
-                SqlServerSql.Text(reader, 6),
-                SqlServerSql.Text(reader, 7),
-                SqlServerSql.Text(reader, 8),
-                SqlServerSql.Text(reader, 9),
-                reader.GetInt64(10),
-                reader.GetInt64(11)
-            ),
-            cancellationToken
+            "failuresSinceRedrive",
+            DbType.Int64
         );
-        return rows.FirstOrDefault();
+
+        await DriverCallCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
+
+        return routeKey.Value is string claimedRoute
+            ? new RetainedOutgoing(
+                (Guid)messageId.Value!,
+                claimedRoute,
+                (string)messageName.Value!,
+                (int)schemaVersion.Value!,
+                (string)payload.Value!,
+                tenantKey.Value as string,
+                correlationId.Value as string,
+                causationId.Value as string,
+                traceParent.Value as string,
+                traceState.Value as string,
+                (long)failureCount.Value!,
+                (long)failuresSinceRedrive.Value!
+            )
+            : null;
     }
 
     /// <inheritdoc />

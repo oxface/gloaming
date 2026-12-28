@@ -208,11 +208,12 @@ outcome isn't recorded, and the dispatcher throws `OutboxCompletionException` or
   trigger writes or the result sets that it returns. An `INSTEAD OF` trigger replaces the statement,
   and the count is still of the rows that the statement addressed, so such a trigger must make the
   change itself.
-- **Parameters.** A text parameter is declared `nvarchar(4000)`, or `nvarchar(max)` for a value longer than
-  4,000 UTF-16 code units, never with the value's own length, so a new length alone doesn't need a
-  new plan while it stays on the same side of that limit. For an outbox or inbox insert the package generates
-  at most two combinations of text parameter declarations, because only the payload can be that long. For a
-  workflow insert it generates more, because the input, state and operations can each be that long.
+- **Parameters.** A text input parameter is declared `nvarchar(4000)`, or `nvarchar(max)` for a value
+  longer than 4,000 UTF-16 code units, so a change of length within either range reuses the same
+  declaration. The outbox claim declares every text output parameter as `nvarchar(max)`. For an outbox
+  or inbox insert the package generates at most two combinations of text parameter declarations, because
+  only the payload can be that long. For a workflow insert it generates more, because the input,
+  state and operations can each be that long.
 
 ## Locking
 
@@ -220,9 +221,10 @@ outcome isn't recorded, and the dispatcher throws `OutboxCompletionException` or
 
 A claim reads the pending index without keeping locks on the rows it passes
 (`READCOMMITTEDLOCK, READPAST, ROWLOCK`), then locks one row by its key and checks it again
-(`UPDLOCK, READPAST, ROWLOCK`), and leases it in the same `UPDATE … OUTPUT` statement. Until it commits, a
-claim locks only the message it takes, whatever the number of routes it selects. A row that another
-transaction holds is skipped.
+(`UPDLOCK, READPAST, ROWLOCK`), and leases it in the same `UPDATE`. A second statement in the same command
+reads the leased row by its key and new lease token. The claim itself keeps row locks only on the
+message it takes, whatever the number of routes it selects. It skips conflicting row locks and can
+wait for page or table locks.
 
 Completion and failure accounting are each one `UPDATE` on the message ID and lease token. An `UPDATE` reads
 its target rows under update locks even with `READ_COMMITTED_SNAPSHOT` on, so one that waits on a successor's
@@ -231,7 +233,9 @@ claim sees its token.
 **Advice for many routes.** Give a dispatcher at most 64 routes when the backlog can grow large. A claim
 normally reads the index in order and stops at the first message it can take. From 65 routes on, SQL Server
 may instead read every pending row and sort those of the routes for each claim, which is slower the larger
-the backlog is.
+the backlog is. More than 2,082 routes, a repeated one counted each time, are refused with
+`ArgumentException` when the dispatcher is registered or constructed. SQL Server takes at most 2,100
+parameters in one request, and a claim needs 18 beside the one that it binds for each route.
 
 ### Processing steps
 
@@ -384,11 +388,25 @@ The runtime login needs `SELECT` and `UPDATE`, and `INSERT` to start workflows.
   after `last_failed_at`, a dead letter's `dead_lettered_at` is that same time, and a redrive stores one
   time as `available_at` and `last_redriven_at`. The column defaults read it once for each column, so a
   new row's `available_at` can differ by some milliseconds from its `queued_at` or `received_at`.
-- **Triggers.** Don't add an `UPDATE` trigger to an outbox table. The claim returns the leased row
-  with `UPDATE … OUTPUT`, which SQL Server refuses with error 334 while the table has an enabled
-  trigger for `UPDATE`, so every dispatch fails; PostgreSQL's `RETURNING` has no such rule. What
-  other triggers write or return doesn't change the package's
-  [counts](#row-versioning-timeouts-and-counts).
+- **Triggers.** A trigger of yours on an outbox or inbox table may write other rows, return result sets
+  and fail the statement. It must leave the row that the statement changed as the statement wrote it, and
+  an `INSTEAD OF` trigger must make the change itself. No result set of a trigger is read, neither as a
+  message nor as a [count](#row-versioning-timeouts-and-counts).
+  - **An outbox trigger that takes the lease away.** If the selected message lacks the claim's token
+    after the `UPDATE`, `DispatchNextAsync` returns `NoWork` and publishes nothing. A message that
+    stays first and eligible can keep the same dispatcher from reaching later messages. PostgreSQL
+    and SQLite also return `NoWork` when a trigger suppresses the update, but when one undoes the lease
+    after the write, they publish the message and return `ClaimLost`.
+  - **An inbox trigger that drops completion.** When an `INSTEAD OF` trigger skips the completion
+    update or an `AFTER` trigger clears `processed_at`, the step returns `Processed`. The delivery stays
+    pending, so a later step runs the handler again.
+  - **A trigger that fails.** When a trigger rejects the claim and the transaction rolls back,
+    `DispatchNextAsync` throws SQL Server's error and the message stays free. When a trigger rejects
+    inbox completion, the step tries to roll back to its savepoint and record the failure. It returns
+    `FailureRecorded` if that succeeds. If the rollback or failure accounting fails, it throws
+    `InboxFailureAccountingException`. Roll back any open transaction in that case.
+  - **A trigger that updates other rows** can hold additional locks until the transaction ends.
+    The same [locking rules](#claims) apply to competing claims.
 - **Row security.** SQL Server row-level security is neither supported nor tested. Reads see what the
   login's permissions allow. Restrict access with grants, and authorize every dead-letter, retention and
   diagnostics call in your own code.

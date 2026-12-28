@@ -86,7 +86,8 @@ public static class SqlServerOutboxServiceCollectionExtensions
     /// <param name="table">The outbox table.</param>
     /// <param name="options">The lease, the default retry delay and the routes to claim.</param>
     /// <returns>The same service collection.</returns>
-    /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
+    /// <exception cref="ArgumentException">A name is longer than 128 characters, or the options name
+    /// more than 2,082 routes.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or the retry delay
     /// is negative.</exception>
     /// <exception cref="InvalidOperationException">A dispatcher is already registered for
@@ -101,6 +102,7 @@ public static class SqlServerOutboxServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         MessagingStorageRules.AdmitDispatchOptions(options);
+        SqlServerOutboxDispatcher<TStore>.AdmitRoutes(options);
         MessagingStorageRules.AdmitRegistration<IOutboxDispatcher<TStore>>(services);
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),

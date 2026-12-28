@@ -29,6 +29,10 @@ internal static class SqlServerSql
     // sum with the database clock stays within year 9999, the last one datetimeoffset holds.
     private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromDays(365_250);
 
+    // SQL Server takes 2,100 parameters in one request. SqlClient sends a command that has any as a
+    // call of sp_executesql, which uses two of them for the text and the declarations.
+    internal const int MaxParameters = 2100 - 2;
+
     // The longest nvarchar that SQL Server declares with a length; longer text is nvarchar(max).
     private const int MaxSizedTextLength = 4000;
 
@@ -140,14 +144,26 @@ internal static class SqlServerSql
         CancellationToken cancellationToken
     )
     {
-        var count = command.CreateParameter();
-        count.ParameterName = "rowCount";
-        count.DbType = DbType.Int32;
-        count.Direction = ParameterDirection.Output;
-        command.Parameters.Add(count);
+        var count = Output(command, "rowCount", DbType.Int32);
         command.CommandText += ";\nSET @rowCount = @@ROWCOUNT;";
         await DriverCallCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
         return (int)count.Value!;
+    }
+
+    // A value that the command assigns. ExecuteNonQuery reads every result, so the value is there when
+    // it returns, whatever a trigger sent before it. Text is declared nvarchar(max), because a
+    // shorter declaration would cut a longer value without an error.
+    internal static DbParameter Output(DbCommand command, string name, DbType type)
+    {
+        var parameter = command.CreateParameter();
+        parameter.ParameterName = name;
+        parameter.DbType = type;
+        parameter.Direction = ParameterDirection.Output;
+        if (type == DbType.String)
+            parameter.Size = -1;
+
+        command.Parameters.Add(parameter);
+        return parameter;
     }
 
     // Null binds SQL NULL typed as text; callers pass null only for optional text values. Text is

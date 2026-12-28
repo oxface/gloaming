@@ -164,13 +164,7 @@ public sealed class SqlClientDriverCallTests()
     protected override IReadOnlyDictionary<string, DriverCall[]> Calls { get; } =
         new Dictionary<string, DriverCall[]>
         {
-            ["dispatch"] =
-            [
-                DriverCall.TransactionCheck,
-                DriverCall.Reader,
-                DriverCall.Read,
-                DriverCall.Close,
-            ],
+            ["dispatch"] = [DriverCall.TransactionCheck, DriverCall.NonQuery],
             ["process"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
             ["enqueue"] = [DriverCall.NonQuery],
             ["receive"] =

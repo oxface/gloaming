@@ -27,52 +27,39 @@ public sealed class RowCountTests(SqlServerFixture sqlServer) : SqlServerProof(s
     }
 
     // A trigger's statements add to ExecuteNonQuery's count unless the trigger sets NOCOUNT ON;
-    // the inbox's results count the statement alone. The outbox refuses an UPDATE trigger (below).
+    // the results count the statement alone.
     [Fact]
     public async Task InboxResults_WithATriggerOnTheInboxTable_AreUnaffectedByItsRows()
     {
-        await ExecuteAsync("CREATE TABLE billing.inbox_audit (step int)");
+        await CreateAuditTriggerAsync("billing.inbox");
+
+        await AssertInboxRowCountsAsync(await Harness.OpenAsync());
+        Assert.NotEqual(0, await CountAsync("billing.audit"));
+    }
+
+    [Fact]
+    public async Task OutboxResults_WithATriggerOnTheOutboxTable_AreUnaffectedByItsRows()
+    {
+        await CreateAuditTriggerAsync("billing.[outbox]]messages]");
+
+        await AssertOutboxRowCountsAsync(await Harness.OpenAsync());
+        Assert.NotEqual(0, await CountAsync("billing.audit"));
+    }
+
+    // Two rows for each statement, on a table of its own.
+    private async Task CreateAuditTriggerAsync(string table)
+    {
+        await ExecuteAsync("CREATE TABLE billing.audit (step int)");
         await ExecuteAsync(
-            """
-            CREATE TRIGGER billing.inbox_audit_trigger ON billing.inbox
+            $"""
+            CREATE TRIGGER billing.audit_trigger ON {table}
             AFTER INSERT, UPDATE, DELETE AS
             BEGIN
-                INSERT INTO billing.inbox_audit (step) VALUES (1);
-                INSERT INTO billing.inbox_audit (step) VALUES (2);
+                INSERT INTO billing.audit (step) VALUES (1);
+                INSERT INTO billing.audit (step) VALUES (2);
             END
             """
         );
-
-        await AssertInboxRowCountsAsync(await Harness.OpenAsync());
-        Assert.NotEqual(0, await CountAsync("billing.inbox_audit"));
-    }
-
-    // Documented limit: the claim returns the claimed row with OUTPUT, which SQL Server refuses
-    // with error 334 on a table that has an enabled trigger for the statement. It fails before the
-    // trigger runs, so a row that the trigger returns is never read as the claimed one.
-    [Theory]
-    [InlineData("AFTER")]
-    [InlineData("INSTEAD OF")]
-    public async Task OutboxClaim_WithAnUpdateTriggerOnItsTable_FailsWithSqlServerError334(
-        string timing
-    )
-    {
-        await ExecuteAsync(
-            $"""
-            CREATE TRIGGER billing.outbox_trigger
-            ON billing.[outbox]]messages]
-            {timing} UPDATE
-            AS BEGIN SET NOCOUNT ON; SELECT 1; END
-            """
-        );
-        await EnqueueAsync(Message());
-
-        var error = await Assert.ThrowsAsync<SqlException>(async () =>
-            await Harness
-                .Dispatcher(new RecordingPublisher())
-                .DispatchNextAsync(await Harness.OpenAsync(), Token)
-        );
-        Assert.Equal(334, error.Number);
     }
 
     // Every inbox result decided on a changed-row count, on one session: intake, failure
