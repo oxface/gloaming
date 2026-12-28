@@ -1,6 +1,5 @@
 using System.Data.Common;
 using System.Diagnostics;
-using System.Runtime.ExceptionServices;
 using System.Text.Json;
 
 namespace Gloaming.Messaging.StorageAuthoring;
@@ -74,13 +73,13 @@ public abstract partial class OutboxDispatcher<TStore>
 
         // The span ends before the call does, because its listener can throw and would replace the
         // exception that names the unconfirmed messages.
-        outcomes.Diagnose(() => activity?.Dispose());
+        outcomes.Diagnostics.Run(() => activity?.Dispose());
         if (unconfirmed is not null)
             throw unconfirmed;
 
         // The faults of the host's logger and listeners, now that every outcome is recorded: one
         // while recording, or one that kept a message from the publisher.
-        outcomes.DiagnosticFault?.Throw();
+        outcomes.Diagnostics.ThrowFirstFault();
         await allEnded;
 
         // A claim whose publication was cancelled is left to expire: acceptance can be ambiguous.
@@ -354,7 +353,7 @@ public abstract partial class OutboxDispatcher<TStore>
                 outcomes.ClaimsLost++;
 
             publication.Attempt?.Fail(publication.Failure!);
-            outcomes.Diagnose(() =>
+            outcomes.Diagnostics.Run(() =>
             {
                 using (publication.Attempt?.Resume())
                     LogFailure(publication, confirmed);
@@ -421,23 +420,11 @@ public abstract partial class OutboxDispatcher<TStore>
         public OperationCanceledException? Cancellation { get; set; }
         public OutboxBatchResult Confirmed => new(Published, FailuresRecorded, ClaimsLost);
 
-        // The first exception of the host's logger or of a telemetry listener.
-        public ExceptionDispatchInfo? DiagnosticFault { get; private set; }
+        // Keeps a fault for the end of the batch, so that the outcomes of the other messages are
+        // still recorded.
+        public DiagnosticSteps Diagnostics { get; } = new();
 
-        public void End(Publication publication) => Diagnose(() => publication.Attempt?.Dispose());
-
-        // Keeps the fault of a diagnostic step for the end of the batch, so that the outcomes of the
-        // other messages are still recorded.
-        public void Diagnose(Action step)
-        {
-            try
-            {
-                step();
-            }
-            catch (Exception fault)
-            {
-                DiagnosticFault ??= ExceptionDispatchInfo.Capture(fault);
-            }
-        }
+        public void End(Publication publication) =>
+            Diagnostics.Run(() => publication.Attempt?.Dispose());
     }
 }

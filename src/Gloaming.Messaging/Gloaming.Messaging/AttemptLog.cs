@@ -29,4 +29,16 @@ internal static partial class AttemptLog
         string? failureType,
         bool deadLettered
     );
+
+    // The host's logger or a telemetry listener threw. The attempt's outcome is unaffected.
+    [LoggerMessage(
+        Level = LogLevel.Error,
+        Message = "A logger or telemetry listener threw during the {Operation} attempt of message {MessageId}. The attempt's outcome is unaffected."
+    )]
+    internal static partial void DiagnosticFailed(
+        ILogger logger,
+        string operation,
+        Guid? messageId,
+        Exception fault
+    );
 }

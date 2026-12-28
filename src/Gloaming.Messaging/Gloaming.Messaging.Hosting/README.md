@@ -150,7 +150,7 @@ workers, and nothing but the log tells you: alert on it.
 | `OutboxBatchNotConfirmedException` | Critical | The same for messages of a batch. One entry covers the unconfirmed completions and one the unconfirmed failure records, each with `MessageCount` and `MessageIds`. |
 | `OutboxClaimNotConfirmedException` | Error | The commit of a claim could not be confirmed. Nothing was published. A claim that was written expires with its lease, and the message is then claimed again. The entry names the message as `MessageId`, or several with `MessageCount` and `MessageIds`. |
 | `InboxFailureAccountingException` | Critical | The failure could not be recorded. The worker's transaction rolls back, so the delivery is not charged and its handler can run again. |
-| Anything else, a failed connection or commit included | Error | A failed commit can still have stored the outcome. Read the table again before you repair anything, and don't write failure columns yourself. |
+| Anything else, a failed connection or commit included | Error | A failed commit can still have stored the outcome, and a dispatcher can throw an exception of your logger or of a telemetry listener after it has stored it. Read the table again before you repair anything, and don't write failure columns yourself. |
 
 None of them says that a receiver rejected the message. See [outbox](../docs/outbox-recovery.md) and
 [inbox](../docs/inbox-recovery.md) recovery for the repair.

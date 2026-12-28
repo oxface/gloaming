@@ -135,7 +135,9 @@ internal sealed class MessagingAttempt : IDisposable
     /// <returns>Restores the activity that was current.</returns>
     public ResumedActivity Resume() => new(_activity);
 
-    /// <summary>Ends the span and records the attempt's metrics once.</summary>
+    /// <summary>Records the attempt's metrics and ends the span, once.</summary>
+    /// <remarks>Does all of it also when a listener throws, then throws the first listener's
+    /// exception and drops the others.</remarks>
     public void Dispose()
     {
         if (_disposed)
@@ -149,12 +151,16 @@ internal sealed class MessagingAttempt : IDisposable
             { "messaging.operation.name", OperationName },
             { "gloaming.messaging.result", _result },
         };
-        MessagingInstrumentation.Attempts.Add(1, tags);
-        MessagingInstrumentation.Duration.Record(
-            Stopwatch.GetElapsedTime(_started).TotalSeconds,
-            tags
+        var diagnostics = new DiagnosticSteps();
+        diagnostics.Run(() => MessagingInstrumentation.Attempts.Add(1, tags));
+        diagnostics.Run(() =>
+            MessagingInstrumentation.Duration.Record(
+                Stopwatch.GetElapsedTime(_started).TotalSeconds,
+                tags
+            )
         );
-        _activity?.Dispose();
+        diagnostics.Run(() => _activity?.Dispose());
+        diagnostics.ThrowFirstFault();
     }
 
     /// <summary>A span that is current again; without one, nothing changes.</summary>

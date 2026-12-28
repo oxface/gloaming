@@ -41,7 +41,8 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
     /// <see cref="InboxFailure.SubscriptionKey"/>; a delivery whose envelope cannot be rebuilt
     /// bypasses it.</param>
     /// <param name="logger">Records each failure returned as a result, while its activity is
-    /// current, or null. A thrown failure is left to the caller to log.</param>
+    /// current, and then an exception of the logger itself or of a telemetry listener, or null. A
+    /// thrown failure is left to the caller to log.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="retryDelay"/> is negative.</exception>
     protected InboxProcessor(
         TimeSpan retryDelay,
@@ -74,12 +75,14 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
         ArgumentNullException.ThrowIfNull(handler);
         RequireLocking(transaction);
 
+        var diagnostics = new DiagnosticSteps();
         MessagingAttempt? attempt = null;
+        RetainedIncoming? locked = null;
         try
         {
             // One step locks the delivery and reads its stored envelope as text. Database
             // failures are not evidence that the envelope is invalid and are not charged.
-            var locked = await DatabaseCancellation.RunAsync(
+            locked = await DatabaseCancellation.RunAsync(
                 token => LockNextAsync(transaction, subscriptionKey, token),
                 cancellationToken
             );
@@ -95,7 +98,10 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
             catch (Exception materializationFailure)
                 when (materializationFailure is JsonException or ArgumentException)
             {
-                attempt = MessagingInstrumentation.StartProcess(locked.MessageId);
+                // A listener can throw when the attempt starts. The failure is still recorded.
+                diagnostics.Run(() =>
+                    attempt = MessagingInstrumentation.StartProcess(locked.MessageId)
+                );
                 // The same stored values fail again on every selection, so stop the row with
                 // a fixed technical code, as the outbox does. Operator redrive restarts it.
                 await AccountAsync(
@@ -105,13 +111,15 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
                     delivery: null,
                     materializationFailure
                 );
-                attempt.Fail(materializationFailure);
-                AttemptLog.EnvelopeUnreadable(
-                    _logger,
-                    "process",
-                    locked.MessageId,
-                    materializationFailure.GetType().FullName,
-                    deadLettered: true
+                attempt?.Fail(materializationFailure);
+                diagnostics.Run(() =>
+                    AttemptLog.EnvelopeUnreadable(
+                        _logger,
+                        "process",
+                        locked.MessageId,
+                        materializationFailure.GetType().FullName,
+                        deadLettered: true
+                    )
                 );
 
                 return InboxProcessingResult.FailureRecorded;
@@ -127,6 +135,7 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
                 },
                 cancellationToken
             );
+            // A listener that throws here keeps the delivery from the handler.
             attempt = MessagingInstrumentation.StartProcess(delivery);
 
             // The caller's token governs the handler. Once its outcome is known, rollback to the
@@ -175,7 +184,14 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
                 // The recorded failure is an outcome the caller's commit makes durable: a
                 // result, not an exception.
                 attempt.Fail(processingFailure);
-                AttemptLog.AttemptFailed(_logger, "process", delivery.MessageId, processingFailure);
+                diagnostics.Run(() =>
+                    AttemptLog.AttemptFailed(
+                        _logger,
+                        "process",
+                        delivery.MessageId,
+                        processingFailure
+                    )
+                );
 
                 return InboxProcessingResult.FailureRecorded;
             }
@@ -189,15 +205,21 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
             // The caller rolls back pending local work.
             throw;
         }
-        catch (Exception failure) when (attempt is not null)
+        catch (Exception failure)
         {
             // Whoever catches a thrown failure logs it; the step logs only what it returns.
-            attempt.Fail(failure);
+            attempt?.Fail(failure);
             throw;
         }
         finally
         {
-            attempt?.Dispose();
+            diagnostics.Run(() => attempt?.Dispose());
+            // A throw makes the caller roll back, which removes the outcome that the step recorded.
+            // So a fault changes neither the result nor the exception, and the step logs it.
+            foreach (var fault in diagnostics.Faults)
+                diagnostics.Run(() =>
+                    AttemptLog.DiagnosticFailed(_logger, "process", locked?.MessageId, fault)
+                );
         }
     }
 
