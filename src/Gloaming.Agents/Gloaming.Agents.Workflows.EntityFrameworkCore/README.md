@@ -14,7 +14,8 @@ Stores the checkpoints of Microsoft Agent Framework (MAF) workflows through your
 dotnet add package Gloaming.Agents.Workflows.EntityFrameworkCore
 ```
 
-It brings MAF's workflows, EF Core Relational and
+It brings MAF's workflows, EF Core Relational,
+[`Gloaming.AdoNet`](../../Gloaming.AdoNet/README.md) and
 [`Gloaming.EntityFrameworkCore`](../../Gloaming.EntityFrameworkCore/README.md)
 ([versions](../../../docs/compatibility.md#dependency-baseline)), and no database provider. To run the workflow, add
 [`Gloaming.Agents.Workflows`](../Gloaming.Agents.Workflows/README.md) or use MAF directly.

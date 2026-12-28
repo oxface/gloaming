@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.Agents.AI;
 using Microsoft.EntityFrameworkCore;
@@ -166,9 +167,8 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
         messages.AddRange(context.RequestMessages);
         messages.AddRange(context.ResponseMessages ?? []);
         if (_reducer is not null)
-            // The reducer can return a sequence that it produces only while it is read.
-            messages = await DatabaseCancellation.RunAsync(
-                async token => (await _reducer.ReduceAsync(messages, token)).ToList(),
+            messages = await DatabaseCancellation.AwaitAndTranslateAsync(
+                ReduceAsync(_reducer, messages, cancellationToken),
                 cancellationToken
             );
 
@@ -180,8 +180,8 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
 
         var id = Guid.NewGuid().ToString("N");
         // Saving on the caller's context would also save whatever else it tracks.
-        await using var own = await DatabaseCancellation.RunAsync(
-            _contexts.CreateDbContextAsync,
+        await using var own = await DatabaseCancellation.AwaitAndTranslateAsync(
+            CreateContextAsync(),
             cancellationToken
         );
         // A pooled context would carry the caller's connection to its next user.
@@ -214,9 +214,19 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
         current.Head = id;
         _state.SaveState(context.Session, current);
 
+        async Task<TContext> CreateContextAsync() =>
+            await _contexts.CreateDbContextAsync(cancellationToken);
+
         // The save is virtual, and an override can throw before it returns its task.
         async Task<int> SaveAsync() => await own.SaveChangesAsync(cancellationToken);
     }
+
+    // The reducer can return a sequence that it produces only while it is read.
+    private static async Task<List<ChatMessage>> ReduceAsync(
+        IChatReducer reducer,
+        List<ChatMessage> messages,
+        CancellationToken cancellationToken
+    ) => (await reducer.ReduceAsync(messages, cancellationToken)).ToList();
 
     // A call may run without a transaction, but not outside the one the caller believes it is in.
     private void RequireOpenTransactionOrNone(string operation)

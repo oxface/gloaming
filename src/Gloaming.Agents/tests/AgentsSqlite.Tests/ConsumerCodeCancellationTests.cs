@@ -26,12 +26,15 @@ public sealed class ConsumerCodeCancellationTests(SqliteFixture sqlite)
         "transcript append",
     ];
 
-    // A save can throw before it returns its task, and a reducer after it returned its sequence.
+    // Each of them can throw before it returns its task, and a reducer after it returned its
+    // sequence.
     private static readonly (string Code, string Write)[] Calls =
     [
         ("reducer", "history store"),
+        ("reducer before its task", "history store"),
         ("reducer's sequence", "history store"),
         .. Writes.Select(write => ("factory", write)),
+        .. Writes.Select(write => ("factory before its task", write)),
         .. Writes.Select(write => ("save", write)),
         .. Writes.Select(write => ("save before its task", write)),
     ];
@@ -187,31 +190,25 @@ public sealed class ConsumerCodeCancellationTests(SqliteFixture sqlite)
     {
         public OwnContext CreateDbContext() => new(options, this);
 
-        public async Task<OwnContext> CreateDbContextAsync(CancellationToken cancellationToken)
-        {
-            if (failing == "factory")
-                await FailAsync();
+        public Task<OwnContext> CreateDbContextAsync(CancellationToken cancellationToken) =>
+            RunAsync("factory", () => Task.FromResult(CreateDbContext()));
 
-            return CreateDbContext();
-        }
-
-        public async Task<IEnumerable<ChatMessage>> ReduceAsync(
+        public Task<IEnumerable<ChatMessage>> ReduceAsync(
             IEnumerable<ChatMessage> messages,
             CancellationToken cancellationToken
-        )
-        {
-            if (failing == "reducer")
-                await FailAsync();
+        ) =>
+            RunAsync("reducer", () =>
+                Task.FromResult(failing == "reducer's sequence" ? FailAfter(messages) : messages)
+            );
 
-            return failing == "reducer's sequence" ? FailAfter(messages) : messages;
-        }
+        public Task<int> SaveAsync(Func<Task<int>> save) => RunAsync("save", save);
 
-        public Task<int> SaveAsync(Func<Task<int>> save)
+        private Task<T> RunAsync<T>(string code, Func<Task<T>> run)
         {
-            if (failing == "save before its task")
+            if (failing == $"{code} before its task")
                 Fail();
 
-            return failing == "save" ? FailAsync() : save();
+            return failing == code ? FailAsync<T>() : run();
         }
 
         private IEnumerable<ChatMessage> FailAfter(IEnumerable<ChatMessage> messages)
@@ -228,7 +225,7 @@ public sealed class ConsumerCodeCancellationTests(SqliteFixture sqlite)
             throw failure;
         }
 
-        private async Task<int> FailAsync()
+        private async Task<T> FailAsync<T>()
         {
             if (caller is not null)
                 await caller.CancelAsync();
