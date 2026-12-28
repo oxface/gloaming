@@ -42,25 +42,11 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
             waitEvent: "advisory",
             cancellationToken: Token
         );
-        await cancel.CancelAsync();
-        try
-        {
-            // Npgsql's command timeout also ends this wait, after 30 seconds, and the step reports
-            // that as the caller's cancellation. Only a save that took the token ends this soon.
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-                processing.WaitAsync(TimeSpan.FromSeconds(10), Token)
-            );
-        }
-        finally
-        {
-            // Also after a failure, the step ends before its provider is disposed.
-            await using var unlock = new NpgsqlCommand("SELECT pg_advisory_unlock(310044)", holder);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            CancelledWait.CancelAsync(processing, cancel)
+        );
+        await using (var unlock = new NpgsqlCommand("SELECT pg_advisory_unlock(310044)", holder))
             await unlock.ExecuteNonQueryAsync(Token);
-            await ((Task)processing).ConfigureAwait(
-                ConfigureAwaitOptions.SuppressThrowing
-                    | ConfigureAwaitOptions.ContinueOnCapturedContext
-            );
-        }
 
         await using (var observer = Context(connection))
         {

@@ -118,8 +118,9 @@ public sealed class RecurrenceTransactionTests(PostgreSqlFixture postgres)
             cancelled.Token
         );
         await PostgreSqlSessions.WaitForBlockedAsync(connection, cancellationToken: Token);
-        cancelled.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => blocked);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            CancelledWait.CancelAsync(blocked, cancelled)
+        );
         await secondTransaction.RollbackAsync(Token);
         await transaction.RollbackAsync(Token);
         await ExpectedAsync(connection);

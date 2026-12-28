@@ -145,9 +145,8 @@ public sealed class OutboxClaimTriggerTests(SqlServerFixture sqlServer) : SqlSer
 
         var dispatch = Harness.Dispatcher(_publisher).DispatchNextAsync(session, caller.Token);
         await Harness.WaitForBlockedSessionAsync(session.ServerProcessId);
-        await caller.CancelAsync();
         var cancelled = await Assert.ThrowsAsync<OperationCanceledException>(() =>
-            dispatch.WaitAsync(TimeSpan.FromSeconds(10), Token)
+            CancelledWait.CancelAsync(dispatch, caller)
         );
 
         Assert.Equal(caller.Token, cancelled.CancellationToken);
