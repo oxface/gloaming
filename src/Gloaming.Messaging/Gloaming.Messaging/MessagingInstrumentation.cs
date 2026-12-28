@@ -10,9 +10,9 @@ namespace Gloaming.Messaging;
 /// Hosts subscribe with <see cref="ActivitySourceName"/> and <see cref="MeterName"/>, for example
 /// through OpenTelemetry's <c>AddSource</c> and <c>AddMeter</c>; Gloaming adds no exporter or SDK.
 /// <see cref="StorageAuthoring.OutboxDispatcher{TStore}"/> and
-/// <see cref="StorageAuthoring.InboxProcessor{TStore}"/> instrument each attempt, so every database
-/// package emits the same span names, attributes and metrics. The source and the meter carry the
-/// package version.
+/// <see cref="StorageAuthoring.InboxProcessor{TStore}"/> instrument each attempt. The dispatcher
+/// also instruments each nonempty batch. Every database package emits the same span names,
+/// attributes and metrics. The source and meter carry the package version.
 /// </remarks>
 public static class MessagingInstrumentation
 {
@@ -21,6 +21,8 @@ public static class MessagingInstrumentation
 
     /// <summary>The <see cref="Meter"/> name of attempt metrics: <c>Gloaming.Messaging</c>.</summary>
     public const string MeterName = "Gloaming.Messaging";
+
+    private const string OperationName = "messaging.operation.name";
 
     // The informational version without the commit; the assembly version is 1.0.0.0 in every release.
     private static readonly string? Version = typeof(MessagingInstrumentation)
@@ -61,6 +63,27 @@ public static class MessagingInstrumentation
             ],
         }
     );
+
+    internal static readonly Histogram<int> BatchSize = Measurements.CreateHistogram(
+        "gloaming.messaging.batch.size",
+        "{message}",
+        "Messages that one batch claimed.",
+        advice: new InstrumentAdvice<int>
+        {
+            HistogramBucketBoundaries = [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000],
+        }
+    );
+
+    // A gloaming.messaging.outbox.dispatch_batch span of kind Internal under the current activity, the
+    // parent of the spans of its messages. Records the size, whether or not the span is sampled.
+    internal static Activity? StartDispatchBatch(int claimed)
+    {
+        BatchSize.Record(claimed, new KeyValuePair<string, object?>(OperationName, "dispatch"));
+        var activity = Activities.StartActivity("gloaming.messaging.outbox.dispatch_batch");
+        activity?.SetTag(OperationName, "dispatch");
+        activity?.SetTag("messaging.batch.message_count", claimed);
+        return activity;
+    }
 
     // A gloaming.messaging.outbox.dispatch span of kind Internal under the current activity, linked
     // to the message's stored trace context, recording metrics with operation dispatch.

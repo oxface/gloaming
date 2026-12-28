@@ -46,9 +46,9 @@ public sealed class ExportFailurePolicy : IOutboxFailurePolicy<ExportDbContext>
 ```
 
 - Decide without I/O and without changing business state.
-- Return a [valid code](../Gloaming.Messaging/README.md#failure-codes) and a delay that isn't negative. A
-  policy that throws, or returns null or an invalid decision, makes the call throw
-  `OutboxFailureAccountingException`, and the failure isn't recorded.
+- Return a [valid code](../Gloaming.Messaging/README.md#failure-codes) and a nonnegative delay.
+  When a policy throws or returns an invalid decision, the failure stays unrecorded. A single
+  dispatch throws `OutboxFailureAccountingException`. A batch includes it in `AccountingFailures`.
 - A delay of zero makes the message eligible again at once, and under a hosted worker it then [runs without
   pause](../Gloaming.Messaging.Hosting/README.md#a-zero-retry-delay-runs-without-pause).
 
@@ -82,19 +82,26 @@ What becomes of an attempt:
 | You cancel, and the publisher throws an `OperationCanceledException`, or an exception that is or contains a `DbException` | Nothing; the call throws `OperationCanceledException` | The message is claimed again after the lease expires |
 | You cancel, and the publisher returns | The completion; the result is `Published` | Nothing more to do |
 | You cancel, and the publisher throws another exception | A failure, as the policy decides; the result is `FailureRecorded` | A retry after the delay, or a dead letter |
-| The process dies | Nothing | The message is claimed again after the lease expires |
+| The process dies | Every committed write remains | A leased row becomes eligible again at expiry |
+
+In [a batch](outbox.md#dispatch-a-batch) the same holds for each message, and the counts of
+`OutboxBatchResult` take the place of the result. When you cancel a batch, the outcomes that are known are
+recorded. Cancellation that prevents or interrupts a publication gives
+`OperationCanceledException` unless a write is unconfirmed. When every message has a known
+outcome, the call returns the counts.
 
 A claim that fails on the database is not a failure of the message and isn't counted as one. When its commit
 isn't confirmed, the call throws `OutboxClaimNotConfirmedException`: nothing was published and nothing needs
 repair. If the claim was written after all, `attempts` counts it and the message waits for its lease to
-expire. `MessageIds` holds the message that the claim selected, or is empty when the claim found none. Wait and
-dispatch again.
+expire. `MessageIds` holds the message that the claim selected, or every message of a batch in claim order,
+and is empty when the claim found none. Wait and dispatch again.
 
 **On SQLite, one unreadable message ID can stop the whole queue.** The ID is stored as text. When it can't
 be read, every dispatch that reaches the row throws `InvalidDataException`, and the row keeps its place: a
 dispatcher that claims its route publishes no message behind it, of any route, until someone repairs it. A
-dispatcher that is [limited to other routes](outbox.md#dispatch-some-routes) goes on. Only other SQL can
-leave such an ID, and the table's own checks refuse nearly every such write.
+batch that reaches the row claims nothing, so the messages in front of it wait too. A dispatcher that is
+[limited to other routes](outbox.md#dispatch-some-routes) goes on. Only other SQL can leave such an ID, and
+the table's own checks refuse nearly every such write.
 
 **After you have cancelled**, an exception of the publisher that is, or contains, a `DbException` also
 counts as the cancellation, because a driver can report a cancelled statement as a failure ([the
@@ -114,7 +121,19 @@ the same. Nothing tries it a second time, and if it didn't commit, the lease las
 | `OutboxFailureAccountingException` | The publication failed, and then the policy or the recording failed. A policy that throws gives this also when the claim was lost. Or the stored row doesn't form an envelope, and recording that failed: then nothing was published, `RetainedEnvelopeUnreadable` is true, and `PublicationFailure` is the error of reading the row | `MessageId`, `PublicationFailure` (also the inner exception) and `AccountingFailure` |
 | `OutboxCompletionException` | The publisher returned, and recording the completion failed | `MessageId` and the inner exception. The policy isn't asked, and no failure is counted |
 
-The [hosted worker](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract) logs both as
+`DispatchBatchAsync` throws neither itself. It throws one `OutboxBatchNotConfirmedException` for the batch:
+
+- `CompletionFailures` and `AccountingFailures` name the messages whose writes are unconfirmed.
+- `Confirmed` counts confirmed completions, recorded failures and lost claims.
+- Each recording step commits its completions together, then its failures together. After
+  cancellation or the publication deadline, the dispatcher records the remaining calls in a
+  separate step when they all end. An error leaves earlier commits intact. A policy that throws
+  leaves only its own message open.
+- This exception takes precedence over cancellation and over an exception of your logger or of a
+  telemetry listener. A message whose publication cancellation prevents or interrupts, or such a
+  listener prevents, appears in neither list and contributes to none of the counts.
+
+The [hosted worker](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract) logs the first two as
 critical and goes on. A loop of your own does the same: log the message ID, wait, and dispatch again.
 `OutboxClaimNotConfirmedException` isn't one of them: [nothing was published](#what-is-counted), and nothing
 needs repair.
@@ -129,11 +148,10 @@ Then repair what failed and read the row again:
 
 Don't write these columns yourself.
 
-**While completion stays broken, messages are published again and again.** Each attempt claims the first
-eligible message, publishes it and leaves it leased. With a worker, about `LeaseDuration` divided by
-`FailureDelay` messages take turns this way, each published again after its lease expires, and the messages
-behind them aren't published. When `FailureDelay` is at least `LeaseDuration`, it is one message. No failure
-count grows, so no policy stops it: alert on the critical log entry.
+**While completion stays broken, messages can be published repeatedly.** Each attempt can leave
+its accepted messages leased. As their leases expire, those messages can keep winning claims
+ahead of later work. No failure count grows, so no policy stops it. Alert on the critical log
+entry.
 
 ## Authorized inspection and redrive
 

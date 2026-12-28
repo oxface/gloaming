@@ -108,6 +108,108 @@ public sealed class OutboxClaimTriggerTests(SqlServerFixture sqlServer) : SqlSer
         Assert.Equal(1, await CountAsync(Table, "dispatched_at IS NULL AND " + left));
     }
 
+    // A batch ends its claim at such a message, as a single dispatch finds no work there. The message
+    // stays as the trigger left it, without the batch's token, and those behind it stay unclaimed.
+    [Theory]
+    [InlineData(
+        "INSTEAD OF",
+        $"""
+        IF EXISTS (SELECT 1 FROM inserted WHERE schema_version = 2) RETURN;
+        UPDATE stored
+        SET lease_token = inserted.lease_token, lease_until = inserted.lease_until,
+            attempts = inserted.attempts, revision = inserted.revision,
+            dispatched_at = inserted.dispatched_at
+        {OwnRow}
+        """,
+        "lease_token IS NULL AND attempts = 0",
+        0
+    )]
+    [InlineData(
+        "AFTER",
+        $"UPDATE stored SET lease_token = NEWID() {OwnRow} WHERE inserted.schema_version = 2",
+        "lease_token IS NOT NULL AND attempts = 1",
+        1
+    )]
+    public async Task BatchClaim_WhoseLeaseATriggerTakesAway_EndsAtThatMessage(
+        string timing,
+        string body,
+        string left,
+        int claimedNext
+    )
+    {
+        var first = Message();
+        var taken = new OutgoingMessage(Guid.NewGuid(), Route, Route, 2, first.Payload);
+        var later = Message();
+        foreach (var message in new[] { first, taken, later })
+            await EnqueueAsync(message);
+        await Harness.SetAsync(
+            Harness.OutboxTable,
+            first.MessageId,
+            "available_at = DATEADD(hour, -2, available_at)"
+        );
+        await Harness.SetAsync(
+            Harness.OutboxTable,
+            taken.MessageId,
+            "available_at = DATEADD(hour, -1, available_at)"
+        );
+        await CreateTriggerAsync(timing, body);
+        Guid token = default;
+        var publisher = new RecordingPublisher
+        {
+            OnPublish = async (message, _) =>
+                token = await ScalarAsync<Guid>(
+                    $"SELECT lease_token FROM {Table} WHERE message_id = @id",
+                    message.MessageId
+                ),
+        };
+        var dispatcher = Harness.Dispatcher(publisher);
+        var session = await Harness.OpenAsync();
+
+        Assert.Equal(
+            new OutboxBatchResult(1, 0, 0),
+            await dispatcher.DispatchBatchAsync(session, 10, Token)
+        );
+
+        Assert.Equal(first.MessageId, Assert.Single(publisher.Messages).MessageId);
+        Assert.Equal(1, await CountAsync(Table, "schema_version = 2 AND " + left));
+        Assert.Equal(0, await CountAsync(Table, $"lease_token = '{token}'"));
+        Assert.Equal(
+            1,
+            await CountAsync(
+                Table,
+                $"message_id = '{later.MessageId}' AND attempts = 0 AND lease_token IS NULL"
+            )
+        );
+        Assert.Equal(
+            new OutboxBatchResult(claimedNext, 0, 0),
+            await dispatcher.DispatchBatchAsync(session, 10, Token)
+        );
+    }
+
+    // The first lease ends while the trigger delays the claim of the second message.
+    [Fact]
+    public async Task BatchClaim_BesideATriggerSlowerThanItsLease_TakesEachMessageOnce()
+    {
+        await EnqueueAsync(Message());
+        await EnqueueAsync(Message());
+        await CreateTriggerAsync("AFTER", "WAITFOR DELAY '00:00:00.020'");
+        var dispatcher = Harness.Dispatcher(
+            _publisher,
+            options: new()
+            {
+                LeaseDuration = TimeSpan.FromMilliseconds(1),
+                RetryDelay = TimeSpan.Zero,
+            }
+        );
+
+        Assert.Equal(
+            new OutboxBatchResult(2, 0, 0),
+            await dispatcher.DispatchBatchAsync(await Harness.OpenAsync(), 10, Token)
+        );
+        Assert.Equal(2, _publisher.Messages.Count);
+        Assert.Equal(2, await CountAsync(Table, "dispatched_at IS NOT NULL AND attempts = 1"));
+    }
+
     // A result set in front of the error: a reader that stopped there would lose the error.
     [Theory]
     [InlineData("SELECT 1; RAISERROR('refused', 16, 1)", 50000)]

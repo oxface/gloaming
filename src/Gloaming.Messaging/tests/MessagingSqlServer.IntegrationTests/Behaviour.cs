@@ -39,6 +39,28 @@ public sealed class SqlClientOutboxClaimTests(SqlServerFixture sqlServer)
         );
 }
 
+public sealed class SqlClientBatchDispatchTests(SqlServerFixture sqlServer)
+    : BatchDispatchBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
+            sqlServer,
+            readCommittedSnapshot: true,
+            Token
+        );
+}
+
+public sealed class SqlClientConcurrentBatchTests(SqlServerFixture sqlServer)
+    : ConcurrentBatchBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
+            sqlServer,
+            readCommittedSnapshot: true,
+            Token
+        );
+}
+
 public sealed class SqlClientOutboxFailureTests(SqlServerFixture sqlServer)
     : OutboxFailureBehaviour<BillingStore>
 {

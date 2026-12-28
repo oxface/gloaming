@@ -134,7 +134,7 @@ Messaging's tables also accept a `tenant_key` tightened to `NOT NULL`.
 | Operation | Takes | Lock | Commits |
 | --- | --- | --- | --- |
 | `SqliteOutbox.EnqueueAsync` | The caller's transaction | Its insert takes the write lock | The caller |
-| `SqliteOutboxDispatcher.DispatchNextAsync` | An open connection with no transaction on it | Begins its own `IMMEDIATE` transactions | The dispatcher, per transaction |
+| `SqliteOutboxDispatcher.DispatchNextAsync`, `DispatchBatchAsync` | An open connection with no transaction on it | Begins its own `IMMEDIATE` transactions | The dispatcher, per transaction |
 | `SqliteInbox.ReceiveAsync` | The caller's transaction | Its insert takes the write lock | The caller |
 | `SqliteInboxProcessor.ProcessNextAsync` | The caller's transaction | Takes the write lock with its first statement | The caller |
 | `SqliteDueIntents.StageAsync`, `SqliteContributionSets.RegisterAsync` | The caller's transaction | Its insert takes the write lock | The caller |
@@ -179,7 +179,7 @@ released before the timeout passes, a cancelled call does this:
 
 | Waiting call | The lock is released |
 | --- | --- |
-| `DispatchNextAsync` that waits to claim, `ProcessNextAsync` | It throws `OperationCanceledException` |
+| `DispatchNextAsync` or `DispatchBatchAsync` that waits to claim, `ProcessNextAsync` | It throws `OperationCanceledException` |
 | `EfInboxTransactionSource<TContext>` | It returns the transaction, and the processing step throws `OperationCanceledException` |
 | `ReleaseAsync` | The cancellation no longer stops it, because it doesn't pass the token on once it has the lock: it releases the batch and returns the IDs |
 | Any other operation | It goes on to its next statement that takes the token, which throws `OperationCanceledException`. With none left, the cancellation doesn't stop it, as with an enqueue, `RedriveAsync` or a retention batch |
@@ -198,7 +198,7 @@ A dispatcher that waits to record the outcome of a publication doesn't take the 
 is released, it resumes the attempt: it records the outcome, or returns `ClaimLost` if its lease token no
 longer matches, for example because a successor claimed the message. When the timeout passes, it throws
 `OutboxCompletionException` or `OutboxFailureAccountingException`, with the driver's exception
-inside, and [the outcome is not recorded](../docs/outbox-recovery.md#accounting-and-completion-faults-supervision).
+inside, or for a batch `OutboxBatchNotConfirmedException`, and [the outcome is not recorded](../docs/outbox-recovery.md#accounting-and-completion-faults-supervision).
 
 ### After a read in a deferred transaction
 
@@ -261,10 +261,13 @@ keys equal.
 
 ## Outbox dispatch
 
-Each call claims the oldest eligible message with one `UPDATE … RETURNING` in a short `IMMEDIATE`
-transaction. Completion and failure accounting each run in another short transaction and match the row by
-message ID and lease token alone, so an expired lease that no successor claimed still records the outcome.
-No transaction is open while the publisher runs.
+Each `UPDATE … RETURNING` claims the oldest eligible message. A
+[batch](../docs/outbox.md#dispatch-a-batch) repeats it in one short `IMMEDIATE` transaction.
+The dispatcher releases the write lock before it starts publication. Each recording step
+takes the lock once for accepted messages and once for failures, skipping empty groups.
+After cancellation or the deadline, it can record known outcomes while other calls still run.
+Each update checks the message ID and lease token. An expired lease still permits the update
+until a successor claims the message.
 
 Messages that became available in the same millisecond are claimed in the order they were written,
 which for a release is the due order. SQLite documents that `VACUUM` may renumber rows, so that
@@ -320,9 +323,8 @@ snapshot, including its own uncommitted writes.
 
 The guarantees of the shared guides hold on SQLite, within these limits:
 
-- **No parallel dispatch.** Every claim, completion and failure record is a write transaction on
-  the one database lock, so dispatchers wait for each other and one can take all the work. Run one
-  dispatcher per database.
+- **Run one dispatcher per database.** Every claim, completion and failure record is a write
+  transaction on the one database lock, so dispatchers wait for each other and one can take all the work.
 - **An inbox handler blocks every other writer** for as long as its step's transaction is open,
   business writes and dispatch included. Keep handlers short.
 - **Any open default transaction holds the write lock** from `BEGIN`, before it writes anything.
@@ -343,8 +345,9 @@ The guarantees of the shared guides hold on SQLite, within these limits:
 This is advice, not a contract. A pause gives another writer a turn only while no transaction is open and
 when it is longer than the 150 ms between two tries of the driver:
 
-- **Outbox dispatcher.** Pause in the publisher, because no transaction is open while it runs. Start with
-  about 200 ms every few seconds.
+- **Outbox dispatcher.** With `DispatchNextAsync`, which the hosted worker calls, pause in the publisher,
+  because no transaction is open while it runs. With `DispatchBatchAsync`, pause between the calls. Start
+  with about 200 ms every few seconds.
 - **Inbox worker.** Pause in the `IInboxTransactionSource<TStore>`, before it begins the transaction. With
   EF, write a source that pauses and then calls `EfInboxTransactionSource<TContext>`. A pause in the handler
   only holds the lock longer.

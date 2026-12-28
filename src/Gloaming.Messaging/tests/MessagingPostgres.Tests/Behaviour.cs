@@ -25,6 +25,37 @@ public sealed class NpgsqlOutboxClaimTests(PostgreSqlFixture postgres)
         await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
 }
 
+public sealed class NpgsqlBatchDispatchTests(PostgreSqlFixture postgres)
+    : BatchDispatchBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
+}
+
+public sealed class NpgsqlUndoneLeaseTests(PostgreSqlFixture postgres)
+    : UndoneLeaseBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
+
+    protected override string UndoLeaseSql(string outboxTable, string condition) => $"""
+        CREATE FUNCTION undo_lease() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            UPDATE {outboxTable} SET lease_token = NULL, lease_until = NULL WHERE message_id = NEW.message_id;
+            RETURN NULL;
+        END $$;
+        CREATE TRIGGER undo_lease AFTER UPDATE ON {outboxTable}
+        FOR EACH ROW WHEN ({condition}) EXECUTE FUNCTION undo_lease();
+        """;
+}
+
+public sealed class NpgsqlConcurrentBatchTests(PostgreSqlFixture postgres)
+    : ConcurrentBatchBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
+}
+
 public sealed class NpgsqlOutboxFailureTests(PostgreSqlFixture postgres)
     : OutboxFailureBehaviour<BillingStore>
 {

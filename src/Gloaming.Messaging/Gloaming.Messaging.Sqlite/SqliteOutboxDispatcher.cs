@@ -6,8 +6,8 @@ using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.Sqlite;
 
-/// <summary>Dispatches one message at a time from a SQLite outbox table, holding no transaction
-/// while it publishes.</summary>
+/// <summary>Claims messages from one SQLite outbox, calls the publisher after the claim
+/// commits and commits the outcomes.</summary>
 /// <remarks>
 /// <see cref="OutboxDispatcher{TStore}"/> holds the dispatch sequence; this class issues its
 /// SQLite statements and claims one message with one <c>UPDATE … RETURNING</c>. Every step is a
@@ -68,6 +68,9 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         // One writer at a time, so the oldest eligible row is free: no row lock or skip is needed.
         // SQLite gives a new row the highest rowid, so rows of one millisecond are claimed in the
         // order they were written. The pending index ends in the rowid, as every index does.
+        //
+        // A batch repeats the claim in one transaction, which sees its own rows. The token keeps it
+        // from taking one again when that lease has already ended.
         await using var command = SqliteSql.Command(
             transaction,
             $"""
@@ -78,6 +81,7 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
                 SELECT message_id FROM {_table}
                 WHERE dispatched_at IS NULL AND dead_lettered_at IS NULL AND available_at <= {SqliteSql.Now}
                   AND (lease_until IS NULL OR lease_until <= {SqliteSql.Now})
+                  AND lease_token IS NOT @token
                   {(
                 _routeKeys is null
                     ? ""

@@ -7,14 +7,14 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Gloaming.Messaging.StorageAuthoring;
 
-/// <summary>Dispatches one message at a time from one outbox table, holding no transaction while it
-/// publishes.</summary>
+/// <summary>Claims messages from one outbox table, calls the publisher after the claim
+/// commits and commits the outcomes.</summary>
 /// <remarks>
 /// <para>
-/// Each call claims one message in a short transaction it begins with ADO.NET on the caller's open
-/// connection, publishes it outside any transaction, then completes it or records the failure in
-/// another short transaction. The caller opens and closes the connection; the dispatcher never
-/// does. Because the transactions begin with ADO.NET, EF transaction interceptors never run for
+/// Each call claims in a short transaction it begins with ADO.NET on the caller's open connection,
+/// then publishes outside that transaction. Each recording step commits completions and
+/// failures separately. The caller opens and closes the connection. Because the dispatcher
+/// begins its transactions with ADO.NET, EF transaction interceptors never run for
 /// them, even on a connection an EF context opened.
 /// </para>
 /// <para>
@@ -24,7 +24,7 @@ namespace Gloaming.Messaging.StorageAuthoring;
 /// </para>
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
-public abstract class OutboxDispatcher<TStore> : IOutboxDispatcher<TStore>
+public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStore>
 {
     // The longest delay that a .NET timer accepts.
     private const uint MaxTimerDelayMilliseconds = uint.MaxValue - 1;
@@ -74,17 +74,19 @@ public abstract class OutboxDispatcher<TStore> : IOutboxDispatcher<TStore>
     )
     {
         ArgumentNullException.ThrowIfNull(connection);
-        if (Transaction.Current is not null)
-            throw new InvalidOperationException(
-                "Dispatch requires a connection without an ambient transaction; the dispatcher begins its own transactions on it."
-            );
+        RefuseAmbientTransaction();
 
         // The lease starts on the database clock during the claim, so a local clock started
         // before the claim never outlasts it.
-        long claimStarted = Stopwatch.GetTimestamp();
+        long claimStarted = _timeProvider.GetTimestamp();
         Guid leaseToken = Guid.NewGuid();
-        var retained = await ClaimNextAsync(connection, leaseToken, cancellationToken);
-        if (retained is null)
+        var claimed = await ClaimCommittedAsync(
+            connection,
+            async (transaction, token) =>
+                await ClaimAsync(transaction, leaseToken, token) is { } next ? [next] : [],
+            cancellationToken
+        );
+        if (claimed is not [var retained])
             return OutboxDispatchResult.NoWork;
 
         OutgoingMessage message;
@@ -107,35 +109,7 @@ public abstract class OutboxDispatcher<TStore> : IOutboxDispatcher<TStore>
         );
         try
         {
-            Exception? publicationFailure = null;
-            try
-            {
-                await DatabaseCancellation.RunAsync(
-                    async _ =>
-                    {
-                        await _publisher.PublishAsync(message, deadline.Token);
-                        return true;
-                    },
-                    cancellationToken
-                );
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                // Acceptance can be ambiguous. Leave the claim to expire rather than rewriting it.
-                throw;
-            }
-            catch (OperationCanceledException timeout) when (deadline.IsCancellationRequested)
-            {
-                publicationFailure = new TimeoutException(
-                    "Publication did not finish within three quarters of the outbox lease.",
-                    timeout
-                );
-            }
-            catch (Exception failure)
-            {
-                publicationFailure = failure;
-            }
-
+            var publicationFailure = await PublishAsync(message, deadline.Token, cancellationToken);
             if (publicationFailure is not null)
             {
                 bool recorded;
@@ -219,7 +193,9 @@ public abstract class OutboxDispatcher<TStore> : IOutboxDispatcher<TStore>
     /// <paramref name="transaction"/>, without waiting for a row another claim holds.</summary>
     /// <remarks>
     /// A message is eligible when it is neither dispatched nor dead-lettered, is available, carries
-    /// no live lease and is of a route that <see cref="Options"/> select. The claim writes
+    /// no live lease and is of a route that <see cref="Options"/> select. A row that already carries
+    /// <paramref name="leaseToken"/> is not eligible, even when its lease has expired: a batch repeats
+    /// the claim with one token and must not select its own rows again. The claim writes
     /// <paramref name="leaseToken"/>, a lease until the database clock plus
     /// <see cref="OutboxDispatchOptions.LeaseDuration"/>, and adds one to the attempts and the
     /// revision. The dispatcher commits the claim before it rebuilds the envelope.
@@ -271,11 +247,58 @@ public abstract class OutboxDispatcher<TStore> : IOutboxDispatcher<TStore>
         AccountedFailure failure
     );
 
+    private static void RefuseAmbientTransaction()
+    {
+        if (Transaction.Current is not null)
+            throw new InvalidOperationException(
+                "Dispatch requires a connection without an ambient transaction; the dispatcher begins its own transactions on it."
+            );
+    }
+
+    // Returns the failure of the publication, or null when the publisher accepted the message. Throws
+    // only the caller's cancellation.
+    private async Task<Exception?> PublishAsync(
+        OutgoingMessage message,
+        CancellationToken deadline,
+        CancellationToken cancellationToken
+    )
+    {
+        try
+        {
+            await DatabaseCancellation.RunAsync(
+                async _ =>
+                {
+                    await _publisher.PublishAsync(message, deadline);
+                    return true;
+                },
+                cancellationToken
+            );
+
+            return null;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Acceptance can be ambiguous. Leave the claim to expire rather than rewriting it.
+            throw;
+        }
+        catch (OperationCanceledException timeout) when (deadline.IsCancellationRequested)
+        {
+            return new TimeoutException(
+                "Publication did not finish within three quarters of the outbox lease.",
+                timeout
+            );
+        }
+        catch (Exception failure)
+        {
+            return failure;
+        }
+    }
+
     // Publication may use three quarters of the lease. The rest leaves time to record the outcome
     // before the row can be claimed again, so a slow publisher is charged instead of republished.
     private CancellationTokenSource PublicationExpiry(long claimStarted)
     {
-        var budget = Options.LeaseDuration * 0.75 - Stopwatch.GetElapsedTime(claimStarted);
+        var budget = Options.LeaseDuration * 0.75 - _timeProvider.GetElapsedTime(claimStarted);
         var delay =
             budget <= TimeSpan.Zero ? TimeSpan.Zero
             : budget.TotalMilliseconds <= MaxTimerDelayMilliseconds ? budget
@@ -284,9 +307,11 @@ public abstract class OutboxDispatcher<TStore> : IOutboxDispatcher<TStore>
         return new CancellationTokenSource(delay, _timeProvider);
     }
 
-    private async Task<RetainedOutgoing?> ClaimNextAsync(
+    // Runs the claim's statements in a transaction of their own and commits it, for one message and
+    // for a batch.
+    private async Task<IReadOnlyList<RetainedOutgoing>> ClaimCommittedAsync(
         DbConnection connection,
-        Guid leaseToken,
+        Func<DbTransaction, CancellationToken, Task<IReadOnlyList<RetainedOutgoing>>> claim,
         CancellationToken cancellationToken
     )
     {
@@ -294,23 +319,23 @@ public abstract class OutboxDispatcher<TStore> : IOutboxDispatcher<TStore>
             token => BeginTransactionAsync(connection, token).AsTask(),
             cancellationToken
         );
-        var retained = await DatabaseCancellation.RunAsync(
-            token => ClaimAsync(transaction, leaseToken, token),
+        var claimed = await DatabaseCancellation.RunAsync(
+            token => claim(transaction, token),
             cancellationToken
         );
-        // Without a commit the claim rolls back, and the message stays free for the next dispatcher.
+        // Without a commit the claim rolls back, and the messages stay free for the next dispatcher.
         cancellationToken.ThrowIfCancellationRequested();
 
         try
         {
-            // Commit the lease before rebuilding the envelope. A stored row that current admission
+            // Commit the lease before rebuilding an envelope. A stored row that current admission
             // rejects is then charged under its fence instead of rolling back at the queue head.
             await transaction.CommitAsync(CancellationToken.None);
         }
         catch (Exception commitFailure)
         {
             throw new OutboxClaimNotConfirmedException(
-                retained is null ? [] : [retained.MessageId],
+                [.. claimed.Select(retained => retained.MessageId)],
                 commitFailure
             );
         }
@@ -318,7 +343,7 @@ public abstract class OutboxDispatcher<TStore> : IOutboxDispatcher<TStore>
         // The commit didn't look at the token. A claim that nobody publishes expires with its lease.
         cancellationToken.ThrowIfCancellationRequested();
 
-        return retained;
+        return claimed;
     }
 
     private async Task<bool> DeadLetterUnreadableAsync(

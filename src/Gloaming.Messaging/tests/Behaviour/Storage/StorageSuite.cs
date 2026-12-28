@@ -183,4 +183,14 @@ public abstract class StorageSuite<TStore>
         using var document = JsonDocument.Parse(json);
         return document.RootElement.Clone();
     }
+
+    // A stored time as the driver reads it: SQLite holds Unix milliseconds.
+    protected static DateTimeOffset Time(object stored) =>
+        stored switch
+        {
+            DateTimeOffset time => time,
+            DateTime time => new DateTimeOffset(time),
+            long milliseconds => DateTimeOffset.FromUnixTimeMilliseconds(milliseconds),
+            _ => throw new InvalidOperationException($"{stored} is not a stored time."),
+        };
 }

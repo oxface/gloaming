@@ -35,6 +35,36 @@ public sealed class SqliteConcurrentDispatchTests : ConcurrentDispatchBehaviour<
         await SqliteCaller.CreateAsync<BillingStore>();
 }
 
+public sealed class SqliteBatchDispatchTests : BatchDispatchBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqliteCaller.CreateAsync<BillingStore>();
+}
+
+public sealed class SqliteUndoneLeaseTests : UndoneLeaseBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqliteCaller.CreateAsync<BillingStore>();
+
+    // SQLite takes no schema name for the table of a trigger.
+    protected override string UndoLeaseSql(string outboxTable, string condition)
+    {
+        string name = outboxTable.Replace("\"main\".", "", StringComparison.Ordinal);
+        return $"""
+            CREATE TRIGGER undo_lease AFTER UPDATE ON {name} WHEN {condition}
+            BEGIN
+                UPDATE {name} SET lease_token = NULL, lease_until = NULL WHERE message_id = NEW.message_id;
+            END
+            """;
+    }
+}
+
+public sealed class SqliteConcurrentBatchTests : ConcurrentBatchBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqliteCaller.CreateAsync<BillingStore>();
+}
+
 public sealed class SqliteOutboxFailureTests : OutboxFailureBehaviour<BillingStore>
 {
     protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>

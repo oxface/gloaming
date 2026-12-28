@@ -26,7 +26,7 @@ One database time classifies every row:
 | `Pending` | Not dispatched and not dead-lettered: the sum of the next three |
 | `Eligible` | Available, and not leased or with an expired lease |
 | `Delayed` | Available later, and not leased or with an expired lease |
-| `Leased` | With a live lease |
+| `Leased` | With a live lease. A dispatcher that works in [batches](outbox.md#dispatch-a-batch) holds up to a batch of them |
 | `DeadLetters` | Dead-lettered; not part of `Pending` |
 | `OldestEligibleAge` | The time since the oldest eligible message was queued, or null when none is eligible |
 

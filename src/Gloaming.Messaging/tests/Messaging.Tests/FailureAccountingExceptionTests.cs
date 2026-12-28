@@ -28,4 +28,59 @@ public sealed class FailureAccountingExceptionTests
             Assert.Contains(accounting.Message, failure.ToString(), StringComparison.Ordinal);
         });
     }
+
+    // A log of the batch keeps every unconfirmed message and why, and not what an unreadable envelope
+    // quoted.
+    [Fact]
+    public void BatchException_WithUnconfirmedMessages_DescribesEachWithoutAnUnreadableValue()
+    {
+        const string secret = "secret-4111";
+        var completion = new IOException("connection lost");
+        var accepted = new OutboxCompletionException(Guid.NewGuid(), completion);
+        var acceptedLater = new OutboxCompletionException(
+            Guid.NewGuid(),
+            new TimeoutException("commit timed out")
+        );
+        var failed = new OutboxFailureAccountingException(
+            Guid.NewGuid(),
+            new TimeoutException("broker silent"),
+            new InvalidOperationException("policy threw")
+        );
+        var unreadable = new OutboxFailureAccountingException(
+            Guid.NewGuid(),
+            new FormatException(secret),
+            new IOException("refused"),
+            retainedEnvelopeUnreadable: true
+        );
+
+        var batch = new OutboxBatchNotConfirmedException(
+            new(1, 0, 0),
+            [accepted, acceptedLater],
+            [failed, unreadable]
+        );
+
+        Assert.Same(completion, batch.InnerException);
+        string text = batch.ToString();
+        Assert.All(
+            new[]
+            {
+                "connection lost",
+                accepted.MessageId.ToString(),
+                acceptedLater.MessageId.ToString(),
+                "commit timed out",
+                failed.MessageId.ToString(),
+                "broker silent",
+                "policy threw",
+                unreadable.MessageId.ToString(),
+                "System.FormatException",
+                "refused",
+            },
+            part => Assert.Contains(part, text, StringComparison.Ordinal)
+        );
+        Assert.DoesNotContain(secret, text, StringComparison.Ordinal);
+        Assert.Same(
+            failed.AccountingFailure,
+            new OutboxBatchNotConfirmedException(new(0, 0, 0), [], [failed]).InnerException
+        );
+    }
 }

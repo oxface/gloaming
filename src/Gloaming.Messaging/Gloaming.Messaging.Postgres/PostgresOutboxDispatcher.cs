@@ -6,8 +6,8 @@ using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.Postgres;
 
-/// <summary>Dispatches one message at a time from a PostgreSQL outbox table, holding no transaction
-/// while it publishes.</summary>
+/// <summary>Claims messages from one PostgreSQL outbox, calls the publisher after the claim
+/// commits and commits the outcomes.</summary>
 /// <remarks>
 /// <see cref="OutboxDispatcher{TStore}"/> holds the dispatch sequence; this class issues its
 /// PostgreSQL statements, each step in a ReadCommitted transaction. Construct it directly or
@@ -65,6 +65,9 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         // volatile, so an idle claim would read every delayed entry. The statement clock is never
         // ahead of the current time, so it can defer a claim but never take a live lease. The new
         // lease starts at the same instant.
+        //
+        // A batch repeats the claim in one transaction, which sees its own rows. The token keeps it
+        // from taking one again when that lease has already ended.
         await using var command = PostgresSql.Command(
             transaction,
             $"""
@@ -72,6 +75,7 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
                 SELECT message_id FROM {_table}
                 WHERE dispatched_at IS NULL AND dead_lettered_at IS NULL AND available_at <= statement_timestamp()
                   AND (lease_until IS NULL OR lease_until <= statement_timestamp())
+                  AND lease_token IS DISTINCT FROM @token
                   {(_routeKeys is null ? "" : "AND route_key = ANY(@routeKeys)")}
                 ORDER BY available_at, queued_at, message_id
                 FOR UPDATE SKIP LOCKED LIMIT 1

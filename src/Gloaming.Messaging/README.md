@@ -48,8 +48,8 @@ worker](../../samples/Wholesale/Worker/Broker/README.md) has request and reply o
 
 ## Not supported
 
-- **Order and concurrency.** No FIFO or per-entity order, no batches, and no parallel work within one
-  worker. No lease is renewed.
+- **Order and concurrency.** No FIFO or per-entity order, no batches in the inbox, and no parallel work within
+  one hosted worker. No lease is renewed.
 - **Exactly-once effects outside the database.** A message can be published more than once. Executions that
   end in a crash, a lost lease or an unconfirmed completion are not capped.
 - **Editing stored work.** No discard, purge or payload edit of dead letters, no replay of completed
