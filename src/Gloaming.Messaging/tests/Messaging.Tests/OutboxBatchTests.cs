@@ -515,6 +515,61 @@ public sealed class OutboxBatchTests
         );
     }
 
+    // The sampler throws while the batch starts its publications, and the logger once it records the
+    // failures: that of the unreadable row itself, or of the message behind the faulty one.
+    [Theory]
+    [InlineData("unreadable")]
+    [InlineData("faulty")]
+    public async Task Batch_WhoseLoggerThrowsAfterAnAttemptFault_ThrowsTheAttemptFault(string name)
+    {
+        var fault = new IOException("sampler");
+        var logger = new ThrowingLogger();
+        var storage = new Storage(name, "refused")
+        {
+            Logger = logger,
+            OnPublish = Refusing("refused"),
+        };
+        using var listener = FaultingListener(storage.Id(name), fault);
+
+        Assert.Same(
+            fault,
+            await Assert.ThrowsAnyAsync<Exception>(() => storage.DispatchAsync(2, Token))
+        );
+
+        Assert.True(logger.Thrown.Task.IsCompleted);
+    }
+
+    // The batch's own span: nothing is published, and the span ends all the same.
+    [Fact]
+    public async Task BatchSpan_WhoseListenerThrowsAtItsStart_IsEndedAndPreventsEveryPublication()
+    {
+        const string Span = "gloaming.messaging.outbox.dispatch_batch";
+        var fault = new InvalidOperationException("listener");
+        var storage = new Storage("a", "b");
+        using var probe = new MessagingTelemetryProbe();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == MessagingInstrumentation.ActivitySourceName,
+            Sample = (ref _) => ActivitySamplingResult.AllData,
+            ActivityStarted = _ => throw fault,
+        };
+        ActivitySource.AddActivityListener(listener);
+
+        Assert.Same(
+            fault,
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                storage.DispatchAsync(2, Token)
+            )
+        );
+
+        var batch = Assert.Single(probe.Spans);
+        Assert.Equal(Span, batch.OperationName);
+        Assert.Equal("dispatch", batch.GetTagItem("messaging.operation.name"));
+        Assert.Equal(2, batch.GetTagItem("messaging.batch.message_count"));
+        Assert.Empty(storage.Offered);
+        Assert.Empty(storage.StepsAfterTheClaim);
+    }
+
     [Fact]
     public async Task Batch_CancelledAfterAnAttemptFault_ThrowsTheFault()
     {
@@ -534,53 +589,77 @@ public sealed class OutboxBatchTests
         Assert.Equal(["cancels"], storage.Recorded);
     }
 
-    // The span of a message is current for its policy decision, and a subscriber to
-    // Activity.CurrentChanged can throw when the decision is made. The message then has no record.
-    [Fact]
-    public async Task Batch_WhoseSpanFaultsAfterThePolicy_CountsTheMessageOnce()
+    // The span of a message becomes current for its policy decision and again for its log entry, and
+    // each time stops being it. A subscriber to Activity.CurrentChanged can throw at all four changes.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public async Task Batch_WhoseSpanFaultsAroundThePolicyOrTheLog_RecordsTheFailureAndThrowsTheFault(
+        int faulty
+    )
     {
         var fault = new IOException("subscriber");
-        var storage = new Storage("odd", "refused") { OnPublish = Refusing("odd", "refused") };
-        bool decided = false;
-        storage.Policy = failure =>
+        var logger = new ContextLogger<object>();
+        var storage = new Storage("odd", "refused")
         {
-            decided = failure.Message.MessageName == "odd";
-            return new FailureDecision.DeadLetter("refused");
+            Logger = logger,
+            OnPublish = Refusing("odd", "refused"),
+        };
+        string? recording = null;
+        storage.OnStep = step =>
+        {
+            if (step.StartsWith("fail", StringComparison.Ordinal))
+                recording = Activity.Current?.OperationName;
+
+            return Task.CompletedTask;
         };
         using var probe = new MessagingTelemetryProbe();
-        Activity.CurrentChanged += Fail;
-        try
-        {
-            var failure = await Assert.ThrowsAsync<OutboxBatchNotConfirmedException>(() =>
-                storage.DispatchAsync(2, Token)
-            );
+        using var subscription = FaultAtChange(storage, "odd", faulty, fault);
 
-            var unaccounted = Assert.Single(failure.AccountingFailures);
-            Assert.Equal(storage.Id("odd"), unaccounted.MessageId);
-            Assert.Same(fault, unaccounted.AccountingFailure);
-            Assert.Equal(new OutboxBatchResult(0, 1, 0), failure.Confirmed);
-            Assert.Equal(["fail refused: refused", "commit"], storage.StepsAfterTheClaim);
-        }
-        finally
-        {
-            Activity.CurrentChanged -= Fail;
-        }
+        Assert.Same(
+            fault,
+            await Assert.ThrowsAsync<IOException>(() => storage.DispatchAsync(2, Token))
+        );
 
-        void Fail(object? sender, ActivityChangedEventArgs change)
-        {
-            // Other tests change their current activity at the same time.
-            if (
-                !decided
-                || !storage
-                    .Id("odd")
-                    .ToString()
-                    .Equals(change.Previous?.GetTagItem("messaging.message.id"))
-            )
-                return;
+        Assert.Equal(
+            ["fail odd: publication-failed", "fail refused: publication-failed", "commit"],
+            storage.StepsAfterTheClaim
+        );
+        // The driver's spans for the records belong to the batch, not to a message.
+        Assert.Equal("gloaming.messaging.outbox.dispatch_batch", recording);
+        Assert.Equal(2, logger.Errors.Count);
+    }
 
-            decided = false;
-            throw fault;
-        }
+    // The span stops being current after the entry that the logger refused.
+    [Fact]
+    public async Task Batch_WhoseLoggerThrowsBeforeItsSpanFaults_ThrowsTheFaultOfTheLogger()
+    {
+        var logger = new ThrowingLogger();
+        var storage = new Storage("odd") { Logger = logger, OnPublish = Refusing("odd") };
+        using var probe = new MessagingTelemetryProbe();
+        using var subscription = FaultAtChange(storage, "odd", 4, new IOException("subscriber"));
+
+        Assert.Same(
+            logger.Failure,
+            await Assert.ThrowsAnyAsync<Exception>(() => storage.DispatchAsync(1, Token))
+        );
+    }
+
+    [Fact]
+    public async Task Batch_WhosePolicyThrowsBeforeItsSpanFaults_ReportsTheErrorOfThePolicy()
+    {
+        var error = new InvalidOperationException("cannot classify");
+        var storage = new Storage("odd") { OnPublish = Refusing("odd"), Policy = _ => throw error };
+        using var probe = new MessagingTelemetryProbe();
+        using var subscription = FaultAtChange(storage, "odd", 2, new IOException("subscriber"));
+
+        var failure = await Assert.ThrowsAsync<OutboxBatchNotConfirmedException>(() =>
+            storage.DispatchAsync(1, Token)
+        );
+
+        Assert.Same(error, Assert.Single(failure.AccountingFailures).AccountingFailure);
     }
 
     [Fact]
@@ -973,6 +1052,38 @@ public sealed class OutboxBatchTests
         };
         ActivitySource.AddActivityListener(listener);
         return listener;
+    }
+
+    // Fails at one change of the current activity to or from the span of a message, counted from the
+    // first after its publication.
+    private static Subscription FaultAtChange(
+        Storage storage,
+        string name,
+        int faulty,
+        Exception fault
+    )
+    {
+        string id = storage.Id(name).ToString();
+        int changes = 0;
+        EventHandler<ActivityChangedEventArgs> subscriber = (_, change) =>
+        {
+            // Other tests change their current activity at the same time.
+            if (
+                storage.Offered.Contains(name)
+                && (IsOfTheMessage(change.Previous) || IsOfTheMessage(change.Current))
+                && ++changes == faulty
+            )
+                throw fault;
+        };
+        Activity.CurrentChanged += subscriber;
+        return new(() => Activity.CurrentChanged -= subscriber);
+
+        bool IsOfTheMessage(Activity? span) => id.Equals(span?.GetTagItem("messaging.message.id"));
+    }
+
+    private sealed class Subscription(Action end) : IDisposable
+    {
+        public void Dispose() => end();
     }
 
     private sealed class Store;

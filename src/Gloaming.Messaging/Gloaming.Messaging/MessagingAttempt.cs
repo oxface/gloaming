@@ -22,10 +22,17 @@ namespace Gloaming.Messaging;
 /// where <see cref="Resume"/> makes the span current. An attempt is not thread-safe. Disposal records the
 /// attempt once; a later disposal does nothing, so record the outcome first.
 /// </para>
+/// <para>
+/// An attempt also exists when a listener threw at its start, so that it is ended and counted like
+/// any other. <see cref="StartFault"/> holds what the listener threw. The caller decides whether the
+/// attempt goes on, and reports the fault in either case.
+/// </para>
 /// </remarks>
 internal sealed class MessagingAttempt : IDisposable
 {
+    private readonly Activity? _outer = Activity.Current;
     private readonly Activity? _activity;
+    private readonly DiagnosticSteps _start = new();
     private readonly long _started = Stopwatch.GetTimestamp();
     private readonly Operation _operation;
     private string _result = "failed";
@@ -59,22 +66,36 @@ internal sealed class MessagingAttempt : IDisposable
         )
             ? [new(upstream)]
             : null;
-        _activity = MessagingInstrumentation.Activities.StartActivity(
-            operation == Operation.Dispatch
-                ? "gloaming.messaging.outbox.dispatch"
-                : "gloaming.messaging.inbox.process",
-            operation == Operation.Dispatch ? ActivityKind.Internal : ActivityKind.Consumer,
-            Activity.Current?.Context ?? default,
-            new ActivityTagsCollection
-            {
-                ["messaging.operation.name"] = OperationName,
-                ["messaging.message.id"] = messageId.ToString(),
-                ["messaging.message.conversation_id"] = correlationId,
-                ["gloaming.messaging.causation_id"] = causationId,
-            },
-            links
-        );
+        // Created and then started: a listener that throws at the start would otherwise keep the
+        // started span from the attempt, which has to end it.
+        Activity? activity = null;
+        _start.Run(() =>
+        {
+            activity = MessagingInstrumentation.Activities.CreateActivity(
+                operation == Operation.Dispatch
+                    ? "gloaming.messaging.outbox.dispatch"
+                    : "gloaming.messaging.inbox.process",
+                operation == Operation.Dispatch ? ActivityKind.Internal : ActivityKind.Consumer,
+                _outer?.Context ?? default,
+                new ActivityTagsCollection
+                {
+                    ["messaging.operation.name"] = OperationName,
+                    ["messaging.message.id"] = messageId.ToString(),
+                    ["messaging.message.conversation_id"] = correlationId,
+                    ["gloaming.messaging.causation_id"] = causationId,
+                },
+                links
+            );
+            activity?.Start();
+        });
+        _activity = activity;
     }
+
+    /// <summary>What a telemetry listener threw as the attempt started, or null.</summary>
+    public Exception? StartFault => _start.Faults is [var fault, ..] ? fault : null;
+
+    /// <summary>Throws <see cref="StartFault"/>, if there is one.</summary>
+    public void ThrowStartFault() => _start.ThrowFirstFault();
 
     /// <summary>Records that the attempt finished with <paramref name="completion"/>.</summary>
     /// <remarks>
@@ -132,12 +153,15 @@ internal sealed class MessagingAttempt : IDisposable
 
     /// <summary>Makes the span the current activity of this flow too, until the returned value is
     /// disposed.</summary>
+    /// <param name="diagnostics">Keeps what a subscriber to the current activity throws as
+    /// the span becomes current or stops being it. The change happens all the same.</param>
     /// <returns>Restores the activity that was current.</returns>
-    public ResumedActivity Resume() => new(_activity);
+    public ResumedActivity Resume(DiagnosticSteps diagnostics) => new(_activity, diagnostics);
 
-    /// <summary>Records the attempt's metrics and ends the span, once.</summary>
+    /// <summary>Records the attempt's metrics, ends the span and makes the activity before it
+    /// current again, once.</summary>
     /// <remarks>Does all of it also when a listener throws, then throws the first listener's
-    /// exception and drops the others.</remarks>
+    /// exception and drops the others. <see cref="StartFault"/> isn't among them.</remarks>
     public void Dispose()
     {
         if (_disposed)
@@ -160,6 +184,10 @@ internal sealed class MessagingAttempt : IDisposable
             )
         );
         diagnostics.Run(() => _activity?.Dispose());
+        // .NET leaves the ended span current when a listener throws at the end.
+        if (_activity is not null && Activity.Current == _activity)
+            diagnostics.Run(() => Activity.Current = _outer);
+
         diagnostics.ThrowFirstFault();
     }
 
@@ -167,13 +195,19 @@ internal sealed class MessagingAttempt : IDisposable
     internal readonly struct ResumedActivity : IDisposable
     {
         private readonly Activity? _outer = Activity.Current;
+        private readonly DiagnosticSteps _diagnostics;
 
-        internal ResumedActivity(Activity? resumed)
+        internal ResumedActivity(Activity? resumed, DiagnosticSteps diagnostics)
         {
+            _diagnostics = diagnostics;
             if (resumed is not null)
-                Activity.Current = resumed;
+                diagnostics.Run(() => Activity.Current = resumed);
         }
 
-        public void Dispose() => Activity.Current = _outer;
+        public void Dispose()
+        {
+            var outer = _outer;
+            _diagnostics.Run(() => Activity.Current = outer);
+        }
     }
 }

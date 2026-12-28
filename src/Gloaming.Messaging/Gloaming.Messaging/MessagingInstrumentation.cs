@@ -76,14 +76,26 @@ public static class MessagingInstrumentation
 
     // A gloaming.messaging.outbox.dispatch_batch span of kind Internal under the current activity, the
     // parent of the spans of its messages. Records the size, whether or not the span is sampled.
+    // Throws what a listener throws, after it has ended a span that had started.
     internal static Activity? StartDispatchBatch(int claimed)
     {
         BatchSize.Record(claimed, new KeyValuePair<string, object?>(OperationName, "dispatch"));
-        var activity = Activities.StartActivity("gloaming.messaging.outbox.dispatch_batch");
+        var activity = Activities.CreateActivity(
+            "gloaming.messaging.outbox.dispatch_batch",
+            ActivityKind.Internal
+        );
         activity?.SetTag(OperationName, "dispatch");
         activity?.SetTag("messaging.batch.message_count", claimed);
+        var diagnostics = new DiagnosticSteps();
+        diagnostics.Run(() => activity?.Start());
+        if (diagnostics.Faults.Count > 0)
+            diagnostics.Run(() => activity?.Dispose());
+
+        diagnostics.ThrowFirstFault();
         return activity;
     }
+
+    // The attempts below start without a throw: MessagingAttempt.StartFault holds a listener's.
 
     // A gloaming.messaging.outbox.dispatch span of kind Internal under the current activity, linked
     // to the message's stored trace context, recording metrics with operation dispatch.
