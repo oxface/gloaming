@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>ADO.NET helpers for translating cancellation, reading result sets and checking the caller's transaction.</Description>
+    <PackageTags>ado.net;cancellation;storage</PackageTags>
+  </PropertyGroup>
+</Project>

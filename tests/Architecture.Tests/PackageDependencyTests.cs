@@ -15,6 +15,7 @@ public sealed class PackageDependencyTests
     private const string Hosting = "Gloaming.Messaging.Hosting";
 
     private const string ActorIdentity = "Gloaming.ActorIdentity";
+    private const string AdoNet = "Gloaming.AdoNet";
     private const string Auditing = "Gloaming.Auditing";
     private const string Events = "Gloaming.Events";
     private const string EventSourcing = "Gloaming.EventSourcing";
@@ -38,6 +39,24 @@ public sealed class PackageDependencyTests
     )
     {
         [ActorIdentity] = [Tenancy, Auditing],
+        // Every family that calls a database can use these packages, so they use none.
+        [AdoNet] =
+        [
+            ActorIdentity,
+            "Gloaming.Agents",
+            Auditing,
+            "Gloaming.CommandReceipts",
+            "Gloaming.Conversations",
+            "Gloaming.EntityFrameworkCore",
+            "Gloaming.Evaluations",
+            "Gloaming.EventReactions",
+            Events,
+            EventSourcing,
+            "Gloaming.Json",
+            Messaging,
+            StorageVerification,
+            Tenancy,
+        ],
         [Auditing] = [Tenancy, Events, EventSourcing, Messaging],
         ["Gloaming.CommandReceipts"] = [ActorIdentity, Tenancy, Messaging],
         [Events] = [ActorIdentity, Tenancy, Auditing, EventSourcing, Messaging],
@@ -156,8 +175,9 @@ public sealed class PackageDependencyTests
         StringComparer.Ordinal
     )
     {
-        // Several library packages share this one, so it stays a runtime-only leaf.
+        // Several library packages share these, so they stay runtime-only leaves.
         ["Gloaming.Json"] = [],
+        [AdoNet] = [],
         // Domain models record pending events without any infrastructure.
         ["Gloaming.EventReactions"] = [],
         // The three receipt stores share it, so it stays a runtime-only leaf too.
