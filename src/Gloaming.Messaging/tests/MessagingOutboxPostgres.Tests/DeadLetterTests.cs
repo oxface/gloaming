@@ -1,9 +1,4 @@
-using System.Text.Json;
-using Gloaming.Messaging.Postgres;
-using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using static Gloaming.Messaging.OutboxPostgres.Tests.OutboxProof;
 using static Gloaming.Messaging.OutboxPostgres.Tests.OutboxRecoveryProof;

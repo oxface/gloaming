@@ -212,7 +212,7 @@ public abstract class RetentionBehaviour<TStore> : StorageSuite<TStore>
             );
     }
 
-    // Each processed delivery leaves a reply in the outbox, so the replies count the committed runs.
+    // Each processed delivery leaves a reply in the outbox, so the replies count committed runs.
     private sealed class ReplyingHandler(StorageHarness<TStore> harness) : IInboxHandler<TStore>
     {
         public Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken) =>
