@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Text.Json;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.EventSourcing.StorageAuthoring;
 
 namespace Gloaming.EventSourcing;
@@ -180,14 +181,7 @@ public abstract class EventFeed
         await GuardTransactionAsync(transaction, cancellationToken);
         if (page.Events.Count > 0)
         {
-            await DatabaseCancellation.RunAsync(
-                async token =>
-                {
-                    await projection.ApplyAsync(transaction, generation.Generation, page, token);
-                    return true;
-                },
-                cancellationToken
-            );
+            await DatabaseCancellation.AwaitAndTranslateAsync(ApplyAsync(), cancellationToken);
             if (transaction.Connection is null)
                 throw new InvalidOperationException(
                     "The projection completed the turn's transaction."
@@ -210,6 +204,14 @@ public abstract class EventFeed
             );
 
         return new(ProjectionTurnStatus.Applied, page);
+
+        async Task ApplyAsync() =>
+            await projection.ApplyAsync(
+                transaction,
+                generation.Generation,
+                page,
+                cancellationToken
+            );
     }
 
     /// <summary>Makes a caught-up candidate generation the active one, on the caller's
@@ -438,18 +440,10 @@ public abstract class EventFeed
 
     private DbConnection Begin(DbTransaction transaction, CancellationToken cancellationToken)
     {
-        // An ended transaction has no connection, as in ReadAsync.
-        if (
-            System.Transactions.Transaction.Current is not null
-            || transaction.Connection is not { } connection
-        )
-            throw new InvalidOperationException(
-                "A feed turn or activation requires the caller's open transaction without an ambient transaction."
-            );
-
+        DriverTransaction.RequireOpen(transaction, "A feed turn or activation");
         RequireTransaction(transaction);
         cancellationToken.ThrowIfCancellationRequested();
-        return connection;
+        return transaction.Connection!;
     }
 
     private async Task<(string Definition, FeedCursor Cursor)> CheckpointAsync(
