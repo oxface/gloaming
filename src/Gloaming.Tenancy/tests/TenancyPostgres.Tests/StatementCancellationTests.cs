@@ -55,10 +55,9 @@ public sealed class StatementCancellationTests(PostgreSqlFixture postgres)
                 ? TenantRls.ApplyAsync(deployment, caller.Token)
                 : TenantRls.VerifyAsync(deployment, runtime, caller.Token);
         await PostgreSqlSessions.WaitForBlockedAsync(proof.Admin, cancellationToken: Token);
-        await caller.CancelAsync();
 
         var cancelled = Assert.IsType<OperationCanceledException>(
-            await Record.ExceptionAsync(() => waiting)
+            await Record.ExceptionAsync(() => CancelledWait.CancelAsync(waiting, caller))
         );
         Assert.Equal(caller.Token, cancelled.CancellationToken);
         Assert.Equal(
