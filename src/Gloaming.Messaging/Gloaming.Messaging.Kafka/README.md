@@ -130,7 +130,10 @@ header is a claim, not authentication: broker permissions decide who can produce
 
 ## What stays with you
 
-- The producer and consumer, with their settings, credentials and lifetime.
+- The producer and consumer, with their settings, credentials and lifetime. For a dispatcher that awaits
+  each record, set the producer's `LingerMs` to 0: the client's default holds a record back to batch it
+  with later ones, and that dispatcher sends none until this one is acknowledged. When you publish many
+  records at once, choose the linger for that load instead.
 - Topics, partitions, consumer groups and retention.
 - Delivery reports: only `Persisted` means that the broker has the record.
 - The receive loop and the position. Commit a record's position only after its inbox intake commits; a
