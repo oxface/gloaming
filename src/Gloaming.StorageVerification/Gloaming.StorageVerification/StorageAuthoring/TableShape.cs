@@ -1,7 +1,8 @@
 namespace Gloaming.StorageVerification.StorageAuthoring;
 
 // One table as its database describes it, and what a live one lacks. Nothing here depends on the
-// database: each side's definitions are text that the same server rendered.
+// database: each side's definitions are text that the same server rendered, and a live name that
+// the database holds equal to an expected one arrives in the expected spelling.
 internal sealed class TableShape
 {
     internal List<Column> Columns { get; } = [];
