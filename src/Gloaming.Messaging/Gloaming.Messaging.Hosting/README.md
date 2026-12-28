@@ -145,7 +145,8 @@ scope, without a limit on consecutive failures. So a database outage doesn't sto
 workers, and nothing but the log tells you: alert on it.
 
 Neither does an exception of your logger. The worker gives it to the logger once, as an error, and goes on
-after `FailureDelay`, whatever the logger does with it.
+after `FailureDelay`, whatever the logger does with it. It does so for each of a batch's two entries, so a
+logger that throws at one still gets the other.
 
 | What an attempt throws | Level | What it leaves |
 | --- | --- | --- |

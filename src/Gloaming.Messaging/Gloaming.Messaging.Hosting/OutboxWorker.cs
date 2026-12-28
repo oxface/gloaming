@@ -82,28 +82,34 @@ internal sealed partial class OutboxWorker<TStore>(
         }
     }
 
+    protected override void LogLoggerFault(Exception fault) => DispatchFailed(logger, fault);
+
     // One entry for the completions and one for the failure records, however many messages they
-    // hold. Each carries the first failure of its group as a single dispatch's entry would: the
-    // batch's own text has a line for every message.
+    // hold, each reported on its own. Each carries the first failure of its group as a single
+    // dispatch's entry would: the batch's own text has a line for every message.
     private void LogUnconfirmedBatch(OutboxBatchNotConfirmedException batch)
     {
         if (batch.CompletionFailures is [var completion, ..])
-            CompletionsNotConfirmed(
-                logger,
-                completion,
-                batch.CompletionFailures.Count,
-                FirstIds(batch.CompletionFailures.Select(failure => failure.MessageId))
+            Report(() =>
+                CompletionsNotConfirmed(
+                    logger,
+                    completion,
+                    batch.CompletionFailures.Count,
+                    FirstIds(batch.CompletionFailures.Select(failure => failure.MessageId))
+                )
             );
 
         if (batch.AccountingFailures is [var accounting, ..])
-            AccountingsNotConfirmed(
-                logger,
-                // The error of an unreadable envelope can quote a stored value.
-                accounting.RetainedEnvelopeUnreadable
-                    ? accounting.AccountingFailure
-                    : accounting,
-                batch.AccountingFailures.Count,
-                FirstIds(batch.AccountingFailures.Select(failure => failure.MessageId))
+            Report(() =>
+                AccountingsNotConfirmed(
+                    logger,
+                    // The error of an unreadable envelope can quote a stored value.
+                    accounting.RetainedEnvelopeUnreadable
+                        ? accounting.AccountingFailure
+                        : accounting,
+                    batch.AccountingFailures.Count,
+                    FirstIds(batch.AccountingFailures.Select(failure => failure.MessageId))
+                )
             );
     }
 

@@ -73,6 +73,9 @@ internal sealed partial class InboxWorker<TStore>(
         }
     }
 
+    protected override void LogLoggerFault(Exception fault) =>
+        ProcessingFailed(logger, fault, subscriptionKey);
+
     [LoggerMessage(
         Level = LogLevel.Critical,
         Message = "Inbox failure accounting was not confirmed for {SubscriptionKey}/{ProducerKey}/{MessageId}; retrying in a fresh scope."
