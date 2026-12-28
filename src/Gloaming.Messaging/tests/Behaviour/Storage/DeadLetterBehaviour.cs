@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Gloaming.Messaging.StorageBehaviour;
 
 // Dead letters: pages follow the time each was dead-lettered, and an operator's redrive applies
@@ -456,6 +458,14 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
         );
         var connection = await harness.DispatchConnectionAsync();
         await DispatchAsync(budget, OutboxDispatchResult.FailureRecorded);
+        Assert.Equal(
+            1L,
+            await CountAsync(
+                harness,
+                harness.OutboxTable,
+                "attempts = 1 AND revision = 2 AND failure_count = 1 AND failures_since_redrive = 1 AND lease_token IS NULL"
+            )
+        );
         await DispatchAsync(budget, OutboxDispatchResult.FailureRecorded);
         await DispatchAsync(budget, OutboxDispatchResult.NoWork);
         var stopped = await LetterAsync();
@@ -464,8 +474,18 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
             (stopped.Attempts, stopped.FailureCount, stopped.FailuresSinceRedrive)
         );
 
+        object[] lastFailure = await LastFailureAsync();
         Assert.Equal(DeadLetterRedriveResult.Redriven, await RedriveAsync(stopped.Revision));
         Assert.Equal(DeadLetterRedriveResult.NotApplied, await RedriveAsync(stopped.Revision));
+        Assert.Equal(lastFailure, await LastFailureAsync());
+        Assert.Equal(
+            1L,
+            await CountAsync(
+                harness,
+                harness.OutboxTable,
+                "dead_lettered_at IS NULL AND failures_since_redrive = 0 AND failure_count = 2 AND redrive_count = 1"
+            )
+        );
         await DispatchAsync(
             harness.Dispatcher(publisher, new OutboxPolicy<TStore>("review")),
             OutboxDispatchResult.FailureRecorded
@@ -476,7 +496,10 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
             (again.FailureCount, again.FailuresSinceRedrive, again.RedriveCount)
         );
         Assert.Equal(DeadLetterRedriveResult.NotApplied, await RedriveAsync(stopped.Revision));
+        lastFailure = await LastFailureAsync();
         Assert.Equal(DeadLetterRedriveResult.Redriven, await RedriveAsync(again.Revision));
+        Assert.Equal(DeadLetterRedriveResult.NotApplied, await RedriveAsync(again.Revision));
+        Assert.Equal(lastFailure, await LastFailureAsync());
         Assert.Equal(
             1L,
             await CountAsync(
@@ -489,7 +512,26 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
         publisher.Failing = false;
         await DispatchAsync(harness.Dispatcher(publisher), OutboxDispatchResult.Published);
 
-        Assert.Equal(message.MessageId, Assert.Single(publisher.Messages).MessageId);
+        // What is published is read back from the row, so it is the envelope as it was enqueued.
+        var published = Assert.Single(publisher.Messages);
+        Assert.Equal(
+            (message.MessageId, message.RouteKey, message.MessageName, message.SchemaVersion),
+            (
+                published.MessageId,
+                published.RouteKey,
+                published.MessageName,
+                published.SchemaVersion
+            )
+        );
+        Assert.Equal(
+            (message.TenantKey, message.CorrelationId, message.CausationId),
+            (published.TenantKey, published.CorrelationId, published.CausationId)
+        );
+        Assert.Equal(
+            (message.TraceParent, message.TraceState),
+            (published.TraceParent, published.TraceState)
+        );
+        Assert.True(JsonElement.DeepEquals(message.Payload, published.Payload));
         Assert.Equal(retained, await RetainedAsync());
         Assert.Equal(
             1L,
@@ -516,6 +558,14 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
                 harness.OutboxTable,
                 message.MessageId,
                 "route_key, message_name, schema_version, payload, tenant_key, correlation_id, causation_id, trace_parent, trace_state, queued_at"
+            );
+
+        Task<object[]> LastFailureAsync() =>
+            RowAsync(
+                harness,
+                harness.OutboxTable,
+                message.MessageId,
+                "last_failed_at, last_failure_code"
             );
 
         async Task<OutboxDeadLetter> LetterAsync() =>
@@ -556,12 +606,28 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
         await ReceiveCommittedAsync(harness, message);
         object[] retained = await RetainedAsync();
         var handler = new InvoiceHandler<TStore>(harness) { Failing = true };
+
+        // A failing attempt also enqueues a reply, which goes with its rollback.
+        handler.AfterWrite = (delivery, token) =>
+            handler.Failing
+                ? harness.Outbox.EnqueueAsync(delivery.Transaction, Message(), token)
+                : Task.CompletedTask;
         var budget = new InboxPolicy<TStore>(failure =>
             failure.FailuresSinceRedrive < 2
                 ? new FailureDecision.RetryAfter(TimeSpan.FromHours(1), "temporary")
                 : new FailureDecision.DeadLetter("review")
         );
         await ProcessAsync(budget, InboxProcessingResult.FailureRecorded);
+        Assert.Equal(0L, await CountAsync(harness, harness.InvoiceTable));
+        Assert.Equal(0L, await CountAsync(harness, harness.OutboxTable));
+        Assert.Equal(
+            1L,
+            await CountAsync(
+                harness,
+                harness.InboxTable,
+                "failure_count = 1 AND dead_lettered_at IS NULL"
+            )
+        );
         await ProcessAsync(budget, InboxProcessingResult.NoWork);
         await harness.SetAsync(
             harness.InboxTable,
@@ -583,8 +649,18 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
                 new(message.MessageId, Producer, "orders.placed", 2, Json("{\"amount\":8}"))
             )
         );
+        object[] lastFailure = await LastFailureAsync();
         Assert.Equal(DeadLetterRedriveResult.Redriven, await RedriveAsync(harness, stopped));
         Assert.Equal(DeadLetterRedriveResult.NotApplied, await RedriveAsync(harness, stopped));
+        Assert.Equal(lastFailure, await LastFailureAsync());
+        Assert.Equal(
+            1L,
+            await CountAsync(
+                harness,
+                harness.InboxTable,
+                "dead_lettered_at IS NULL AND failures_since_redrive = 0 AND failure_count = 2 AND redrive_count = 1 AND last_redriven_at IS NOT NULL"
+            )
+        );
 
         // A later decision can stop the delivery at once; the first redrive stays stale.
         await ProcessAsync(
@@ -594,11 +670,28 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
         var again = await LetterAsync();
         Assert.Equal((3L, 1L, "permanent"), Counts(again));
         Assert.Equal(DeadLetterRedriveResult.NotApplied, await RedriveAsync(harness, stopped));
+        lastFailure = await LastFailureAsync();
         Assert.Equal(DeadLetterRedriveResult.Redriven, await RedriveAsync(harness, again));
+        Assert.Equal(lastFailure, await LastFailureAsync());
         handler.Failing = false;
         await ProcessAsync(budget, InboxProcessingResult.Processed);
 
         Assert.Equal(1L, await CountAsync(harness, harness.InvoiceTable));
+        Assert.Equal(0L, await CountAsync(harness, harness.OutboxTable));
+        var handled = Assert.Single(handler.Handled);
+        Assert.Equal(
+            (message.MessageId, message.ProducerKey, message.MessageName, message.SchemaVersion),
+            (handled.MessageId, handled.ProducerKey, handled.MessageName, handled.SchemaVersion)
+        );
+        Assert.Equal(
+            (message.TenantKey, message.CorrelationId, message.CausationId),
+            (handled.TenantKey, handled.CorrelationId, handled.CausationId)
+        );
+        Assert.Equal(
+            (message.TraceParent, message.TraceState),
+            (handled.TraceParent, handled.TraceState)
+        );
+        Assert.True(JsonElement.DeepEquals(message.Payload, handled.Payload));
         Assert.Equal(retained, await RetainedAsync());
         Assert.Equal(
             1L,
@@ -612,6 +705,20 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
             InboxReceiveResult.AlreadyReceived,
             await ReceiveCommittedAsync(harness, message)
         );
+        Assert.Equal(
+            DeadLetterRedriveResult.NotApplied,
+            await ReadAsync(harness, tx =>
+                harness.InboxDeadLetters.RedriveAsync(
+                    tx,
+                    Subscription,
+                    Producer,
+                    message.MessageId,
+                    again.ReceiptId,
+                    6,
+                    Token
+                )
+            )
+        );
 
         // Each step resolves a processor of its own.
         async Task ProcessAsync(InboxPolicy<TStore> policy, InboxProcessingResult expected) =>
@@ -623,6 +730,14 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
                 harness.InboxTable,
                 message.MessageId,
                 "receipt_id, message_name, schema_version, payload, tenant_key, correlation_id, causation_id, trace_parent, trace_state, received_at"
+            );
+
+        Task<object[]> LastFailureAsync() =>
+            RowAsync(
+                harness,
+                harness.InboxTable,
+                message.MessageId,
+                "last_failed_at, last_failure_code"
             );
 
         async Task<InboxDeadLetter> LetterAsync() => await GetAsync(harness, message.MessageId);
@@ -658,8 +773,10 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
         Assert.NotEqual(original.ReceiptId, recreated.ReceiptId);
         Assert.NotEqual(Guid.Empty, recreated.ReceiptId);
         Assert.Equal(DeadLetterRedriveResult.NotApplied, await RedriveAsync(harness, original));
+        object[] receipt = await ReceiptAsync();
         Assert.Equal(DeadLetterRedriveResult.Redriven, await RedriveAsync(harness, recreated));
         Assert.Equal(DeadLetterRedriveResult.NotApplied, await RedriveAsync(harness, recreated));
+        Assert.Equal(receipt, await ReceiptAsync());
         Assert.Equal(
             1L,
             await CountAsync(
@@ -668,6 +785,9 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
                 "failure_count = 1 AND redrive_count = 1 AND failures_since_redrive = 0"
             )
         );
+
+        Task<object[]> ReceiptAsync() =>
+            RowAsync(harness, harness.InboxTable, message.MessageId, "receipt_id");
     }
 
     private static async Task<InboxDeadLetter> GetAsync(

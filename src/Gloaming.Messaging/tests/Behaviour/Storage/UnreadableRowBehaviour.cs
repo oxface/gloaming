@@ -180,6 +180,7 @@ public abstract class UnreadableRowBehaviour<TStore> : StorageSuite<TStore>
         Assert.True(failure.RetainedEnvelopeUnreadable);
         Assert.IsType<ArgumentException>(failure.ProcessingFailure);
         Assert.Same(failure.ProcessingFailure, failure.InnerException);
+        AssertRefusedWrite(harness, failure.AccountingFailure);
         Assert.Empty(handler.Handled);
         await AssertPendingAndUnchargedAsync(harness);
         Assert.Equal(
