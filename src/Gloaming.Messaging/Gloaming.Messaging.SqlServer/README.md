@@ -200,11 +200,14 @@ outcome isn't recorded, and the dispatcher throws `OutboxCompletionException` or
 - **Timeouts.** Commands set no `CommandTimeout`, so each inherits the connection string's
   `Command Timeout` (SqlClient's default is 30 seconds). EF's command timeout setting doesn't apply to
   them. Lock waits follow the session's `LOCK_TIMEOUT`.
-- **Counts.** Results that depend on how many rows a statement changed read `@@ROWCOUNT` in the statement's
-  own batch, not the driver's count: intake's `Queued`, completion and failure accounting in
-  processing steps and dispatch, `RedriveAsync` and the retention counts. `SET NOCOUNT ON`, whether
-  a pooled session kept it or the server's `user options` set it, and statements inside triggers
-  therefore don't change them.
+- **Counts.** Results that depend on how many rows a statement changed take `@@ROWCOUNT` from the
+  statement's own batch, in an output parameter, and not the driver's count: intake's `Queued`,
+  completion and failure accounting in processing steps and dispatch, `RedriveAsync`, the retention
+  counts and a workflow's start and turns. `SET NOCOUNT ON`, whether a pooled session kept it or the
+  server's `user options` set it, therefore doesn't change them, and neither do the rows that a
+  trigger writes or the result sets that it returns. An `INSTEAD OF` trigger replaces the statement,
+  and the count is still of the rows that the statement addressed, so such a trigger must make the
+  change itself.
 - **Parameters.** A text parameter is declared `nvarchar(4000)`, or `nvarchar(max)` for a value longer than
   4,000 UTF-16 code units, never with the value's own length, so a new length alone doesn't need a
   new plan while it stays on the same side of that limit. For an outbox or inbox insert the package generates
@@ -381,11 +384,11 @@ The runtime login needs `SELECT` and `UPDATE`, and `INSERT` to start workflows.
   after `last_failed_at`, a dead letter's `dead_lettered_at` is that same time, and a redrive stores one
   time as `available_at` and `last_redriven_at`. The column defaults read it once for each column, so a
   new row's `available_at` can differ by some milliseconds from its `queued_at` or `received_at`.
-- **Triggers.** Don't add a trigger to an outbox table. The claim returns the leased row with
-  `UPDATE … OUTPUT`, which SQL Server refuses with error 334 while the table has an enabled
-  trigger, so every dispatch fails; PostgreSQL's `RETURNING` has no such rule. The rows a
-  trigger on an inbox table writes don't change any result, because results count rows with
-  [`@@ROWCOUNT`](#row-versioning-timeouts-and-counts).
+- **Triggers.** Don't add an `UPDATE` trigger to an outbox table. The claim returns the leased row
+  with `UPDATE … OUTPUT`, which SQL Server refuses with error 334 while the table has an enabled
+  trigger for `UPDATE`, so every dispatch fails; PostgreSQL's `RETURNING` has no such rule. What
+  other triggers write or return doesn't change the package's
+  [counts](#row-versioning-timeouts-and-counts).
 - **Row security.** SQL Server row-level security is neither supported nor tested. Reads see what the
   login's permissions allow. Restrict access with grants, and authorize every dead-letter, retention and
   diagnostics call in your own code.
