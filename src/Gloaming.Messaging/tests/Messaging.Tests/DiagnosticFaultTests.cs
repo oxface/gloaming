@@ -494,6 +494,20 @@ public sealed class DiagnosticFaultTests
             Guid leaseToken
         ) => storage.RecordAsync("complete");
 
+        // The batch of these tests has one message.
+        protected override async Task<IReadOnlyList<RetainedOutgoing>> ClaimBatchAsync(
+            DbTransaction transaction,
+            Guid leaseToken,
+            int batchSize,
+            CancellationToken cancellationToken
+        ) => [(await ClaimAsync(transaction, leaseToken, cancellationToken))!];
+
+        protected override async Task<IReadOnlySet<Guid>> CompleteBatchAsync(
+            DbTransaction transaction,
+            IReadOnlyList<Guid> messageIds,
+            Guid leaseToken
+        ) => await storage.RecordAsync("complete") ? messageIds.ToHashSet() : [];
+
         protected override Task<bool> RecordFailureAsync(
             DbTransaction transaction,
             Guid messageId,

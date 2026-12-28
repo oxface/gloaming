@@ -13,6 +13,19 @@ public sealed class OutboxClaimCommitTests
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    [Fact]
+    public async Task Batch_WithoutBatchSupport_RollsBackAndPublishesNothing()
+    {
+        var storage = new Storage();
+        var dispatcher = new Dispatcher(storage);
+
+        await Assert.ThrowsAsync<NotSupportedException>(() =>
+            dispatcher.DispatchBatchAsync(new UnusedConnection(), 1, Token)
+        );
+
+        Assert.Equal(["roll back"], storage.Steps);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -121,8 +134,7 @@ public sealed class OutboxClaimCommitTests
         }
     }
 
-    private sealed class Dispatcher(Storage storage)
-        : OutboxDispatcher<Store>(storage, new(), null, null, null)
+    private sealed class Dispatcher(Storage storage) : SingleDispatcher<Store>(storage, new())
     {
         protected override ValueTask<DbTransaction> BeginTransactionAsync(
             DbConnection connection,

@@ -192,7 +192,7 @@ public sealed class StoreArgumentTests
     }
 
     private sealed class Dispatcher(OutboxDispatchOptions options)
-        : OutboxDispatcher<Billing>(new Publisher(), options, null, null, null)
+        : SingleDispatcher<Billing>(new Publisher(), options)
     {
         protected override ValueTask<DbTransaction> BeginTransactionAsync(
             DbConnection connection,

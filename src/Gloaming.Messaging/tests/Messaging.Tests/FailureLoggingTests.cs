@@ -334,12 +334,10 @@ public sealed class FailureLoggingTests
     }
 
     private sealed class Dispatcher(Storage storage, ILogger<Dispatcher> logger)
-        : OutboxDispatcher<Store>(
+        : SingleDispatcher<Store>(
             storage,
             new() { LeaseDuration = TimeSpan.FromMinutes(1), RetryDelay = TimeSpan.Zero },
-            failurePolicy: null,
-            logger,
-            timeProvider: null
+            logger
         )
     {
         protected override ValueTask<DbTransaction> BeginTransactionAsync(
