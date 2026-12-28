@@ -257,7 +257,7 @@ var verification = new PostgresTableVerification(
 await StorageVerifications.VerifyAsync([verification], connection, cancellationToken);
 ```
 
-`TightenableColumns`, and `NamedIndex` on SQL Server, hold what differs from
+`TightenableColumns`, and `NamedIndexes` on SQL Server, hold what differs from
 [the lists above](#what-a-verification-reports) for one table.
 
 `StorageVerifications.VerifyAsync` runs each verification in turn on one connection and writes the one
