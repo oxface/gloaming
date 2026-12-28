@@ -178,6 +178,8 @@ public sealed class PackageDependencyTests
         // Several library packages share these, so they stay runtime-only leaves.
         ["Gloaming.Json"] = [],
         [AdoNet] = [],
+        ["Gloaming.AdoNet.Postgres"] = [],
+        ["Gloaming.AdoNet.SqlServer"] = [],
         // Domain models record pending events without any infrastructure.
         ["Gloaming.EventReactions"] = [],
         // The three receipt stores share it, so it stays a runtime-only leaf too.

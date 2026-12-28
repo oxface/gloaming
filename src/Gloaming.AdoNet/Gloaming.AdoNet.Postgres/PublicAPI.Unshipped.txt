@@ -1,0 +1,7 @@
+#nullable enable
+const Gloaming.AdoNet.Postgres.StorageAuthoring.PostgresIdentifier.MaxBytes = 63 -> int
+Gloaming.AdoNet.Postgres.StorageAuthoring.PostgresDefaultName
+Gloaming.AdoNet.Postgres.StorageAuthoring.PostgresIdentifier
+static Gloaming.AdoNet.Postgres.StorageAuthoring.PostgresDefaultName.Of(string! table, string! columns, string! label) -> string!
+static Gloaming.AdoNet.Postgres.StorageAuthoring.PostgresIdentifier.Fits(string! identifier) -> bool
+static Gloaming.AdoNet.Postgres.StorageAuthoring.PostgresIdentifier.Require(string! identifier, string! paramName) -> void

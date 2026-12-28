@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>What Gloaming's PostgreSQL packages share about names: the longest identifier that PostgreSQL keeps, and the names that it gives the keys, checks and indexes of a table.</Description>
+    <PackageTags>ado.net;postgresql;ddl;storage</PackageTags>
+  </PropertyGroup>
+</Project>

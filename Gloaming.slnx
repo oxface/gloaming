@@ -10,6 +10,8 @@
   </Folder>
   <Folder Name="/Libraries/AdoNet/">
     <Project Path="src/Gloaming.AdoNet/Gloaming.AdoNet/Gloaming.AdoNet.csproj" />
+    <Project Path="src/Gloaming.AdoNet/Gloaming.AdoNet.Postgres/Gloaming.AdoNet.Postgres.csproj" />
+    <Project Path="src/Gloaming.AdoNet/Gloaming.AdoNet.SqlServer/Gloaming.AdoNet.SqlServer.csproj" />
   </Folder>
   <Folder Name="/Libraries/AdoNet/Tests/">
     <Project Path="src/Gloaming.AdoNet/tests/AdoNet.Tests/AdoNet.Tests.csproj" />

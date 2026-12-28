@@ -1,6 +1,7 @@
 # Gloaming.AdoNet
 
-What Gloaming's storage packages share about the calls that they make through ADO.NET.
+What Gloaming's storage packages share about the calls that they make through ADO.NET, and about the names
+that they write into SQL.
 
 ## When to use it
 
@@ -13,6 +14,8 @@ behave as Gloaming's does:
   not lost.
 - An operation refuses [a transaction that it can't use](#the-callers-transaction) before its first
   statement.
+- [A name](#names-on-postgresql-and-sql-server) that the database would cut or refuse is refused before it
+  enters a statement, and an EF mapping names keys, checks and indexes as the table's DDL text does.
 
 An application that only uses Gloaming's storage needs nothing from here. For a call that goes through EF
 Core, use
@@ -26,7 +29,14 @@ Gloaming's storage packages bring it. For storage of your own:
 dotnet add package Gloaming.AdoNet
 ```
 
-It references only the .NET runtime libraries: your connection supplies the driver.
+| Package | Contents |
+| --- | --- |
+| `Gloaming.AdoNet` | `DriverCallCancellation`, `DatabaseCancellation`, `DriverRows` and `DriverTransaction`, for every database |
+| `Gloaming.AdoNet.Postgres` | `PostgresIdentifier` and `PostgresDefaultName` |
+| `Gloaming.AdoNet.SqlServer` | `SqlServerIdentifier` and `SqlServerConstraintName` |
+
+None of them needs another one, and each references only the .NET runtime libraries: your connection
+supplies the driver.
 
 ## Example
 
@@ -49,9 +59,9 @@ IReadOnlyList<Stock> stock = await DriverRows.ReadAsync(
   storage uses the base types of ADO.NET.
 - [Raw SQL](../../docs/conventions/library-design.md#raw-sql) and
   [transactions and connections](../../docs/conventions/library-design.md#transactions-and-connections):
-  the rules that this package has code for.
+  the rules that these packages have code for.
 
-The types are in the `Gloaming.AdoNet.StorageAuthoring` namespace. They can change in any release together
+The types are in the `StorageAuthoring` namespace of their package. They can change in any release together
 with Gloaming's storage packages.
 
 ## The caller's cancellation
@@ -133,3 +143,20 @@ Both throw `InvalidOperationException`, which names the operation that you pass 
 Npgsql keeps the connection of a completed transaction. There `RequireOpen` passes and Npgsql refuses the first
 command, and `RequireReadCommitted` throws Npgsql's own `InvalidOperationException`, which doesn't name the
 operation.
+
+## Names on PostgreSQL and SQL Server
+
+`PostgresIdentifier.Require` and `SqlServerIdentifier.Require` throw `ArgumentException` for a name that is
+blank, contains NUL or is too long: 63 UTF-8 bytes on PostgreSQL, which cuts a longer name without an error,
+and 128 UTF-16 code units on SQL Server, which refuses it in every statement. `PostgresIdentifier.Fits` tells the
+length alone. Quote the name with your driver's rule.
+
+A migration finds a key, check or index by its name, so an EF mapping of a table must give the name that the
+table's DDL text gives:
+
+- **PostgreSQL** names what a DDL text leaves unnamed. `PostgresDefaultName.Of(table, columns, label)` gives
+  the same name, cut by PostgreSQL's rule. It doesn't know the names that are taken, for which PostgreSQL adds
+  a number to the label.
+- **SQL Server** makes up a random name, so the DDL text states one, which must be unique in the schema.
+  `SqlServerConstraintName.Of(start, table, end)` replaces `]` with `)` in the table name and shortens only
+  that part. Check that the resulting names are unique in the schema.

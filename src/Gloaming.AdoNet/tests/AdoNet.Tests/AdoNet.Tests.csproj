@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.AdoNet/Gloaming.AdoNet.csproj" />
+    <ProjectReference Include="../../Gloaming.AdoNet.Postgres/Gloaming.AdoNet.Postgres.csproj" />
+    <ProjectReference Include="../../Gloaming.AdoNet.SqlServer/Gloaming.AdoNet.SqlServer.csproj" />
   </ItemGroup>
 </Project>
