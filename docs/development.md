@@ -71,6 +71,7 @@ Run the day-to-day commands from the repository root. Test projects belong to a 
 | Build the full solution | `npm run build` |
 | Run the Fast suite (`*.Tests`) | `npm test` |
 | Run the Library suite (`*.IntegrationTests`) | `npm run test:integration` |
+| Run one of the two shares into which CI divides the Library suite | `CI_SHARD_INDEX=1 CI_SHARD_TOTAL=2 npm run test:integration`, and index 2 for the other |
 | Run the Wholesale system and browser suite | `npm run test:app` |
 | Run one test project | `dotnet test --project src/Gloaming.Json/tests/Json.Tests/Json.Tests.csproj` |
 | Pack the libraries and run the package smoke | `npm run package` |
@@ -78,8 +79,9 @@ Run the day-to-day commands from the repository root. Test projects belong to a 
 | Start Wholesale with the configured AppHost | `DOTNET_ENVIRONMENT=Development aspire start` |
 
 The three suite commands build the solution first, except in CI (`CI` set), where the `build` job
-built it. They then run every built test assembly whose name has the suite's suffix, so the output
-of a test project that was renamed or removed still runs until its old folder is deleted.
+built it. They then run every built test assembly whose name has the suite's suffix, or for one
+share those that its pattern matches, so the output of a test project that was renamed or removed
+still runs until its old folder is deleted.
 
 PostgreSQL-backed Fast projects and the Library suite need Docker Engine; Wholesale
 also needs the browser prerequisites below. The link check runs its container on Docker too.
@@ -107,12 +109,12 @@ commits, which is the only check of a subject edited in the merge dialog.
 | `checks` | `npm run verify` | The pull request title ([`action-semantic-pull-request`](https://github.com/amannn/action-semantic-pull-request)) and the commit messages ([`commitlint-github-action`](https://github.com/wagoid/commitlint-github-action), with [`commitlint.config.mjs`](../commitlint.config.mjs)), then C# formatting and the [repository tooling check](../eng/repository/README.md) |
 | `build` | `npm run build` | Restores and builds `Gloaming.slnx` once, with code style and analyzers enforced and warnings as errors. The test jobs restore its outputs and do not build |
 | `test` | `npm test` | The Fast suite |
-| `integration` | `npm run test:integration` | The Library suite |
+| `integration` | `npm run test:integration` | The Library suite, in two parallel jobs that each run [their share of it](../tests/STRATEGY.md#when-they-run) |
 | `system tests` | `npm run test:app` | The Wholesale system and browser suite, after installing the Aspire CLI and its bundle, trusting the development certificate and installing Chromium |
 | `package` | `npm run package` | Packs every library and builds the [PackageSmoke consumer](../tests/PackageSmoke/README.md) from those archives |
 | `required` | | Passes only when every other job passed. The `main` ruleset requires this check, reported as `ci / required` |
 
-Each test command runs every project of its suite with `dotnet test --test-modules`, three at a
+Each test command runs the projects of its suite with `dotnet test --test-modules`, three at a
 time. The test strategy says [when the stages run](../tests/STRATEGY.md#when-they-run) and why there
 is no nightly run. A Release Please pull request is one from a `release-please--` branch, and its
 run is the release validation ([release operations](releases.md)). Test reports and Wholesale

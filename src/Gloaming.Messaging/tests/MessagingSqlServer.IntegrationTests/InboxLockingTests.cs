@@ -1,4 +1,3 @@
-using System.Data.Common;
 using Gloaming.Messaging.StorageBehaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Data.SqlClient;
@@ -293,12 +292,6 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
             );
     }
 
-    // The proof's database has the snapshot on. The change needs the database to itself.
-    private Task SetReadCommittedSnapshotAsync(bool on) =>
-        ExecuteAsync(
-            $"ALTER DATABASE CURRENT SET READ_COMMITTED_SNAPSHOT {(on ? "ON" : "OFF")} WITH ROLLBACK IMMEDIATE"
-        );
-
     // One committed step in its own transaction; a failure retries at once or is dead-lettered.
     private async Task<InboxProcessingResult> ProcessAsync(
         Func<InboxDelivery, Task> handle,
@@ -349,26 +342,5 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
         // The second step can keep an intent lock on the page of the delivery it passed.
         Assert.Equal(1, held[0].Pages);
         Assert.InRange(held[1].Pages, 1, 2);
-    }
-
-    // The locks a step's transaction holds in the inbox: its rows, plus any lock on the whole table
-    // that is more than the intent to lock rows, and the pages it holds an intent lock on.
-    private static async Task<(int Rows, int Pages)> HeldInboxLocksAsync(DbTransaction transaction)
-    {
-        await using var command = transaction.Connection!.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = """
-            SELECT COUNT(CASE WHEN locks.resource_type <> 'PAGE' THEN 1 END),
-                COUNT(CASE WHEN locks.resource_type = 'PAGE' THEN 1 END)
-            FROM sys.dm_tran_locks AS locks
-            LEFT JOIN sys.partitions AS part ON part.hobt_id = locks.resource_associated_entity_id
-            WHERE locks.request_session_id = @@SPID AND locks.request_status = 'GRANT'
-                AND ((locks.resource_type IN ('KEY', 'PAGE') AND part.object_id = OBJECT_ID('billing.inbox'))
-                    OR (locks.resource_type = 'OBJECT' AND locks.request_mode NOT IN ('IS', 'IX')
-                        AND locks.resource_associated_entity_id = OBJECT_ID('billing.inbox')))
-            """;
-        await using var reader = await command.ExecuteReaderAsync(Token);
-        Assert.True(await reader.ReadAsync(Token));
-        return (reader.GetInt32(0), reader.GetInt32(1));
     }
 }

@@ -111,6 +111,8 @@ The statements depend on the indexes of the DDL text:
 - **The inbox's `ix_processed`.** Retention reads it by name, seeking `subscription_key`, `producer_key` and
   `processed_at`. Every call fails while the index is missing or renamed (error 308), while it is disabled
   (error 315) or while it doesn't start with those keys (error 362 or 365).
+- **The inbox's primary key.** Retention also seeks each receipt's primary key entry, with `FORCESEEK` and
+  no index name, so every call fails with error 8622 while the key is missing or disabled.
 - **The included columns of the outbox's pending and dead-letter indexes.** The backlog read counts from
   these two indexes. Without the columns SQL Server scans the clustered index, dispatched rows included.
 
@@ -245,8 +247,8 @@ the step reads candidates one at a time in index order and keeps an update lock 
 delivery's in the clustered index. It also keeps intent locks on the table, on that row's page
 and on the pages of deliveries it skipped because another transaction held them.
 
-**Beside an open step,** retention doesn't wait for the handler, because it reads only
-[processed deliveries](#intake-and-retention). For the other operations the plan decides which rows they
+**Beside an open step,** retention doesn't wait for the handler, because it reads only processed deliveries
+and [passes a locked one](#intake-and-retention). For the other operations the plan decides which rows they
 read, and so whether they wait. Intake, another step and `RedriveAsync` for another delivery normally don't.
 `RedriveAsync` waits when it names the delivery the step holds, for example when an operator redrives the
 same dead letter twice and a step has already taken it. It returns `NotApplied` once the step's transaction
@@ -258,9 +260,11 @@ commits if `READ_COMMITTED_SNAPSHOT` is off.
 ### Lock order of the inbox
 
 An operation that finds a delivery by its identity locks the delivery's primary key entry first and its row
-in the clustered index second. A processing step starts at the row, so it never asks for the primary key
-entry. Once the handler has started, the step writes its result through the row it holds, and takes only
-these locks in the inbox:
+in the clustered index second. Two operations start elsewhere. Retention starts at `ix_processed` and
+[waits for none of these locks](#intake-and-retention), so with the indexes of the DDL text its order can't
+close a cycle. A processing step starts at the row, so it never asks for the primary key entry. Once the
+handler has started, the step writes its result through the row it holds, and takes only these locks in the
+inbox:
 
 - It turns its update lock on the row into an exclusive one, which waits for any session that
   holds a shared lock on the row.
@@ -285,17 +289,45 @@ retention from deleting the stored row before the comparison reads it.
 
 Retention deletes one batch in a single statement, in the order the retention guides
 ([outbox](../docs/outbox-retention.md), [inbox](../docs/inbox-retention.md)) state. It finds the rows through
-the index that holds only finished work (`ROWLOCK, FORCESEEK`), and locks those rows and their index entries
-until your transaction ends. It reads without `READPAST`, so it waits for a finished row that another
-transaction locks: another cleaner's, or one older than the cutoff whose completion isn't committed yet.
+the index that holds only finished work, and locks those rows and their index entries until your transaction
+ends.
 
 - **Outbox.** `EnqueueAsync` and retention don't wait for each other: they lock different rows, and no whole
   page or table. An `INSERT` of your own that stores thousands of messages can lock the whole table, and
-  retention then waits for its transaction.
-- **Inbox.** Retention waits for an open intake in two cases: when it deletes the receipt that a duplicate
-  intake compares with, and when it deletes the primary key entry that follows a new identity, because the
-  intake's key-range lock ends there. An intake waits for an open retention batch in the same places. One
-  intake of a new message per transaction can't deadlock with retention there; several can.
+  retention then waits for its transaction. It also waits for a dispatched message that another transaction
+  locks: another cleaner's, or one older than the cutoff whose completion isn't committed yet.
+- **Inbox.** Retention waits for no lock on a receipt's row, its primary key entry or its entry in
+  `ix_processed`. It takes all three before it deletes (`XLOCK, READPAST, ROWLOCK`), and passes a receipt when
+  another transaction holds one of them: another cleaner, a step whose completion isn't committed yet, an
+  intake that compares a duplicate with it, or an intake of a new message whose key range ends at it. It goes
+  on to the next receipt, so a batch deletes the oldest receipts that are free. The deletion also locks the
+  receipt's entry in every index that you added, and waits when another transaction holds it. Retention can
+  then deadlock with a transaction that reads such an index first and the row second. It also waits for a
+  lock on a whole page or table, such as a bulk operation of your own takes.
+
+An intake or `RedriveAsync` that needs a receipt of an open batch waits for the batch, and so does an intake
+of a new message whose key range ends at one. The batch can also keep a lock on the row of a receipt that it
+passed, and `RedriveAsync` then waits for it. With `READ_COMMITTED_SNAPSHOT` off, `GetAsync` waits in both
+cases, and the intake of a duplicate waits for a passed receipt too. Commit each batch in a transaction of
+its own, so that they wait no longer than one batch takes.
+
+**How often to call inbox retention.** The result counts the deleted receipts, not the passed ones. A result
+smaller than `batchSize`, zero included, says that no other receipt was free at that moment, not that none
+is left. Repeat the call while a batch comes back full, then stop until the next scheduled run, which deletes
+what this one passed. A loop that goes on until the table holds no old receipt would pass the same receipts
+again and again while a long transaction holds them.
+
+```csharp
+int deleted;
+do
+{
+    await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+    deleted = await SqlServerInboxRetention.DeleteProcessedBatchAsync(
+        transaction, inboxTable, "rendering.jobs", "exports", processedBefore,
+        batchSize: 500, cancellationToken);
+    await transaction.CommitAsync(cancellationToken);
+} while (deleted == 500);
+```
 
 ### Deadlocks to expect
 
@@ -307,30 +339,24 @@ done. Run it again with your own policy. An enqueue, an intake and retention thr
 stays until the caller's transaction ends. An intake or a start therefore waits for another transaction's
 open one in the same gap, also when the identities differ. Two transactions that each take one and then a
 second in the gap the other holds deadlock. Other locks a transaction holds, such as its business writes,
-can close the same cycle. Inbox retention is such another transaction: it locks the primary key entries of
-its whole batch, and a transaction with several intakes can hold the gap before one of them and wait at
-another. SQL Server then usually ends the transaction with the intakes, because retention has written more.
-Take one intake, or start one workflow, per transaction, and keep it short.
+can close the same cycle. Take one intake, or start one workflow, per transaction, and keep it short.
 
 **Your own bulk copy into the outbox.** `SqlBulkCopy` can lock whole pages exclusively, not only the rows it
 inserts, and does so from some hundred rows. An enqueue or a retention batch that needs such a page waits
 for the copy's transaction. The copy can deadlock with every transaction that has locked rows on several
 pages of the outbox: retention, a transaction with several enqueues or another bulk insert.
 
-**Retention and `RedriveAsync`.** Retention deletes a row before its primary key entry, and `RedriveAsync`
-changes a row before its entry in `ix_dead_letters`. An operation that locks the same two in the other order
-can deadlock with them. `RedriveAsync` can also deadlock with an open processing step when its transaction
-already read the dead letters under `SERIALIZABLE`: the read's locks stay until the transaction ends, so the
-step waits for them while the redrive waits for the step. To avoid that one, read and redrive in separate
-transactions.
+**`RedriveAsync`.** It changes a row before the row's entry in `ix_dead_letters`. An operation that locks the
+two in the other order, as `ListAsync` does, can deadlock with it. `RedriveAsync` can also deadlock with an
+open processing step when its transaction already read the dead letters under `SERIALIZABLE`: the read's
+locks stay until the transaction ends, so the step waits for them while the redrive waits for the step. To
+avoid that one, read and redrive in separate transactions.
 
+Inbox retention is in none of these deadlocks, because it [waits for no row](#intake-and-retention).
 Take this table as a caution, not as a complete list:
 
 | One side | The other side, for the same delivery or message | `READ_COMMITTED_SNAPSHOT` |
 | --- | --- | --- |
-| Inbox retention | `RedriveAsync` with a stale receipt or revision | On or off |
-| Inbox retention | Intake of a duplicate, or inbox `GetAsync` | Off |
-| Inbox retention | A transaction with several intakes, for any messages of that lane | On or off |
 | Outbox retention, or a transaction with several enqueues | `SqlBulkCopy` of your own, for any messages | On or off |
 | `RedriveAsync`, inbox or outbox | `ListAsync` of the same role | Off |
 | Inbox processing step | `GetAsync` or `ListAsync`, then `RedriveAsync`, in one `SERIALIZABLE` transaction | On or off |

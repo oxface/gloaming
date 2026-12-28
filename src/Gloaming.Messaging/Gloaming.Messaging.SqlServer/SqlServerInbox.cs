@@ -13,10 +13,8 @@ namespace Gloaming.Messaging.SqlServer;
 /// connection, so it can be constructed directly or registered with
 /// <see cref="SqlServerInboxServiceCollectionExtensions.AddSqlServerInbox{TStore}"/>. Intake locks
 /// the identity's key range until the caller's transaction ends, so a transaction with several
-/// intakes of distinct identities can deadlock with another one, or with inbox retention. With
-/// <c>READ_COMMITTED_SNAPSHOT</c> off, a duplicate's intake can also deadlock with retention of the
-/// same receipt. SQL Server then ends one of the two with error 1205, and the caller decides whether
-/// to retry.
+/// intakes of distinct identities can deadlock with another one. SQL Server then ends one of the two
+/// with error 1205, and the caller decides whether to retry.
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
 public sealed class SqlServerInbox<TStore> : IInbox<TStore>
@@ -58,10 +56,9 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
 
         // UPDLOCK, HOLDLOCK takes a key-range lock on the identity until the caller's transaction
         // ends: a concurrent intake of the same identity waits and then sees the row, and retention
-        // cannot delete the row before the comparison reads it. No unique violation is raised. Two
-        // deadlocks (error 1205) are possible, which the README documents: several intakes in one
-        // transaction, beside others in crossing key gaps or beside retention, and, with
-        // READ_COMMITTED_SNAPSHOT off, a duplicate's intake beside retention of the same receipt.
+        // cannot delete the row before the comparison reads it. No unique violation is raised. Several
+        // intakes in one transaction can deadlock (error 1205) beside others in crossing key gaps,
+        // which the README documents.
         await using (
             var insert = SqlServerSql.Command(
                 transaction,
