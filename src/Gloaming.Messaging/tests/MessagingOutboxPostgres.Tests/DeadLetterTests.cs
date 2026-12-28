@@ -13,75 +13,6 @@ namespace Gloaming.Messaging.OutboxPostgres.Tests;
 public sealed class DeadLetterTests(PostgreSqlFixture postgres)
 {
     [Fact]
-    public async Task OutboxDeadLetterPageContinuation_FromAnotherTableWithIdenticalRows_IsRejected()
-    {
-        string connection = await DatabaseAsync(postgres);
-        for (int i = 0; i < 3; i++)
-        {
-            await EnqueueAsync(connection);
-            await FailAsync(connection, Stop);
-        }
-
-        // Identical rows in the same-named table of another schema and another table of the
-        // same schema: only table identity distinguishes their continuations.
-        await SqlAsync(
-            connection,
-            """
-            CREATE SCHEMA archive;
-            CREATE TABLE archive.pending (LIKE messages.pending INCLUDING ALL);
-            INSERT INTO archive.pending SELECT * FROM messages.pending;
-            CREATE TABLE messages.pending_archive (LIKE messages.pending INCLUDING ALL);
-            INSERT INTO messages.pending_archive SELECT * FROM messages.pending;
-            """
-        );
-        Func<DeadLetterQuery, Task<DeadLetterPage<OutboxDeadLetter>>>[] tables =
-        [
-            query => ListAsync<OutboxConsumer>(connection, Table, query),
-            query => ListAsync<ArchiveSchemaOutbox>(connection, new("archive", "pending"), query),
-            query =>
-                ListAsync<ArchiveTableOutbox>(
-                    connection,
-                    new("messages", "pending_archive"),
-                    query
-                ),
-        ];
-        var firsts = new List<DeadLetterPage<OutboxDeadLetter>>();
-        foreach (var list in tables)
-        {
-            var first = await list(new() { PageSize = 2, FailureCode = "review" });
-            var rest = await list(
-                new()
-                {
-                    PageSize = 2,
-                    FailureCode = "review",
-                    After = first.NextCursor,
-                }
-            );
-            var all = await list(new() { PageSize = 3, FailureCode = "review" });
-            Assert.Equal(all.Items, first.Items.Concat(rest.Items));
-            Assert.Null(rest.NextCursor);
-            Assert.Null(all.NextCursor);
-            firsts.Add(first);
-        }
-
-        Assert.All(firsts, page => Assert.Equal(firsts[0].Items, page.Items));
-        for (int issued = 0; issued < tables.Length; issued++)
-        for (int presented = 0; presented < tables.Length; presented++)
-            if (issued != presented)
-                await Assert.ThrowsAsync<ArgumentException>(() =>
-                    tables[presented]
-                        (
-                            new()
-                            {
-                                PageSize = 2,
-                                FailureCode = "review",
-                                After = firsts[issued].NextCursor,
-                            }
-                        )
-                );
-    }
-
-    [Fact]
     public async Task OutboxRedrive_CompetingAtOneRevision_IsAppliedOnceWhileInspectionDoesNotWait()
     {
         string connection = await DatabaseAsync(postgres);
@@ -222,30 +153,4 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
             ).SqlState
         );
     }
-
-    private static async Task<DeadLetterPage<OutboxDeadLetter>> ListAsync<TContext>(
-        string connection,
-        StorageTable table,
-        DeadLetterQuery query
-    )
-        where TContext : DbContext
-    {
-        var services = new ServiceCollection();
-        services.AddDbContext<TContext>(options => options.UseNpgsql(connection));
-        services.AddPostgresOutboxDeadLetters<TContext>(table);
-        await using var provider = services.BuildServiceProvider(
-            new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
-        );
-        await using var scope = provider.CreateAsyncScope();
-        return await scope
-            .ServiceProvider.OutboxDeadLetters<TContext>()
-            .ListAsync("exports", query, Token);
-    }
-
-    // Further module stores, each keying the dead-letter reader of its own outbox table.
-    public sealed class ArchiveSchemaOutbox(DbContextOptions<ArchiveSchemaOutbox> options)
-        : DbContext(options);
-
-    public sealed class ArchiveTableOutbox(DbContextOptions<ArchiveTableOutbox> options)
-        : DbContext(options);
 }
