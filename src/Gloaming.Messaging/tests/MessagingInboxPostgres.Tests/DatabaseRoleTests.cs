@@ -49,8 +49,11 @@ public sealed class DatabaseRoleTests(PostgreSqlFixture postgres)
         Assert.Single(await fresh.Set<InboxRow>().ToArrayAsync(Token));
     }
 
+    // PostgreSQL lets a login lock a row only when it may update a column, and the policy for updates
+    // admits the row. No processor reads last_redriven_at. The policy's check refuses the update that
+    // the grant allows.
     [Fact]
-    public async Task InboxRetentionRole_WithMetadataAndDeleteGrants_DeletesOnlyAdmittedRowsAndIsDeniedPayloadAndUpdate()
+    public async Task InboxRetentionRole_WithTheDocumentedGrants_DeletesOnlyAdmittedRowsAndIsDeniedPayloadAndUpdates()
     {
         string connection = await DatabaseAsync(postgres);
         await using var intake = Provider(connection);
@@ -72,13 +75,17 @@ public sealed class DatabaseRoleTests(PostgreSqlFixture postgres)
             $"""
             CREATE ROLE "{role}" LOGIN PASSWORD 'proof' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
             GRANT USAGE ON SCHEMA receiver TO "{role}";
-            GRANT SELECT(subscription_key, producer_key, message_id, processed_at, dead_lettered_at), DELETE
+            GRANT SELECT(subscription_key, producer_key, message_id, processed_at, dead_lettered_at), UPDATE(last_redriven_at), DELETE
                 ON receiver.inbox TO "{role}";
             ALTER TABLE receiver.inbox ENABLE ROW LEVEL SECURITY;
             ALTER TABLE receiver.inbox FORCE ROW LEVEL SECURITY;
             CREATE POLICY maintenance_select ON receiver.inbox FOR SELECT TO "{role}"
                 USING (tenant_key = 'alpha' AND subscription_key = 'render' AND producer_key = 'exports'
                     AND processed_at IS NOT NULL AND dead_lettered_at IS NULL);
+            CREATE POLICY maintenance_lock ON receiver.inbox FOR UPDATE TO "{role}"
+                USING (tenant_key = 'alpha' AND subscription_key = 'render' AND producer_key = 'exports'
+                    AND processed_at IS NOT NULL AND dead_lettered_at IS NULL)
+                WITH CHECK (false);
             CREATE POLICY maintenance_delete ON receiver.inbox FOR DELETE TO "{role}"
                 USING (tenant_key = 'alpha' AND subscription_key = 'render' AND producer_key = 'exports'
                     AND processed_at IS NOT NULL AND dead_lettered_at IS NULL);
@@ -90,20 +97,13 @@ public sealed class DatabaseRoleTests(PostgreSqlFixture postgres)
         );
         // This consumer filter hides the lane. Raw maintenance deliberately relies on native authority instead.
         Assert.Equal(0, await database.Set<InboxRow>().CountAsync(Token));
-        Assert.Equal(
-            1,
-            await database.DeleteProcessedAsync("render", "exports", Cutoff, 10, Token)
-        );
-        Assert.Equal(
-            0,
-            await database.Database.ExecuteSqlRawAsync("DELETE FROM receiver.inbox", Token)
-        );
         foreach (
             string forbidden in new[]
             {
                 "SELECT payload FROM receiver.inbox",
                 "SELECT * FROM receiver.handled",
                 "UPDATE receiver.inbox SET revision = revision + 1",
+                "UPDATE receiver.inbox SET last_redriven_at = NULL",
                 "INSERT INTO receiver.inbox DEFAULT VALUES",
             }
         )
@@ -113,6 +113,15 @@ public sealed class DatabaseRoleTests(PostgreSqlFixture postgres)
                     await Assert.ThrowsAsync<PostgresException>(() => SqlAsync(runtime, forbidden))
                 ).SqlState
             );
+
+        Assert.Equal(
+            1,
+            await database.DeleteProcessedAsync("render", "exports", Cutoff, 10, Token)
+        );
+        Assert.Equal(
+            0,
+            await database.Database.ExecuteSqlRawAsync("DELETE FROM receiver.inbox", Token)
+        );
 
         await using var fresh = Context(connection);
         Assert.Equal(3, await fresh.Set<InboxRow>().CountAsync(Token));
