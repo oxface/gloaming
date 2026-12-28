@@ -99,8 +99,8 @@ public sealed class ColumnNameVerificationTests(SqlServerFixture sqlServer)
 
     // The server ignores case in the names of the text and not in its literals.
     [Theory]
-    [InlineData("CHECK (STATE <> 'Open')", 0)]
-    [InlineData("CHECK (state <> 'open')", 1)]
+    [InlineData("CHECK (STATE <> '[state]')", 0)]
+    [InlineData("CHECK (state <> '[STATE]')", 1)]
     public async Task Check_InOtherCase_PassesVerificationOnlyIfItsLiteralIsTheSame(
         string check,
         int differences
@@ -108,19 +108,107 @@ public sealed class ColumnNameVerificationTests(SqlServerFixture sqlServer)
     {
         await using var harness = await SqlServerTableVerificationHarness.CreateAsync(sqlServer);
         await harness.ExecuteAsync($"CREATE TABLE dbo.sample (state nvarchar(10) NULL, {check});");
-        var verification = new SqlServerTableVerification(
-            "sample",
-            "dbo",
-            "sample",
-            "CREATE TABLE #expected (state nvarchar(10) NULL, CHECK (state <> 'Open'));",
-            "#expected"
-        );
 
         Assert.Equal(
             differences,
-            (await verification.FindDifferencesAsync(harness.Connection, Token)).Count
+            (
+                await DifferencesAsync(
+                    harness,
+                    "CREATE TABLE #expected (state nvarchar(10) NULL, CHECK (state <> '[state]'));"
+                )
+            ).Count
         );
     }
+
+    // The server takes each of these for the column, or it would refuse the statement.
+    [Fact]
+    public async Task NameInACheckAndAFilter_ThatTheServerHoldsEqual_PassesVerification()
+    {
+        await using var harness = await SqlServerTableVerificationHarness.CreateAsync(
+            sqlServer,
+            "COLLATE Turkish_100_CI_AI"
+        );
+        foreach (string name in (string[])["class ", "claß", "clªss", "clᵃss"])
+        {
+            await harness.ExecuteAsync(
+                $"""
+                DROP TABLE IF EXISTS dbo.sample;
+                CREATE TABLE dbo.sample (class int NULL, CHECK ([{name}] > 0));
+                CREATE INDEX own ON dbo.sample (class) WHERE [{name}] IS NOT NULL;
+                """
+            );
+
+            Assert.Empty(
+                await DifferencesAsync(
+                    harness,
+                    """
+                    CREATE TABLE #expected (class int NULL, CHECK (class > 0));
+                    CREATE INDEX own ON #expected (class) WHERE class IS NOT NULL;
+                    """
+                )
+            );
+        }
+    }
+
+    // An application's own checks, which the store's nonnegative attempts always meet, are more than one
+    // statement takes as parameters.
+    [Fact]
+    public async Task Outbox_WithMoreThanAThousandRespelledChecks_FindsItsFilteredIndex()
+    {
+        const string filter = "WHERE dispatched_at IS NOT NULL";
+        await using var harness = await SqlServerTableVerificationHarness.CreateAsync(sqlServer);
+        string ddl = SqlServerMessagingSchema.CreateOutboxTableSql(Outbox);
+        Assert.Contains(filter, ddl, StringComparison.Ordinal);
+        await harness.ExecuteAsync(
+            ddl.Replace(filter, "WHERE [dispatched_at ] IS NOT NULL", StringComparison.Ordinal)
+                + $"ALTER TABLE dbo.outbox ADD {string.Join(", ", Enumerable.Range(1, 1001).Select(number => $"CHECK ([ATTEMPTS] >= -{number})"))};"
+        );
+
+        await SqlServerMessagingSchema.VerifyOutboxTableAsync(harness.Connection, Outbox, Token);
+    }
+
+    // The verification reads the text of a filter before it describes the index.
+    [Fact]
+    public async Task Index_CreatedAgainWithAnotherFilterDuringTheVerification_IsReported()
+    {
+        const string create = "CREATE INDEX own ON dbo.sample (state) WHERE STATE ";
+        await using var harness = await SqlServerTableVerificationHarness.CreateAsync(sqlServer);
+        await harness.ExecuteAsync($"CREATE TABLE dbo.sample (state int NULL); {create} IS NULL;");
+        await using var migration = await harness.OpenAsync();
+        await using var recreate = migration.CreateCommand();
+        recreate.CommandText = $"DROP INDEX own ON dbo.sample; {create} IS NOT NULL;";
+        using var recreated = new BeforeCommand(
+            command =>
+                command.Connection == harness.Connection
+                && command.Parameters.Contains("table")
+                && command.Parameters["table"].Value is "[dbo].[sample]"
+                && command.Parameters.Contains("expected"),
+            () => recreate.ExecuteNonQuery()
+        );
+
+        var differences = await DifferencesAsync(
+            harness,
+            """
+            CREATE TABLE #expected (state int NULL);
+            CREATE INDEX own ON #expected (state) WHERE state IS NULL;
+            """
+        );
+
+        Assert.Equal(1, recreated.Count);
+        Assert.Single(differences);
+    }
+
+    private static Task<IReadOnlyList<string>> DifferencesAsync(
+        SqlServerTableVerificationHarness harness,
+        string createExpectedSql
+    ) =>
+        new SqlServerTableVerification(
+            "sample",
+            "dbo",
+            "sample",
+            createExpectedSql,
+            "#expected"
+        ).FindDifferencesAsync(harness.Connection, Token);
 
     private static JsonElement Payload { get; } = JsonSerializer.SerializeToElement(new { });
 }
