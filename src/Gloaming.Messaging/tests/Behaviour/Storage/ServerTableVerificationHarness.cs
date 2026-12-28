@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.Tests.Infrastructure;
 
 namespace Gloaming.Messaging.StorageBehaviour;
 
@@ -45,7 +46,6 @@ public abstract class ServerTableVerificationHarness : TableVerificationHarness
     {
         var waiting = verification();
         await WaitForBlockedSessionAsync();
-        await caller.CancelAsync();
-        await waiting;
+        await CancelledWait.CancelAsync(waiting, caller);
     }
 }

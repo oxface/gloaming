@@ -71,17 +71,15 @@ public sealed class NpgsqlSchedulingCompetitionTests(PostgreSqlFixture postgres)
             harness.DueIntents().SuppressAsync(transaction, key, stop.Token)
         );
         await harness.WaitUntilBlockedAsync(suppression);
-        await stop.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            suppression.WaitAsync(Bound, Token)
+            CancelledWait.CancelAsync(suppression, stop)
         );
         await release.CommitAsync();
 
         Assert.Equal(1L, await IntentsAsync(harness, DueIntentState.Released));
     }
 
-    // The first transaction still holds the set when the wait ends, so only the cancellation can
-    // have ended it. The bound just keeps a wait that ignores the token from hanging the suite.
+    // The first transaction still holds the set when the wait ends.
     [Fact]
     public async Task Contribution_CancelledWhileItWaitsForTheSet_AddsNothingAndCanBeRepeated()
     {
@@ -96,9 +94,8 @@ public sealed class NpgsqlSchedulingCompetitionTests(PostgreSqlFixture postgres)
             harness.ContributionSets().AddAsync(transaction, key, "ben", Value(), stop.Token)
         );
         await harness.WaitUntilBlockedAsync(waiting);
-        await stop.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            waiting.WaitAsync(Bound, Token)
+            CancelledWait.CancelAsync(waiting, stop)
         );
         await first.CommitAsync();
 

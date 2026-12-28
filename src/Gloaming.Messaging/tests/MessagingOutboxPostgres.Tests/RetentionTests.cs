@@ -148,24 +148,10 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
             applicationName: "cancel-retention",
             cancellationToken: Token
         );
-        await cancellation.CancelAsync();
-        // Npgsql's command timeout also ends this wait, after 30 seconds, and the store reports
-        // that as the caller's cancellation. Only a delete that took the token ends this soon.
-        try
-        {
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-                operation.WaitAsync(TimeSpan.FromSeconds(10), Token)
-            );
-        }
-        finally
-        {
-            // Also after a failure, the delete ends before its context is disposed.
-            await locked.RollbackAsync(Token);
-            await ((Task)operation).ConfigureAwait(
-                ConfigureAwaitOptions.SuppressThrowing
-                    | ConfigureAwaitOptions.ContinueOnCapturedContext
-            );
-        }
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            CancelledWait.CancelAsync(operation, cancellation)
+        );
+        await locked.RollbackAsync(Token);
 
         await using var fresh = Context(connection);
         Assert.Equal(1, await fresh.DeleteCompletedBatchAsync("exports", Cutoff, 1, Token));

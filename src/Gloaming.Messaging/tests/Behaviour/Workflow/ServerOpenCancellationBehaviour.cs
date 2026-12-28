@@ -32,9 +32,8 @@ public abstract class ServerOpenCancellationBehaviour(TestDatabase provider)
         var opening = OpenAsync(source, database, caller.Token);
         using var client = await server.AcceptTcpClientAsync(Token);
         await client.GetStream().ReadExactlyAsync(new byte[1], Token);
-        await caller.CancelAsync();
 
-        await AssertCancelledAsync(opening, caller.Token);
+        await AssertCancelledAsync(opening, caller);
     }
 
     [Theory]
@@ -55,15 +54,16 @@ public abstract class ServerOpenCancellationBehaviour(TestDatabase provider)
 
         var opening = OpenAsync(source, database, caller.Token);
         await provider.WaitForBlockedSessionAsync(connection, Token);
-        await caller.CancelAsync();
 
-        await AssertCancelledAsync(opening, caller.Token);
+        await AssertCancelledAsync(opening, caller);
     }
 
-    private static async Task AssertCancelledAsync(Task opening, CancellationToken caller)
+    private static async Task AssertCancelledAsync(Task opening, CancellationTokenSource caller)
     {
-        var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => opening);
-        Assert.Equal(caller, cancelled.CancellationToken);
+        var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            CancelledWait.CancelAsync(opening, caller)
+        );
+        Assert.Equal(caller.Token, cancelled.CancellationToken);
     }
 
     private static Task OpenAsync(string source, Context database, CancellationToken caller) =>
