@@ -80,7 +80,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             Dispatcher(database, publisher).DispatchNextAsync(Token)
         );
 
-        Assert.Equal(original.MessageId, error.MessageId);
+        Assert.Equal([original.MessageId], error.MessageIds);
         Assert.IsAssignableFrom<NpgsqlException>(error.InnerException);
         Assert.Equal(1, lostResponse.Dropped);
         Assert.Empty(publisher.Messages);

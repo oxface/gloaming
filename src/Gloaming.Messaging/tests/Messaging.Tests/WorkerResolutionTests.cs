@@ -94,7 +94,27 @@ public sealed class WorkerResolutionTests
     public async Task OutboxWorker_WhoseClaimIsUnconfirmed_LogsAnErrorNamingTheMessageAndRetries()
     {
         var messageId = Guid.NewGuid();
-        var unconfirmed = new OutboxClaimNotConfirmedException(messageId, new TimeoutException());
+
+        var entry = await LogUnconfirmedClaimAsync(messageId);
+
+        Assert.True(entry.Names(messageId));
+    }
+
+    [Fact]
+    public async Task OutboxWorker_WhoseClaimOfSeveralIsUnconfirmed_LogsOneErrorNamingThemAll()
+    {
+        Guid[] messageIds = [Guid.NewGuid(), Guid.NewGuid()];
+
+        var entry = await LogUnconfirmedClaimAsync(messageIds);
+
+        // Text, because a structured log can write a list as the name of its type.
+        Assert.Equal(string.Join(", ", messageIds), entry.Values["MessageIds"]);
+    }
+
+    // Runs a worker over one unconfirmed claim until it has retried, and returns its one entry.
+    private static async Task<LogEntry> LogUnconfirmedClaimAsync(params Guid[] messageIds)
+    {
+        var unconfirmed = new OutboxClaimNotConfirmedException(messageIds, new TimeoutException());
         var scopes = new FailingScopes("attempt", failingScope: 3, unconfirmed);
         var clock = new TimerSignallingTimeProvider();
         using var logs = new RecordingLogs();
@@ -118,7 +138,8 @@ public sealed class WorkerResolutionTests
         var entry = Assert.Single(logs.Alerts());
         Assert.Equal(LogLevel.Error, entry.Level);
         Assert.Same(unconfirmed, entry.Exception);
-        Assert.True(entry.Names(messageId));
+
+        return entry;
     }
 
     [Fact]
