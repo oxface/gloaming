@@ -12,6 +12,23 @@ public sealed class OutboxClaimTriggerTests(SqlServerFixture sqlServer) : SqlSer
     private const string OwnRow =
         $"FROM {Table} AS stored JOIN inserted ON inserted.message_id = stored.message_id";
 
+    // What an INSTEAD OF trigger does in place of a claim or a completion.
+    private const string MakeTheUpdate = $"""
+        UPDATE stored
+        SET lease_token = inserted.lease_token, lease_until = inserted.lease_until,
+            attempts = inserted.attempts, revision = inserted.revision,
+            dispatched_at = inserted.dispatched_at
+        {OwnRow}
+        """;
+
+    // Rows with the types and the order of a whole message, after the first column's name.
+    private const string ForgedMessage = """
+        N'billing.forged' AS route_key, N'billing.forged' AS message_name, 1 AS schema_version,
+        N'666' AS payload, tenant_key, correlation_id, causation_id, trace_parent, trace_state,
+        failure_count, failures_since_redrive
+        FROM inserted
+        """;
+
     private readonly RecordingPublisher _publisher = new();
 
     // The trigger's row has the types and the order of a whole message, so a read that took the
@@ -21,20 +38,25 @@ public sealed class OutboxClaimTriggerTests(SqlServerFixture sqlServer) : SqlSer
     {
         var message = Message();
         await EnqueueAsync(message);
-        await CreateTriggerAsync(
-            "AFTER",
-            """
-            SELECT NEWID() AS message_id, N'billing.forged' AS route_key, N'billing.forged' AS message_name,
-                   1 AS schema_version, N'666' AS payload, tenant_key, correlation_id, causation_id,
-                   trace_parent, trace_state, failure_count, failures_since_redrive
-            FROM inserted
-            """
-        );
+        await CreateTriggerAsync("AFTER", $"SELECT NEWID() AS message_id, {ForgedMessage}");
 
         Assert.Equal(OutboxDispatchResult.Published, await DispatchAsync());
         var published = Assert.Single(_publisher.Messages);
         Assert.Equal(message.MessageId, published.MessageId);
         Assert.Equal(7, published.Payload.GetProperty("amount").GetInt32());
+        Assert.Equal(1, await CountAsync(Table, "dispatched_at IS NOT NULL"));
+    }
+
+    // The trigger leaves @@ERROR set after the claim's UPDATE, and no error reaches the caller.
+    [Fact]
+    public async Task Claim_BesideATriggerThatOnlySetsTheErrorNumber_PublishesItsOwn()
+    {
+        var message = Message();
+        await EnqueueAsync(message);
+        await CreateTriggerAsync("AFTER", "RAISERROR('noted', 10, 1) WITH SETERROR");
+
+        Assert.Equal(OutboxDispatchResult.Published, await DispatchAsync());
+        Assert.Equal(message.MessageId, Assert.Single(_publisher.Messages).MessageId);
         Assert.Equal(1, await CountAsync(Table, "dispatched_at IS NOT NULL"));
     }
 
@@ -70,16 +92,7 @@ public sealed class OutboxClaimTriggerTests(SqlServerFixture sqlServer) : SqlSer
     {
         var message = Message();
         await EnqueueAsync(message);
-        await CreateTriggerAsync(
-            "INSTEAD OF",
-            $"""
-            UPDATE stored
-            SET lease_token = inserted.lease_token, lease_until = inserted.lease_until,
-                attempts = inserted.attempts, revision = inserted.revision,
-                dispatched_at = inserted.dispatched_at
-            {OwnRow}
-            """
-        );
+        await CreateTriggerAsync("INSTEAD OF", MakeTheUpdate);
 
         Assert.Equal(OutboxDispatchResult.Published, await DispatchAsync());
         Assert.Equal(message.MessageId, Assert.Single(_publisher.Messages).MessageId);
@@ -108,33 +121,63 @@ public sealed class OutboxClaimTriggerTests(SqlServerFixture sqlServer) : SqlSer
         Assert.Equal(1, await CountAsync(Table, "dispatched_at IS NULL AND " + left));
     }
 
-    // A batch ends its claim at such a message, as a single dispatch finds no work there. The message
-    // stays as the trigger left it, without the batch's token, and those behind it stay unclaimed.
+    // Triggers that leave the change as it was written. One is silent, one returns rows shaped like
+    // messages, one returns such rows and then text under the name by which a batch finds its own rows,
+    // one sets the error number without an error, and one makes the change itself. The completion fires
+    // each of them too.
+    [Fact]
+    public async Task Batch_BesideATriggerThatLeavesItsChange_PublishesAndCompletesItsOwnMessages()
+    {
+        (string Timing, string Body)[] triggers =
+        [
+            ("AFTER", "DECLARE @rows int; SELECT @rows = COUNT(*) FROM inserted"),
+            ("AFTER", $"SELECT NEWID() AS message_id, {ForgedMessage}"),
+            (
+                "AFTER",
+                $"SELECT NEWID() AS gloaming_message_id, {ForgedMessage}; SELECT N'forged' AS gloaming_message_id"
+            ),
+            ("AFTER", "RAISERROR('noted', 10, 1) WITH SETERROR"),
+            ("INSTEAD OF", MakeTheUpdate),
+        ];
+        var session = await Harness.OpenAsync();
+        foreach (var (timing, body) in triggers)
+        {
+            var messages = new[] { Message(), Message(), Message() };
+            foreach (var message in messages)
+                await EnqueueAsync(message);
+            await CreateTriggerAsync(timing, body);
+            var publisher = new RecordingPublisher();
+
+            var result = await Harness.Dispatcher(publisher).DispatchBatchAsync(session, 10, Token);
+
+            Assert.True(new OutboxBatchResult(3, 0, 0) == result, $"{body}: {result}");
+            Assert.Equal(
+                messages.Select(message => message.MessageId).Order(),
+                publisher.Messages.Select(message => message.MessageId).Order()
+            );
+            Assert.All(publisher.Messages, message => Assert.Equal(Route, message.RouteKey));
+            Assert.Equal(0, await CountAsync(Table, "dispatched_at IS NULL OR attempts <> 1"));
+            await ExecuteAsync("DROP TRIGGER billing.outbox_trigger");
+        }
+    }
+
+    // A batch leaves out such a message, and publishes the messages in front of it and behind it. It
+    // stays as the trigger left it, without the batch's token. A batch of nothing else found no work.
     [Theory]
     [InlineData(
         "INSTEAD OF",
-        $"""
-        IF EXISTS (SELECT 1 FROM inserted WHERE schema_version = 2) RETURN;
-        UPDATE stored
-        SET lease_token = inserted.lease_token, lease_until = inserted.lease_until,
-            attempts = inserted.attempts, revision = inserted.revision,
-            dispatched_at = inserted.dispatched_at
-        {OwnRow}
-        """,
-        "lease_token IS NULL AND attempts = 0",
-        0
+        $"{MakeTheUpdate} WHERE inserted.schema_version = 1",
+        "lease_token IS NULL AND attempts = 0"
     )]
     [InlineData(
         "AFTER",
         $"UPDATE stored SET lease_token = NEWID() {OwnRow} WHERE inserted.schema_version = 2",
-        "lease_token IS NOT NULL AND attempts = 1",
-        1
+        "lease_token IS NOT NULL AND attempts = 1"
     )]
-    public async Task BatchClaim_WhoseLeaseATriggerTakesAway_EndsAtThatMessage(
+    public async Task BatchClaim_WhoseLeaseATriggerTakesAway_PublishesTheOtherMessages(
         string timing,
         string body,
-        string left,
-        int claimedNext
+        string left
     )
     {
         var first = Message();
@@ -157,36 +200,43 @@ public sealed class OutboxClaimTriggerTests(SqlServerFixture sqlServer) : SqlSer
         var publisher = new RecordingPublisher
         {
             OnPublish = async (message, _) =>
-                token = await ScalarAsync<Guid>(
-                    $"SELECT lease_token FROM {Table} WHERE message_id = @id",
-                    message.MessageId
-                ),
+            {
+                // The messages are published at once, and the harness has one connection.
+                if (message.MessageId == first.MessageId)
+                    token = await ScalarAsync<Guid>(
+                        $"SELECT lease_token FROM {Table} WHERE message_id = @id",
+                        message.MessageId
+                    );
+            },
         };
         var dispatcher = Harness.Dispatcher(publisher);
         var session = await Harness.OpenAsync();
 
         Assert.Equal(
-            new OutboxBatchResult(1, 0, 0),
+            new OutboxBatchResult(2, 0, 0),
             await dispatcher.DispatchBatchAsync(session, 10, Token)
         );
 
-        Assert.Equal(first.MessageId, Assert.Single(publisher.Messages).MessageId);
+        Assert.Equal(
+            new[] { first.MessageId, later.MessageId }.Order(),
+            publisher.Messages.Select(message => message.MessageId).Order()
+        );
+        Assert.Equal(2, await CountAsync(Table, "dispatched_at IS NOT NULL AND attempts = 1"));
         Assert.Equal(1, await CountAsync(Table, "schema_version = 2 AND " + left));
         Assert.Equal(0, await CountAsync(Table, $"lease_token = '{token}'"));
-        Assert.Equal(
-            1,
-            await CountAsync(
-                Table,
-                $"message_id = '{later.MessageId}' AND attempts = 0 AND lease_token IS NULL"
-            )
+
+        await ExecuteAsync(
+            $"UPDATE {Table} SET lease_until = '2001-01-01' WHERE lease_until IS NOT NULL"
         );
         Assert.Equal(
-            new OutboxBatchResult(claimedNext, 0, 0),
+            new OutboxBatchResult(0, 0, 0),
             await dispatcher.DispatchBatchAsync(session, 10, Token)
         );
+        Assert.Equal(2, publisher.Messages.Count);
     }
 
-    // The first lease ends while the trigger delays the claim of the second message.
+    // Every lease ends while the trigger delays the claim. The batch reads its rows by their token
+    // and not by their lease.
     [Fact]
     public async Task BatchClaim_BesideATriggerSlowerThanItsLease_TakesEachMessageOnce()
     {
@@ -223,11 +273,14 @@ public sealed class OutboxClaimTriggerTests(SqlServerFixture sqlServer) : SqlSer
         await EnqueueAsync(Message());
         await CreateTriggerAsync("AFTER", body);
 
-        var error = await Assert.ThrowsAsync<SqlException>(DispatchAsync);
+        foreach (var dispatch in new Func<Task>[] { DispatchAsync, DispatchBatchAsync })
+        {
+            var error = await Assert.ThrowsAsync<SqlException>(dispatch);
 
-        Assert.Equal(number, error.Number);
-        Assert.Empty(_publisher.Messages);
-        Assert.Equal(1, await CountAsync(Table, "lease_token IS NULL AND attempts = 0"));
+            Assert.Equal(number, error.Number);
+            Assert.Empty(_publisher.Messages);
+            Assert.Equal(1, await CountAsync(Table, "lease_token IS NULL AND attempts = 0"));
+        }
     }
 
     // The trigger waits for a locked table, so the lease is written when the caller cancels.
@@ -240,25 +293,42 @@ public sealed class OutboxClaimTriggerTests(SqlServerFixture sqlServer) : SqlSer
             "AFTER",
             "DECLARE @rows int; SELECT @rows = COUNT(*) FROM billing.gate WITH (READCOMMITTEDLOCK)"
         );
-        await using var gate = await Harness.BeginAsync();
-        await ExecuteAsync("INSERT INTO billing.gate (id) VALUES (1)", gate.Transaction);
-        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        var session = await Harness.OpenAsync();
-
-        var dispatch = Harness.Dispatcher(_publisher).DispatchNextAsync(session, caller.Token);
-        await Harness.WaitForBlockedSessionAsync(session.ServerProcessId);
-        var cancelled = await Assert.ThrowsAsync<OperationCanceledException>(() =>
-            CancelledWait.CancelAsync(dispatch, caller)
+        await AssertCancelledAsync(
+            (dispatcher, session, caller) => dispatcher.DispatchNextAsync(session, caller)
+        );
+        await AssertCancelledAsync(
+            (dispatcher, session, caller) => dispatcher.DispatchBatchAsync(session, 10, caller)
         );
 
-        Assert.Equal(caller.Token, cancelled.CancellationToken);
-        await gate.RollbackAsync();
-        Assert.Empty(_publisher.Messages);
-        Assert.Equal(1, await CountAsync(Table, "lease_token IS NULL AND attempts = 0"));
+        async Task AssertCancelledAsync(
+            Func<IOutboxDispatcher<Billing>, SqlConnection, CancellationToken, Task> dispatch
+        )
+        {
+            await using var gate = await Harness.BeginAsync();
+            await ExecuteAsync("INSERT INTO billing.gate (id) VALUES (1)", gate.Transaction);
+            using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
+            var session = await Harness.OpenAsync();
+
+            var dispatched = dispatch(Harness.Dispatcher(_publisher), session, caller.Token);
+            await Harness.WaitForBlockedSessionAsync(session.ServerProcessId);
+            var cancelled = await Assert.ThrowsAsync<OperationCanceledException>(() =>
+                CancelledWait.CancelAsync(dispatched, caller)
+            );
+
+            Assert.Equal(caller.Token, cancelled.CancellationToken);
+            await gate.RollbackAsync();
+            Assert.Empty(_publisher.Messages);
+            Assert.Equal(1, await CountAsync(Table, "lease_token IS NULL AND attempts = 0"));
+        }
     }
 
     private async Task<OutboxDispatchResult> DispatchAsync() =>
         await Harness.Dispatcher(_publisher).DispatchNextAsync(await Harness.OpenAsync(), Token);
+
+    private async Task DispatchBatchAsync() =>
+        await Harness
+            .Dispatcher(_publisher)
+            .DispatchBatchAsync(await Harness.OpenAsync(), 10, Token);
 
     // Only fixed text is concatenated.
     private Task CreateTriggerAsync(string timing, string body) =>

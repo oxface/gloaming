@@ -187,7 +187,15 @@ public sealed class SqlClientDriverCallTests()
         new Dictionary<string, DriverCall[]>
         {
             ["dispatch"] = [DriverCall.TransactionCheck, DriverCall.NonQuery],
-            ["dispatch batch"] = [DriverCall.TransactionCheck, DriverCall.NonQuery],
+            ["dispatch batch"] =
+            [
+                DriverCall.TransactionCheck,
+                DriverCall.Reader,
+                DriverCall.Read,
+                DriverCall.NextResult,
+                DriverCall.ReadNextResult,
+                DriverCall.Close,
+            ],
             ["process"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
             ["enqueue"] = [DriverCall.NonQuery],
             ["receive"] =
@@ -291,6 +299,17 @@ public sealed class SqlClientLockingReadOutboxTests(SqlServerFixture sqlServer)
 
 public sealed class SqlClientLockingReadConcurrentDispatchTests(SqlServerFixture sqlServer)
     : ConcurrentDispatchBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
+            sqlServer,
+            readCommittedSnapshot: false,
+            Token
+        );
+}
+
+public sealed class SqlClientLockingReadConcurrentBatchTests(SqlServerFixture sqlServer)
+    : ConcurrentBatchBehaviour<BillingStore>
 {
     protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
         await SqlServerBilling.SqlClientAsync<BillingStore>(

@@ -205,7 +205,7 @@ public sealed class ColumnNameVerificationTests(SqlServerFixture sqlServer)
                 && command.Parameters.Contains("table")
                 && command.Parameters["table"].Value is "[dbo].[sample]"
                 && command.Parameters.Contains("expected"),
-            () => recreate.ExecuteNonQuery()
+            _ => recreate.ExecuteNonQuery()
         );
 
         var differences = await DifferencesAsync(

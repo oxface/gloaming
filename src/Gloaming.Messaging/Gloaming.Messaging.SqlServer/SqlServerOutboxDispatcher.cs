@@ -22,7 +22,7 @@ namespace Gloaming.Messaging.SqlServer;
 public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
 {
     // What a claim binds beside its routes: the lease token and the three parts of the lease, and the
-    // twelve columns that it returns.
+    // twelve columns that the claim of one message returns. The claim of a batch returns rows.
     private const int ClaimParameters = 4 + 12;
 
     // A claim binds each route key as a parameter of its own.
@@ -93,66 +93,21 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         CancellationToken cancellationToken
     )
     {
-        // In place of FOR UPDATE SKIP LOCKED. When the plan filters or sorts above the read,
-        // UPDLOCK keeps every row it reads, and the other workers find no work. So "pending" lists
-        // the eligible rows in claim order without keeping locks, and "claimed" locks one by its
-        // key, or skips a locked one, and checks it again: another claim may have committed since,
-        // and this one would take the same message under a live lease. The inner TOP admits every
-        // row and is there because SQL Server moves no condition across a TOP, so none is left to
-        // test after the lock. READCOMMITTEDLOCK lets READPAST skip locked rows with
-        // READ_COMMITTED_SNAPSHOT on too, and FORCESEEK keeps a plan from scanning the table. One
-        // clock read gives eligibility and the new lease one instant.
-        //
         // The row leaves through output parameters. SQL Server refuses OUTPUT beside an enabled
         // UPDATE trigger, and a result set could be a trigger's. The second statement reads the row
-        // by the new token, so a claim whose lease a trigger suppressed or undid returns no row.
-        //
-        // A batch repeats the claim in one transaction, which sees its own rows. "claimed" tests the
-        // token so that no row is taken again when its lease has already ended. The pending index
-        // doesn't hold the token, so a test in "pending" would look up each entry.
+        // by the new token, so a claim whose lease a trigger suppressed or undid returns no row. A lock
+        // wait that times out (error 1222) ends the UPDATE and not the command, and the second
+        // statement could wait as long again, so the command returns there. The error still reaches
+        // the caller. No other number is tested: a trigger can set @@ERROR without raising an error.
         await using var command = SqlServerSql.Command(transaction, "");
-        SqlServerSql.Parameter(command, "token", leaseToken);
-        string leaseUntil = SqlServerSql.Later(
-            command,
-            "lease",
-            SqlServerSql.Now,
-            Options.LeaseDuration
-        );
-        string routes = "";
-        if (_routeKeys is not null)
-        {
-            for (int index = 0; index < _routeKeys.Length; index++)
-                SqlServerSql.Parameter(command, "route" + index, _routeKeys[index]);
-
-            routes =
-                "AND route_key IN ("
-                + string.Join(", ", _routeKeys.Select((_, index) => "@route" + index))
-                + ")";
-        }
-
         command.CommandText = $"""
             {SqlServerSql.DeclareNow}
             WITH candidate AS (
-                SELECT TOP (1) claimed.*
-                FROM (
-                    SELECT TOP ({long.MaxValue}) message_id, available_at, queued_at
-                    FROM {_table} WITH (READCOMMITTEDLOCK, READPAST, ROWLOCK, FORCESEEK)
-                    WHERE dispatched_at IS NULL AND dead_lettered_at IS NULL AND available_at <= {SqlServerSql.Now}
-                      AND (lease_until IS NULL OR lease_until <= {SqlServerSql.Now})
-                      {routes}
-                    ORDER BY available_at, queued_at, message_id
-                ) AS pending
-                JOIN {_table} AS claimed WITH (UPDLOCK, READPAST, ROWLOCK, FORCESEEK)
-                    ON claimed.message_id = pending.message_id
-                WHERE claimed.dispatched_at IS NULL AND claimed.dead_lettered_at IS NULL
-                  AND claimed.available_at <= {SqlServerSql.Now}
-                  AND (claimed.lease_until IS NULL OR claimed.lease_until <= {SqlServerSql.Now})
-                  AND (claimed.lease_token IS NULL OR claimed.lease_token <> @token)
-                ORDER BY pending.available_at, pending.queued_at, pending.message_id
+                {Candidates(command, leaseToken, 1, "claimed.*")}
             )
             UPDATE candidate
-            SET @messageId = message_id, lease_token = @token, lease_until = {leaseUntil},
-                attempts = attempts + 1, revision = revision + 1;
+            SET @messageId = message_id, {Lease(command)};
+            IF @@ERROR = 1222 RETURN;
             SELECT @routeKey = route_key, @messageName = message_name, @schemaVersion = schema_version,
                    @payload = payload, @tenantKey = tenant_key, @correlationId = correlation_id,
                    @causationId = causation_id, @traceParent = trace_parent, @traceState = trace_state,
@@ -198,6 +153,126 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     }
 
     /// <inheritdoc />
+    protected override async Task<IReadOnlyList<RetainedOutgoing>> ClaimBatchAsync(
+        DbTransaction transaction,
+        Guid leaseToken,
+        int batchSize,
+        CancellationToken cancellationToken
+    )
+    {
+        // The INSERT locks the messages, and the UPDATE leases those. In one statement SQL Server
+        // would have to store the rows between reading and changing them, and for a batch about as
+        // large as the backlog it does that with a sort above the locking read. Such a claim locks
+        // every eligible message, and the other workers find none. The command returns when the
+        // INSERT's lock wait times out, as the claim of one does at its UPDATE.
+        //
+        // The last statement reads the table again, by the new token, so a row whose lease a trigger
+        // suppressed or undid is not returned. FORCESEEK keeps that read to the claimed rows. A scan
+        // would wait for the rows of other open claims, and two claims could wait for each other.
+        await using var command = SqlServerSql.Command(transaction, "");
+        command.CommandText = $"""
+            {SqlServerSql.DeclareNow}
+            DECLARE @claimed TABLE (message_id uniqueidentifier NOT NULL PRIMARY KEY);
+            INSERT INTO @claimed (message_id)
+            {Candidates(command, leaseToken, batchSize, "claimed.message_id")};
+            IF @@ERROR = 1222 RETURN;
+            UPDATE leased
+            SET {Lease(command)}
+            FROM @claimed AS claimed
+            JOIN {_table} AS leased WITH (ROWLOCK, FORCESEEK) ON leased.message_id = claimed.message_id;
+            SELECT leased.message_id AS {OwnResultSet.Marker}, leased.route_key, leased.message_name,
+                   leased.schema_version, leased.payload, leased.tenant_key, leased.correlation_id,
+                   leased.causation_id, leased.trace_parent, leased.trace_state, leased.failure_count,
+                   leased.failures_since_redrive
+            FROM @claimed AS claimed
+            JOIN {_table} AS leased WITH (ROWLOCK, FORCESEEK) ON leased.message_id = claimed.message_id
+            WHERE leased.lease_token = @token
+            ORDER BY leased.available_at, leased.queued_at, leased.message_id;
+            """;
+
+        var rows = await OwnResultSet.ReadAsync(command, cancellationToken);
+        return
+        [
+            .. rows.Select(row => new RetainedOutgoing(
+                (Guid)row[0],
+                (string)row[1],
+                (string)row[2],
+                (int)row[3],
+                (string)row[4],
+                row[5] as string,
+                row[6] as string,
+                row[7] as string,
+                row[8] as string,
+                row[9] as string,
+                (long)row[10],
+                (long)row[11]
+            )),
+        ];
+    }
+
+    // Binds the lease and returns the assignments that give a row to the claim.
+    private string Lease(DbCommand command)
+    {
+        string until = SqlServerSql.Later(
+            command,
+            "lease",
+            SqlServerSql.Now,
+            Options.LeaseDuration
+        );
+        return $"lease_token = @token, lease_until = {until}, attempts = attempts + 1, revision = revision + 1";
+    }
+
+    // Binds the lease token and the routes, and returns the SELECT that locks the first eligible
+    // messages in claim order. The count goes into the text as a number, which DispatchBatchAsync has
+    // admitted.
+    private string Candidates(DbCommand command, Guid leaseToken, int count, string columns)
+    {
+        // In place of FOR UPDATE SKIP LOCKED. When the plan filters or sorts above the read,
+        // UPDLOCK keeps every row it reads, and the other workers find no work. So "pending" lists
+        // the eligible rows in claim order without keeping locks, and "claimed" locks each by its
+        // key, or skips a locked one, and checks it again: another claim may have committed since,
+        // and this one would take the same message under a live lease. The inner TOP admits every
+        // row and is there because SQL Server moves no condition across a TOP, so none is left to
+        // test after the lock. READCOMMITTEDLOCK lets READPAST skip locked rows with
+        // READ_COMMITTED_SNAPSHOT on too, and FORCESEEK keeps a plan from scanning the table. One
+        // clock read gives eligibility and the new lease one instant.
+        //
+        // "claimed" tests the token, so a claim repeated with one token never takes its own row again.
+        // The pending index doesn't hold the token, so a test in "pending" would look up each entry.
+        SqlServerSql.Parameter(command, "token", leaseToken);
+        string routes = "";
+        if (_routeKeys is not null)
+        {
+            for (int index = 0; index < _routeKeys.Length; index++)
+                SqlServerSql.Parameter(command, "route" + index, _routeKeys[index]);
+
+            routes =
+                "AND route_key IN ("
+                + string.Join(", ", _routeKeys.Select((_, index) => "@route" + index))
+                + ")";
+        }
+
+        return $"""
+            SELECT TOP ({count}) {columns}
+            FROM (
+                SELECT TOP ({long.MaxValue}) message_id, available_at, queued_at
+                FROM {_table} WITH (READCOMMITTEDLOCK, READPAST, ROWLOCK, FORCESEEK)
+                WHERE dispatched_at IS NULL AND dead_lettered_at IS NULL AND available_at <= {SqlServerSql.Now}
+                  AND (lease_until IS NULL OR lease_until <= {SqlServerSql.Now})
+                  {routes}
+                ORDER BY available_at, queued_at, message_id
+            ) AS pending
+            JOIN {_table} AS claimed WITH (UPDLOCK, READPAST, ROWLOCK, FORCESEEK(1(message_id)))
+                ON claimed.message_id = pending.message_id
+            WHERE claimed.dispatched_at IS NULL AND claimed.dead_lettered_at IS NULL
+              AND claimed.available_at <= {SqlServerSql.Now}
+              AND (claimed.lease_until IS NULL OR claimed.lease_until <= {SqlServerSql.Now})
+              AND (claimed.lease_token IS NULL OR claimed.lease_token <> @token)
+            ORDER BY pending.available_at, pending.queued_at, pending.message_id
+            """;
+    }
+
+    /// <inheritdoc />
     protected override async Task<bool> CompleteAsync(
         DbTransaction transaction,
         Guid messageId,
@@ -222,6 +297,50 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         SqlServerSql.Parameter(command, "id", messageId);
         SqlServerSql.Parameter(command, "token", leaseToken);
         return await SqlServerSql.ExecuteCountAsync(command, CancellationToken.None) == 1;
+    }
+
+    /// <inheritdoc />
+    protected override async Task<IReadOnlySet<Guid>> CompleteBatchAsync(
+        DbTransaction transaction,
+        IReadOnlyList<Guid> messageIds,
+        Guid leaseToken
+    )
+    {
+        // The server runs the UPDATE of CompleteAsync for one message after another. One UPDATE
+        // joined to all the IDs could deadlock with a successor's outcomes: when SQL Server had to
+        // wait for a row, the statement keeps that row's lock until it ends, also when the row has
+        // lost the token, and the successor may need it. An UPDATE of its own releases such a row
+        // before the next message, and so does each failure record. So a batch that waits holds only
+        // rows with its own token, and among batches only the outcomes of earlier claims wait for
+        // those. Batches cannot wait for each other in a circle, whatever the order of the messages.
+        //
+        // A lock wait that times out (error 1222) ends its UPDATE and not the command. The loop stops
+        // there, or every later message could wait as long again. The error still reaches the reader.
+        await using var command = SqlServerSql.Command(
+            transaction,
+            $"""
+            {SqlServerSql.DeclareNow}
+            DECLARE @completed TABLE (message_id uniqueidentifier NOT NULL PRIMARY KEY);
+            DECLARE @id uniqueidentifier, @position int = 0;
+            WHILE @position < DATALENGTH(@ids) / {SqlServerSql.IdLength}
+            BEGIN
+                SET @id = {SqlServerSql.IdAt("@ids", "@position")};
+                UPDATE {_table}
+                SET dispatched_at = {SqlServerSql.Now}, lease_token = NULL, lease_until = NULL,
+                    revision = revision + 1
+                OUTPUT inserted.message_id INTO @completed
+                WHERE message_id = @id AND lease_token = @token;
+                IF @@ERROR = 1222 BREAK;
+                SET @position += 1;
+            END;
+            SELECT message_id AS {OwnResultSet.Marker} FROM @completed;
+            """
+        );
+        SqlServerSql.Ids(command, "ids", messageIds);
+        SqlServerSql.Parameter(command, "token", leaseToken);
+
+        var rows = await OwnResultSet.ReadAsync(command, CancellationToken.None);
+        return rows.Select(row => (Guid)row[0]).ToHashSet();
     }
 
     /// <inheritdoc />
