@@ -87,8 +87,9 @@ public static class PostgresOutboxServiceCollectionExtensions
     /// <param name="options">The lease, the default retry delay and the routes to claim.</param>
     /// <returns>The same service collection.</returns>
     /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or the retry delay
-    /// is negative.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or is longer than
+    /// <see cref="MessagingStorageRules.MaxLeaseDuration"/>, or the retry delay is
+    /// negative.</exception>
     /// <exception cref="InvalidOperationException">A dispatcher is already registered for
     /// <typeparamref name="TStore"/>.</exception>
     public static IServiceCollection AddPostgresOutboxDispatcher<TStore, TPublisher>(

@@ -48,10 +48,12 @@ public sealed class StoreArgumentTests
     }
 
     // A caller can construct a dispatcher itself, without the registration's own check.
-    [Fact]
-    public void Dispatcher_WithAZeroLease_IsRejectedOnConstruction() =>
+    [Theory]
+    [InlineData(0)]
+    [InlineData((30 * TimeSpan.TicksPerDay) + 1)]
+    public void Dispatcher_WithALeaseOutsideTheLimits_IsRejectedOnConstruction(long leaseTicks) =>
         Assert.Throws<ArgumentOutOfRangeException>("options", () =>
-            new Dispatcher(new() { LeaseDuration = TimeSpan.Zero })
+            new Dispatcher(new() { LeaseDuration = TimeSpan.FromTicks(leaseTicks) })
         );
 
     // Before the timeout signal, the first thing a registration stages.

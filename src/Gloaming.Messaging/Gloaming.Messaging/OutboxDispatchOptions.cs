@@ -4,10 +4,11 @@ namespace Gloaming.Messaging;
 public sealed record OutboxDispatchOptions
 {
     /// <summary>How long a claim lasts.</summary>
-    /// <remarks>A positive time; 30 seconds by default. The database's clock counts it. The
-    /// dispatcher cancels the publisher's token after three quarters of it and records that
-    /// publication as a failure, leaving the rest for the record. After expiry another dispatcher
-    /// can publish. Keep the publisher's own deadline below the three quarters.</remarks>
+    /// <remarks>A positive time of at most <see cref="MessagingStorageRules.MaxLeaseDuration"/>; 30
+    /// seconds by default. The database's clock counts it. The dispatcher cancels the publisher's
+    /// token after three quarters of it and records that publication as a failure, leaving the rest
+    /// for the record. After expiry another dispatcher can publish. Keep the publisher's own deadline
+    /// below the three quarters.</remarks>
     public TimeSpan LeaseDuration { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary>The delay before a failed publication is eligible again.</summary>

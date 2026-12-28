@@ -542,6 +542,9 @@ What the compiler doesn't tell you:
   its lease, with no other claim, is `Published` or `FailureRecorded`.
 - **The publisher's token is cancelled after three quarters of the lease,** and that is recorded as a
   failure with a `TimeoutException`. Give a slow transport a longer lease.
+- **A lease is at most 30 days,** `MessagingStorageRules.MaxLeaseDuration`. A longer
+  `LeaseDuration` throws `ArgumentOutOfRangeException` when you register the dispatcher or construct
+  it, so shorten it.
 - **Catch `OperationCanceledException`, not `TaskCanceledException`,** for a dispatch or a processing step
   that you cancel. 0.3.0 threw the exception of your publisher or handler as it was. When that is a
   cancellation of another token, such as the `TaskCanceledException` of an `HttpClient` in a publisher, it

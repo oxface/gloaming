@@ -116,20 +116,30 @@ public abstract class RegistrationBehaviour(StorageRegistrations package)
         Assert.Empty(services);
     }
 
-    [Fact]
-    public void DispatcherRegistration_WithAZeroLease_IsRejectedAndAddsNothing()
+    // The longest lease is 30 days.
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(30 * TimeSpan.TicksPerDay, true)]
+    [InlineData((30 * TimeSpan.TicksPerDay) + 1, false)]
+    public void DispatcherRegistration_AtOrOutsideTheLeaseLimits_AddsOnlyWithAnAdmittedLease(
+        long leaseTicks,
+        bool admitted
+    )
     {
         var services = new ServiceCollection();
 
-        Assert.Throws<ArgumentOutOfRangeException>("options", () =>
+        var failure = Record.Exception(() =>
             package.AddDispatcher<Billing, RecordingPublisher>(
                 services,
                 Outbox,
-                new() { LeaseDuration = TimeSpan.Zero }
+                new() { LeaseDuration = TimeSpan.FromTicks(leaseTicks) }
             )
         );
 
-        Assert.Empty(services);
+        Assert.Equal(admitted, failure is null);
+        Assert.Equal(admitted, services.Count > 0);
+        if (!admitted)
+            Assert.Equal("options", Assert.IsType<ArgumentOutOfRangeException>(failure).ParamName);
     }
 
     private static OutboxDispatchOptions Options() =>

@@ -381,6 +381,64 @@ public sealed class OutboxBatchTests
         Assert.Equal(["slow"], storage.Recorded);
     }
 
+    [Fact]
+    public async Task Publication_AfterAClaimThatOutlastedItsTime_IsOfferedACancelledToken()
+    {
+        var clock = new FakeTimeProvider();
+        var storage = new Storage("slow")
+        {
+            Clock = clock,
+            OnStep = step =>
+            {
+                if (step == "claim slow")
+                    clock.Advance(TimeSpan.FromSeconds(50));
+
+                return Task.CompletedTask;
+            },
+        };
+        bool cancelled = false;
+        storage.OnPublish = (_, token) =>
+        {
+            cancelled = token.IsCancellationRequested;
+            return Task.FromCanceled(token);
+        };
+
+        await storage.DispatchNextAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
+
+        Assert.True(cancelled);
+        Assert.Equal(["slow"], storage.Recorded);
+    }
+
+    // The longest lease that the options admit.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Publication_UnderAThirtyDayLease_IsCancelledAtThreeQuartersOfTheLease(
+        bool batch
+    )
+    {
+        var clock = new FakeTimeProvider();
+        var storage = new Storage("slow") { Clock = clock, Lease = TimeSpan.FromDays(30) };
+        var offered = new TaskCompletionSource<CancellationToken>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        storage.OnPublish = (_, token) =>
+        {
+            offered.SetResult(token);
+            return Task.Delay(Timeout.InfiniteTimeSpan, token);
+        };
+
+        Task dispatch = batch ? storage.DispatchAsync(1, Token) : storage.DispatchNextAsync(Token);
+        var deadline = await offered.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        clock.Advance(TimeSpan.FromDays(22.5) - TimeSpan.FromSeconds(1));
+        Assert.False(deadline.IsCancellationRequested);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.True(deadline.IsCancellationRequested);
+
+        await dispatch.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        Assert.Equal(["slow"], storage.Recorded);
+    }
+
     // A telemetry listener of the host can throw before the publisher gets the message. The message
     // then has no outcome and stays claimed, while the outcomes of the others are recorded, also of
     // one that ends after the deadline.
@@ -1143,6 +1201,7 @@ public sealed class OutboxBatchTests
         public Func<OutboxFailure, FailureDecision>? Policy { get; set; }
         public ILogger? Logger { get; init; }
         public TimeProvider? Clock { get; init; }
+        public TimeSpan Lease { get; init; } = TimeSpan.FromMinutes(1);
         public List<string> Steps { get; } = [];
         public List<string> Offered { get; } = [];
 
@@ -1185,7 +1244,7 @@ public sealed class OutboxBatchTests
     private sealed class Dispatcher(Storage storage)
         : OutboxDispatcher<Store>(
             storage,
-            new() { LeaseDuration = TimeSpan.FromMinutes(1), RetryDelay = TimeSpan.Zero },
+            new() { LeaseDuration = storage.Lease, RetryDelay = TimeSpan.Zero },
             storage.Policy is null ? null : storage,
             storage.Logger,
             storage.Clock

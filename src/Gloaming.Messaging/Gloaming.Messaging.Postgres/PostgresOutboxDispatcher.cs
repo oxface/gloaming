@@ -32,7 +32,8 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     /// current, or null. A thrown failure is left to the caller to log.</param>
     /// <param name="timeProvider">Times the publication deadline; the system provider when null.</param>
     /// <exception cref="ArgumentException">A table name is longer than 63 UTF-8 bytes.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or the retry delay is
+    /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or is longer than
+    /// <see cref="MessagingStorageRules.MaxLeaseDuration"/>, or the retry delay is
     /// negative.</exception>
     public PostgresOutboxDispatcher(
         StorageTable table,

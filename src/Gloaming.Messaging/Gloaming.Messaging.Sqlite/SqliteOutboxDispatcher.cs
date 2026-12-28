@@ -32,7 +32,8 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     /// <param name="logger">Records each failure returned as a result, while its activity is
     /// current, or null. A thrown failure is left to the caller to log.</param>
     /// <param name="timeProvider">Times the publication deadline; the system provider when null.</param>
-    /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or the retry delay is
+    /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or is longer than
+    /// <see cref="MessagingStorageRules.MaxLeaseDuration"/>, or the retry delay is
     /// negative.</exception>
     public SqliteOutboxDispatcher(
         StorageTable table,

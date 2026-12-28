@@ -26,9 +26,6 @@ namespace Gloaming.Messaging.StorageAuthoring;
 /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
 public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStore>
 {
-    // The longest delay that a .NET timer accepts.
-    private const uint MaxTimerDelayMilliseconds = uint.MaxValue - 1;
-
     private readonly IMessagePublisher _publisher;
     private readonly IOutboxFailurePolicy<TStore>? _failurePolicy;
     private readonly ILogger _logger;
@@ -43,7 +40,8 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
     /// <param name="logger">Records each failure returned as a result, while its activity is
     /// current, or null. A thrown failure is left to the caller to log.</param>
     /// <param name="timeProvider">Times the publication deadline; the system provider when null.</param>
-    /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or the retry delay is
+    /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or is longer than
+    /// <see cref="MessagingStorageRules.MaxLeaseDuration"/>, or the retry delay is
     /// negative.</exception>
     protected OutboxDispatcher(
         IMessagePublisher publisher,
@@ -312,15 +310,15 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
 
     // Publication may use three quarters of the lease. The rest leaves time to record the outcome
     // before the row can be claimed again, so a slow publisher is charged instead of republished.
+    // The admitted lease keeps the delay within what a timer takes.
     private CancellationTokenSource PublicationExpiry(long claimStarted)
     {
         var budget = Options.LeaseDuration * 0.75 - _timeProvider.GetElapsedTime(claimStarted);
-        var delay =
-            budget <= TimeSpan.Zero ? TimeSpan.Zero
-            : budget.TotalMilliseconds <= MaxTimerDelayMilliseconds ? budget
-            : Timeout.InfiniteTimeSpan;
 
-        return new CancellationTokenSource(delay, _timeProvider);
+        return new CancellationTokenSource(
+            budget > TimeSpan.Zero ? budget : TimeSpan.Zero,
+            _timeProvider
+        );
     }
 
     // Runs the claim's statements in a transaction of their own and commits it, for one message and
