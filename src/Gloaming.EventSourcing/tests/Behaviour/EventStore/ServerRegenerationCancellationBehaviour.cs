@@ -39,8 +39,9 @@ public abstract class ServerRegenerationCancellationBehaviour(TestDatabase provi
         var waiting = Executor(container)
             .RegenerateAsync(id, new(), cancellationToken: caller.Token);
         await Provider.WaitForBlockedSessionAsync(connection, Token);
-        await caller.CancelAsync();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            CancelledWait.CancelAsync(waiting, caller)
+        );
     }
 }
