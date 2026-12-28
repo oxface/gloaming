@@ -326,8 +326,8 @@ Gloaming.Messaging.OutboxBacklogSnapshot.OutboxBacklogSnapshot(System.DateTimeOf
 Gloaming.Messaging.OutboxBacklogSnapshot.Pending.get -> long
 Gloaming.Messaging.OutboxBacklogSnapshot.Pending.init -> void
 Gloaming.Messaging.OutboxClaimNotConfirmedException
-Gloaming.Messaging.OutboxClaimNotConfirmedException.MessageId.get -> System.Guid?
-Gloaming.Messaging.OutboxClaimNotConfirmedException.OutboxClaimNotConfirmedException(System.Guid? messageId, System.Exception! commitFailure) -> void
+Gloaming.Messaging.OutboxClaimNotConfirmedException.MessageIds.get -> System.Collections.Generic.IReadOnlyList<System.Guid>!
+Gloaming.Messaging.OutboxClaimNotConfirmedException.OutboxClaimNotConfirmedException(System.Collections.Generic.IReadOnlyList<System.Guid>! messageIds, System.Exception! commitFailure) -> void
 Gloaming.Messaging.OutboxCompletionException
 Gloaming.Messaging.OutboxCompletionException.MessageId.get -> System.Guid
 Gloaming.Messaging.OutboxCompletionException.OutboxCompletionException(System.Guid messageId, System.Exception! completionFailure) -> void

@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../Gloaming.StorageVerification.SqlServer/Gloaming.StorageVerification.SqlServer.csproj" />
+    <ProjectReference Include="../../../../tests/Support/SqlServer/TestSupport.SqlServer.csproj" />
+  </ItemGroup>
+</Project>

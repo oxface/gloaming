@@ -1,25 +1,32 @@
 namespace Gloaming.Messaging;
 
-/// <summary>A dispatcher began to commit a claim and got no acknowledgment, so the message may or may
-/// not be claimed.</summary>
+/// <summary>A dispatcher began to commit a claim and got no acknowledgment, so the messages that the
+/// claim selected may or may not be claimed.</summary>
 /// <remarks>
 /// Nothing was published, and nothing needs repair: a claim that was written expires with its lease,
-/// and the message is claimed again. Dispatch again after a pause. The
+/// and its messages are claimed again. Dispatch again after a pause. The
 /// <see cref="Exception.InnerException"/> is what the commit threw. The caller's cancellation is not a
 /// cause: it no longer applies once the commit begins.
 /// </remarks>
 public sealed class OutboxClaimNotConfirmedException : Exception
 {
     /// <summary>Reports a claim whose commit began and was not acknowledged.</summary>
-    /// <param name="messageId">The message that the claim selected, or null when it found
-    /// none.</param>
+    /// <param name="messageIds">The messages that the claim selected, in claim order, empty when it
+    /// found none. The exception keeps a copy.</param>
     /// <param name="commitFailure">The exception the commit threw.</param>
-    public OutboxClaimNotConfirmedException(Guid? messageId, Exception commitFailure)
+    /// <exception cref="ArgumentNullException"><paramref name="messageIds"/> is null.</exception>
+    public OutboxClaimNotConfirmedException(IReadOnlyList<Guid> messageIds, Exception commitFailure)
         : base(
             "The commit of an outbox claim was not confirmed. Nothing was published; a claim that was written expires with its lease.",
             commitFailure
-        ) => MessageId = messageId;
+        )
+    {
+        ArgumentNullException.ThrowIfNull(messageIds);
 
-    /// <summary>The message that the claim selected, or null when it found none.</summary>
-    public Guid? MessageId { get; }
+        MessageIds = [.. messageIds];
+    }
+
+    /// <summary>The messages that the claim selected, in claim order, empty when it found
+    /// none.</summary>
+    public IReadOnlyList<Guid> MessageIds { get; }
 }

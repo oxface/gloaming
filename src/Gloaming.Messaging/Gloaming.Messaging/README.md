@@ -180,8 +180,10 @@ attempt's scope with `GetRequiredKeyedService<IInboxHandler<TStore>>(subscriptio
 after a failed publication or an unreadable row. They log nothing they throw: the [hosted
 workers](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract) do, and a caller with its
 own loop logs each exception itself, with the `MessageId` of `OutboxFailureAccountingException`,
-`OutboxCompletionException`, `OutboxClaimNotConfirmedException` or `InboxFailureAccountingException`. Log it
-before disposing the transaction of a processing step, whose disposal can throw and replace it.
+`OutboxCompletionException` or `InboxFailureAccountingException`, or the `MessageIds` of
+`OutboxClaimNotConfirmedException` joined into one text, because a structured log can write a list as the
+name of its type. Log it before disposing the transaction of a processing step, whose disposal can throw and
+replace it.
 
 One rule keeps Gloaming's own reading of a stored value out of the log: when `RetainedEnvelopeUnreadable` of
 an accounting exception is true, log the identity, the type of the inner exception and `AccountingFailure`,

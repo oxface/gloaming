@@ -183,7 +183,6 @@ public sealed class SqlClientDriverCallTests()
             [
                 DriverCall.TransactionCheck,
                 DriverCall.NonQuery,
-                DriverCall.Scalar,
                 DriverCall.Reader,
                 DriverCall.Read,
                 DriverCall.NextResult,

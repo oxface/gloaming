@@ -105,7 +105,10 @@ public sealed class WorkerCancellationTests
                 statement,
                 statement
             ),
-            ("outbox", "claim") => new OutboxClaimNotConfirmedException(Guid.NewGuid(), statement),
+            ("outbox", "claim") => new OutboxClaimNotConfirmedException(
+                [Guid.NewGuid()],
+                statement
+            ),
             _ => new InboxFailureAccountingException(
                 "orders",
                 "producer",

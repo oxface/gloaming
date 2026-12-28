@@ -37,7 +37,9 @@ public interface IOutboxDispatcher<TStore>
     /// SQLite throws the driver's own exception instead.</exception>
     /// <exception cref="OutboxClaimNotConfirmedException">The claim's commit was not confirmed, also
     /// when the token was cancelled meanwhile; the inner exception is the storage failure. Nothing was
-    /// published, and a claim that was written expires with its lease.</exception>
+    /// published, and a claim that was written expires with its lease. The exception's
+    /// <see cref="OutboxClaimNotConfirmedException.MessageIds"/> holds the message that the claim
+    /// selected, or is empty when it found none.</exception>
     /// <exception cref="OutboxCompletionException">The publisher returned, but marking the message
     /// dispatched was not confirmed; the inner exception is the storage failure.</exception>
     /// <exception cref="OutboxFailureAccountingException">The publisher or the envelope rebuild
