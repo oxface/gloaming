@@ -7,6 +7,12 @@ namespace Gloaming.Messaging.StorageBehaviour;
 // On a server that is a race, so these tests use a connection that reports each of them on demand, at
 // each kind of call that the storage operations and the table verification make. Nobody opens the
 // harness.
+//
+// SQLite does not derive this class. Microsoft.Data.Sqlite can't cancel a running statement;
+// CancelledStatementBehaviour covers how its statements fail. The disposal of its reader takes no
+// token and drops the errors of statements that the reader had not reached. It can throw only the
+// SqliteException for what sqlite3_reset reports about the current statement, and that has no
+// failure of its own when the statement runs in a transaction or was read to its end.
 public abstract class CancelledDriverCallBehaviour<TStore>(
     StorageHarness<TStore> unopened,
     CancelledDriver driver
@@ -15,6 +21,12 @@ public abstract class CancelledDriverCallBehaviour<TStore>(
     // The kinds of driver call at which each operation is cancelled. The connection has no rows, so an
     // operation ends with its first read.
     protected abstract IReadOnlyDictionary<string, DriverCall[]> Calls { get; }
+
+    // Reads a workflow with the database's package.
+    protected abstract Task ReadWorkflowAsync(
+        DbTransaction transaction,
+        CancellationToken cancellationToken
+    );
 
     // Verifies the outbox table with the database's package.
     protected abstract Task VerifyOutboxTableAsync(
@@ -108,6 +120,7 @@ public abstract class CancelledDriverCallBehaviour<TStore>(
                     Guid.NewGuid(),
                     caller
                 ),
+                "read workflow" => ReadWorkflowAsync(transaction, caller),
                 _ => (Task)unopened.BacklogAsync(transaction, Route, caller),
             }
         );

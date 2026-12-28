@@ -45,18 +45,6 @@ internal static class SqlServerDeadLetterPager
     )
         where TItem : IDeadLetter
     {
-        List<TItem> observed = [];
-        await using (
-            var reader = await DriverCallCancellation.RunAsync(
-                command.ExecuteReaderAsync,
-                cancellationToken
-            )
-        )
-        {
-            while (await DriverCallCancellation.RunAsync(reader.ReadAsync, cancellationToken))
-                observed.Add(item(reader));
-        }
-
-        return request.Page(observed);
+        return request.Page(await DriverRows.ReadAsync(command, item, cancellationToken));
     }
 }

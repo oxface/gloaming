@@ -153,7 +153,8 @@ public sealed class SqlClientCancellationTests(SqlServerFixture sqlServer)
 }
 
 // Nobody opens this harness. A dispatch and a verification begin their own transaction, after a check
-// that the connection has none.
+// that the connection has none. On a server the disposal of a reader drops a SqlException, so only
+// the other reports come out of it; RowsAfterTheFirstTests has what must not get lost there.
 public sealed class SqlClientDriverCallTests()
     : CancelledDriverCallBehaviour<BillingStore>(
         new SqlClientHarness<BillingStore>("Server=unopened", new SqlConnection()),
@@ -163,14 +164,21 @@ public sealed class SqlClientDriverCallTests()
     protected override IReadOnlyDictionary<string, DriverCall[]> Calls { get; } =
         new Dictionary<string, DriverCall[]>
         {
-            ["dispatch"] = [DriverCall.TransactionCheck, DriverCall.Reader, DriverCall.Read],
-            ["process"] = [DriverCall.Reader, DriverCall.Read],
+            ["dispatch"] =
+            [
+                DriverCall.TransactionCheck,
+                DriverCall.Reader,
+                DriverCall.Read,
+                DriverCall.Close,
+            ],
+            ["process"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
             ["enqueue"] = [DriverCall.NonQuery],
-            ["receive"] = [DriverCall.Scalar, DriverCall.Reader, DriverCall.Read],
-            ["list"] = [DriverCall.Reader, DriverCall.Read],
-            ["get inbox"] = [DriverCall.Reader, DriverCall.Read],
-            ["get outbox"] = [DriverCall.Reader, DriverCall.Read],
-            ["backlog"] = [DriverCall.Reader, DriverCall.Read],
+            ["receive"] = [DriverCall.Scalar, DriverCall.Reader, DriverCall.Read, DriverCall.Close],
+            ["list"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
+            ["get inbox"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
+            ["get outbox"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
+            ["backlog"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
+            ["read workflow"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
             ["verify"] =
             [
                 DriverCall.TransactionCheck,
@@ -183,6 +191,16 @@ public sealed class SqlClientDriverCallTests()
                 DriverCall.Close,
             ],
         };
+
+    protected override Task ReadWorkflowAsync(
+        DbTransaction transaction,
+        CancellationToken cancellationToken
+    ) =>
+        new SqlServerWorkflow<BillingStore, SetupWorkspace, WorkspaceState>(
+            new("billing", "processes"),
+            new SqlServerOutbox<BillingStore>(SqlServerBilling.Outbox),
+            new WorkspaceMethods().Define()
+        ).ReadAsync(transaction, new(Guid.NewGuid()), cancellationToken);
 
     protected override Task VerifyOutboxTableAsync(
         DbConnection connection,
