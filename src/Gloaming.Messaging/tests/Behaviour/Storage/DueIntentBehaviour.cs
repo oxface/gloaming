@@ -145,7 +145,9 @@ public abstract class DueIntentBehaviour<TStore> : SchedulingSuite<TStore>
     }
 
     // Retention deletes a scope's released and suppressed occurrences, earliest closed first. The
-    // due instants run the other way, so a batch chosen by them would take other rows.
+    // due instants run the other way, so a batch chosen by them would take other rows. Three rows
+    // that stay each differ from the first one in one part of the key, so a delete that leaves out
+    // a part takes one of them.
     [Fact]
     public async Task DueIntentRetention_OccurrencesInEveryState_DeletesOnlyItsScopesClosedBeforeCutoffInBatches()
     {
@@ -154,14 +156,17 @@ public abstract class DueIntentBehaviour<TStore> : SchedulingSuite<TStore>
         var firstKey = Occurrence();
         var first = await StageAsync(harness, firstKey, Due.AddDays(-1));
         var third = await StageAsync(harness, Occurrence(), Due.AddDays(-3));
-        var atCutoff = await StageAsync(harness, Occurrence(), Due.AddDays(-4));
-        var otherScope = await StageAsync(harness, Occurrence("other"), Due.AddDays(-5));
+        var atCutoffKey = Occurrence(schedule: firstKey.ScheduleId);
+        var atCutoff = await StageAsync(harness, atCutoffKey, Due.AddDays(-4));
+        var otherKey = new DueIntentKey("other", firstKey.ScheduleId, firstKey.OccurrenceId);
+        var otherScope = await StageAsync(harness, otherKey, Due.AddDays(-5));
         Assert.Equal(3, (await ReleaseAsync(harness, Due)).Count);
         Assert.Single(await ReleaseAsync(harness, Due, scope: "other"));
         var secondKey = Occurrence();
         var second = await StageAsync(harness, secondKey, Due.AddDays(-2));
         Assert.Equal(DueIntentSuppression.Suppressed, await SuppressAsync(harness, secondKey));
-        var pending = await StageAsync(harness, Occurrence(), Due.AddYears(-10));
+        var pendingKey = new DueIntentKey(Scope, Guid.NewGuid(), firstKey.OccurrenceId);
+        var pending = await StageAsync(harness, pendingKey, Due.AddYears(-10));
         await ClosedAtAsync(first, cutoff.AddMinutes(-3));
         await ClosedAtAsync(second, cutoff.AddMinutes(-2));
         await ClosedAtAsync(third, cutoff.AddMinutes(-1));
