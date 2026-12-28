@@ -1,15 +1,11 @@
-using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
 using static Gloaming.Messaging.InboxPostgres.Tests.InboxProof;
-using IsolationLevel = System.Data.IsolationLevel;
 
 namespace Gloaming.Messaging.InboxPostgres.Tests;
 
-// Which receipts a retention batch deletes, and what deleting one ends.
+// Which of several receipts processed at the same time a retention batch deletes.
 public sealed class RetentionTests(PostgreSqlFixture postgres)
 {
     [Fact]

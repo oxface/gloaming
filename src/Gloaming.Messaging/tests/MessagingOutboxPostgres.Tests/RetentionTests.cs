@@ -149,8 +149,8 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
             cancellationToken: Token
         );
         await cancellation.CancelAsync();
-        // Npgsql's command timeout also ends this wait, after 30 seconds, and the store reports that
-        // as the caller's cancellation. Only a delete that took the token ends this soon.
+        // Npgsql's command timeout also ends this wait, after 30 seconds, and the store reports
+        // that as the caller's cancellation. Only a delete that took the token ends this soon.
         try
         {
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>

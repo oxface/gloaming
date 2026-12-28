@@ -86,7 +86,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
     // Which faults produce an InboxFailureAccountingException is proven at step level:
     // InboxFailureBehaviour.InboxFailure_CannotBeRecorded_KeepsBothErrorsAndChargesNothing (policy,
     // SQL, invalid decisions) and
-    // FailureRecoveryTests.UnreadableDelivery_WhenAccountingFails_KeepsTheProcessingErrorAndStaysUncharged
+    // UnreadableRowBehaviour.UnreadableDelivery_WhenAccountingFails_KeepsTheProcessingErrorAndStaysUncharged
     // (an unreadable row).
     [Fact]
     public async Task InboxWorker_WhenFailureAccountingFails_LogsCriticalAndRetriesAfterTheFailureDelay()
