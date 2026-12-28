@@ -43,7 +43,7 @@ internal static class SqliteCaller
         {
             foreach (var each in _opened)
                 await each.DisposeAsync();
-            SqliteBilling.DeleteDatabase(Connection);
+            DeleteDatabases();
         }
 
         private async Task<SqliteConnection> OpenAsync()
@@ -51,6 +51,7 @@ internal static class SqliteCaller
             var session = new SqliteConnection(Connection);
             _opened.Add(session);
             await session.OpenAsync(Token);
+            await AttachAsync(session);
             return session;
         }
     }

@@ -198,6 +198,35 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
     }
 
     [Fact]
+    public async Task OutboxDeadLetterPageContinuation_FromAnotherTableWithIdenticalRows_IsRejected()
+    {
+        await using var harness = await HarnessAsync();
+        await DeadLetterAsync(harness, "billing.refused", Message(), Message(), Message());
+        var copies = await harness.CopyTablesAsync();
+
+        await AssertContinuationBelongsToItsTableAsync(
+            harness,
+            [harness.OutboxDeadLetters, .. copies.Select(copy => copy.Outbox)],
+            (store, transaction, query) => store.ListAsync(transaction, Route, query, Token)
+        );
+    }
+
+    [Fact]
+    public async Task InboxDeadLetterPageContinuation_FromAnotherTableWithIdenticalRows_IsRejected()
+    {
+        await using var harness = await HarnessAsync();
+        await DeadLetterAsync(harness, "billing.refused", Incoming(), Incoming(), Incoming());
+        var copies = await harness.CopyTablesAsync();
+
+        await AssertContinuationBelongsToItsTableAsync(
+            harness,
+            [harness.InboxDeadLetters, .. copies.Select(copy => copy.Inbox)],
+            (store, transaction, query) =>
+                store.ListAsync(transaction, Subscription, Producer, query, Token)
+        );
+    }
+
+    [Fact]
     public async Task OutboxRedrive_OtherRevisionOrRoute_IsNotApplied()
     {
         await using var harness = await HarnessAsync();
@@ -684,6 +713,46 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
                 OutboxDispatchResult.FailureRecorded,
                 await dispatcher.DispatchNextAsync(connection, Token)
             );
+    }
+
+    // Each table pages its three letters. The tables hold the same rows, so only the table that a
+    // continuation was issued for can make another table refuse it.
+    private static async Task AssertContinuationBelongsToItsTableAsync<TReader, TLetter>(
+        StorageHarness<TStore> harness,
+        TReader[] tables,
+        Func<
+            TReader,
+            System.Data.Common.DbTransaction,
+            DeadLetterQuery,
+            Task<DeadLetterPage<TLetter>>
+        > list
+    )
+        where TLetter : IDeadLetter
+    {
+        Assert.Equal(3, tables.Length);
+        var query = new DeadLetterQuery { PageSize = 2, FailureCode = "billing.refused" };
+        var firsts = new List<DeadLetterPage<TLetter>>();
+        foreach (var table in tables)
+        {
+            var first = await ListAsync(table, query);
+            var rest = await ListAsync(table, query with { After = first.NextCursor });
+            var all = await ListAsync(table, query with { PageSize = 3 });
+            Assert.Equal(all.Items, first.Items.Concat(rest.Items));
+            Assert.Null(rest.NextCursor);
+            Assert.Null(all.NextCursor);
+            firsts.Add(first);
+        }
+
+        Assert.All(firsts, page => Assert.Equal(firsts[0].Items, page.Items));
+        for (int issued = 0; issued < tables.Length; issued++)
+        for (int presented = 0; presented < tables.Length; presented++)
+            if (issued != presented)
+                await Assert.ThrowsAsync<ArgumentException>("after", () =>
+                    ListAsync(tables[presented], query with { After = firsts[issued].NextCursor })
+                );
+
+        Task<DeadLetterPage<TLetter>> ListAsync(TReader table, DeadLetterQuery request) =>
+            ReadAsync(harness, transaction => list(table, transaction, request));
     }
 
     // Walks the pages one letter at a time. The letters get distinct times in one order and then in

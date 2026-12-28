@@ -49,6 +49,10 @@ public static class SqliteBilling
     public abstract class Harness<TStore>(string connection, DbConnection reads)
         : StorageHarness<TStore>
     {
+        // The second database of a copy of the tables. A SQLite schema is a database that each
+        // connection attaches for itself.
+        private string? _archive;
+
         public string Connection { get; } = connection;
 
         public override DbConnection Reads => reads;
@@ -110,10 +114,76 @@ public static class SqliteBilling
         public override void RegisterInbox(IServiceCollection services, int maxPayloadBytes) =>
             services.AddSqliteInbox<TStore>(SqliteBilling.Inbox, maxPayloadBytes);
 
-        protected override void RegisterDeadLetters(IServiceCollection services)
+        protected override void RegisterDeadLetters(IServiceCollection services) =>
+            RegisterDeadLetters(services, SqliteBilling.Outbox, SqliteBilling.Inbox);
+
+        protected override void RegisterDeadLetters(
+            IServiceCollection services,
+            StorageTable outbox,
+            StorageTable inbox
+        )
         {
-            services.AddSqliteOutboxDeadLetters<TStore>(SqliteBilling.Outbox);
-            services.AddSqliteInboxDeadLetters<TStore>(SqliteBilling.Inbox);
+            services.AddSqliteOutboxDeadLetters<TStore>(outbox);
+            services.AddSqliteInboxDeadLetters<TStore>(inbox);
+        }
+
+        public override async Task<
+            IReadOnlyList<(IOutboxDeadLetters<TStore> Outbox, IInboxDeadLetters<TStore> Inbox)>
+        > CopyTablesAsync()
+        {
+            _archive = NewDatabase();
+            await AttachAsync(Reads);
+            await CopyRowsAsync(
+                SqliteMessagingSchema.CreateOutboxTableSql(new("archive", "billing\"outbox")),
+                "\"archive\".\"billing\"\"outbox\"",
+                OutboxTable
+            );
+            await CopyRowsAsync(
+                SqliteMessagingSchema.CreateInboxTableSql(new("archive", "billing_inbox")),
+                "\"archive\".\"billing_inbox\"",
+                InboxTable
+            );
+            await CopyRowsAsync(
+                SqliteMessagingSchema.CreateOutboxTableSql(new("main", "billing\"outbox_archive")),
+                "\"main\".\"billing\"\"outbox_archive\"",
+                OutboxTable
+            );
+            await CopyRowsAsync(
+                SqliteMessagingSchema.CreateInboxTableSql(new("main", "billing_inbox_archive")),
+                "\"main\".\"billing_inbox_archive\"",
+                InboxTable
+            );
+            return
+            [
+                DeadLettersOf(new("archive", "billing\"outbox"), new("archive", "billing_inbox")),
+                DeadLettersOf(
+                    new("main", "billing\"outbox_archive"),
+                    new("main", "billing_inbox_archive")
+                ),
+            ];
+        }
+
+        // For each connection that reads the tables; without a copy it has nothing to attach.
+        protected async Task AttachAsync(DbConnection connection)
+        {
+            if (_archive is null)
+                return;
+
+            await using var command = connection.CreateCommand();
+            command.CommandText = "ATTACH DATABASE @path AS archive";
+            var path = command.CreateParameter();
+            path.ParameterName = "@path";
+            path.Value = new SqliteConnectionStringBuilder(_archive).DataSource;
+            command.Parameters.Add(path);
+            await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
+        // After every connection is closed.
+        protected void DeleteDatabases()
+        {
+            DeleteDatabase(Connection);
+            if (_archive is not null)
+                DeleteDatabase(_archive);
         }
 
         protected override void RegisterDispatcher(

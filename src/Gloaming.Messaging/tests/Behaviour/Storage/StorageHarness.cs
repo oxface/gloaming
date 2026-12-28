@@ -59,11 +59,46 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
     // The same tables' dead-letter store registrations, and the stores they resolve.
     protected abstract void RegisterDeadLetters(IServiceCollection services);
 
+    // The dead-letter store registrations of any outbox and inbox tables.
+    protected abstract void RegisterDeadLetters(
+        IServiceCollection services,
+        StorageTable outbox,
+        StorageTable inbox
+    );
+
     public IOutboxDeadLetters<TStore> OutboxDeadLetters =>
         Registered<IOutboxDeadLetters<TStore>>(RegisterDeadLetters);
 
     public IInboxDeadLetters<TStore> InboxDeadLetters =>
         Registered<IInboxDeadLetters<TStore>>(RegisterDeadLetters);
+
+    // Creates two more pairs of outbox and inbox tables that hold the rows of these, and returns
+    // the dead-letter stores of each pair. The first pair differs from these tables in its schema
+    // alone, the second in its names alone.
+    public abstract Task<
+        IReadOnlyList<(IOutboxDeadLetters<TStore> Outbox, IInboxDeadLetters<TStore> Inbox)>
+    > CopyTablesAsync();
+
+    protected (IOutboxDeadLetters<TStore> Outbox, IInboxDeadLetters<TStore> Inbox) DeadLettersOf(
+        StorageTable outbox,
+        StorageTable inbox
+    ) =>
+        (
+            Registered<IOutboxDeadLetters<TStore>>(services =>
+                RegisterDeadLetters(services, outbox, inbox)
+            ),
+            Registered<IInboxDeadLetters<TStore>>(services =>
+                RegisterDeadLetters(services, outbox, inbox)
+            )
+        );
+
+    // Creates one table and fills it with another's rows. Only the package's DDL and the
+    // harness's quoted table names are concatenated.
+    protected async Task CopyRowsAsync(string createSql, string copy, string original)
+    {
+        await ExecuteAsync(createSql);
+        await ExecuteAsync($"INSERT INTO {copy} SELECT * FROM {original}");
+    }
 
     // The dispatcher the registration resolves, with the failure policy and clock it finds there. By
     // default a claim leases for 30 seconds, a failure retries at once, every route is selected and
