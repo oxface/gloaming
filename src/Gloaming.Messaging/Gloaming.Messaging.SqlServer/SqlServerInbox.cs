@@ -99,23 +99,17 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
             message.ProducerKey,
             message.MessageId
         );
-        RetainedIncoming retained;
-        await using (
-            var reader = await DriverCallCancellation.RunAsync(
-                compare.ExecuteReaderAsync,
-                cancellationToken
-            )
-        )
-        {
-            if (!await DriverCallCancellation.RunAsync(reader.ReadAsync, cancellationToken))
-                throw new DBConcurrencyException(
-                    "Inbox intake found a retained receipt that it could not read. Review SELECT visibility for the caller's login."
-                );
+        var retained = await DriverRows.ReadAsync(
+            compare,
+            SqlServerInboxRows.Retained,
+            cancellationToken
+        );
+        if (retained.Count == 0)
+            throw new DBConcurrencyException(
+                "Inbox intake found a retained receipt that it could not read. Review SELECT visibility for the caller's login."
+            );
 
-            retained = SqlServerInboxRows.Retained(reader);
-        }
-
-        return retained.HasSameContent(message)
+        return retained[0].HasSameContent(message)
             ? InboxReceiveResult.AlreadyReceived
             : throw new InboxMessageConflictException(
                 subscriptionKey,

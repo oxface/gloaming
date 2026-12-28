@@ -71,26 +71,24 @@ public sealed class SqlServerWorkflow<TStore, TStart, TState> : Workflow<TStore,
             """
         );
         IdentityParameters(command, workflowType, key.Id, key.TenantKey);
-        await using var reader = await DriverCallCancellation.RunAsync(
-            command.ExecuteReaderAsync,
+        var rows = await DriverRows.ReadAsync(
+            command,
+            reader => new RetainedWorkflow(
+                reader.GetString(0),
+                reader.GetGuid(1),
+                SqlServerSql.Text(reader, 2),
+                reader.GetInt32(3),
+                reader.GetInt64(4),
+                (WorkflowStatus)reader.GetInt32(5),
+                SqlServerSql.Text(reader, 6),
+                reader.IsDBNull(7) ? null : reader.GetGuid(7),
+                reader.GetString(8),
+                reader.GetString(9),
+                reader.GetString(10)
+            ),
             cancellationToken
         );
-        if (!await DriverCallCancellation.RunAsync(reader.ReadAsync, cancellationToken))
-            return null;
-
-        return new(
-            reader.GetString(0),
-            reader.GetGuid(1),
-            SqlServerSql.Text(reader, 2),
-            reader.GetInt32(3),
-            reader.GetInt64(4),
-            (WorkflowStatus)reader.GetInt32(5),
-            SqlServerSql.Text(reader, 6),
-            reader.IsDBNull(7) ? null : reader.GetGuid(7),
-            reader.GetString(8),
-            reader.GetString(9),
-            reader.GetString(10)
-        );
+        return rows.FirstOrDefault();
     }
 
     /// <inheritdoc />

@@ -130,27 +130,25 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
                    inserted.failure_count, inserted.failures_since_redrive;
             """;
 
-        await using var reader = await DriverCallCancellation.RunAsync(
-            command.ExecuteReaderAsync,
+        var rows = await DriverRows.ReadAsync(
+            command,
+            reader => new RetainedOutgoing(
+                reader.GetGuid(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                reader.GetInt32(3),
+                reader.GetString(4),
+                SqlServerSql.Text(reader, 5),
+                SqlServerSql.Text(reader, 6),
+                SqlServerSql.Text(reader, 7),
+                SqlServerSql.Text(reader, 8),
+                SqlServerSql.Text(reader, 9),
+                reader.GetInt64(10),
+                reader.GetInt64(11)
+            ),
             cancellationToken
         );
-        if (!await DriverCallCancellation.RunAsync(reader.ReadAsync, cancellationToken))
-            return null;
-
-        return new(
-            reader.GetGuid(0),
-            reader.GetString(1),
-            reader.GetString(2),
-            reader.GetInt32(3),
-            reader.GetString(4),
-            SqlServerSql.Text(reader, 5),
-            SqlServerSql.Text(reader, 6),
-            SqlServerSql.Text(reader, 7),
-            SqlServerSql.Text(reader, 8),
-            SqlServerSql.Text(reader, 9),
-            reader.GetInt64(10),
-            reader.GetInt64(11)
-        );
+        return rows.FirstOrDefault();
     }
 
     /// <inheritdoc />
