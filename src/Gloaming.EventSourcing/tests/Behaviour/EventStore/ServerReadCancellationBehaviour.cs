@@ -66,9 +66,10 @@ public abstract class ServerReadCancellationBehaviour(TestDatabase provider)
 
         var waiting = RunAsync();
         await provider.WaitForBlockedSessionAsync(connection, Token);
-        await caller.CancelAsync();
 
-        var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+        var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            CancelledWait.CancelAsync(waiting, caller)
+        );
         Assert.Equal(caller.Token, cancelled.CancellationToken);
 
         Task RunAsync() =>

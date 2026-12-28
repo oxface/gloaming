@@ -36,8 +36,9 @@ public abstract class RebuildCancellationBehaviour(TestDatabase provider)
             var saving = new LedgerRebuilder(database).RebuildAsync(id, cancellation.Token);
             await provider.WaitForBlockedSessionAsync(connection, Token);
             Assert.False(saving.IsCompleted);
-            await cancellation.CancelAsync();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => saving);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                CancelledWait.CancelAsync(saving, cancellation)
+            );
             await holding.RollbackAsync(Token);
             await transaction.RollbackAsync(Token);
         }

@@ -53,7 +53,7 @@ public abstract class FeedCancellationBehaviour(FeedHarness harness)
         Assert.Equal(caller.Token, cancelled.CancellationToken);
     }
 
-    private async Task RunOnFeedAsync(
+    protected async Task RunOnFeedAsync(
         string connection,
         DbConnection waiter,
         string operation,
@@ -95,7 +95,7 @@ public abstract class FeedCancellationBehaviour(FeedHarness harness)
 
     // The runner opens the waiting session itself, because it takes only a context without an open
     // connection.
-    private async Task RunOnRunnerAsync(
+    protected async Task RunOnRunnerAsync(
         string connection,
         DbConnection waiter,
         string operation,

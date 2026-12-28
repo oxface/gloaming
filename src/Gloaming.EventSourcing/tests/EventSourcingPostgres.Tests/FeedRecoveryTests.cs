@@ -165,8 +165,9 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
         await WaitNamedLockAsync(connection, Token);
         if (cancel)
         {
-            await cancellation.CancelAsync();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => activating);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                CancelledWait.CancelAsync(activating, cancellation)
+            );
         }
 
         await transaction.CommitAsync(Token);
