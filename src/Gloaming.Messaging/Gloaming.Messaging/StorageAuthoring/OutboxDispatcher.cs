@@ -309,7 +309,10 @@ public abstract class OutboxDispatcher<TStore> : IOutboxDispatcher<TStore>
         }
         catch (Exception commitFailure)
         {
-            throw new OutboxClaimNotConfirmedException(retained?.MessageId, commitFailure);
+            throw new OutboxClaimNotConfirmedException(
+                retained is null ? [] : [retained.MessageId],
+                commitFailure
+            );
         }
 
         // The commit didn't look at the token. A claim that nobody publishes expires with its lease.

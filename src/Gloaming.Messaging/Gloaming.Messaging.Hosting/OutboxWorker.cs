@@ -46,8 +46,11 @@ internal sealed partial class OutboxWorker<TStore>(
             case OutboxCompletionException completion:
                 CompletionNotConfirmed(logger, completion, completion.MessageId);
                 break;
+            case OutboxClaimNotConfirmedException { MessageIds.Count: > 1 } claim:
+                ClaimOfSeveralNotConfirmed(logger, claim, string.Join(", ", claim.MessageIds));
+                break;
             case OutboxClaimNotConfirmedException claim:
-                ClaimNotConfirmed(logger, claim, claim.MessageId);
+                ClaimNotConfirmed(logger, claim, claim.MessageIds is [var only] ? only : null);
                 break;
             default:
                 DispatchFailed(logger, failure);
@@ -95,6 +98,18 @@ internal sealed partial class OutboxWorker<TStore>(
         ILogger logger,
         Exception exception,
         Guid? messageId
+    );
+
+    // A claim of several messages is one entry too. The IDs are one text, because a structured log
+    // can write a list as the name of its type. MessageId holds a single ID, or null.
+    [LoggerMessage(
+        Level = LogLevel.Error,
+        Message = "Outbox claim was not confirmed for {MessageIds}; nothing was published. Retrying in a fresh scope."
+    )]
+    private static partial void ClaimOfSeveralNotConfirmed(
+        ILogger logger,
+        Exception exception,
+        string messageIds
     );
 
     [LoggerMessage(
