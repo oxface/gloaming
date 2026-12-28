@@ -114,6 +114,9 @@ After startup, a worker logs every exception of an attempt, waits `FailureDelay`
 scope, without a limit on consecutive failures. So a database outage doesn't stop the host or its other
 workers, and nothing but the log tells you: alert on it.
 
+Neither does an exception of your logger. The worker gives it to the logger once, as an error, and goes on
+after `FailureDelay`, whatever the logger does with it.
+
 | What an attempt throws | Level | What it leaves |
 | --- | --- | --- |
 | `OutboxFailureAccountingException`, `OutboxCompletionException` | Critical | The outcome of a publication could not be confirmed as stored. The message keeps its lease until it expires and can then be published again, unless the write had committed after all. |

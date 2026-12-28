@@ -4,8 +4,9 @@ using Microsoft.Extensions.Hosting;
 namespace Gloaming.Messaging.Hosting;
 
 // The polling loop of both workers. Each attempt resolves what it calls in a fresh async scope,
-// disposed before any delay. Every exception of an attempt, its scope included, is logged and
-// waits the failure delay, so that one store's faults never stop the host's other workers.
+// disposed before any delay. Every exception of an attempt, its scope included, is reported to the
+// logger and waits the failure delay, so that one store's faults, or a logger's, never stop the
+// host's other workers.
 // Startup has proven the registrations, so a later failure to resolve comes from a consumer's
 // factory. Requested shutdown stops the loop without a fault.
 internal abstract class SequentialWorker(
@@ -44,7 +45,7 @@ internal abstract class SequentialWorker(
                 catch (Exception failure) when (IsReportable(failure, stoppingToken))
                 {
                     // Before the scope is disposed: a disposal that fails too would replace it.
-                    LogFailure(failure);
+                    Report(failure);
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -53,7 +54,7 @@ internal abstract class SequentialWorker(
             }
             catch (Exception failure)
             {
-                LogFailure(failure);
+                Report(failure);
                 delay = polling.FailureDelay;
             }
 
@@ -73,8 +74,32 @@ internal abstract class SequentialWorker(
     );
 
     // Logs an attempt's exception before the failure delay: critical when the operation could not
-    // confirm its failure accounting or completion, an error otherwise.
+    // confirm its failure accounting or completion, an error otherwise. Call Report instead, because
+    // the host's logger can throw.
     protected abstract void LogFailure(Exception failure);
+
+    // Logs an attempt's exception, and then the logger's own if it throws at that, because it can
+    // refuse one entry and take the next. The refused entry is gone, also when it named a message
+    // whose outcome is unconfirmed. What the logger throws at its own exception is dropped: the
+    // worker has no other place to report to, and an exception that left the loop would end it.
+    protected void Report(Exception failure)
+    {
+        try
+        {
+            LogFailure(failure);
+        }
+        catch (Exception loggerFault)
+        {
+            try
+            {
+                LogFailure(loggerFault);
+            }
+            catch (Exception)
+            {
+                // The next failed attempt comes to the logger again.
+            }
+        }
+    }
 
     // A cancellation that shutdown asked for is not a failure to log.
     protected static bool IsReportable(Exception failure, CancellationToken stoppingToken) =>
