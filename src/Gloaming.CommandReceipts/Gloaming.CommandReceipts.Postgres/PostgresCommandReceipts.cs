@@ -1,8 +1,8 @@
 using System.Buffers.Binary;
-using System.Data;
 using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.StorageVerification.StorageAuthoring;
 using Npgsql;
 
@@ -100,10 +100,7 @@ public sealed class PostgresCommandReceipts : CommandReceiptStore
     {
         // Each ReadCommitted statement reads a new snapshot, so the read after the lock sees the
         // previous holder's commit. A transaction snapshot could predate it.
-        if (transaction.IsolationLevel != IsolationLevel.ReadCommitted)
-            throw new InvalidOperationException(
-                "A command receipt requires the caller's open ReadCommitted transaction without an ambient transaction."
-            );
+        DriverTransaction.RequireReadCommitted(transaction, "A command receipt");
 
         await using var command = transaction.Connection!.CreateCommand();
         command.Transaction = transaction;
@@ -112,7 +109,7 @@ public sealed class PostgresCommandReceipts : CommandReceiptStore
         lockKey.ParameterName = "key";
         lockKey.Value = LockKey(key);
         command.Parameters.Add(lockKey);
-        await DriverCallCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
+        await DriverCallCancellation.ExecuteNonQueryAsync(command, cancellationToken);
     }
 
     // Protocol v1: fixed prefix, then five UTF-8 strings with signed 32-bit BE byte lengths.

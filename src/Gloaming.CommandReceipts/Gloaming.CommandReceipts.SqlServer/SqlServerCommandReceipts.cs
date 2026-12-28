@@ -2,6 +2,7 @@ using System.Data;
 using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.StorageVerification.StorageAuthoring;
 
 namespace Gloaming.CommandReceipts.SqlServer;
@@ -106,10 +107,7 @@ public sealed class SqlServerCommandReceipts : CommandReceiptStore
     {
         // ReadCommitted reads see the previous holder's commit, with or without
         // READ_COMMITTED_SNAPSHOT. A Snapshot transaction could read from before it.
-        if (transaction.IsolationLevel != IsolationLevel.ReadCommitted)
-            throw new InvalidOperationException(
-                "A command receipt requires the caller's open ReadCommitted transaction without an ambient transaction."
-            );
+        DriverTransaction.RequireReadCommitted(transaction, "A command receipt");
 
         await using var command = transaction.Connection!.CreateCommand();
         command.Transaction = transaction;
@@ -123,7 +121,7 @@ public sealed class SqlServerCommandReceipts : CommandReceiptStore
         SetParameterValue(resource, Resource(key));
         command.Parameters.Add(resource);
         int status = Convert.ToInt32(
-            await DriverCallCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken),
+            await DriverCallCancellation.ExecuteScalarAsync(command, cancellationToken),
             System.Globalization.CultureInfo.InvariantCulture
         );
         if (status < 0)

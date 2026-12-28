@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 
 namespace Gloaming.CommandReceipts;
 
@@ -18,8 +19,10 @@ namespace Gloaming.CommandReceipts;
 /// </remarks>
 public abstract class CommandReceiptStore
 {
-    private const string TransactionRefusal =
-        "A command receipt requires the caller's open transaction without an ambient transaction.";
+    // The caller's transaction isn't part of an ambient one: after the ambient transaction rolled
+    // back, the receipt would stay, and a retry would replay a result whose other writes are gone.
+    // So each operation refuses one beside it.
+    private const string Operation = "A command receipt";
 
     private readonly int _maxTextBytes;
 
@@ -115,7 +118,7 @@ public abstract class CommandReceiptStore
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(key);
         ValidateInput(input);
-        RequireTransaction(transaction);
+        DriverTransaction.RequireOpen(transaction, Operation);
         await LockAsync(transaction, key, cancellationToken);
 
         // The read is a new statement after the lock, so it sees the previous holder's commit.
@@ -125,7 +128,7 @@ public abstract class CommandReceiptStore
             reader => Replay(reader, key, input),
             cancellationToken
         );
-        return receipts.FirstOrDefault();
+        return receipts.Count > 0 ? receipts[0] : null;
     }
 
     private static CommandReceiptContent Replay(
@@ -194,10 +197,10 @@ public abstract class CommandReceiptStore
         ValidateInput(input);
         ArgumentNullException.ThrowIfNull(result);
         CommandReceiptRules.RequireWithin(result.Payload, _maxTextBytes, nameof(result));
-        RequireTransaction(transaction);
+        DriverTransaction.RequireOpen(transaction, Operation);
 
         await using var insert = InsertCommand(transaction, key, input, result);
-        await DriverCallCancellation.RunAsync(insert.ExecuteNonQueryAsync, cancellationToken);
+        await DriverCallCancellation.ExecuteNonQueryAsync(insert, cancellationToken);
     }
 
     /// <summary>
@@ -299,18 +302,11 @@ public abstract class CommandReceiptStore
         CommandReceiptRules.RequireWithin(input, _maxTextBytes, nameof(input));
     }
 
-    // The caller's transaction isn't part of an ambient one: after the ambient transaction rolled
-    // back, the receipt would stay, and a retry would replay a result whose other writes are gone.
-    private static void RequireTransaction(DbTransaction transaction)
-    {
-        if (System.Transactions.Transaction.Current is not null)
-            throw new InvalidOperationException(TransactionRefusal);
-
-        _ = Connection(transaction);
-    }
-
     // SqlClient and Microsoft.Data.Sqlite clear the connection of a completed transaction; Npgsql
     // keeps it and refuses the transaction's commands itself.
     private static DbConnection Connection(DbTransaction transaction) =>
-        transaction.Connection ?? throw new InvalidOperationException(TransactionRefusal);
+        transaction.Connection
+        ?? throw new InvalidOperationException(
+            $"{Operation} requires the caller's open transaction without an ambient transaction."
+        );
 }

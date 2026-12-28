@@ -182,8 +182,9 @@ public sealed class PackageDependencyTests
         ["Gloaming.AdoNet.SqlServer"] = [],
         // Domain models record pending events without any infrastructure.
         ["Gloaming.EventReactions"] = [],
-        // The three receipt stores share it, so it stays a runtime-only leaf too.
-        ["Gloaming.CommandReceipts"] = [],
+        // The three receipt stores share it. It runs its statements through the shared ADO.NET
+        // helpers and uses nothing else.
+        ["Gloaming.CommandReceipts"] = [AdoNet],
         // The storage packages of every family share it. It reads what their registration methods
         // recorded back through the shared framework's DI abstractions, runs its statements through
         // the shared ADO.NET helpers, and uses nothing else.
