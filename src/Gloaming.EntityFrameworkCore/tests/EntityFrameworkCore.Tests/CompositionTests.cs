@@ -696,21 +696,29 @@ public sealed class CompositionTests
     }
 
     [Theory]
-    [InlineData(SaveCapabilityPhase.Prepare, false)]
-    [InlineData(SaveCapabilityPhase.Prepare, true)]
-    [InlineData(SaveCapabilityPhase.Validate, false)]
-    [InlineData(SaveCapabilityPhase.Validate, true)]
+    [InlineData(SaveCapabilityPhase.Prepare, "another token")]
+    [InlineData(SaveCapabilityPhase.Prepare, "statement")]
+    [InlineData(SaveCapabilityPhase.Prepare, "statement before its task")]
+    [InlineData(SaveCapabilityPhase.Validate, "another token")]
+    [InlineData(SaveCapabilityPhase.Validate, "statement")]
+    [InlineData(SaveCapabilityPhase.Validate, "statement before its task")]
     public async Task Capability_ReportingTheCancellationItsOwnWay_EndsTheSaveWithTheCallersCancellation(
         SaveCapabilityPhase phase,
-        bool statement
+        string reported
     )
     {
         using var caller = new CancellationTokenSource();
-        Exception failure = statement
-            ? new CancelledStatement()
-            : new OperationCanceledException(new CancellationToken(canceled: true));
+        Exception failure =
+            reported == "another token"
+                ? new OperationCanceledException(new CancellationToken(canceled: true))
+                : new CancelledStatement();
 
-        var thrown = await FailAfterCancellationAsync(phase, caller, failure);
+        var thrown = await FailAfterCancellationAsync(
+            phase,
+            caller,
+            failure,
+            beforeItsTask: reported == "statement before its task"
+        );
 
         var cancelled = Assert.IsType<OperationCanceledException>(thrown);
         Assert.Equal(caller.Token, cancelled.CancellationToken);
@@ -733,7 +741,8 @@ public sealed class CompositionTests
     private static async Task<Exception?> FailAfterCancellationAsync(
         SaveCapabilityPhase phase,
         CancellationTokenSource caller,
-        Exception failure
+        Exception failure,
+        bool beforeItsTask = false
     )
     {
         var services = new ServiceCollection();
@@ -742,10 +751,10 @@ public sealed class CompositionTests
             "probe",
             phase,
             (_, _) => throw new NotSupportedException(),
-            async (_, _, _) =>
+            (_, _, _) =>
             {
-                await caller.CancelAsync();
-                throw failure;
+                caller.Cancel();
+                return beforeItsTask ? throw failure : Task.FromException(failure);
             }
         );
         AddContext<ProbeContext>(services);

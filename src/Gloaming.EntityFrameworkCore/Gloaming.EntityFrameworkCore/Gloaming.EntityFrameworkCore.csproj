@@ -4,6 +4,7 @@
     <PackageTags>efcore;savechanges;interceptors</PackageTags>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../Gloaming.AdoNet/Gloaming.AdoNet/Gloaming.AdoNet.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" />
   </ItemGroup>
 </Project>
