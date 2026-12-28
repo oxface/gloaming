@@ -21,8 +21,10 @@ public sealed class CancelledBeginTests
         {
             { "inherited", "another token" },
             { "inherited", "database error" },
+            { "inherited", "database error before its task" },
             { "SQLite", "another token" },
             { "SQLite", "database error" },
+            { "SQLite", "database error before its task" },
         };
 
     [Theory]
@@ -34,7 +36,10 @@ public sealed class CancelledBeginTests
     {
         var failure = Failure(report);
         using var caller = new CancellationTokenSource();
-        await using var connection = new FailingBegin(caller, failure);
+        await using var connection = new FailingBegin(caller, failure)
+        {
+            BeforeItsTask = report == "database error before its task",
+        };
 
         var cancelled = await Assert.ThrowsAsync<OperationCanceledException>(() =>
             Verification(step).FindDifferencesAsync(connection, caller.Token)
@@ -88,14 +93,15 @@ public sealed class CancelledBeginTests
     private sealed class FailingBegin(CancellationTokenSource? caller, Exception failure)
         : SqliteConnection
     {
-        protected override async ValueTask<DbTransaction> BeginDbTransactionAsync(
+        public bool BeforeItsTask { get; init; }
+
+        protected override ValueTask<DbTransaction> BeginDbTransactionAsync(
             IsolationLevel isolationLevel,
             CancellationToken cancellationToken
         )
         {
-            if (caller is not null)
-                await caller.CancelAsync();
-            throw failure;
+            caller?.Cancel();
+            return BeforeItsTask ? throw failure : ValueTask.FromException<DbTransaction>(failure);
         }
     }
 }

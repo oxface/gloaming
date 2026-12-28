@@ -31,8 +31,8 @@ dotnet add package Gloaming.StorageVerification
 | `Gloaming.StorageVerification.Sqlite` | `SqliteTableVerification`, which reads SQLite's catalog and the statements it stores |
 
 The PostgreSQL package of tenant row security brings only `Gloaming.StorageVerification`. The four
-packages reference no other Gloaming family, no EF and no database driver: your connection supplies the
-driver.
+packages bring [`Gloaming.AdoNet`](../Gloaming.AdoNet/README.md), and no other Gloaming family, no EF and no
+database driver: your connection supplies the driver.
 
 ## Example
 

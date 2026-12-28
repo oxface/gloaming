@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.StorageVerification.StorageAuthoring;
 
 namespace Gloaming.StorageVerification.Postgres.StorageAuthoring;
@@ -138,7 +139,7 @@ public sealed class PostgresTableVerification : TableVerification
                 """
             );
             if (
-                await DriverCallCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken)
+                await DriverCallCancellation.ExecuteScalarAsync(command, cancellationToken)
                 is string missing
             )
                 throw new InvalidOperationException(

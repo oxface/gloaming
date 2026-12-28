@@ -62,7 +62,7 @@ public sealed class PackageDependencyTests
         [Events] = [ActorIdentity, Tenancy, Auditing, EventSourcing, Messaging],
         [EventSourcing] = [ActorIdentity, Tenancy, Auditing, Messaging],
         [Messaging] = [ActorIdentity, Tenancy, Auditing, Events, EventSourcing],
-        // Every storage family can use these packages, so they use none.
+        // Every storage family can use these packages, so they use none but the ADO.NET helpers.
         [StorageVerification] =
         [
             ActorIdentity,
@@ -185,8 +185,9 @@ public sealed class PackageDependencyTests
         // The three receipt stores share it, so it stays a runtime-only leaf too.
         ["Gloaming.CommandReceipts"] = [],
         // The storage packages of every family share it. It reads what their registration methods
-        // recorded back through the shared framework's DI abstractions, and uses nothing else.
-        [StorageVerification] = [DependencyInjection],
+        // recorded back through the shared framework's DI abstractions, runs its statements through
+        // the shared ADO.NET helpers, and uses nothing else.
+        [StorageVerification] = [DependencyInjection, AdoNet],
         // The broker lifecycle and the envelope mapping use no dependency injection or hosting.
         ["Gloaming.Messaging.RabbitMQ"] = [Logging, Messaging, "RabbitMQ.Client"],
         // The envelope mapping needs the client's record type and nothing else.
