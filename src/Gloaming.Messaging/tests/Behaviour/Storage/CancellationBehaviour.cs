@@ -68,7 +68,7 @@ public abstract class CancellationBehaviour<TStore> : StorageSuite<TStore>
     )
     {
         await using var harness = await HarnessAsync();
-        await using var transaction = operation == "dispatch" ? null : await harness.BeginAsync();
+        await using var transaction = Dispatches(operation) ? null : await harness.BeginAsync();
         var waiter = transaction?.Transaction.Connection ?? await harness.DispatchConnectionAsync();
         await using var holder = await HoldTableAsync(harness, waiter, TableOf(harness, operation));
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
@@ -79,7 +79,7 @@ public abstract class CancellationBehaviour<TStore> : StorageSuite<TStore>
                 waiter,
                 () =>
                     transaction is null
-                        ? DispatchAsync(harness, waiter, caller.Token)
+                        ? DispatchAsync(harness, operation, waiter, caller.Token)
                         : InTransactionAsync(
                             harness,
                             operation,
@@ -174,7 +174,10 @@ public abstract class CancellationBehaviour<TStore> : StorageSuite<TStore>
 
     // The table the operation's first statement on it reads or writes.
     private static string TableOf(StorageHarness<TStore> harness, string operation) =>
-        operation is "enqueue" or "dispatch" ? harness.OutboxTable : harness.InboxTable;
+        operation == "enqueue" || Dispatches(operation) ? harness.OutboxTable : harness.InboxTable;
+
+    // A dispatch begins its own transactions.
+    private static bool Dispatches(string operation) => operation is "dispatch" or "dispatch batch";
 
     // The caller commits after the operation, whether it threw or not.
     private static async Task RunAsync(
@@ -183,9 +186,14 @@ public abstract class CancellationBehaviour<TStore> : StorageSuite<TStore>
         CancellationToken caller
     )
     {
-        if (operation == "dispatch")
+        if (Dispatches(operation))
         {
-            await DispatchAsync(harness, await harness.DispatchConnectionAsync(), caller);
+            await DispatchAsync(
+                harness,
+                operation,
+                await harness.DispatchConnectionAsync(),
+                caller
+            );
             return;
         }
 
@@ -200,11 +208,18 @@ public abstract class CancellationBehaviour<TStore> : StorageSuite<TStore>
         }
     }
 
-    private static Task<OutboxDispatchResult> DispatchAsync(
+    private static Task DispatchAsync(
         StorageHarness<TStore> harness,
+        string operation,
         DbConnection connection,
         CancellationToken caller
-    ) => harness.Dispatcher(new RecordingPublisher()).DispatchNextAsync(connection, caller);
+    )
+    {
+        var dispatcher = harness.Dispatcher(new RecordingPublisher());
+        return operation == "dispatch"
+            ? dispatcher.DispatchNextAsync(connection, caller)
+            : dispatcher.DispatchBatchAsync(connection, 10, caller);
+    }
 
     private static Task InTransactionAsync(
         StorageHarness<TStore> harness,

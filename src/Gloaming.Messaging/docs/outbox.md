@@ -84,7 +84,7 @@ OutboxBatchResult result = await dispatcher.DispatchBatchAsync(connection, 100, 
 ```
 
 1. A transaction claims the messages in queue order. They share a lease token and publication
-   deadline. Each claim statement sets its row's expiry by the database clock.
+   deadline. The claim sets each message's expiry by the database clock.
 2. The dispatcher starts the calls in claim order. It waits for all calls to end or for the
    publisher's token to be cancelled.
 3. For the calls that have ended, it commits completions together, then records failures together

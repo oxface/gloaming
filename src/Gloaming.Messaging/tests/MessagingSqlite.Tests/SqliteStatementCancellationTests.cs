@@ -14,6 +14,7 @@ public sealed class SqliteStatementCancellationTests()
     {
         ["enqueue"] = 1,
         ["dispatch"] = 2,
+        ["dispatch batch"] = 2,
         ["list outbox"] = 1,
         ["get outbox"] = 1,
         ["redrive outbox"] = 1,
@@ -42,6 +43,7 @@ public sealed class SqliteStatementCancellationTests()
     [Theory]
     [InlineData("list outbox")]
     [InlineData("list inbox")]
+    [InlineData("dispatch batch")]
     public async Task Operation_CancelledAsItsSecondRowFails_ThrowsTheCallersCancellation(
         string operation
     )
@@ -51,7 +53,7 @@ public sealed class SqliteStatementCancellationTests()
         var cancelled = await Assert.ThrowsAsync<OperationCanceledException>(() =>
             RunAsync(
                 operation,
-                connection => connection.FailAt(1, caller, afterFirstRow: true),
+                connection => connection.FailAt(Statements[operation], caller, afterFirstRow: true),
                 caller.Token
             )
         );
@@ -64,6 +66,7 @@ public sealed class SqliteStatementCancellationTests()
     [Theory]
     [InlineData("list outbox")]
     [InlineData("list inbox")]
+    [InlineData("dispatch batch")]
     public async Task Operation_FailingAtItsSecondRowWithoutCancellation_ThrowsTheDriversException(
         string operation
     )
@@ -71,7 +74,8 @@ public sealed class SqliteStatementCancellationTests()
         var failure = await Assert.ThrowsAsync<SqliteException>(() =>
             RunAsync(
                 operation,
-                connection => connection.FailAt(1, caller: null, afterFirstRow: true),
+                connection =>
+                    connection.FailAt(Statements[operation], caller: null, afterFirstRow: true),
                 Token
             )
         );
@@ -139,10 +143,14 @@ public sealed class SqliteStatementCancellationTests()
             harness.Storage.Reads.ConnectionString
         );
         await connection.OpenAsync(Token);
-        if (operation == "dispatch")
+        if (Dispatches(operation))
         {
+            // The batch claims this message too, which is its second row.
+            await harness.CommitAsync(transaction =>
+                harness.Storage.Outbox.EnqueueAsync(transaction, Message(), Token)
+            );
             arm(connection);
-            await DispatchAsync(harness, connection, token);
+            await DispatchAsync(harness, operation, connection, token);
             return;
         }
 

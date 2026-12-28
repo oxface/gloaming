@@ -10,9 +10,9 @@ namespace Gloaming.Messaging.Sqlite;
 /// commits and commits the outcomes.</summary>
 /// <remarks>
 /// <see cref="OutboxDispatcher{TStore}"/> holds the dispatch sequence; this class issues its
-/// SQLite statements and claims one message with one <c>UPDATE … RETURNING</c>. Every step is a
-/// write transaction on the one database write lock, so dispatchers on one database serialize:
-/// run one per database. Construct it directly or register it with
+/// SQLite statements and claims one message, or a batch, with one <c>UPDATE … RETURNING</c>. Every
+/// step is a write transaction on the one database write lock, so dispatchers on one database
+/// serialize: run one per database. Construct it directly or register it with
 /// <see cref="SqliteOutboxServiceCollectionExtensions.AddSqliteOutboxDispatcher{TStore, TPublisher}"/>.
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
@@ -63,36 +63,45 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         DbTransaction transaction,
         Guid leaseToken,
         CancellationToken cancellationToken
+    ) =>
+        await ClaimBatchAsync(transaction, leaseToken, 1, cancellationToken) is [var next]
+            ? next
+            : null;
+
+    /// <inheritdoc />
+    protected override async Task<IReadOnlyList<RetainedOutgoing>> ClaimBatchAsync(
+        DbTransaction transaction,
+        Guid leaseToken,
+        int batchSize,
+        CancellationToken cancellationToken
     )
     {
-        // One writer at a time, so the oldest eligible row is free: no row lock or skip is needed.
-        // SQLite gives a new row the highest rowid, so rows of one millisecond are claimed in the
-        // order they were written. The pending index ends in the rowid, as every index does.
+        // One writer at a time, so the oldest eligible rows are free: no row lock or skip is
+        // needed. SQLite gives a new row the highest rowid, so rows of one millisecond are claimed
+        // in the order they were written. The pending index ends in the rowid, as every index does.
         //
-        // A batch repeats the claim in one transaction, which sees its own rows. The token keeps it
-        // from taking one again when that lease has already ended.
+        // The size is a number in the text; the dispatcher has admitted it.
         await using var command = SqliteSql.Command(
             transaction,
             $"""
             UPDATE {_table}
             SET lease_token = @token, lease_until = {SqliteSql.Now} + @duration,
                 attempts = attempts + 1, revision = revision + 1
-            WHERE message_id = (
+            WHERE message_id IN (
                 SELECT message_id FROM {_table}
                 WHERE dispatched_at IS NULL AND dead_lettered_at IS NULL AND available_at <= {SqliteSql.Now}
                   AND (lease_until IS NULL OR lease_until <= {SqliteSql.Now})
-                  AND lease_token IS NOT @token
                   {(
                 _routeKeys is null
                     ? ""
                     : "AND route_key IN (SELECT value FROM json_each(@routeKeys))"
             )}
                 ORDER BY available_at, queued_at, rowid
-                LIMIT 1
+                LIMIT {batchSize}
             )
             RETURNING message_id, route_key, message_name, schema_version, payload, tenant_key,
                       correlation_id, causation_id, trace_parent, trace_state,
-                      failure_count, failures_since_redrive
+                      failure_count, failures_since_redrive, available_at, queued_at, rowid
             """
         );
         SqliteSql.Parameter(command, "token", leaseToken);
@@ -104,23 +113,30 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
             command.ExecuteReaderAsync,
             cancellationToken
         );
-        if (!await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken))
-            return null;
+        List<(RetainedOutgoing Message, (long, long, long) Place)> claimed = [];
+        while (await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken))
+            claimed.Add(
+                (
+                    new(
+                        SqliteSql.Id(reader, 0, _table),
+                        reader.GetString(1),
+                        reader.GetString(2),
+                        reader.GetInt32(3),
+                        reader.GetString(4),
+                        SqliteSql.Text(reader, 5),
+                        SqliteSql.Text(reader, 6),
+                        SqliteSql.Text(reader, 7),
+                        SqliteSql.Text(reader, 8),
+                        SqliteSql.Text(reader, 9),
+                        reader.GetInt64(10),
+                        reader.GetInt64(11)
+                    ),
+                    (reader.GetInt64(12), reader.GetInt64(13), reader.GetInt64(14))
+                )
+            );
 
-        return new(
-            SqliteSql.Id(reader, 0, _table),
-            reader.GetString(1),
-            reader.GetString(2),
-            reader.GetInt32(3),
-            reader.GetString(4),
-            SqliteSql.Text(reader, 5),
-            SqliteSql.Text(reader, 6),
-            SqliteSql.Text(reader, 7),
-            SqliteSql.Text(reader, 8),
-            SqliteSql.Text(reader, 9),
-            reader.GetInt64(10),
-            reader.GetInt64(11)
-        );
+        // RETURNING promises no order.
+        return [.. claimed.OrderBy(row => row.Place).Select(row => row.Message)];
     }
 
     /// <inheritdoc />
@@ -145,6 +161,37 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         SqliteSql.Parameter(command, "id", messageId);
         SqliteSql.Parameter(command, "token", leaseToken);
         return await command.ExecuteNonQueryAsync(CancellationToken.None) == 1;
+    }
+
+    /// <inheritdoc />
+    protected override async Task<IReadOnlySet<Guid>> CompleteBatchAsync(
+        DbTransaction transaction,
+        IReadOnlyList<Guid> messageIds,
+        Guid leaseToken
+    )
+    {
+        await using var command = SqliteSql.Command(
+            transaction,
+            $"""
+            UPDATE {_table}
+            SET dispatched_at = {SqliteSql.Now}, lease_token = NULL, lease_until = NULL,
+                revision = revision + 1
+            WHERE message_id IN (SELECT value FROM json_each(@ids)) AND lease_token = @token
+            RETURNING message_id
+            """
+        );
+        SqliteSql.Parameter(
+            command,
+            "ids",
+            JsonSerializer.Serialize(messageIds.Select(SqliteSql.Id))
+        );
+        SqliteSql.Parameter(command, "token", leaseToken);
+        await using var reader = await command.ExecuteReaderAsync(CancellationToken.None);
+        HashSet<Guid> completed = [];
+        while (await reader.ReadAsync(CancellationToken.None))
+            completed.Add(SqliteSql.Id(reader, 0, _table));
+
+        return completed;
     }
 
     /// <inheritdoc />

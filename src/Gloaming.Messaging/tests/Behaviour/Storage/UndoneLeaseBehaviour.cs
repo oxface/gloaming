@@ -1,8 +1,11 @@
 namespace Gloaming.Messaging.StorageBehaviour;
 
 // A claim beside a trigger of the consumer's that clears the lease after the claim wrote it, on a
-// database whose claim returns the row it wrote. SQL Server reads the row back by its token and
-// returns none: OutboxClaimTriggerTests proves that.
+// database that claims a batch in one statement and returns the rows as it wrote them. The
+// statement takes a row once, so the batch offers it once; its outcome is recorded if the row
+// carries the batch's token when the outcome is written, and is a lost claim if not. SQL Server
+// reads the row back by its token and returns none: OutboxClaimTriggerTests proves that.
+// OutboxBatchTests has a claim that repeats a statement and meets such a row again.
 public abstract class UndoneLeaseBehaviour<TStore> : StorageSuite<TStore>
 {
     // A fresh database with the outbox, inbox and invoices tables.
@@ -12,10 +15,10 @@ public abstract class UndoneLeaseBehaviour<TStore> : StorageSuite<TStore>
     // the condition on NEW.
     protected abstract string UndoLeaseSql(string outboxTable, string condition);
 
-    // The message is free again at once. A batch offers it once, and the next dispatch of either
-    // method offers it again.
+    // The message is free again at once. A batch offers it once and counts the claim as lost, and
+    // the next dispatch of either method offers it again.
     [Fact]
-    public async Task Batch_WhoseMessageComesBackDuringItsClaim_OffersItOnce()
+    public async Task Batch_WhoseMessageLosesEveryLease_OffersItOnceAndLosesTheClaim()
     {
         await using var harness = await HarnessAsync();
         await EnqueueCommittedAsync(harness, Message());
@@ -28,13 +31,12 @@ public abstract class UndoneLeaseBehaviour<TStore> : StorageSuite<TStore>
 
         Assert.Single(publisher.Messages);
         Assert.Equal(new OutboxBatchResult(0, 0, 1), result);
-        // Two selections committed: the one that was offered and the one that ended the claim.
         Assert.Equal(
             1L,
             await CountAsync(
                 harness,
                 harness.OutboxTable,
-                "attempts = 2 AND lease_token IS NULL AND dispatched_at IS NULL AND failure_count = 0"
+                "attempts = 1 AND lease_token IS NULL AND dispatched_at IS NULL AND failure_count = 0"
             )
         );
 
@@ -49,28 +51,48 @@ public abstract class UndoneLeaseBehaviour<TStore> : StorageSuite<TStore>
         Assert.Equal(3, publisher.Messages.Count);
     }
 
-    // The row that comes back keeps the lease of its second selection, which has the batch's token,
-    // so the outcome is recorded.
+    // Two messages in one batch: only the one that keeps the batch's token completes. The next
+    // batch claims the other one again, keeps that lease and completes it.
     [Fact]
-    public async Task Batch_WhoseMessageLosesOnlyItsFirstLease_OffersItOnceAndCompletesIt()
+    public async Task Batch_WhereOneMessageLosesItsFirstLease_CompletesTheOtherAndThenThatOne()
     {
         await using var harness = await HarnessAsync();
-        await EnqueueCommittedAsync(harness, Message());
-        await CreateTriggerAsync(harness, "NEW.lease_token IS NOT NULL AND NEW.attempts = 1");
+        var losing = new OutgoingMessage(Guid.NewGuid(), Route, Route, 2, Amount(), "tenant-alpha");
+        await EnqueueCommittedAsync(harness, losing, Message());
+        await CreateTriggerAsync(
+            harness,
+            "NEW.lease_token IS NOT NULL AND NEW.attempts = 1 AND NEW.schema_version = 2"
+        );
         var publisher = new RecordingPublisher();
+        var dispatcher = harness.Dispatcher(publisher);
+        var connection = await harness.DispatchConnectionAsync();
 
-        var result = await harness
-            .Dispatcher(publisher)
-            .DispatchBatchAsync(await harness.DispatchConnectionAsync(), 10, Token);
+        Assert.Equal(
+            new OutboxBatchResult(1, 0, 1),
+            await dispatcher.DispatchBatchAsync(connection, 10, Token)
+        );
+        Assert.Equal(2, publisher.Messages.Count);
+        Assert.Equal(
+            new OutboxBatchResult(1, 0, 0),
+            await dispatcher.DispatchBatchAsync(connection, 10, Token)
+        );
 
-        Assert.Single(publisher.Messages);
-        Assert.Equal(new OutboxBatchResult(1, 0, 0), result);
+        Assert.Equal(losing.MessageId, publisher.Messages.Last().MessageId);
+        Assert.Equal(3, publisher.Messages.Count);
         Assert.Equal(
             1L,
             await CountAsync(
                 harness,
                 harness.OutboxTable,
-                "attempts = 2 AND dispatched_at IS NOT NULL AND lease_token IS NULL"
+                "attempts = 2 AND schema_version = 2 AND dispatched_at IS NOT NULL"
+            )
+        );
+        Assert.Equal(
+            1L,
+            await CountAsync(
+                harness,
+                harness.OutboxTable,
+                "attempts = 1 AND schema_version = 1 AND dispatched_at IS NOT NULL"
             )
         );
     }

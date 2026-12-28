@@ -278,9 +278,13 @@ verifies the storage of everything registered.
 Each claim runs in a short ReadCommitted transaction: `FOR UPDATE SKIP LOCKED` skips locked
 candidates, and the claim commits before publication. Completion and failure accounting are each one
 `UPDATE` on the message ID and lease token in another short transaction, so an expired lease that no
-successor claimed still records the outcome. [A batch](../docs/outbox.md#dispatch-a-batch)
-repeats the claim statement in one transaction. Each recording step groups completions in
-one transaction and failures in another, skipping empty groups.
+successor claimed still records the outcome.
+
+[A batch](../docs/outbox.md#dispatch-a-batch) claims all its messages with one such statement,
+and their leases end together. Each recording step completes the accepted messages with one
+`UPDATE` in one transaction and records each failure with its own in another, skipping empty
+groups. Both lock the rows in the order of their message IDs, so batches that hold the same
+messages one after the other don't deadlock.
 
 ## Inbox intake and processing
 

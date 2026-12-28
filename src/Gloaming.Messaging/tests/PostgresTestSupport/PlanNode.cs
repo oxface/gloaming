@@ -5,5 +5,6 @@ public sealed record PlanNode(
     string? Index,
     string? IndexDefinition,
     string? IndexCondition,
+    double Rows,
     double RowsRemovedByFilter
 );

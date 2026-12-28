@@ -261,10 +261,11 @@ keys equal.
 
 ## Outbox dispatch
 
-Each `UPDATE … RETURNING` claims the oldest eligible message. A
-[batch](../docs/outbox.md#dispatch-a-batch) repeats it in one short `IMMEDIATE` transaction.
-The dispatcher releases the write lock before it starts publication. Each recording step
-takes the lock once for accepted messages and once for failures, skipping empty groups.
+One `UPDATE … RETURNING` in a short `IMMEDIATE` transaction claims the oldest eligible message, or
+all messages of a [batch](../docs/outbox.md#dispatch-a-batch).
+The dispatcher releases the write lock before it starts publication. Each recording step of a batch
+takes the lock once for the accepted messages, which one `UPDATE` completes, and once for the
+failures, skipping empty groups.
 After cancellation or the deadline, it can record known outcomes while other calls still run.
 Each update checks the message ID and lease token. An expired lease still permits the update
 until a successor claims the message.

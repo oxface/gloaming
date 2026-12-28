@@ -75,6 +75,14 @@ public abstract class CancelledDriverCallBehaviour<TStore>(
             return;
         }
 
+        if (operation == "dispatch batch")
+        {
+            await unopened
+                .Dispatcher(new RecordingPublisher())
+                .DispatchBatchAsync(connection, 10, caller);
+            return;
+        }
+
         if (operation == "verify")
         {
             await VerifyOutboxTableAsync(connection, caller);
