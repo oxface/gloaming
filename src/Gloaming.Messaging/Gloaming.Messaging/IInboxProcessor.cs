@@ -21,6 +21,12 @@ public interface IInboxProcessor<TStore>
     /// failure while reading the delivery records nothing and throws. The token governs selection
     /// and the handler; rollback to the savepoint, accounting and completion ignore it once the
     /// handler's outcome is known. An exception is not logged; the caller logs it.
+    /// <para>
+    /// An exception of the host's logger or of a telemetry listener doesn't change what the step
+    /// returns or throws, because a rollback would remove the recorded outcome. The step logs it. A
+    /// listener that throws before the handler starts prevents its call: the step then throws that
+    /// exception and records nothing.
+    /// </para>
     /// </remarks>
     /// <param name="transaction">The caller's open transaction.</param>
     /// <param name="subscriptionKey">The receiver's stable processing registration.</param>
