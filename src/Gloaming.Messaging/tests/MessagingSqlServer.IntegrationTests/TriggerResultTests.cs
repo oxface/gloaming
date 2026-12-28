@@ -101,12 +101,12 @@ public sealed class TriggerResultTests(SqlServerFixture sqlServer) : SqlServerPr
         );
     }
 
-    // The claim takes its row from UPDATE … OUTPUT, which SQL Server refuses beside an UPDATE
-    // trigger. Triggers on the other statements run, and their rows stand in front of nothing.
+    // What a claim reads beside such a trigger is in OutboxClaimTriggerTests.
     [Fact]
-    public async Task Outbox_BesideInsertAndDeleteTriggersThatReturnRows_ReportsItsOwnResults()
+    public async Task Outbox_BesideTriggersThatReturnRows_ReportsItsOwnResults()
     {
         await CreateReturningTriggerAsync("billing.[outbox]]messages]", "INSERT", 7);
+        await CreateReturningTriggerAsync("billing.[outbox]]messages]", "UPDATE", 7);
         await CreateReturningTriggerAsync("billing.[outbox]]messages]", "DELETE", 7);
         var message = Message();
         await EnqueueAsync(message);
