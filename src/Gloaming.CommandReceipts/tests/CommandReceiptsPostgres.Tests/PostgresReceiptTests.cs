@@ -69,8 +69,9 @@ public sealed class PostgresReceiptTests(PostgreSqlFixture postgres)
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var acquiring = store.AcquireAsync(waiting, key, "input", cancel.Token);
         await PostgresHarness.WaitForLockWaiterAsync(harness.ConnectionString, Token);
-        await cancel.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => acquiring);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            CancelledWait.CancelAsync(acquiring, cancel)
+        );
 
         var aborted = await Assert.ThrowsAsync<PostgresException>(() =>
             store.RetainAsync(waiting, key, "input", new(1, "waiter"), Token)
