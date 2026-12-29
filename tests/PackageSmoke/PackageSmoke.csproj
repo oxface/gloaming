@@ -6,6 +6,11 @@
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <!-- IDE0005, an unused using line, is reported only where this file is generated. CS1591 is for
+         the public members of a shipped package, which this project is not. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <!-- The committed version, unless a release passes the version its tag names. -->
     <GloamingPackageVersion Condition="'$(GloamingPackageVersion)' == ''"
