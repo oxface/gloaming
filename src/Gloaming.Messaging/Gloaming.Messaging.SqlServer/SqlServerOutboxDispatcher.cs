@@ -104,10 +104,10 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         command.CommandText = $"""
             {SqlServerSql.DeclareNow}
             WITH candidate AS (
-                {Candidates(command, leaseToken, 1, "claimed.*")}
+                {Candidates(command, 1, "claimed.*")}
             )
             UPDATE candidate
-            SET @messageId = message_id, {Lease(command)};
+            SET @messageId = message_id, {Lease(command, leaseToken)};
             IF @@ERROR = 1222 RETURN;
             SELECT @routeKey = route_key, @messageName = message_name, @schemaVersion = schema_version,
                    @payload = payload, @tenantKey = tenant_key, @correlationId = correlation_id,
@@ -175,10 +175,10 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
             {SqlServerSql.DeclareNow}
             DECLARE @claimed TABLE (message_id uniqueidentifier NOT NULL PRIMARY KEY);
             INSERT INTO @claimed (message_id)
-            {Candidates(command, leaseToken, batchSize, "claimed.message_id")};
+            {Candidates(command, batchSize, "claimed.message_id")};
             IF @@ERROR = 1222 RETURN;
             UPDATE leased
-            SET {Lease(command)}
+            SET {Lease(command, leaseToken)}
             FROM @claimed AS claimed
             JOIN {_table} AS leased WITH (ROWLOCK, FORCESEEK) ON leased.message_id = claimed.message_id;
             SELECT leased.message_id AS {OwnResultSet.Marker}, leased.route_key, leased.message_name,
@@ -211,9 +211,10 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         ];
     }
 
-    // Binds the lease and returns the assignments that give a row to the claim.
-    private string Lease(DbCommand command)
+    // Binds the lease and its token, and returns the assignments that give a row to the claim.
+    private string Lease(DbCommand command, Guid leaseToken)
     {
+        SqlServerSql.Parameter(command, "token", leaseToken);
         string until = SqlServerSql.Later(
             command,
             "lease",
@@ -223,10 +224,9 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         return $"lease_token = @token, lease_until = {until}, attempts = attempts + 1, revision = revision + 1";
     }
 
-    // Binds the lease token and the routes, and returns the SELECT that locks the first eligible
-    // messages in claim order. The count goes into the text as a number, which DispatchBatchAsync has
-    // admitted.
-    private string Candidates(DbCommand command, Guid leaseToken, int count, string columns)
+    // Binds the routes and returns the SELECT that locks the first eligible messages in claim order.
+    // The count goes into the text as a number, which DispatchBatchAsync has admitted.
+    private string Candidates(DbCommand command, int count, string columns)
     {
         // In place of FOR UPDATE SKIP LOCKED. When the plan filters or sorts above the read,
         // UPDLOCK keeps every row it reads, and the other workers find no work. So "pending" lists
@@ -237,10 +237,6 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         // test after the lock. READCOMMITTEDLOCK lets READPAST skip locked rows with
         // READ_COMMITTED_SNAPSHOT on too, and FORCESEEK keeps a plan from scanning the table. One
         // clock read gives eligibility and the new lease one instant.
-        //
-        // "claimed" tests the token, so a claim repeated with one token never takes its own row again.
-        // The pending index doesn't hold the token, so a test in "pending" would look up each entry.
-        SqlServerSql.Parameter(command, "token", leaseToken);
         string routes = "";
         if (_routeKeys is not null)
         {
@@ -268,7 +264,6 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
             WHERE claimed.dispatched_at IS NULL AND claimed.dead_lettered_at IS NULL
               AND claimed.available_at <= {SqlServerSql.Now}
               AND (claimed.lease_until IS NULL OR claimed.lease_until <= {SqlServerSql.Now})
-              AND (claimed.lease_token IS NULL OR claimed.lease_token <> @token)
             ORDER BY pending.available_at, pending.queued_at, pending.message_id
             """;
     }

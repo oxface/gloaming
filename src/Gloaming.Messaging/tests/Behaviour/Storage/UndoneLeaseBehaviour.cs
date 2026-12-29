@@ -5,7 +5,6 @@ namespace Gloaming.Messaging.StorageBehaviour;
 // statement takes a row once, so the batch offers it once; its outcome is recorded if the row
 // carries the batch's token when the outcome is written, and is a lost claim if not. SQL Server
 // reads the row back by its token and returns none: OutboxClaimTriggerTests proves that.
-// OutboxBatchTests has a claim that repeats a statement and meets such a row again.
 public abstract class UndoneLeaseBehaviour<TStore> : StorageSuite<TStore>
 {
     // A fresh database with the outbox, inbox and invoices tables.

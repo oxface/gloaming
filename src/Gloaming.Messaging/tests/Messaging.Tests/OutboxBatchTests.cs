@@ -879,21 +879,6 @@ public sealed class OutboxBatchTests
         }
     }
 
-    // The messages before the returning one are published, and those behind it stay in the queue.
-    [Fact]
-    public async Task BatchClaim_ThatGetsAMessageAgain_StopsAndOffersEachMessageOnce()
-    {
-        var storage = new Storage("a", "b", "c");
-        storage.Queue.Clear();
-        foreach (string name in new[] { "a", "b", "b", "c" })
-            storage.Queue.Enqueue(name);
-
-        Assert.Equal(new OutboxBatchResult(2, 0, 0), await storage.DispatchAsync(10, Token));
-
-        Assert.Equal(["a", "b"], storage.Offered);
-        Assert.Equal(["c"], storage.Queue);
-    }
-
     [Fact]
     public async Task BatchClaim_WhoseCommitFails_NamesEveryMessageInClaimOrderAndPublishesNothing()
     {
@@ -1261,38 +1246,60 @@ public sealed class OutboxBatchTests
             DbTransaction transaction,
             Guid leaseToken,
             CancellationToken cancellationToken
+        ) =>
+            (
+                await ClaimBatchAsync(transaction, leaseToken, 1, cancellationToken)
+            ).SingleOrDefault();
+
+        protected override async Task<IReadOnlyList<RetainedOutgoing>> ClaimBatchAsync(
+            DbTransaction transaction,
+            Guid leaseToken,
+            int batchSize,
+            CancellationToken cancellationToken
         )
         {
-            if (!storage.Queue.TryDequeue(out string? name))
-                return null;
+            List<RetainedOutgoing> claimed = [];
+            while (claimed.Count < batchSize && storage.Queue.TryDequeue(out string? name))
+            {
+                await storage.StepAsync("claim " + name);
+                string payload = name == "unreadable" ? "{" : "{}";
+                claimed.Add(
+                    new(
+                        storage.Id(name),
+                        "orders",
+                        name,
+                        1,
+                        payload,
+                        null,
+                        null,
+                        null,
+                        Trace,
+                        null,
+                        _claimed++,
+                        0
+                    )
+                );
+            }
 
-            await storage.StepAsync("claim " + name);
-            string payload = name == "unreadable" ? "{" : "{}";
-            return new(
-                storage.Id(name),
-                "orders",
-                name,
-                1,
-                payload,
-                null,
-                null,
-                null,
-                Trace,
-                null,
-                _claimed++,
-                0
-            );
+            return claimed;
         }
 
         protected override async Task<bool> CompleteAsync(
             DbTransaction transaction,
             Guid messageId,
             Guid leaseToken
+        ) => (await CompleteBatchAsync(transaction, [messageId], leaseToken)).Count == 1;
+
+        protected override async Task<IReadOnlySet<Guid>> CompleteBatchAsync(
+            DbTransaction transaction,
+            IReadOnlyList<Guid> messageIds,
+            Guid leaseToken
         )
         {
-            string name = storage.Name(messageId);
-            await storage.StepAsync("complete " + name);
-            return !storage.Taken.Contains(name);
+            foreach (var messageId in messageIds)
+                await storage.StepAsync("complete " + storage.Name(messageId));
+
+            return messageIds.Where(id => !storage.Taken.Contains(storage.Name(id))).ToHashSet();
         }
 
         protected override async Task<bool> RecordFailureAsync(

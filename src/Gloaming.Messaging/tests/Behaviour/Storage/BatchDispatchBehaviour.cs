@@ -215,8 +215,7 @@ public abstract class BatchDispatchBehaviour<TStore> : StorageSuite<TStore>
         );
     }
 
-    // The leases have ended before the claim commits, and where a claim repeats a statement for
-    // each message, before its last statement runs. A claim takes no message that it already holds.
+    // The leases have ended before the claim commits, and a claim still takes each message once.
     [Fact]
     public async Task Batch_WhoseLeasesEndDuringItsClaim_TakesEachMessageOnce()
     {
