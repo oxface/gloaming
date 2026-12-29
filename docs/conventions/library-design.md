@@ -1,10 +1,11 @@
 # Library design conventions
 
-Gloaming is a library, not a framework: it provides utilities, some of them vendor-specific,
-and the consuming system owns the infrastructure. There is no required root runtime,
-automatic module discovery, mediator, generic repository or workflow language. Use these
-criteria when introducing or changing a library capability. An exception that a rule names is no
-precedent for another one.
+Gloaming is a library, not a framework: it provides utilities, some of them vendor-specific, and the
+consuming system owns the infrastructure. There is no required root runtime, automatic module
+discovery, mediator, generic repository or workflow language. Use these criteria when introducing or
+changing a library capability. This page records no exception to a rule: code that breaks a rule is
+a defect, and either the code is repaired or the rule is corrected. Review enforces each rule unless
+its **Check** says otherwise.
 
 ## Library test
 
@@ -49,14 +50,23 @@ A new package joins the package smoke consumer and the architecture tests automa
 executable adoption in the owning suite or Wholesale when the capability needs it. Actual
 provider tests establish provider support; an abstraction alone does not.
 
-Code that two packages share is public API in the lowest package that owns the concept,
-documented for capability and provider authors. Alternatively it moves into the single package
-that uses it, or the two packages merge when they can't change independently. Packages share
-no source, keep no copies and grant `InternalsVisibleTo` only to their own test assemblies
-([ADR 0049](../adr/0049-package-boundaries-without-friend-access.md)). One kind of copy is
-allowed: any package that needs it may repeat, as non-public code, a helper of one short file that
-needs no shared concept, because it deals only with the database, broker or driver, such as quoting
-an identifier or reporting a statement that the caller cancelled as a cancellation.
+Code that two packages share is public API in the lowest package that owns its concept, documented
+for capability and provider authors. Alternatively it moves into the single package that uses it, or
+the two packages merge when they can't change independently. Packages share no source, keep no
+copies and grant `InternalsVisibleTo` only to their own test assemblies ([ADR
+0049](../adr/0049-package-boundaries-without-friend-access.md)). What a package writes for a
+statement or an EF mapping of its own is no copy where it looks like another package's, because the
+two change apart: the command with its SQL text and parameters, the [quoting](#raw-sql) of a name or
+a text, the reading of its rows and of its database's error codes, the declaration of a column with
+its type and length, and the mapping of a check. Nor are the operations, their steps and the
+registration methods that each database package [keeps as its
+own](../adr/0050-messaging-storage-seam.md#shared-sequences-and-no-provider-interface). A rule about
+the data that such code applies has one place all the same, such as which columns of a feed's source
+need a value, how many bytes a feed's key may have, or that the age of a message is never negative.
+**Check:** [`SharedHelperTests`](../../tests/Architecture.Tests/SharedHelperTests.cs) refuses a
+non-public top-level static class of one name in two packages, and
+[`PackageDependencyTests`](../../tests/Architecture.Tests/PackageDependencyTests.cs) a grant to
+anything but the family's test assemblies; review for the rest.
 
 Expose a member only for a use the package supports. Applications do not derive from the base
 classes that Gloaming's database packages implement, including `TableVerification`, or implement
@@ -118,14 +128,14 @@ namespaces of public types; review for the rest.
 
 ### Authoring namespaces
 
-A new type that only capability or storage authors use lives in an `*Authoring` namespace under
-the package's own, such as `Gloaming.EntityFrameworkCore.CapabilityAuthoring`. Consumers then
-don't meet it in IntelliSense. The existing types for storage authors stay where they are, in
-the `Gloaming.Messaging` namespace (such as `RetainedIncoming`, `AccountedFailure` and
-`MessagingStorageRules`) and the `Gloaming.EventSourcing` namespace (such as `RetainedFeedPage`);
-a new type does not join them. `ISaveCapability<TContext>`, `SaveCapabilityPhase` and
-`AddSaveCapability` are in the root namespace because applications
-[write save capabilities](../../src/Gloaming.EntityFrameworkCore/README.md#write-a-capability) too.
+A type that only authors of capabilities, storage or transports use lives in an `*Authoring`
+namespace under the package's own, such as `Gloaming.EntityFrameworkCore.CapabilityAuthoring`.
+Consumers then don't meet it in IntelliSense. A type that the package's guide offers to applications
+stays in the root namespace, also when authors use it. `ISaveCapability<TContext>` is there because
+applications
+[write save capabilities](../../src/Gloaming.EntityFrameworkCore/README.md#write-a-capability) too,
+and `MessagingStorageRules` because the guide gives applications its
+[key rule](../../src/Gloaming.Messaging/Gloaming.Messaging/README.md#shared-storage-rules).
 **Check:** review.
 
 ### Declared dependencies
@@ -145,14 +155,17 @@ rest.
 
 ### Repeated registration
 
-A registration that takes arguments, or whose type argument chooses the implementation, throws
-`InvalidOperationException` when it is called again for the same service, because a silently
-dropped second call hides a mistake such as a wrong table name or another failure policy. The
-message names the service with its type arguments. `AddSaveCapability` is the exception: it
-ignores an equal repeat and throws when the lifetime differs. Any other registration can be
-repeated without effect. A hosted worker is a polling loop and not a bound service: a second
-`Add…Worker` call adds a worker beside the first. **Check:** review, and one test per registration
-family.
+A registration that is repeated for the same service throws `InvalidOperationException` when the
+repeat could ask for something else than the first, because a silently dropped second call hides a
+mistake such as a wrong table name or another failure policy. The message names the service with its
+type arguments. So a method that takes a value, or a type argument that chooses the implementation,
+throws for every repeat, an equal one included: it does not compare the two calls. A method that
+takes neither changes nothing when it is repeated, and neither does one whose only argument is an
+optional callback, when the repeat leaves it out. A method that adds one of several implementations
+of a service, as `AddSaveCapability` does, compares instead, because other registration methods call
+it: the same implementation with the same lifetime changes nothing, and with another lifetime it
+throws. A hosted worker is a polling loop and not a bound service: a second `Add…Worker` call adds a
+worker beside the first. **Check:** review, and one test per registration family.
 
 ### Table names
 
@@ -168,8 +181,7 @@ same way under the caller's connection. [ADR 0050](../adr/0050-messaging-storage
 gives the reasons, and the README of each database package the details of its database. **Check:** review.
 
 - **Base types.** Commands come from `DbConnection.CreateCommand()` with `DbParameter`s. Name a
-  driver type only for what the base types cannot express. Row security may use Npgsql types even
-  when the base types suffice, because it is specific to PostgreSQL.
+  driver type only for what the base types cannot express.
 - **Timeouts.** Never set `CommandTimeout`; the consumer's connection default decides.
 - **Quoting.** Each database package quotes identifiers in one function and applies it to a
   validated table identity.
@@ -202,34 +214,33 @@ Write every operation that uses a database, with SQL or through EF, to these rul
 - **The caller owns both.** Work in the caller's transaction and on its connection. Never end that
   transaction, and never open or close a connection that was passed in.
 - **Owned transactions.** Begin a transaction only in an operation that needs several, or that is
-  itself the whole operation. The first kind takes an open connection. Only
-  `TenantRls.VerifyAsync` and `VerifyLaneAsync` open their own, because they must
-  connect as the login that they verify. The second kind takes a scope
+  itself the whole operation. The first kind takes an open connection. The second kind takes a scope
   factory when it runs consumer code. Say in the name or the summary that the operation commits, and
   add it to the [list of owners](../adr/0051-persistence-model.md#operations-that-own-a-transaction).
-- **Refusals.** Check the caller's transaction before the first statement. A write refuses a missing
-  one; only the agent stores may write without it
+- **Refusals.** Check the caller's transaction before the first statement. A write refuses a
+  missing one, unless its row is harmless when the caller's other changes never commit, because
+  nothing refers to it until the caller's own row does. The agent history and the checkpoints are
+  such rows, and a turn then holds no transaction across the calls to a model
   ([ADR 0031](../adr/0031-native-agent-persistence.md)). Every operation, reads included, refuses an
   ended one, one of another connection and an isolation level that its SQL cannot use. A write with
-  SQL also refuses an ambient `System.Transactions` transaction: the caller's explicit transaction is
-  not part of it, so the row would stay when the ambient one rolls back. Throw
+  SQL also refuses an ambient `System.Transactions` transaction: the caller's explicit transaction
+  is not part of it, so the row would stay when the ambient one rolls back. Throw
   `InvalidOperationException`, and name the operation and what it needs.
-- **One check for EF.** Use one shared check in every EF package to decide whether the context's
-  transaction is open. A `CurrentTransaction` that is not null does not prove it, because EF keeps its
-  object when the native transaction ends underneath it. The row security interceptor doesn't use it:
-  it compares the native transaction of each statement itself, and Npgsql refuses an ended one.
+- **One check for EF.** An operation of an EF package decides with one shared check whether the
+  context's transaction is open. A `CurrentTransaction` that is not null does not prove it, because
+  EF keeps its object when the native transaction ends underneath it. Where the driver refuses an
+  ended transaction, as Npgsql does, an interceptor that EF calls for each statement may instead
+  compare the statement's native transaction with the context's.
 - **Consumer code.** When an operation that writes with SQL runs consumer code inside the caller's
   transaction, detect that the code ended or replaced that transaction. On PostgreSQL, guard the call
   with a savepoint, because Npgsql can return the same transaction object for the next transaction.
   A function that only returns a value, such as a calendar, an envelope factory or a failure policy,
   needs no guard.
-- **Owned commits.** Don't pass the caller's token to a commit that the library owns, because a commit
-  cancelled in flight leaves its outcome unknown. A commit that fails leaves it unknown too: report it
-  as not confirmed, and don't repeat it unless a repeat leaves the same state. The commit of a lease
-  claim is the exception to both. It may take the token and let the driver's exception through,
-  because an unconfirmed claim expires by itself. The inbox worker's commit takes no token and lets
-  the driver's exception through too: no caller receives it, the worker logs it, and the next attempt
-  is right whether or not the commit reached the database.
+- **Owned commits.** Don't pass the caller's token to a commit that the library owns, because a
+  commit cancelled in flight leaves its outcome unknown. A commit that fails leaves it unknown too:
+  report it to the caller as not confirmed, and don't repeat it unless a repeat leaves the same
+  state. A commit that a hosted worker makes itself has no caller. The worker logs the exception,
+  and its next attempt must be right whether or not the commit reached the database.
 - **Saves.** Save the consumer's context only where the caller asked for that save
   ([ADR 0051](../adr/0051-persistence-model.md#sql-leads)).
 
@@ -250,8 +261,7 @@ PostgreSQL-only, and the SQL Server packages need SQL Server 2022 or later. See 
 
 Due intents, contribution sets and recurrence are meant for all three databases. PostgreSQL and SQLite
 have them, and SQLite is the second implementation that proves their contracts
-([ADR 0050](../adr/0050-messaging-storage-seam.md#scope)). SQL Server does not have them
-([#690](https://github.com/oxface/gloaming/issues/690)).
+([ADR 0050](../adr/0050-messaging-storage-seam.md#scope)). SQL Server does not have them.
 
 ### A capability may await its first consumer
 

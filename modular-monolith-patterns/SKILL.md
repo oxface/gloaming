@@ -44,9 +44,9 @@ tool may not have shown you. If it is there, put its value in the place of `main
 | [Verification](references/verification.md) | Always, before reporting the work as done |
 
 Two rules hold whatever else is chosen. A declared, tested map says which modules each module may
-use, and it has no cycle. A module's data is reached through its Contracts, never by a direct read,
-foreign key, view or transaction across modules; the one exception is the read-only
-[reporting role](references/data-ownership.md#the-reporting-role).
+use, and it has no cycle. A module's data is reached through its Contracts, and for reports also
+through the read-only [reporting role](references/data-ownership.md#the-reporting-role); never by
+any other direct read, or by a foreign key, view or transaction across modules.
 
 **Choices**, when the request raises the question:
 

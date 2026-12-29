@@ -2,7 +2,8 @@
 
 These rules apply to the C# in this repository; a rule about public types covers the shipping
 packages. Cite a rule by its name. **Check** says what enforces it: a named build diagnostic or
-test, or review. An exception that a rule names is no precedent for another one.
+test, or review. This page records no exception to a rule: code that breaks a rule is a
+defect, and either the code is repaired or the rule is corrected.
 
 Rules for packages, dependencies, registration, SQL and transactions are in the
 [library design conventions](library-design.md). Rules for tests are in the
@@ -15,28 +16,41 @@ Rules for packages, dependencies, registration, SQL and transactions are in the
 
 Blank lines show where one step ends and the next begins.
 
-Use a blank line after initial argument/exception guards, before the main operation. Separate a
-completed block from the next independent statement with a blank line, including after loops,
-`using` blocks and local functions. Keep connected clauses (`else`, `catch`, `finally`) together; do
-not add a blank line before the enclosing block's closing brace or a connected delimiter. Use the
-same separation after an unbraced guard that throws or returns.
+Use a blank line after a method's guards, before the main operation, and after a later guard. A
+guard is a statement whose only effect is to stop the method, a loop or its current round for an
+invalid argument or state, and whose result is not used. A cancellation check is a guard, also in
+the middle of a method. What a test checks of its subject, with `Assert`, `EnsureSuccessStatusCode`
+or a call that throws when the check fails, is not one. Any other `if` without braces that throws,
+returns or leaves a loop or its current round is separated in the same way. Guards and such `if`s
+that follow each other may stand together, with the blank line after the last one.
+
+Separate a statement that ends with the closing brace of its block, such as a loop, a `using`
+statement, a `try` or a local function, with a blank line from the next independent statement, or
+from the comment line above that statement. A loop or a `using` statement without braces is one
+statement, and needs no blank line after it for that reason alone. Keep connected clauses (`else`,
+`catch`, `finally`) together; do not add a blank line before the enclosing block's closing brace or
+a connected delimiter.
 
 CSharpier keeps these blank lines but does not add them;
 `dotnet format style Gloaming.slnx --diagnostics IDE2003 --severity warn` adds the one after a
 block. **Check:** IDE2003, a build failure, for a statement that follows a block or `switch` at
 once; `csharpier check` for no blank line before a closing brace or a connected clause; review for
-the rest, such as a guard without braces or a comment line after the block. Apply what only review
-holds to code you edit, not to the whole repository.
+the rest, such as a guard without braces or a comment line after the block.
+
+### Using lines
+
+A C# file has no `using` line that nothing uses. In a project of the solution, `dotnet format style
+Gloaming.slnx --diagnostics IDE0005 --severity warn` removes them. **Check:** IDE0005, a build
+failure.
 
 ### One type per file
 
-A file holds one top-level type and has its name, so a type can be found by its file. An
-implementation class is not nested in a static extension class. The one file with several types is
-the `Behaviour.cs` of a test suite, which holds the classes that only derive the
-[shared test bodies](../../tests/STRATEGY.md#shared-test-bodies). A file name differs from its
-type's in only three other forms: `<Type>.<Part>.cs` for a part file, the name that EF generates for
-a migration, and, for a generic type that shares its name with another type in the folder, its type
-parameters in braces, as in `IEventSink{TModule}.cs`. **Check:** review.
+A file has the name of its one top-level type, so a type can be found by its file. A part file is
+`<Type>.<Part>.cs`, a migration has the name that EF generates, and a generic type that shares its
+name with another type in the folder has its type parameters in braces, as in
+`IEventSink{TModule}.cs`. The `Behaviour.cs` of a test suite is named for its content: it holds the
+classes that only derive the [shared test bodies](../../tests/STRATEGY.md#shared-test-bodies). An
+implementation class is not nested in a static extension class. **Check:** review.
 
 ### Private fields
 
@@ -86,32 +100,28 @@ with defaults, validated where the type is accepted. Adding a setting then chang
 and is not a breaking change. A type that the host binds through `IOptions<T>` is a class with `set`
 members instead. A single setting is a parameter, not an options type. **Check:**
 [`PublicRecordTests`](../../tests/Architecture.Tests/PublicRecordTests.cs) for the shape of public
-`*Options` types that a caller passes; `HttpTenantContextOptions` is the one that the host binds.
-Review the rest.
+`*Options` types that a caller passes; review for those that the host binds and for the rest.
 
 ### Collections
 
-A list or set that a caller reads from a Gloaming type, as a property or a returned value, is never
-null, is empty when there is nothing in it and is typed `IReadOnlyList<T>` or `IReadOnlySet<T>`, so
-the caller needs no null check. A member that a consumer implements for Gloaming to read, and that
-no public Gloaming type implements, is outside this rule. So is a parameter: an optional collection
-parameter can be null, which means the same as empty. A member that implements a framework's
-interface has the type that the interface declares: `EfCheckpointStore.RetrieveIndexAsync` returns
-a `ValueTask<IEnumerable<CheckpointInfo>>`, as the framework's `ICheckpointStore<JsonElement>` does.
+A list or set that a caller reads from a public Gloaming type, as a property or a returned value, is
+never null, is empty when there is nothing in it and is typed `IReadOnlyList<T>` or
+`IReadOnlySet<T>`, so the caller needs no null check. The rule covers what Gloaming implements, not
+a member that only consumers implement for Gloaming to read. An optional collection parameter can be
+null, which means the same as empty. A member that implements a framework's interface has the type
+that the interface declares: `EfCheckpointStore.RetrieveIndexAsync` returns a
+`ValueTask<IEnumerable<CheckpointInfo>>`, as the framework's `ICheckpointStore<JsonElement>` does.
 Where the interface allows it, that collection too is never null, and is empty when there is nothing
 in it. A dictionary in the public API is a non-null `IReadOnlyDictionary<TKey, TValue>`. **Check:**
 review.
 
-`OutboxDispatchOptions.RouteKeys` is an exception. It is an `IReadOnlyCollection<string>?`, where
-null selects every route and an empty list is refused: a list that came out empty by mistake must
-not claim every route.
-
 ### Payload in records
 
-A public record that carries a payload, envelope or consumer state overrides `ToString` to print
-identifying members only, because the generated one writes every member to a log. **Check:**
+A public record with a payload, an envelope, consumer state or an exception among its members
+overrides `ToString` to print what identifies it and none of that content, and of an exception at
+most the type name, because the generated one writes every member to a log. **Check:**
 `PublicRecordTests` for a record class with a member named `Payload`, `Envelope`, `State` or
-`Event`; review for a record struct and for cargo under another name.
+`Event`; review for a record struct, for an exception and for cargo under another name.
 
 ### Limits
 
@@ -128,16 +138,20 @@ of the public API file's diff.
 
 ### Cancellation
 
-`CancellationToken` is the last parameter. It is optional on a method that a consumer calls, also
-when a consumer can implement it, as with the members of `IEventStore<TAggregate>`,
-`IAggregateRebuilder<TAggregate>` and `IEventHistoryReader`. It is required on a member that a
-consumer implements and only Gloaming calls, so an implementer cannot overlook it. **Check:** CA1068
-for the position; review for the rest.
+`CancellationToken` is the last parameter. It is required on a member that a consumer or another
+Gloaming package implements and only Gloaming calls, and on each implementation, so that an
+implementer cannot overlook it. It is also required on a method that exists to translate the
+cancellation of that token, as those of `DriverCallCancellation` do, where a default would leave
+nothing to translate. On every other public method it is optional, also when a consumer can
+implement it, as with the members of `IEventStore<TAggregate>`, `IAggregateRebuilder<TAggregate>`
+and `IEventHistoryReader`. **Check:** CA1068 for the position; review for the rest.
 
 ### Task by default
 
-Return `Task`. Return `ValueTask` only where a framework interface has it or the member usually
-completes synchronously, because a `ValueTask` may be awaited only once. **Check:** review.
+Return `Task`. A `ValueTask` may be awaited only once, so return it only where a framework type
+declares it, where the member hands on a call that returns one, or on a member that a consumer
+implements and that can have its answer without waiting, such as a tenant resolver.
+**Check:** review.
 
 ### ConfigureAwait
 
@@ -187,29 +201,22 @@ glossary entry in the same pull request. **Check:** review.
 The verb of an extension method tells the reader what it extends:
 
 - `Add*` extends `IServiceCollection`.
-- `Use*` extends `DbContextOptionsBuilder` or `IApplicationBuilder`.
+- `Use*` extends `DbContextOptionsBuilder`, `IApplicationBuilder` or a framework's options object,
+  such as `HostFilteringOptions`, which it changes.
 - `Has*` and `With*` extend EF model builders, with the meaning EF gives them.
-- `Configure*` extends `ModelBuilder` and maps one Gloaming table, or the tables that one DDL
-  function creates together.
+- `Set*` extends EF's mutable metadata, such as `IMutableModel`, as EF's own `Set*` methods do.
+- `Configure*` extends `ModelBuilder` and maps one Gloaming table, or related tables that one DDL
+  function creates together or that the method validates together.
 - `Require*` and `Allow*` extend `IEndpointConventionBuilder`, as ASP.NET Core's
   `RequireAuthorization` and `AllowAnonymous` do.
 
-Each returns the receiver it extends, never `void`, so calls can be chained.
+Each of these returns the receiver it extends, never `void`, so calls can be chained. A `Configure*`
+method that maps one public entity type returns that type's builder instead, so that the consumer
+can configure it further, as `ConfigureAudit` does.
 
 A method that returns SQL text for the consumer to run is named `Create…Sql`, as in
 `CreateOutboxTableSql`, because without the suffix the call reads as one that runs the SQL.
 **Check:** review of the public API file's diff.
-
-These methods are exceptions:
-
-- `ConfigureEventReactions` maps no table, and `ConfigureEventSourcingStorage` maps two.
-- `ConfigureAudit`, `ConfigureAgentHistory`, `ConfigureAgentCheckpoints` and
-  `ConfigureConversationTranscript` return the table's `EntityTypeBuilder`.
-- `HasSaveCapability` also extends `IMutableModel`.
-- `UseTenantSubdomainHosts` extends `HostFilteringOptions`.
-- On `TenantContext`, `RequireTenant` returns the tenant ID. On `ActorContext`,
-  `RequireIdentifiedActor` returns the identified actor.
-- `TenantRls.GenerateApplyScript` is named for `ApplyAsync`, which runs the script that it returns.
 
 ### Decided names
 
@@ -221,7 +228,7 @@ These names are settled, so that one concept is not named twice. Use them in new
 | Protecting an entity's table with it | `HasRls`, `HasRlsPolicy` |
 | Registering a save guard | `Add*SaveGuard`, as in `AddAuditSaveGuard` |
 | Installing the save coordinator on a context | `UseGloamingSaveCoordinator` |
-| Declaring in the model that a save capability is required | `HasSaveCapability` |
+| Declaring in the model that a save capability is required | `HasSaveCapability` on `ModelBuilder`, `SetSaveCapability` on `IMutableModel` |
 | Asking a model whether a save capability is required | `IsSaveCapabilityRequired` |
 | Registering a save capability | `AddSaveCapability` |
 | The phase in which a save capability runs | `SaveCapabilityPhase` |
@@ -234,11 +241,8 @@ These names are settled, so that one concept is not named twice. Use them in new
 
 An extension class is named for its feature and for what it extends, as in .NET itself:
 `<Feature>ServiceCollectionExtensions`, `<Feature>ModelBuilderExtensions`. It extends one receiver
-type. **Check:** review of the public API file's diff.
-
-`SaveCapabilityModelExtensions` is an exception: it extends `IMutableModel` and `IReadOnlyModel`, which
-are one hierarchy. `ActorContextRequirements` and `TenantContextRequirements` are named for what their
-methods require of the context.
+type, or the types of one hierarchy, as `SaveCapabilityModelExtensions` does for EF's model
+interfaces. **Check:** review of the public API file's diff.
 
 ### XML documentation
 
@@ -269,8 +273,9 @@ only a signature. A public or protected signature contains a delegate only as:
 2. an `Expression<Func<…>>` member selector;
 3. a delegate the host framework mandates, such as ASP.NET Core's `RequestDelegate`, or a
    member that overrides or implements a framework member;
-4. a pure selector of at most one argument that Gloaming calls synchronously and that a
-   consumer would not register in DI or test alone.
+4. a pure selector of at most one argument, or a factory without arguments that only makes a fresh
+   value for each call, that Gloaming calls synchronously and that a consumer would not register in
+   DI or test alone.
 
 Everything else is a named interface: anything asynchronous, anything with a synchronous and
 an asynchronous pair, anything that begins, commits or holds a resource, and anything that
@@ -309,18 +314,51 @@ Throw the BCL type that fits, so that the same failure has the same type in ever
 | A stored value can no longer be read, or a received value, such as a reply or a delivery, is not valid, JSON included | `InvalidDataException`, or the type declared for it, such as `MessageEnvelopeException` |
 | The caller cancelled, or a time limit passed | `OperationCanceledException`, `TimeoutException` |
 
-A driver, or EF around it, can report a statement that the caller cancelled as another exception. An
-operation then throws `OperationCanceledException` with the caller's token instead, and with that
-exception as the inner one. Pass an EF call through
+After the caller cancelled, an exception that gets out of an operation is an
+`OperationCanceledException` with the caller's token, and with the original as the inner one, in
+three cases:
+
+1. A call that Gloaming makes itself to a driver, a broker client or EF ended with another exception
+   because of the cancellation.
+2. An operation that does database work ended with a cancellation of another token, or with a
+   failure that has a `DbException` in its chain. This includes consumer code that it runs as part
+   of that work, such as a handler, a publisher, a reducer or a save capability.
+3. Gloaming passed on a token that it made itself, linked or timed, and the failure names that
+   token.
+
+A call that only passes the caller's own token to the caller's own code, and does no database work,
+lets that code's exception out as it is. A step that no longer takes the caller's token, such as a
+commit or the recording of an outcome, is not cancelled: its failure keeps its type. An operation
+that returns a result, such as a report, reports that result. The translation can't tell why a call
+failed, so the package's guide tells the caller to read the inner exception before retrying and says
+what can already have happened.
+
+Pass an EF call through
 [`CallerCancellation`](../../src/Gloaming.EntityFrameworkCore/README.md#the-callers-cancellation-for-capability-authors),
-whose guide has the limits. Around consumer code, such as a handler, only an exception with a
-`DbException` in its chain counts, so that the code's own failure stays what it is
+whose guide has the limits. Pass one driver call through `DriverCallCancellation` where the driver
+can end it with another exception because of the cancellation, and consumer code inside database
+work through `DatabaseCancellation`. The second translates only a cancellation of another token and
+an exception with a `DbException` in its chain, so that the code's own failure stays what it is
 ([inbox recovery](../../src/Gloaming.Messaging/docs/inbox-recovery.md#what-commits-after-a-failure)).
-`Gloaming.CommandReceipts.Sqlite`, `Gloaming.EventSourcing.Sqlite` and most operations of
-`Gloaming.Messaging.Sqlite` are exceptions: they let the driver's exception through when a wait for a
-lock times out after the cancellation
-([command receipts](../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.Sqlite/README.md#the-write-lock-serializes-attempts),
-[SQLite limits](../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md#limits)).
+It serves a driver call too where the driver reports a cancellation in no way but these two, as
+Microsoft.Data.Sqlite does. Both are in
+[`Gloaming.AdoNet`](../../src/Gloaming.AdoNet/README.md#the-callers-cancellation).
+
+Start the work for `AwaitAndTranslateAsync` of these two in an async method that no override can
+replace, because what a call throws before it returns its task escapes the translation. **Check:**
+[`TranslatedCallTests`](../../tests/Architecture.Tests/TranslatedCallTests.cs).
+
+Read the rows of a query that a package sends to a server with ADO.NET through `DriverRows`, and a
+single value through `DriverCallCancellation.ExecuteScalarAsync`. A synchronous call, such as one in
+an interceptor that EF calls synchronously, has no token and needs no helper. `DriverRows` reads
+every row, because SqlClient drops a failure that arrives after the rows that were read. Closing the
+reader is part of the read: its failure goes through the helper too, and never replaces the failure
+of the read. On SQLite nothing fails after the last row, so a reader that reads to the end, or runs
+in a transaction, can be closed without the helper.
+
+**Check:** the test of such a call cancels the caller inside it, throws each failure that its helper
+translates, and asserts the type, the caller's token and the inner exception. Review finds a call
+that lacks the helper.
 
 Another situation takes the most specific BCL type that fits, such as `DBConcurrencyException` for a
 locked row that changed. A member that implements a framework's interface throws what the framework
@@ -375,9 +413,9 @@ exception that consumer code throws is the consumer's, and is logged whole. **Ch
 ### Catching
 
 Catch `Exception` only around consumer code, for cleanup, to record the failure on an activity and
-rethrow it, to wrap a failure whose outcome the caller must know is uncertain, or at the top of a
-worker. Let the caller's cancellation through, unless the operation's documented result reports it.
-**Check:** review.
+rethrow it, to report [the caller's cancellation](#exception-types), to wrap a failure whose outcome
+the caller must know is uncertain, or at the top of a worker. Let the caller's cancellation through,
+unless the operation's documented result reports it. **Check:** review.
 
 ### Log or throw
 

@@ -70,14 +70,15 @@ and System.Security.Cryptography. EF patch releases raise their minimum Microsof
 versions, so any of them updated alone would fail restore. The Microsoft Agent Framework and AI
 Evaluation packages have the preset's `agent-framework` group.
 
-A group's majors arrive in a second pull request of their own (branch `renovate/major-<group>`),
-so minor and patch updates never wait for them; `agent-framework` is the exception. A new .NET
-major arrives in the `dotnet` major pull request with the SDK major in `global.json`, because the
-net11.0 tests run on the runtime the SDK installs. Renovate changes no target framework or code, so
-that pull request is where the manual retarget is added: `TargetFramework` in
-`Directory.Build.props` and `tests/PackageSmoke/PackageSmoke.csproj`, the `net11.0` folder in the
-suite commands (`package.json` and `test-suite.ts`), references that the new
-shared framework contains, and the code changes the new majors need. SDK feature-band and patch
+Where a minor update in a group can require a major of another package in it, as in
+`agent-framework`, both arrive in one pull request. The majors of a group whose minors require none
+arrive in a second pull request of their own (branch `renovate/major-<group>`), so minor and patch
+updates never wait for them. A new .NET major arrives in the `dotnet` major pull request with the
+SDK major in `global.json`, because the net11.0 tests run on the runtime the SDK installs.
+Renovate changes no target framework or code, so that pull request is where the manual retarget is
+added: `TargetFramework` in `Directory.Build.props` and `tests/PackageSmoke/PackageSmoke.csproj`,
+the `net11.0` folder in the suite commands (`package.json` and `test-suite.ts`), references that the
+new shared framework contains, and the code changes the new majors need. SDK feature-band and patch
 updates arrive in their own pull request; Aspire, OpenTelemetry and Testcontainers have their own
 groups.
 
