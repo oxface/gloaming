@@ -435,6 +435,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
             var delivery = await channel.BasicGetAsync(queue, autoAck: false, timeout.Token);
             if (delivery is not null)
                 return delivery;
+
             await Task.Delay(10, timeout.Token);
         }
     }
@@ -472,6 +473,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
         {
             if (!afterCommit)
                 throw new IOException("intake transaction failed before commit");
+
             return ValueTask.FromResult(result);
         }
 

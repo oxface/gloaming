@@ -30,6 +30,7 @@ internal static class LocalHost
         // business work. A missing login or missing tables fail here, after the operator roles
         // have admitted their Organization without a connection.
         HostCredentials.RequireOnly(builder.Configuration, "local workflow", "Sales", "Inventory");
+
         var work = ComposeRole(builder, options, admitted);
         await WorkerLogins.VerifySalesAsync(sales, startup.Token);
         await WorkerLogins.VerifyInventoryAsync(inventory, startup.Token);
@@ -86,6 +87,7 @@ internal static class LocalHost
             return async (host, startup) =>
             {
                 await WorkerStorage.VerifyAsync(host.Services, sales, inventory, startup);
+
                 // The startup deadline bounds setup only, not the running host.
                 await host.RunAsync(CancellationToken.None);
             };

@@ -67,6 +67,7 @@ public abstract class InboxCompetitionBehaviour<TStore> : StorageSuite<TStore>
             await harness.Inbox.ReceiveAsync(transaction.Transaction, Subscription, message, Token);
             await transaction.CommitAsync();
         }
+
         // Two deliveries can be stored at the same time, and a step promises no order between them.
         await harness.SetAsync(
             harness.InboxTable,

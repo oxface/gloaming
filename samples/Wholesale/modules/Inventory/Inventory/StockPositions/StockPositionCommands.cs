@@ -13,6 +13,7 @@ internal sealed class StockPositionCommands(IEventStore<StockPositionAggregate> 
     )
     {
         StockPositionAggregate.Validate(request);
+
         try
         {
             var aggregate = await store.GetForWritingAsync(
@@ -38,6 +39,7 @@ internal sealed class StockPositionCommands(IEventStore<StockPositionAggregate> 
     )
     {
         StockPositionAggregate.Validate(request);
+
         try
         {
             var aggregate = await store.GetForWritingAsync(
@@ -47,6 +49,7 @@ internal sealed class StockPositionCommands(IEventStore<StockPositionAggregate> 
             );
             if (aggregate is null)
                 return new StockPositionChangeResult.NotFound();
+
             aggregate.Receive(request.Receipts);
             var recordedAt = (await store.AppendAsync(aggregate, cancellationToken)).RecordedAt;
             return new StockPositionChangeResult.Changed(
@@ -65,6 +68,7 @@ internal sealed class StockPositionCommands(IEventStore<StockPositionAggregate> 
     )
     {
         StockPositionAggregate.Validate(request);
+
         try
         {
             var aggregate = await store.GetForWritingAsync(
@@ -74,11 +78,13 @@ internal sealed class StockPositionCommands(IEventStore<StockPositionAggregate> 
             );
             if (aggregate is null)
                 return new StockPositionChangeResult.NotFound();
+
             if (!aggregate.TryIssue(request.Issues, out decimal requested))
                 return new StockPositionChangeResult.InsufficientStock(
                     aggregate.State!.Available,
                     requested
                 );
+
             var recordedAt = (await store.AppendAsync(aggregate, cancellationToken)).RecordedAt;
             return new StockPositionChangeResult.Changed(
                 aggregate.State!.ToHistory(aggregate.Id, aggregate.Version, recordedAt)

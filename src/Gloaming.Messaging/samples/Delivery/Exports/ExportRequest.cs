@@ -13,6 +13,7 @@ public sealed class ExportRequest
     {
         ArgumentOutOfRangeException.ThrowIfEqual(id, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfNegative(pages);
+
         return new()
         {
             Id = id,
@@ -25,6 +26,7 @@ public sealed class ExportRequest
     {
         if (Submitted || Pages == 0)
             return false;
+
         Submitted = true;
         Version++;
         return true;

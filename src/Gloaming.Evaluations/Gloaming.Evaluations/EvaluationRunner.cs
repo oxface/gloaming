@@ -107,6 +107,7 @@ public static class EvaluationRunner
 
                 var version = check.Version;
                 ArgumentException.ThrowIfNullOrWhiteSpace(version);
+
                 var names = Names(
                     check.EvaluationMetricNames,
                     "check metric name",
@@ -141,6 +142,7 @@ public static class EvaluationRunner
             "selected target ID",
             $"{nameof(options)}.{nameof(options.TargetIds)}"
         );
+
         cases = cases
             .Where(x =>
                 (
@@ -274,10 +276,12 @@ public static class EvaluationRunner
         try
         {
             operation.Token.ThrowIfCancellationRequested();
+
             var input = item.CreateInput();
             output = await target.Implementation.ExecuteAsync(input, execution, operation.Token);
             outputAvailable = true;
             operation.Token.ThrowIfCancellationRequested();
+
             foreach (var check in checks)
             {
                 var result = await check.Implementation.EvaluateAsync(
@@ -286,6 +290,7 @@ public static class EvaluationRunner
                     operation.Token
                 );
                 ArgumentNullException.ThrowIfNull(result);
+
                 foreach (var (name, metric) in result.Metrics)
                 {
                     if (!check.MetricNames.Contains(name, StringComparer.Ordinal))

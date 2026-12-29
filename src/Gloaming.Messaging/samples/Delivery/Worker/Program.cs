@@ -64,6 +64,7 @@ switch (role)
     {
         string connection = WorkerSetup.Connection(builder.Configuration, "Exports");
         await WorkerSetup.RequireExportsAsync(connection, startup.Token);
+
         builder.Services.AddDbContext<ExportDbContext>(options =>
             ExportDbContext.Configure(options, connection)
         );
@@ -87,6 +88,7 @@ switch (role)
     {
         string connection = WorkerSetup.Connection(builder.Configuration, "Rendering");
         await WorkerSetup.RequireRenderingAsync(connection, startup.Token);
+
         builder.Services.AddDbContext<RenderDbContext>(options =>
             RenderDbContext.Configure(options, connection)
         );
@@ -98,6 +100,7 @@ switch (role)
     {
         string connection = WorkerSetup.Connection(builder.Configuration, "Rendering");
         await WorkerSetup.RequireRenderingAsync(connection, startup.Token);
+
         RenderServices.AddRendering(builder.Services, connection);
         builder.Services.AddEfInboxTransactionSource<RenderDbContext>();
         builder.Services.AddInboxWorker<RenderDbContext>(RenderExportHandler.Subscription, polling);

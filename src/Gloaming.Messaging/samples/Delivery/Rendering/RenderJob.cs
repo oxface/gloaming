@@ -12,6 +12,7 @@ public sealed class RenderJob
     {
         ArgumentOutOfRangeException.ThrowIfEqual(exportRequestId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pages);
+
         return new() { ExportRequestId = exportRequestId, Pages = pages };
     }
 }

@@ -52,6 +52,7 @@ public static class SqlServerOutboxRetention
 
         string quoted = SqlServerSql.Quote(table);
         DriverTransaction.RequireReadCommitted(transaction, "Outbox retention");
+
         completedBefore = completedBefore.ToUniversalTime();
 
         // With the DDL's indexes, retention waits for no lock on a row or an index entry, so it is

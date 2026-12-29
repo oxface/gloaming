@@ -27,6 +27,7 @@ public static class SqliteRecurrenceServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         MessagingStorageRules.AdmitRegistration<IRecurringIntents<TStore>>(services);
+
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),
             SqliteMessagingTables.RecurringIntent(table)

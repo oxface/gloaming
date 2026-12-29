@@ -40,8 +40,10 @@ public static class SqliteEventFeedSchema
     {
         ArgumentNullException.ThrowIfNull(location);
         ArgumentNullException.ThrowIfNull(sources);
+
         var given = sources.ToArray();
         EventFeedSource.ValidateSelection(given);
+
         var selected = given.OrderBy(x => x.Table, StringComparer.Ordinal).ToArray();
 
         if (selected.Any(source => source.Schema != location.Schema))

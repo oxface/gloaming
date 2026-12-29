@@ -170,6 +170,7 @@ public abstract class StorageSuite<TStore>
         {
             if (reader.GetGuid(0) != messageId)
                 continue;
+
             var values = new object[reader.FieldCount];
             reader.GetValues(values);
             return values[1..];

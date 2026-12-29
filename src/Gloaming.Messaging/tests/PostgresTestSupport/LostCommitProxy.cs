@@ -133,6 +133,7 @@ public sealed class LostCommitProxy : IAsyncDisposable
             int read = await from.ReadAsync(buffer, _stopping.Token);
             if (read == 0)
                 return;
+
             if (lost.IsCompleted)
             {
                 Interlocked.Increment(ref _dropped);

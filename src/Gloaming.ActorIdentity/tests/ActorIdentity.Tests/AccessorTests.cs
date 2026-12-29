@@ -96,6 +96,7 @@ public sealed class AccessorTests
                 while (Volatile.Read(ref arrived) < contexts.Length * (round + 1))
                 {
                     cancellation.ThrowIfCancellationRequested();
+
                     wait.SpinOnce(sleep1Threshold: -1);
                 }
 

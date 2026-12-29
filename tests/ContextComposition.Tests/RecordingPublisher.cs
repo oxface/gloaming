@@ -12,6 +12,7 @@ internal sealed class RecordingPublisher : IMessagePublisher
     public Task PublishAsync(OutgoingMessage message, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+
         _published.Enqueue(message);
         return Task.CompletedTask;
     }

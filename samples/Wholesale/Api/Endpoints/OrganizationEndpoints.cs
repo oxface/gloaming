@@ -42,6 +42,7 @@ public static class OrganizationEndpoints
                 title: "Select a SKU.",
                 statusCode: StatusCodes.Status400BadRequest
             );
+
         StockAvailability? stock = await catalog.ReadAsync(sku, cancellationToken);
         return stock is null
             ? TypedResults.Problem(

@@ -31,6 +31,7 @@ public class RecordedConsumer : DispatchProxy
     protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
     {
         ArgumentNullException.ThrowIfNull(targetMethod);
+
         if (targetMethod.Name == nameof(IConsumer<,>.Consume))
         {
             ConsumeThreads.Enqueue(Environment.CurrentManagedThreadId);

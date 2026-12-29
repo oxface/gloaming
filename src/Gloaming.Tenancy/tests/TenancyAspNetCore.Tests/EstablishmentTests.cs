@@ -50,6 +50,7 @@ public sealed class EstablishmentTests
             {
                 if (context.Request.Path != "/scope/acme")
                     return TenantContext.ForTenant(new TenantId("tenant-beta"));
+
                 Assert.Equal(cancellation.Token, token);
                 await Task.Yield();
                 cancellation.Cancel();

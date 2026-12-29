@@ -37,6 +37,7 @@ internal sealed class StockPositionStateRow : IInlineStateRecord
             || string.IsNullOrWhiteSpace(state.BaseUnitCode)
         )
             throw new InvalidDataException("The stock-position write view has invalid state.");
+
         return state;
     }
 

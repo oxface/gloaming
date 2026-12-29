@@ -35,6 +35,7 @@ public static class SqliteDueIntentServiceCollectionExtensions
         // Constructing the object checks the arguments; it holds no connection or scoped state.
         _ = new SqliteDueIntents<TStore>(table, outbox, maxPayloadBytes);
         MessagingStorageRules.AdmitRegistration<IDueIntents<TStore>>(services);
+
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),
             SqliteMessagingTables.DueIntent(table)

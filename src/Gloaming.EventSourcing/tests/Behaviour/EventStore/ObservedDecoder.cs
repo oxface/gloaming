@@ -20,6 +20,7 @@ public sealed class ObservedDecoder(
             return null!;
         if (record.EventName != "movement" || record.SchemaVersion != 1)
             throw new InvalidDataException("Unknown schema.");
+
         return record.Payload.Deserialize<Movement>()!;
     }
 }

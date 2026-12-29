@@ -24,6 +24,7 @@ internal sealed class StockPositionHistoryReader(InventoryDbContext database)
     )
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(version, 1);
+
         return ReadAsync(id, version, null, cancellationToken);
     }
 
@@ -41,6 +42,7 @@ internal sealed class StockPositionHistoryReader(InventoryDbContext database)
     )
     {
         database.RequireOrganization();
+
         EventStream? stream = await database
             .EventStreams.AsNoTracking()
             .SingleOrDefaultAsync(
@@ -63,6 +65,7 @@ internal sealed class StockPositionHistoryReader(InventoryDbContext database)
         {
             if (boundary < stream.CreatedAt)
                 return null;
+
             target = await database
                 .Events.AsNoTracking()
                 .Where(row =>

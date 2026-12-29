@@ -32,6 +32,7 @@ public static class SqliteOutboxServiceCollectionExtensions
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPayloadBytes);
 
         MessagingStorageRules.AdmitRegistration<IOutbox<TStore>>(services);
+
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),
             SqliteMessagingTables.Outbox(table)
@@ -56,6 +57,7 @@ public static class SqliteOutboxServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         MessagingStorageRules.AdmitRegistration<IOutboxDeadLetters<TStore>>(services);
+
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),
             SqliteMessagingTables.Outbox(table)
@@ -98,6 +100,7 @@ public static class SqliteOutboxServiceCollectionExtensions
 
         MessagingStorageRules.AdmitDispatchOptions(options);
         MessagingStorageRules.AdmitRegistration<IOutboxDispatcher<TStore>>(services);
+
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),
             SqliteMessagingTables.Outbox(table)

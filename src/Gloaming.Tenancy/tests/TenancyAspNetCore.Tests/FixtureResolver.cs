@@ -36,6 +36,7 @@ internal sealed class FixtureResolver(RequestObservations observations)
         observations.Principals.Enqueue(httpContext.User.FindFirstValue("sub"));
         if (observations.Resolve is not null)
             return observations.Resolve(httpContext, cancellationToken);
+
         return ValueTask.FromResult<TenantContext?>(
             candidate?.ToLowerInvariant() switch
             {

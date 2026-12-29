@@ -78,6 +78,7 @@ public sealed class WorkspaceMethods
         Invocations.Add("created");
         DuringCreated?.Invoke();
         Validate(state, reply);
+
         if (ThrowAfterCandidateMutation)
         {
             state.Marker = "changed";
@@ -97,6 +98,7 @@ public sealed class WorkspaceMethods
     {
         Invocations.Add("inspected");
         Validate(state, reply);
+
         return reply.Succeeded
             ? Request(context, state, "activate", "activated")
             : WorkflowTurn.Complete(state with { Phase = "inspect-refused" });
@@ -110,6 +112,7 @@ public sealed class WorkspaceMethods
     {
         Invocations.Add("activated");
         Validate(state, reply);
+
         if (reply.Succeeded)
             return WorkflowTurn.Complete(state with { Phase = "ready" });
 
@@ -126,6 +129,7 @@ public sealed class WorkspaceMethods
     {
         Invocations.Add("released");
         Validate(state, reply);
+
         return reply.Succeeded
             ? WorkflowTurn.Complete(state with { Phase = "compensated" })
             : WorkflowTurn.WaitForInput(state with { Phase = "release-refused" }, "retry-release");

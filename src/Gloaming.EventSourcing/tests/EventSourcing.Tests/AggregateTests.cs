@@ -107,6 +107,7 @@ public sealed class AggregateTests
         {
             if (NullCandidate)
                 return null!;
+
             int value = observed?.Value ?? 0;
             foreach (var fact in facts)
             {

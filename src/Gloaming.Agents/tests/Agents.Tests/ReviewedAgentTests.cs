@@ -416,6 +416,7 @@ public sealed class ReviewedAgentTests
         )
         {
             cancellationToken.ThrowIfCancellationRequested();
+
             var values = messages.ToArray();
             Inputs.Add(string.Join("\n", values.Select(x => x.Text)));
             return Task.FromResult(

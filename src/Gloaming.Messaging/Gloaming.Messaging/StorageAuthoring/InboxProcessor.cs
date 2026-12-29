@@ -91,6 +91,7 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
                 return InboxProcessingResult.NoWork;
 
             cancellationToken.ThrowIfCancellationRequested();
+
             IncomingMessage delivery;
             try
             {

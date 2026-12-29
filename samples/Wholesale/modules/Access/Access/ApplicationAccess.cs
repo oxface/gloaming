@@ -12,6 +12,7 @@ internal sealed class ApplicationAccess(AccessDbContext database) : IApplication
     )
     {
         ArgumentNullException.ThrowIfNull(identity);
+
         string? user = await database
             .ExternalIdentities.AsNoTracking()
             .Where(row => row.Issuer == identity.Issuer && row.Subject == identity.Subject)
@@ -26,9 +27,11 @@ internal sealed class ApplicationAccess(AccessDbContext database) : IApplication
     )
     {
         ArgumentNullException.ThrowIfNull(candidate);
+
         string? slug = OrganizationSlug.Canonicalize(candidate);
         if (slug is null)
             return null;
+
         string? organization = await database
             .Organizations.AsNoTracking()
             .Where(row => row.Slug == slug)
@@ -45,9 +48,11 @@ internal sealed class ApplicationAccess(AccessDbContext database) : IApplication
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(candidate);
+
         string? slug = OrganizationSlug.Canonicalize(candidate);
         if (slug is null)
             return null;
+
         string? organization = await (
             from membership in database.Memberships.AsNoTracking()
             join selected in database.Organizations.AsNoTracking()

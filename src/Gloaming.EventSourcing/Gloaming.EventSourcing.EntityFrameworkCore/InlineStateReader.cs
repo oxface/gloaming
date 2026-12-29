@@ -24,6 +24,7 @@ public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
     public InlineStateReader(DbContext database)
     {
         ArgumentNullException.ThrowIfNull(database);
+
         _database = database;
         _streamForeignKey = InlineStateMetadata.StreamForeignKey(
             database.Model,
@@ -75,6 +76,7 @@ public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
                 "A required inline state is missing or behind its stream."
             );
         Validate(observedStream, row);
+
         return row;
     }
 
@@ -120,6 +122,7 @@ public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
             var again = await ObserveAsync(id, cancellationToken);
             if (Repeats(observation, again))
                 break;
+
             observation = again;
         }
 

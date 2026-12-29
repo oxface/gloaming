@@ -57,6 +57,7 @@ public sealed class ProfileTests(PostgreSqlFixture postgres)
         );
         using var response = await client.SendAsync(request, Token);
         response.EnsureSuccessStatusCode();
+
         return (await response.Content.ReadFromJsonAsync<CustomerProfile>(Token))!;
     }
 
@@ -184,6 +185,7 @@ public sealed class ProfileTests(PostgreSqlFixture postgres)
                 AuthenticationCookie = Assert.Single(beta.Headers.GetValues("Cookie")),
             };
         }
+
         // Both users are admitted to Beta; only the application actor binding rejects the token.
         using var identity = new HttpRequestMessage(HttpMethod.Get, "/identity");
         identity.Headers.Add("Cookie", session.AuthenticationCookie);

@@ -17,6 +17,7 @@ public sealed class TenantRequirementAttribute : Attribute
     {
         if (!Enum.IsDefined(requirement))
             throw new ArgumentOutOfRangeException(nameof(requirement));
+
         Requirement = requirement;
     }
 

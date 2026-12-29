@@ -18,6 +18,7 @@ internal sealed class OrganizationTenantResolver(
     {
         if (candidate is null)
             return TenantContext.Tenantless();
+
         OrganizationId? organization;
         if (
             httpContext.GetEndpoint()?.Metadata.GetMetadata<PublicOrganizationAccessAttribute>()
@@ -32,6 +33,7 @@ internal sealed class OrganizationTenantResolver(
             Actor current = actor.Current.Actor;
             if (current.Kind != ActorKind.Human)
                 return null;
+
             organization = await access.ResolveMemberOrganizationAsync(
                 new UserId(current.Id!.Value),
                 candidate,

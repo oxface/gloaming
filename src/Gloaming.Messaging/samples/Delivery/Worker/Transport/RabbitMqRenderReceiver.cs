@@ -29,6 +29,7 @@ public sealed class RabbitMqRenderReceiver(IChannel channel, IServiceScopeFactor
         }
 
         RenderExportHandler.Validate(message);
+
         return message;
     }
 

@@ -24,6 +24,7 @@ public static class EventHistory
         ArgumentNullException.ThrowIfNull(positions);
         ArgumentOutOfRangeException.ThrowIfNegative(afterVersion);
         ArgumentOutOfRangeException.ThrowIfLessThan(throughVersion, afterVersion);
+
         long observedVersion = afterVersion;
         DateTimeOffset? previousRecordedAt = null;
         foreach (HistoryPosition current in positions)
@@ -34,6 +35,7 @@ public static class EventHistory
                     throughVersion,
                     current.StreamVersion
                 );
+
             long expectedVersion = observedVersion + 1;
             if (current.StreamVersion != expectedVersion)
                 throw new EventHistoryException(
@@ -47,6 +49,7 @@ public static class EventHistory
                     null,
                     current.StreamVersion
                 );
+
             observedVersion = current.StreamVersion;
             previousRecordedAt = current.RecordedAt;
         }

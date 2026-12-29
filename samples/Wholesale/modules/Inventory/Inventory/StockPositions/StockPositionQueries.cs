@@ -11,6 +11,7 @@ internal sealed class StockPositionQueries(InventoryDbContext database) : IStock
     )
     {
         database.RequireOrganization();
+
         // The row carries its own version and time. Reading the stream header first would let an
         // append commit between the two reads.
         var current = await database

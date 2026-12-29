@@ -217,6 +217,7 @@ public sealed class OutboxBatchTests
         {
             if (name == "refused")
                 throw new IOException(name);
+
             if (name == "cancelled")
                 await Task.Delay(Timeout.InfiniteTimeSpan, token);
             if (name == "cancels")

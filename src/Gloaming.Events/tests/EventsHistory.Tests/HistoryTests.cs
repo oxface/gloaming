@@ -131,6 +131,7 @@ public sealed class HistoryTests
         {
             if (++enumerations > 1)
                 throw new InvalidOperationException("The consumer range was enumerated again.");
+
             yield return new(1, StartedAt);
             yield return new(2, StartedAt.AddSeconds(10));
         }

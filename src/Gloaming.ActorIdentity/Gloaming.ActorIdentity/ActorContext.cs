@@ -11,6 +11,7 @@ public sealed record ActorContext
     public ActorContext(Actor actor, Actor? initiator = null)
     {
         ArgumentNullException.ThrowIfNull(actor);
+
         Actor = actor;
         Initiator = initiator;
     }

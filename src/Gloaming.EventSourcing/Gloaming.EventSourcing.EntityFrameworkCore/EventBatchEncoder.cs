@@ -28,6 +28,7 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
         ArgumentNullException.ThrowIfNull(database);
         ArgumentNullException.ThrowIfNull(records);
         ArgumentNullException.ThrowIfNull(timeProvider);
+
         string streamType = records.StreamType;
         if (streamType is null)
             throw new ArgumentNullException(
@@ -43,6 +44,7 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
                 "EventRecordMapping.StreamType is longer than "
                     + $"{EventSourcingStorageModelBuilderExtensions.MaxStreamTypeLength} characters."
             );
+
         _database = database;
         _mapping = records;
         _clock = timeProvider;
@@ -151,6 +153,7 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
             // Admission copies the payload out of the mapping's JsonDocument and keeps it readable
             // by the committed feed; a refused event fails the batch before anything is tracked.
             JsonAdmission.AdmitSize(row.Payload, "event payload", _maxPayloadBytes);
+
             row.Payload = JsonAdmission.Admit(row.Payload, "event payload");
 
             if (

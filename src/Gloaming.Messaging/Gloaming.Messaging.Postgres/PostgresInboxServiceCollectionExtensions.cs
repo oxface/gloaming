@@ -33,6 +33,7 @@ public static class PostgresInboxServiceCollectionExtensions
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPayloadBytes);
 
         MessagingStorageRules.AdmitRegistration<IInbox<TStore>>(services);
+
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),
             PostgresMessagingTables.Inbox(table)
@@ -59,6 +60,7 @@ public static class PostgresInboxServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         MessagingStorageRules.AdmitRegistration<IInboxDeadLetters<TStore>>(services);
+
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),
             PostgresMessagingTables.Inbox(table)
@@ -100,6 +102,7 @@ public static class PostgresInboxServiceCollectionExtensions
         // Constructing the object checks the arguments; it holds no connection or scoped state.
         _ = new PostgresInboxProcessor<TStore>(table, retryDelay);
         MessagingStorageRules.AdmitRegistration<IInboxProcessor<TStore>>(services);
+
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),
             PostgresMessagingTables.Inbox(table)

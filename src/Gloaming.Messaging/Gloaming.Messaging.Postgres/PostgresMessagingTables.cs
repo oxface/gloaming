@@ -45,6 +45,7 @@ internal static class PostgresMessagingTables
     )
     {
         PostgresSql.QuotePair(sets, contributions);
+
         string sql = PostgresMessagingSchema.CreateContributionTablesSql(ExpectedSets, Expected);
         return
         [
@@ -76,6 +77,7 @@ internal static class PostgresMessagingTables
     )
     {
         PostgresSql.Quote(table);
+
         return new(capability, table.Schema, table.Name, createExpectedSql, Expected.Name)
         {
             // A tenant application may require a tenant on every row.

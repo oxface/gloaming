@@ -724,6 +724,7 @@ internal static class Scenarios
                 when (failure is SqlException { Number: 1205 } || failure.SqlState == "40P01")
             {
                 token.ThrowIfCancellationRequested();
+
                 Interlocked.Increment(ref intake.Deadlocks);
             }
         }

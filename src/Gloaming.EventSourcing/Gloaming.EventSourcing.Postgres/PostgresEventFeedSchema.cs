@@ -28,8 +28,10 @@ public static class PostgresEventFeedSchema
     {
         ArgumentNullException.ThrowIfNull(location);
         ArgumentNullException.ThrowIfNull(sources);
+
         var given = sources.ToArray();
         EventFeedSource.ValidateSelection(given);
+
         var selected = given
             .OrderBy(x => x.Schema, StringComparer.Ordinal)
             .ThenBy(x => x.Table, StringComparer.Ordinal)

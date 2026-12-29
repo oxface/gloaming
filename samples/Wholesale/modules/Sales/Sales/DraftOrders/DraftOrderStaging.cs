@@ -145,6 +145,7 @@ internal sealed class DraftOrderStaging(
         ArgumentOutOfRangeException.ThrowIfLessThan(changes.Length, 1);
 
         RequireWriteScope();
+
         var row = await authorization
             .Allowed(DraftOrderAction.Edit)
             .Include(value => value.Lines)
@@ -232,6 +233,7 @@ internal sealed class DraftOrderStaging(
         ArgumentOutOfRangeException.ThrowIfEqual(request.ExpectedVersion, long.MaxValue);
 
         RequireWriteScope();
+
         var row = await authorization
             .Allowed(DraftOrderAction.Edit)
             .Include(value => value.Lines)

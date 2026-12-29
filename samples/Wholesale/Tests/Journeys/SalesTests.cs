@@ -50,6 +50,7 @@ public sealed class SalesTests(PostgreSqlFixture postgres)
             using var request = session.Request(method, $"{DraftPath()}/{action}", body);
             using var response = await client.SendAsync(request, token);
             response.EnsureSuccessStatusCode();
+
             return (await response.Content.ReadFromJsonAsync<DraftOrder>(token))!;
         }
     }

@@ -24,8 +24,10 @@ public sealed class ExportRequestCommands(ExportDbContext database, IOutbox<Expo
             return ExportSubmissionResult.NotFound;
         if (request.Version != expectedVersion)
             return ExportSubmissionResult.Conflict;
+
         if (!request.TrySubmit())
             return ExportSubmissionResult.Ineligible;
+
         // A directed integration command, using ordinary JSON without an event codec or aggregate store.
         // The outbox row is inserted at once on the caller's transaction; the caller saves the request
         // and commits both.

@@ -60,6 +60,7 @@ public sealed class KafkaRenderReceiver(
         }
 
         RenderExportHandler.Validate(message);
+
         return message;
     }
 

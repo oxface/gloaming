@@ -6,6 +6,7 @@ public sealed record ExternalIdentity
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(issuer);
         ArgumentException.ThrowIfNullOrWhiteSpace(subject);
+
         Issuer = issuer;
         Subject = subject;
     }

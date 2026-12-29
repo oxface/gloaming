@@ -22,6 +22,7 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
             {
                 if (Interlocked.Increment(ref attempts) == 1)
                     throw new IOException("first handling failed");
+
                 database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
                 return Task.CompletedTask;
             },
@@ -80,6 +81,7 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
             {
                 if (message.MessageId == failing.MessageId)
                     throw new IOException("handling refused");
+
                 database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
                 return Task.CompletedTask;
             },

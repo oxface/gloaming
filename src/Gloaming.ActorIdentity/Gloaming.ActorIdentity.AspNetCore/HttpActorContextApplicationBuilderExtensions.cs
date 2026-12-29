@@ -14,6 +14,7 @@ public static class HttpActorContextApplicationBuilderExtensions
     public static IApplicationBuilder UseHttpActorContext(this IApplicationBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
+
         return app.UseMiddleware<ActorContextMiddleware>();
     }
 }

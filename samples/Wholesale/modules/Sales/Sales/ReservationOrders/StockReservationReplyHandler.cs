@@ -23,6 +23,7 @@ internal sealed class StockReservationReplyHandler(
     )
     {
         StockReservationReplyAdmission.Validate(message, organizations);
+
         tenancy.Initialize(TenantContext.ForTenant(new TenantId(message.TenantKey!)));
         actor.Initialize(
             new ActorContext(Actor.System(new ActorId(StockReservationReplyAdmission.WorkerActor)))

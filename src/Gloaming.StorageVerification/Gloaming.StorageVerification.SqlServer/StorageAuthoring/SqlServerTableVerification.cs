@@ -195,6 +195,7 @@ public sealed partial class SqlServerTableVerification : TableVerification
     )
     {
         ArgumentNullException.ThrowIfNull(connection);
+
         await using var command = connection.CreateCommand();
         command.CommandText = "SELECT @@TRANCOUNT";
         try

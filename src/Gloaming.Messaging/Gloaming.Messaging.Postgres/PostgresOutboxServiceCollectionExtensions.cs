@@ -33,6 +33,7 @@ public static class PostgresOutboxServiceCollectionExtensions
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPayloadBytes);
 
         MessagingStorageRules.AdmitRegistration<IOutbox<TStore>>(services);
+
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),
             PostgresMessagingTables.Outbox(table)
@@ -61,6 +62,7 @@ public static class PostgresOutboxServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         MessagingStorageRules.AdmitRegistration<IOutboxDeadLetters<TStore>>(services);
+
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),
             PostgresMessagingTables.Outbox(table)
@@ -103,6 +105,7 @@ public static class PostgresOutboxServiceCollectionExtensions
 
         MessagingStorageRules.AdmitDispatchOptions(options);
         MessagingStorageRules.AdmitRegistration<IOutboxDispatcher<TStore>>(services);
+
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),
             PostgresMessagingTables.Outbox(table)

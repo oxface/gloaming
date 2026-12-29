@@ -5,6 +5,7 @@ public sealed record UserId
     public UserId(string value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value);
+
         Value = value;
     }
 

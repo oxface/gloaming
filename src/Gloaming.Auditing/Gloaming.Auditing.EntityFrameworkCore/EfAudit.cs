@@ -51,6 +51,7 @@ public sealed class EfAudit<TContext> : IAudit<TContext>
     {
         ArgumentNullException.ThrowIfNull(entry);
         JsonAdmission.AdmitSize(entry.Details, "audit details value", _maxDetailsBytes);
+
         var transaction = CallerTransaction.FindOpen(_database)
             ?? throw new InvalidOperationException(
                 "Audit staging requires the caller's open transaction."

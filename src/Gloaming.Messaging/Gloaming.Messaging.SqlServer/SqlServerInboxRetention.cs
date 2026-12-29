@@ -58,6 +58,7 @@ public static class SqlServerInboxRetention
 
         string quoted = SqlServerSql.Quote(table);
         DriverTransaction.RequireReadCommitted(transaction, "Inbox retention");
+
         processedBefore = processedBefore.ToUniversalTime();
 
         // With the DDL's indexes, retention waits for no lock on a row or an index entry, so it is

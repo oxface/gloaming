@@ -28,6 +28,7 @@ public static class HttpTenantCandidates
     public static string? FromSubdomain(HttpContext context, string baseDomain)
     {
         ArgumentNullException.ThrowIfNull(context);
+
         string domain = ValidateBaseDomain(baseDomain);
 
         string host = WithoutTerminalDot(AsciiHost(context.Request));
@@ -35,6 +36,7 @@ public static class HttpTenantCandidates
         {
             if (host.Equals(domain, StringComparison.OrdinalIgnoreCase))
                 return null;
+
             string suffix = "." + domain;
             if (host.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
             {
@@ -56,6 +58,7 @@ public static class HttpTenantCandidates
         {
             string sent = new HostString(request.Headers.Host.ToString().ToLowerInvariant()).Host;
             _ = HostString.FromUriComponent(sent);
+
             return new HostString(sent).ToUriComponent();
         }
         catch (ArgumentException)
@@ -70,9 +73,11 @@ public static class HttpTenantCandidates
     internal static string ValidateBaseDomain(string baseDomain)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(baseDomain);
+
         string domain = WithoutTerminalDot(baseDomain);
         if (!IsDnsName(domain) || IPAddress.TryParse(domain, out _))
             throw new ArgumentException("Configure an ASCII DNS base domain.", nameof(baseDomain));
+
         return domain;
     }
 
@@ -99,11 +104,13 @@ public static class HttpTenantCandidates
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentException.ThrowIfNullOrWhiteSpace(routeValueName);
+
         if (
             !context.Request.RouteValues.TryGetValue(routeValueName, out object? value)
             || value is null
         )
             return null;
+
         return value is string candidate && !string.IsNullOrWhiteSpace(candidate)
             ? candidate
             : throw new HttpTenantResolutionException(

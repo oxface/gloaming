@@ -59,6 +59,7 @@ public static class PostgresDueIntentRetention
 
         string quoted = PostgresSql.Quote(table);
         DriverTransaction.RequireReadCommitted(transaction, "Due-intent retention");
+
         closedBefore = closedBefore.ToUniversalTime();
 
         // Retention waits for no row, so it is never one side of a deadlock over them. PostgreSQL's

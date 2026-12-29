@@ -88,6 +88,7 @@ public static class EventSourcingStorageModelBuilderExtensions
         ArgumentNullException.ThrowIfNull(streamKey);
         ArgumentNullException.ThrowIfNull(eventKey);
         ArgumentNullException.ThrowIfNull(eventStreamKey);
+
         options ??= new EventSourcingStorageOptions();
         ArgumentException.ThrowIfNullOrWhiteSpace(options.StreamsTable);
         ArgumentException.ThrowIfNullOrWhiteSpace(options.EventsTable);
@@ -184,6 +185,7 @@ public static class EventSourcingStorageModelBuilderExtensions
         var envelopeKey = stored.HasKey(eventKey).Metadata;
         RequireIdentity(headerKey.Properties, nameof(IEventStreamRecord.Id));
         RequireIdentity(envelopeKey.Properties, nameof(IStoredEventRecord.EventId));
+
         var relationship = stored
             .HasOne<TStreamRecord>()
             .WithMany()
@@ -201,6 +203,7 @@ public static class EventSourcingStorageModelBuilderExtensions
             throw new InvalidOperationException(
                 "Stream references and event identities must use matching ownership prefixes and the stream primary key."
             );
+
         stored
             .HasIndex([
                 .. relationship.Properties.Select(property => property.Name),

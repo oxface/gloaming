@@ -10,6 +10,7 @@ public sealed class RecordingHandler<TStore> : IInboxHandler<TStore>
     {
         if (Failing)
             throw new InvalidOperationException("The invoice could not be issued.");
+
         Handled.Add(delivery.Message);
         return Task.CompletedTask;
     }

@@ -22,6 +22,7 @@ public static class SqliteStrictTableEntityTypeBuilderExtensions
         ArgumentNullException.ThrowIfNull(row);
 
         StrictTablesCall.Require(row.Metadata.Model);
+
         return row.HasAnnotation(StrictTablesSqlGenerator.StrictAnnotation, true);
     }
 }

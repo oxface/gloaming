@@ -41,6 +41,7 @@ internal static class SqliteMessagingTables
     )
     {
         SqliteSql.QuotePair(sets, contributions);
+
         string sql = SqliteMessagingSchema.CreateContributionTablesSql(ExpectedSets, Expected);
         return
         [

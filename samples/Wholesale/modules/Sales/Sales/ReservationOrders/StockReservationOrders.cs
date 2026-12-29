@@ -32,6 +32,7 @@ internal sealed class StockReservationOrders(
         );
 
         RequireCaller();
+
         await using var transaction = await database.Database.BeginTransactionAsync(
             cancellationToken
         );
@@ -69,6 +70,7 @@ internal sealed class StockReservationOrders(
         ArgumentOutOfRangeException.ThrowIfEqual(orderId, Guid.Empty);
 
         RequireCaller();
+
         await using var transaction = await database.Database.BeginTransactionAsync(
             cancellationToken
         );

@@ -100,6 +100,7 @@ public static class HttpTenantContextServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrWhiteSpace(routeValueName);
+
         return AddCandidateResolution<TResolver>(
             services,
             context => HttpTenantCandidates.FromRoute(context, routeValueName),
@@ -132,6 +133,7 @@ public static class HttpTenantContextServiceCollectionExtensions
         where TResolver : class, IHttpTenantCandidateResolver
     {
         ArgumentNullException.ThrowIfNull(services);
+
         string domain = HttpTenantCandidates.ValidateBaseDomain(baseDomain);
         return AddCandidateResolution<TResolver>(
             services,

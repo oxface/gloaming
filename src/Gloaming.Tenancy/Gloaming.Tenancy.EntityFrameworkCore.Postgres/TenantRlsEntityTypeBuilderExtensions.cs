@@ -39,6 +39,7 @@ public static class TenantRlsEntityTypeBuilderExtensions
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(entity);
+
         string[] roles = TenantRlsMetadata.ValidateExemptRoles(
             exemptRoles ?? [],
             nameof(exemptRoles)
@@ -79,6 +80,7 @@ public static class TenantRlsEntityTypeBuilderExtensions
     {
         ArgumentNullException.ThrowIfNull(entity);
         ArgumentException.ThrowIfNullOrWhiteSpace(propertyName);
+
         string[] roles = TenantRlsMetadata.ValidateExemptRoles(
             exemptRoles ?? [],
             nameof(exemptRoles)

@@ -122,11 +122,13 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
         ArgumentOutOfRangeException.ThrowIfEqual(id, Guid.Empty);
         if (expectedVersion is < 0)
             throw new ArgumentOutOfRangeException(nameof(expectedVersion));
+
         var transaction = RequireTransaction();
         if (_database.Set<TStreamRecord>().Local.Any(row => row.Id == id))
             throw new InvalidOperationException(
                 "Use one terminal append per stream in a fresh context."
             );
+
         _loadedStreams.Remove(id);
         var stream = await FindStreamAsync(id, cancellationToken);
         if (stream is null)
@@ -141,6 +143,7 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
                 throw new InvalidOperationException(
                     "The context's transaction changed during loading."
                 );
+
             _loadedStreams[id] = new(stream, null, transaction, expectedVersion);
             return null;
         }
@@ -148,6 +151,7 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
         EventStreamValidation.ValidateExistingStream(stream, _streamType);
         if (expectedVersion is { } expectation && expectation != stream.Version)
             throw new StreamVersionMismatchException(id, expectation, stream.Version);
+
         var aggregate = await DatabaseCancellation.AwaitAndTranslateAsync(
             LoadAsync(),
             cancellationToken
@@ -165,6 +169,7 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
             throw new InvalidOperationException(
                 "The context's transaction changed during loading."
             );
+
         _loadedStreams[id] = new(stream, aggregate, transaction, expectedVersion);
         return aggregate;
 
@@ -250,6 +255,7 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
             append.RecordedAt
         );
         cancellationToken.ThrowIfCancellationRequested();
+
         // Every event and the state are encoded, so a refusal can no longer leave part of them
         // tracked.
         if (loaded.ObservedStream.Version == 0)

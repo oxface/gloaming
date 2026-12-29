@@ -54,6 +54,7 @@ public static class PostgresOutboxRetention
 
         string quoted = PostgresSql.Quote(table);
         DriverTransaction.RequireReadCommitted(transaction, "Outbox retention");
+
         completedBefore = completedBefore.ToUniversalTime();
 
         // Retention waits for no row, so it is never one side of a deadlock over them. The

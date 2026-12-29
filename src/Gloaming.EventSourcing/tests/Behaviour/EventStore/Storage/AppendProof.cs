@@ -73,6 +73,7 @@ public abstract class AppendProof(TestDatabase provider)
         {
             if (fault == "later-encoder" && fact.Amount == 2)
                 throw Failure;
+
             var row = new StoredEventRecord
             {
                 EventName = "proof.counter-increased",
@@ -82,10 +83,12 @@ public abstract class AppendProof(TestDatabase provider)
             };
             if (fault == "reused-row")
                 return _reused ??= row;
+
             if (fact.Amount == 2)
             {
                 if (fault == "null-row")
                     return null!;
+
                 if (fault == "long-name")
                     row.EventName = new string('n', 201);
                 if (secondPayload is { } second)

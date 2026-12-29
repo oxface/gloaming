@@ -105,6 +105,7 @@ public static class FeedConsumer
             foreach (var item in page.Events.Where(x => x.Source == "ledger"))
             {
                 Require(item, "ledger.adjusted");
+
                 Guid id = item.StreamKey[0].GetGuid();
                 var row = database
                     .Set<LedgerView>()
@@ -139,6 +140,7 @@ public static class FeedConsumer
             foreach (var item in page.Events.Where(x => x.Source == "reviews"))
             {
                 Require(item, "review.contributed");
+
                 string tenant = item.StreamKey[0].GetString()!;
                 string review = item.StreamKey[1].GetString()!;
                 var row = database

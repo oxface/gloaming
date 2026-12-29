@@ -17,6 +17,7 @@ public sealed record TenantContext
     public static TenantContext ForTenant(TenantId tenant)
     {
         ArgumentNullException.ThrowIfNull(tenant);
+
         return new TenantContext(tenant);
     }
 

@@ -42,9 +42,11 @@ public sealed class EventRegistration<TEvent>
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
         ArgumentOutOfRangeException.ThrowIfLessThan(schemaVersion, 1);
+
         Type type = typeof(TConcrete);
         if (!type.IsClass || type.IsAbstract)
             throw new ArgumentException("Register a concrete reference event type.");
+
         return new EventRegistration<TEvent>(type, eventName, schemaVersion);
     }
 }

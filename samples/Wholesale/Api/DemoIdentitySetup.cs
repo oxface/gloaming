@@ -25,6 +25,7 @@ internal static class DemoIdentitySetup
             throw new InvalidOperationException(
                 "Configure a HTTPS DemoIdentity:Issuer and distinct AlphaSubject/BetaSubject values together."
             );
+
         return new DemoAccessIdentities(
             new ExternalIdentity(issuer, alpha),
             new ExternalIdentity(issuer, beta)

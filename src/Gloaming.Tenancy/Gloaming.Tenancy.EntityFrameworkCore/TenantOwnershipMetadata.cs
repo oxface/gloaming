@@ -71,6 +71,7 @@ internal static class TenantOwnershipMetadata
     private static Ownership Validate(IEntityType entity, string propertyName)
     {
         ValidateTable(entity, propertyName);
+
         IProperty property = entity.FindProperty(propertyName)
             ?? throw Invalid(entity, propertyName, "The ownership property is not mapped.");
         if (

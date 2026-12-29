@@ -47,6 +47,7 @@ public static class CallerTransaction
         try
         {
             _ = native.IsolationLevel;
+
             return native.Connection is null ? null : current;
         }
         catch (InvalidOperationException)

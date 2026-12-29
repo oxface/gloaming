@@ -15,6 +15,7 @@ if (initializeDemo)
 
 // The HTTP host runs only on its three restricted logins; provisioning credentials stay out.
 HostCredentials.RequireOnly(builder.Configuration, "HTTP", "Access", "Sales", "Inventory");
+
 builder.AddServiceDefaults();
 DemoComposition.AddServices(builder.Services, builder.Configuration);
 builder.Services.AddOrganizationTenancyFromRoute("organization");

@@ -19,6 +19,7 @@ public static class MessagingSteps
         where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(services);
+
         var database = services.GetRequiredService<TContext>();
         var connection = database.Database.GetDbConnection();
         if (connection.State != System.Data.ConnectionState.Open)
@@ -39,6 +40,7 @@ public static class MessagingSteps
     {
         ArgumentNullException.ThrowIfNull(dispatcher);
         ArgumentNullException.ThrowIfNull(database);
+
         var connection = database.Database.GetDbConnection();
         if (connection.State != System.Data.ConnectionState.Open)
             await database.OpenDispatchConnectionAsync(cancellationToken);
@@ -55,6 +57,7 @@ public static class MessagingSteps
         where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(services);
+
         await using var transaction = await new EfInboxTransactionSource<TContext>(
             services.GetRequiredService<TContext>()
         ).BeginAsync(cancellationToken);
@@ -79,6 +82,7 @@ public static class MessagingSteps
         where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(services);
+
         return services
             .GetRequiredService<TContext>()
             .InTransactionAsync(
@@ -97,6 +101,7 @@ public static class MessagingSteps
         where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(services);
+
         return new(
             services.GetRequiredService<TContext>(),
             services.GetRequiredService<IOutboxDeadLetters<TContext>>()
@@ -110,6 +115,7 @@ public static class MessagingSteps
         where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(services);
+
         return new(
             services.GetRequiredService<TContext>(),
             services.GetRequiredService<IInboxDeadLetters<TContext>>()
@@ -126,6 +132,7 @@ public static class MessagingSteps
     {
         ArgumentNullException.ThrowIfNull(database);
         ArgumentNullException.ThrowIfNull(operation);
+
         await using var transaction = await database.Database.BeginTransactionAsync(
             cancellationToken
         );

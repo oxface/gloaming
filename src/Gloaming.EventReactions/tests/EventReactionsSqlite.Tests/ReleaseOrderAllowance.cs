@@ -11,6 +11,7 @@ internal sealed class ReleaseOrderAllowance(DirectOrdersContext database)
     {
         var allocation = database.Allocations.Single(row => row.OrderId == eventData.Id);
         CheckAmount(eventData, allocation);
+
         database.Allowances.Single().Release(eventData.Amount);
         database.Allocations.Remove(allocation);
         database.Receipts.Remove(database.Receipts.Single(row => row.OrderId == eventData.Id));
@@ -23,6 +24,7 @@ internal sealed class ReleaseOrderAllowance(DirectOrdersContext database)
             cancellationToken
         );
         CheckAmount(eventData, allocation);
+
         (await database.Allowances.SingleAsync(cancellationToken)).Release(eventData.Amount);
         database.Allocations.Remove(allocation);
         database.Receipts.Remove(

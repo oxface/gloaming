@@ -10,6 +10,7 @@ public sealed record ActorId
     public ActorId(string value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value);
+
         Value = value;
     }
 

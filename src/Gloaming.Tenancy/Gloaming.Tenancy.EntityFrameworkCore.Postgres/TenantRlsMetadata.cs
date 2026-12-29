@@ -54,6 +54,7 @@ internal static class TenantRlsMetadata
         foreach (string role in roles)
         {
             ValidateRole(role, parameterName);
+
             if (!distinct.Add(role))
                 throw new ArgumentException(
                     $"Exempt role '{role}' is listed more than once.",
@@ -195,6 +196,7 @@ internal static class TenantRlsMetadata
     internal static void ValidateSetting(string setting, string parameterName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(setting, parameterName);
+
         var parts = setting.Split('.');
         if (
             parts.Length < 2

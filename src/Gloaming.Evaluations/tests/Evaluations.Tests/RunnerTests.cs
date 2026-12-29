@@ -142,6 +142,7 @@ public sealed partial class RunnerTests
         ValueTask<int> Execute(List<int> input, EvaluationExecution _, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
+
             input.Add(2);
             return new(input.Count);
         }
