@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Messaging.StorageAuthoring;
 using Microsoft.Extensions.Logging;
 
@@ -133,7 +134,7 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
             DbType.Int64
         );
 
-        await DriverCallCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
+        await DriverCallCancellation.ExecuteNonQueryAsync(command, cancellationToken);
 
         return routeKey.Value is string claimedRoute
             ? new RetainedOutgoing(

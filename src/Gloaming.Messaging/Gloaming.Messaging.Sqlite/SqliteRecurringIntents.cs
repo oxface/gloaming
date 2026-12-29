@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Messaging.StorageAuthoring;
 
 namespace Gloaming.Messaging.Sqlite;
@@ -40,7 +41,7 @@ public sealed class SqliteRecurringIntents<TStore> : RecurringIntents<TStore>
         CancellationToken cancellationToken
     )
     {
-        SqliteSql.RequireTransaction(transaction, "Registering a recurring generation");
+        DriverTransaction.RequireOpen(transaction, "Registering a recurring generation");
 
         await using var command = SqliteSql.Command(
             transaction,
@@ -53,7 +54,7 @@ public sealed class SqliteRecurringIntents<TStore> : RecurringIntents<TStore>
         IdentityParameters(command, key);
         ProgressParameters(command, generation);
         SqliteSql.Parameter(command, "definition", generation.Definition);
-        await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
+        await DatabaseCancellation.ExecuteNonQueryAsync(command, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -63,7 +64,7 @@ public sealed class SqliteRecurringIntents<TStore> : RecurringIntents<TStore>
         CancellationToken cancellationToken
     )
     {
-        SqliteSql.RequireTransaction(transaction, "Planning or stopping a recurring generation");
+        DriverTransaction.RequireOpen(transaction, "Planning or stopping a recurring generation");
 
         await SqliteSql.TakeWriteLockAsync(transaction, _table, "state", cancellationToken);
         await using var command = SqliteSql.Command(
@@ -71,11 +72,11 @@ public sealed class SqliteRecurringIntents<TStore> : RecurringIntents<TStore>
             $"SELECT definition, progress, state FROM {_table} WHERE {Identity}"
         );
         IdentityParameters(command, key);
-        await using var reader = await DatabaseCancellation.RunAsync(
-            command.ExecuteReaderAsync,
+        await using var reader = await DatabaseCancellation.ExecuteReaderAsync(
+            command,
             cancellationToken
         );
-        return await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken)
+        return await DatabaseCancellation.ReadAsync(reader, cancellationToken)
             ? new(
                 reader.GetString(0),
                 reader.GetString(1),
@@ -98,7 +99,7 @@ public sealed class SqliteRecurringIntents<TStore> : RecurringIntents<TStore>
         );
         IdentityParameters(command, key);
         ProgressParameters(command, generation);
-        await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
+        await DatabaseCancellation.ExecuteNonQueryAsync(command, cancellationToken);
     }
 
     private static void IdentityParameters(DbCommand command, RecurringIntentKey key)

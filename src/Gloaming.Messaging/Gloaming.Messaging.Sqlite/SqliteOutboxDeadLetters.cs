@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Messaging.StorageAuthoring;
 
 namespace Gloaming.Messaging.Sqlite;
@@ -43,7 +44,7 @@ public sealed class SqliteOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStore>
         MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
 
         var request = DeadLetterPageRequest.Admit("outbox", _identity, [routeKey], query);
-        SqliteSql.RequireTransaction(transaction, Operation);
+        DriverTransaction.RequireOpen(transaction, Operation);
 
         await using var command = DeadLetters(transaction, routeKey);
         command.CommandText += SqliteDeadLetterPager.Page(command, request);
@@ -61,16 +62,16 @@ public sealed class SqliteOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStore>
         ArgumentNullException.ThrowIfNull(transaction);
         MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
-        SqliteSql.RequireTransaction(transaction, Operation);
+        DriverTransaction.RequireOpen(transaction, Operation);
 
         await using var command = DeadLetters(transaction, routeKey);
         command.CommandText += " AND message_id = @id";
         SqliteSql.Parameter(command, "id", messageId);
-        await using var reader = await DatabaseCancellation.RunAsync(
-            command.ExecuteReaderAsync,
+        await using var reader = await DatabaseCancellation.ExecuteReaderAsync(
+            command,
             cancellationToken
         );
-        return await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken)
+        return await DatabaseCancellation.ReadAsync(reader, cancellationToken)
             ? Read(reader)
             : null;
     }
@@ -88,7 +89,7 @@ public sealed class SqliteOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStore>
         MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfNegative(expectedRevision);
-        SqliteSql.RequireTransaction(transaction, Operation);
+        DriverTransaction.RequireOpen(transaction, Operation);
 
         await using var command = SqliteSql.Command(
             transaction,
@@ -104,10 +105,7 @@ public sealed class SqliteOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStore>
         SqliteSql.Parameter(command, "route", routeKey);
         SqliteSql.Parameter(command, "id", messageId);
         SqliteSql.Parameter(command, "revision", expectedRevision);
-        int changed = await DatabaseCancellation.RunAsync(
-            command.ExecuteNonQueryAsync,
-            cancellationToken
-        );
+        int changed = await DatabaseCancellation.ExecuteNonQueryAsync(command, cancellationToken);
         return changed == 1 ? DeadLetterRedriveResult.Redriven : DeadLetterRedriveResult.NotApplied;
     }
 

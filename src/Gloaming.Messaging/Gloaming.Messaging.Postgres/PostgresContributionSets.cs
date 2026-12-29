@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Json;
 using Gloaming.Messaging.StorageAuthoring;
 
@@ -54,11 +55,7 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
         CancellationToken cancellationToken
     )
     {
-        PostgresSql.RequireTransaction(
-            transaction,
-            "Contribution-set registration",
-            readCommitted: false
-        );
+        DriverTransaction.RequireOpen(transaction, "Contribution-set registration");
 
         await using var command = PostgresSql.Command(
             transaction,
@@ -78,7 +75,7 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
         PostgresSql.Parameter(command, "signal", retained.TimeoutSignal);
         PostgresSql.Parameter(command, "outcome", retained.TimeoutOutcome);
         PostgresSql.Parameter(command, "state", (int)retained.State);
-        await DriverCallCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
+        await DriverCallCancellation.ExecuteNonQueryAsync(command, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -88,10 +85,9 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
         CancellationToken cancellationToken
     )
     {
-        PostgresSql.RequireTransaction(
+        DriverTransaction.RequireReadCommitted(
             transaction,
-            "Adding a contribution or timing out a set",
-            readCommitted: true
+            "Adding a contribution or timing out a set"
         );
 
         await using var command = PostgresSql.Command(
@@ -116,7 +112,7 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
             ),
             cancellationToken
         );
-        return rows.FirstOrDefault();
+        return rows.Count > 0 ? rows[0] : null;
     }
 
     /// <inheritdoc />
@@ -146,7 +142,7 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
             ),
             cancellationToken
         );
-        return rows.FirstOrDefault();
+        return rows.Count > 0 ? rows[0] : null;
     }
 
     /// <inheritdoc />
@@ -164,8 +160,7 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
             """
         );
         KeyParameters(command, key);
-        return (int)
-            (await DriverCallCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken))!;
+        return (int)(await DriverCallCancellation.ExecuteScalarAsync(command, cancellationToken))!;
     }
 
     /// <inheritdoc />
@@ -191,7 +186,7 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
         PostgresSql.Parameter(command, "name", value.Name);
         PostgresSql.Parameter(command, "schema", value.SchemaVersion);
         PostgresSql.Parameter(command, "payload", value.Payload.GetRawText());
-        await DriverCallCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
+        await DriverCallCancellation.ExecuteNonQueryAsync(command, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -211,7 +206,7 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
         );
         KeyParameters(command, key);
         PostgresSql.Parameter(command, "state", (int)state);
-        await DriverCallCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
+        await DriverCallCancellation.ExecuteNonQueryAsync(command, cancellationToken);
     }
 
     // jsonb renders with whitespace that would count against the outbox's budget.

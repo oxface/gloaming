@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Messaging.StorageAuthoring;
 
 namespace Gloaming.Messaging.Sqlite;
@@ -52,7 +53,7 @@ public sealed class SqliteWorkflow<TStore, TStart, TState> : Workflow<TStore, TS
         CancellationToken cancellationToken
     )
     {
-        SqliteSql.RequireTransaction(transaction, forTurn ? "A workflow turn" : "A workflow read");
+        DriverTransaction.RequireOpen(transaction, forTurn ? "A workflow turn" : "A workflow read");
 
         // The write lock also waits for an open start, so WaitForOpenStartAsync has nothing to do.
         if (forTurn)
@@ -63,11 +64,11 @@ public sealed class SqliteWorkflow<TStore, TStart, TState> : Workflow<TStore, TS
             $"SELECT {Columns} FROM {_table} WHERE {Identity}"
         );
         IdentityParameters(command, workflowType, key.Id, key.TenantKey);
-        await using var reader = await DatabaseCancellation.RunAsync(
-            command.ExecuteReaderAsync,
+        await using var reader = await DatabaseCancellation.ExecuteReaderAsync(
+            command,
             cancellationToken
         );
-        if (!await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken))
+        if (!await DatabaseCancellation.ReadAsync(reader, cancellationToken))
             return null;
 
         return new(
@@ -105,8 +106,7 @@ public sealed class SqliteWorkflow<TStore, TStart, TState> : Workflow<TStore, TS
         ProgressParameters(command, workflow);
         SqliteSql.Parameter(command, "definition", workflow.DefinitionVersion);
         SqliteSql.Parameter(command, "input", workflow.InitialInput);
-        return await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken)
-            == 1;
+        return await DatabaseCancellation.ExecuteNonQueryAsync(command, cancellationToken) == 1;
     }
 
     /// <inheritdoc />
@@ -127,8 +127,7 @@ public sealed class SqliteWorkflow<TStore, TStart, TState> : Workflow<TStore, TS
         );
         IdentityParameters(command, workflow.WorkflowType, workflow.Id, workflow.TenantKey);
         ProgressParameters(command, workflow);
-        return await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken)
-            == 1;
+        return await DatabaseCancellation.ExecuteNonQueryAsync(command, cancellationToken) == 1;
     }
 
     private static void IdentityParameters(

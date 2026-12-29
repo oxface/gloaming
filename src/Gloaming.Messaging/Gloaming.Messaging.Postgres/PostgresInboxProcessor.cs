@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Messaging.StorageAuthoring;
 using Microsoft.Extensions.Logging;
 
@@ -45,7 +46,7 @@ public sealed class PostgresInboxProcessor<TStore> : InboxProcessor<TStore>
 
     /// <inheritdoc />
     protected override void RequireLocking(DbTransaction transaction) =>
-        PostgresSql.RequireTransaction(transaction, "Inbox processing", readCommitted: true);
+        DriverTransaction.RequireReadCommitted(transaction, "Inbox processing");
 
     /// <inheritdoc />
     protected override async Task<RetainedIncoming?> LockNextAsync(
@@ -72,7 +73,7 @@ public sealed class PostgresInboxProcessor<TStore> : InboxProcessor<TStore>
             PostgresInboxRows.Retained,
             cancellationToken
         );
-        return rows.FirstOrDefault();
+        return rows.Count > 0 ? rows[0] : null;
     }
 
     /// <inheritdoc />

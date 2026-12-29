@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Messaging.StorageAuthoring;
 
 namespace Gloaming.Messaging.Sqlite;
@@ -39,13 +40,10 @@ internal static class SqliteDeadLetterPager
     {
         List<TItem> observed = [];
         await using (
-            var reader = await DatabaseCancellation.RunAsync(
-                command.ExecuteReaderAsync,
-                cancellationToken
-            )
+            var reader = await DatabaseCancellation.ExecuteReaderAsync(command, cancellationToken)
         )
         {
-            while (await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken))
+            while (await DatabaseCancellation.ReadAsync(reader, cancellationToken))
                 observed.Add(item(reader));
         }
 

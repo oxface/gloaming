@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using System.Text.Json;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Json;
 using Gloaming.Messaging.StorageAuthoring;
 
@@ -52,7 +53,7 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
         MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
         ArgumentNullException.ThrowIfNull(message);
         JsonAdmission.AdmitSize(message.Payload, "message payload", _maxPayloadBytes);
-        SqlServerSql.RequireTransaction(transaction, "Inbox intake", readCommitted: true);
+        DriverTransaction.RequireReadCommitted(transaction, "Inbox intake");
 
         // UPDLOCK, HOLDLOCK takes a key-range lock on the identity until the caller's transaction
         // ends: a concurrent intake of the same identity waits and then sees the row, and retention

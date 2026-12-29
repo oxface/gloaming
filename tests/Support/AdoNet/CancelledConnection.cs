@@ -10,6 +10,8 @@ namespace Gloaming.Tests.Infrastructure;
 // Without a caller the call only fails, as for a real database error. With a failure to close, a reader
 // that met the failure can't be closed either. With a statement, only a command whose text contains it
 // fails. The rows are those of a command's first result set, by its text; without them it has none.
+// The call throws in its task, or with beforeItsTask before it returns one; a nonquery and the disposal of
+// a reader always throw in theirs.
 public sealed class CancelledConnection(
     CancellationTokenSource? caller,
     DriverCall at,
@@ -17,7 +19,8 @@ public sealed class CancelledConnection(
     CancelledDriver driver,
     Exception? closeFailure = null,
     string statement = "",
-    Func<string, string[][]>? rows = null
+    Func<string, string[][]>? rows = null,
+    bool beforeItsTask = false
 ) : DbConnection
 {
     private bool _failed;
@@ -52,15 +55,21 @@ public sealed class CancelledConnection(
 
     private string[][] Rows(string text) => rows?.Invoke(text) ?? [];
 
-    private async Task<T> CallAsync<T>(DriverCall call, T result, string text = "")
+    private Task<T> CallAsync<T>(DriverCall call, T result, string text = "")
     {
         if (call != at || !text.Contains(statement, StringComparison.Ordinal))
-            return result;
+            return Task.FromResult(result);
 
         _failed = true;
-        if (caller is not null)
-            await caller.CancelAsync();
-        throw failure;
+        caller?.Cancel();
+
+        return beforeItsTask ? throw failure : FailAsync();
+
+        async Task<T> FailAsync()
+        {
+            await Task.Yield();
+            throw failure;
+        }
     }
 
     private sealed class Transaction(CancelledConnection connection) : DbTransaction

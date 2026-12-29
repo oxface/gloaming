@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using System.Text.Json;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Json;
 using Gloaming.Messaging.StorageAuthoring;
 
@@ -77,27 +78,6 @@ internal static class SqlServerSql
         return command;
     }
 
-    // The caller's transaction for one operation: open, no ambient transaction beside it, and
-    // ReadCommitted where the operation depends on per-statement visibility and locking hints. An
-    // ended transaction is recognized first, because SqlClient doesn't tell its isolation level.
-    internal static void RequireTransaction(
-        DbTransaction transaction,
-        string operation,
-        bool readCommitted
-    )
-    {
-        if (
-            System.Transactions.Transaction.Current is not null
-            || transaction.Connection is null
-            || (readCommitted && transaction.IsolationLevel != IsolationLevel.ReadCommitted)
-        )
-            throw new InvalidOperationException(
-                readCommitted
-                    ? $"{operation} requires the caller's open ReadCommitted transaction without an ambient transaction."
-                    : $"{operation} requires the caller's open transaction without an ambient transaction."
-            );
-    }
-
     // SqlClient refuses only a transaction begun through its API. Inside one begun as SQL text the
     // dispatcher's would nest: its commit stores nothing, its rollback ends both, and the begin alone
     // already changes the caller's isolation level. Without a table in it, the query opens no
@@ -115,12 +95,7 @@ internal static class SqlServerSql
         try
         {
             open = (int)
-                (
-                    await DriverCallCancellation.RunAsync(
-                        command.ExecuteScalarAsync,
-                        cancellationToken
-                    )
-                )!;
+                (await DriverCallCancellation.ExecuteScalarAsync(command, cancellationToken))!;
         }
         // SqlClient refuses the query itself on a closed connection or beside its own transaction.
         catch (InvalidOperationException failure)
@@ -146,7 +121,7 @@ internal static class SqlServerSql
     {
         var count = Output(command, "rowCount", DbType.Int32);
         command.CommandText += ";\nSET @rowCount = @@ROWCOUNT;";
-        await DriverCallCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
+        await DriverCallCancellation.ExecuteNonQueryAsync(command, cancellationToken);
         return (int)count.Value!;
     }
 

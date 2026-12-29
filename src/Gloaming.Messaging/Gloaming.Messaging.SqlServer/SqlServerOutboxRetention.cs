@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 
 namespace Gloaming.Messaging.SqlServer;
 
@@ -50,7 +51,7 @@ public static class SqlServerOutboxRetention
         MessagingStorageRules.AdmitRetentionBatchSize(batchSize);
 
         string quoted = SqlServerSql.Quote(table);
-        SqlServerSql.RequireTransaction(transaction, "Outbox retention", readCommitted: true);
+        DriverTransaction.RequireReadCommitted(transaction, "Outbox retention");
         completedBefore = completedBefore.ToUniversalTime();
 
         // With the DDL's indexes, retention waits for no lock on a row or an index entry, so it is

@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Messaging.StorageAuthoring;
 using Npgsql;
 
@@ -61,11 +62,10 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
         CancellationToken cancellationToken
     )
     {
-        PostgresSql.RequireTransaction(
-            transaction,
-            forTurn ? "A workflow turn" : "A workflow read",
-            readCommitted: forTurn
-        );
+        if (forTurn)
+            DriverTransaction.RequireReadCommitted(transaction, "A workflow turn");
+        else
+            DriverTransaction.RequireOpen(transaction, "A workflow read");
 
         // FOR UPDATE waits for a competing turn on a committed row and then reads the row it
         // committed. It can't see an uncommitted start's row; WaitForOpenStartAsync waits for that.
@@ -95,7 +95,7 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
             ),
             cancellationToken
         );
-        return rows.FirstOrDefault();
+        return rows.Count > 0 ? rows[0] : null;
     }
 
     /// <inheritdoc />
@@ -110,23 +110,21 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
         // of a shared lock would deadlock on their inserts.
         await using var command = PostgresSql.Command(transaction, $"SELECT {StartLock}");
         StartLockParameter(command, workflowType, key.Id);
-        await DriverCallCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
+        await DriverCallCancellation.ExecuteNonQueryAsync(command, cancellationToken);
         return true;
     }
 
     /// <inheritdoc />
-    protected override Task GuardTransactionAsync(
+    protected override async Task GuardTransactionAsync(
         DbTransaction transaction,
         CancellationToken cancellationToken
-    ) =>
-        DriverCallCancellation.RunAsync(
-            async token =>
-            {
-                await transaction.SaveAsync(MethodSavepoint, token);
-                return true;
-            },
-            cancellationToken
-        );
+    )
+    {
+        await DriverCallCancellation.AwaitAndTranslateAsync(SaveAsync(), cancellationToken);
+
+        // A driver can throw before it returns its task.
+        async Task SaveAsync() => await transaction.SaveAsync(MethodSavepoint, cancellationToken);
+    }
 
     /// <inheritdoc />
     protected override async Task<bool> TryInsertAsync(
@@ -182,25 +180,32 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
     // Npgsql hands out an ended transaction's object again for the next one on its connection, so the
     // object can't show that the handler replaced the transaction. The savepoint is gone with it,
     // and PostgreSQL then runs nothing after the failed release.
-    private static Task<bool> WriteAsync(DbCommand command, CancellationToken cancellationToken) =>
-        DriverCallCancellation.RunAsync(
-            async token =>
-            {
-                try
-                {
-                    return await command.ExecuteNonQueryAsync(token) == 1;
-                }
-                catch (PostgresException missing)
-                    when (missing.SqlState == PostgresErrorCodes.InvalidSavepointSpecification)
-                {
-                    throw new InvalidOperationException(
-                        "A workflow handler must not end the caller's transaction, or release or roll back to a savepoint it did not set.",
-                        missing
-                    );
-                }
-            },
+    private static async Task<bool> WriteAsync(
+        DbCommand command,
+        CancellationToken cancellationToken
+    )
+    {
+        return await DriverCallCancellation.AwaitAndTranslateAsync(
+            ExecuteAsync(),
             cancellationToken
         );
+
+        async Task<bool> ExecuteAsync()
+        {
+            try
+            {
+                return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
+            }
+            catch (PostgresException missing)
+                when (missing.SqlState == PostgresErrorCodes.InvalidSavepointSpecification)
+            {
+                throw new InvalidOperationException(
+                    "A workflow handler must not end the caller's transaction, or release or roll back to a savepoint it did not set.",
+                    missing
+                );
+            }
+        }
+    }
 
     // The table and the primary key. The quoted name ends itself and the ID has a fixed length, so
     // two workflows never make the same text.

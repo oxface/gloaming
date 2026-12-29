@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Json;
 
 namespace Gloaming.Messaging.SqlServer;
@@ -43,7 +44,7 @@ public sealed class SqlServerOutbox<TStore> : IOutbox<TStore>
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(message);
         JsonAdmission.AdmitSize(message.Payload, "message payload", _maxPayloadBytes);
-        SqlServerSql.RequireTransaction(transaction, "Enqueue", readCommitted: false);
+        DriverTransaction.RequireOpen(transaction, "Enqueue");
 
         await using var insert = SqlServerSql.Command(
             transaction,
@@ -65,6 +66,6 @@ public sealed class SqlServerOutbox<TStore> : IOutbox<TStore>
         SqlServerSql.Parameter(insert, "causation", message.CausationId);
         SqlServerSql.Parameter(insert, "traceParent", message.TraceParent);
         SqlServerSql.Parameter(insert, "traceState", message.TraceState);
-        await DriverCallCancellation.RunAsync(insert.ExecuteNonQueryAsync, cancellationToken);
+        await DriverCallCancellation.ExecuteNonQueryAsync(insert, cancellationToken);
     }
 }

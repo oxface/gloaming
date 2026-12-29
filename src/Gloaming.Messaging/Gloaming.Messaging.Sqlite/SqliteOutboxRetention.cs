@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 
 namespace Gloaming.Messaging.Sqlite;
 
@@ -47,7 +48,7 @@ public static class SqliteOutboxRetention
         MessagingStorageRules.AdmitRetentionBatchSize(batchSize);
 
         string quoted = SqliteSql.Quote(table);
-        SqliteSql.RequireTransaction(transaction, "Outbox retention");
+        DriverTransaction.RequireOpen(transaction, "Outbox retention");
 
         await using var command = SqliteSql.Command(
             transaction,
@@ -64,6 +65,6 @@ public static class SqliteOutboxRetention
         SqliteSql.Parameter(command, "route", routeKey);
         SqliteSql.Parameter(command, "cutoff", completedBefore);
         SqliteSql.Parameter(command, "batch", batchSize);
-        return await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
+        return await DatabaseCancellation.ExecuteNonQueryAsync(command, cancellationToken);
     }
 }

@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Json;
 
 namespace Gloaming.Messaging.StorageAuthoring;
@@ -79,20 +80,22 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
         // Due intents can have a smaller budget of their own, so they refuse before the set is
         // written.
         if (definition.Timeout is { } timeout)
-            await DatabaseCancellation.RunAsync(
-                async token =>
-                {
-                    await _dueIntents.StageAsync(
-                        transaction,
-                        SignalKey(key),
-                        timeout.DueAt,
-                        timeout.Signal,
-                        token
-                    );
-                    return true;
-                },
+        {
+            await DatabaseCancellation.AwaitAndTranslateAsync(
+                StageSignalAsync(),
                 cancellationToken
             );
+
+            // The due intents can be another store's, which can throw before it returns its task.
+            async Task StageSignalAsync() =>
+                await _dueIntents.StageAsync(
+                    transaction,
+                    SignalKey(key),
+                    timeout.DueAt,
+                    timeout.Signal,
+                    cancellationToken
+                );
+        }
 
         await InsertSetAsync(
             transaction,
@@ -294,25 +297,25 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
         DbTransaction transaction,
         OutgoingMessage notice,
         CancellationToken cancellationToken
-    ) =>
-        await DatabaseCancellation.RunAsync(
-            async token =>
-            {
-                await _outbox.EnqueueAsync(transaction, notice, token);
-                return true;
-            },
-            cancellationToken
-        );
+    )
+    {
+        await DatabaseCancellation.AwaitAndTranslateAsync(EnqueueNoticeAsync(), cancellationToken);
+
+        async Task EnqueueNoticeAsync() =>
+            await _outbox.EnqueueAsync(transaction, notice, cancellationToken);
+    }
 
     private async Task SuppressSignalAsync(
         DbTransaction transaction,
         ContributionSetKey key,
         CancellationToken cancellationToken
-    ) =>
-        await DatabaseCancellation.RunAsync(
-            token => _dueIntents.SuppressAsync(transaction, SignalKey(key), token),
-            cancellationToken
-        );
+    )
+    {
+        await DatabaseCancellation.AwaitAndTranslateAsync(SuppressAsync(), cancellationToken);
+
+        async Task SuppressAsync() =>
+            await _dueIntents.SuppressAsync(transaction, SignalKey(key), cancellationToken);
+    }
 
     private void AdmitNotice(OutgoingMessage notice) =>
         JsonAdmission.AdmitSize(notice.Payload, "message payload", _maxPayloadBytes);

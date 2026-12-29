@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Messaging.StorageAuthoring;
 
 namespace Gloaming.Messaging.SqlServer;
@@ -54,11 +55,10 @@ public sealed class SqlServerWorkflow<TStore, TStart, TState> : Workflow<TStore,
         CancellationToken cancellationToken
     )
     {
-        SqlServerSql.RequireTransaction(
-            transaction,
-            forTurn ? "A workflow turn" : "A workflow read",
-            readCommitted: forTurn
-        );
+        if (forTurn)
+            DriverTransaction.RequireReadCommitted(transaction, "A workflow turn");
+        else
+            DriverTransaction.RequireOpen(transaction, "A workflow read");
 
         // UPDLOCK waits for a competing turn, also under READ_COMMITTED_SNAPSHOT, and then reads the
         // row it committed. It waits for an uncommitted start's row too, so WaitForOpenStartAsync
@@ -88,7 +88,7 @@ public sealed class SqlServerWorkflow<TStore, TStart, TState> : Workflow<TStore,
             ),
             cancellationToken
         );
-        return rows.FirstOrDefault();
+        return rows.Count > 0 ? rows[0] : null;
     }
 
     /// <inheritdoc />

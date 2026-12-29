@@ -4,6 +4,7 @@
     <PackageTags>messaging;message-envelopes;outbox;inbox;due-intents;recurrence;workflows</PackageTags>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../Gloaming.AdoNet/Gloaming.AdoNet/Gloaming.AdoNet.csproj" />
     <ProjectReference Include="../../Gloaming.Json/Gloaming.Json/Gloaming.Json.csproj" />
     <InternalsVisibleTo Include="Messaging.Tests" />
   </ItemGroup>

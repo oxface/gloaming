@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 
 namespace Gloaming.Messaging.Postgres;
 
@@ -57,7 +58,7 @@ public static class PostgresInboxRetention
         MessagingStorageRules.AdmitRetentionBatchSize(batchSize);
 
         string quoted = PostgresSql.Quote(table);
-        PostgresSql.RequireTransaction(transaction, "Inbox retention", readCommitted: true);
+        DriverTransaction.RequireReadCommitted(transaction, "Inbox retention");
         processedBefore = processedBefore.ToUniversalTime();
 
         // Retention waits for no row, so it is never one side of a deadlock over them. PostgreSQL's
@@ -87,9 +88,6 @@ public static class PostgresInboxRetention
         PostgresSql.Parameter(command, "producer", producerKey);
         PostgresSql.Parameter(command, "cutoff", processedBefore);
         PostgresSql.Parameter(command, "batch", batchSize);
-        return await DriverCallCancellation.RunAsync(
-            command.ExecuteNonQueryAsync,
-            cancellationToken
-        );
+        return await DriverCallCancellation.ExecuteNonQueryAsync(command, cancellationToken);
     }
 }

@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using System.Text.Json;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Messaging.StorageAuthoring;
 using Microsoft.Extensions.Logging;
 
@@ -110,12 +111,12 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         if (_routeKeys is not null)
             SqliteSql.Parameter(command, "routeKeys", _routeKeys);
 
-        await using var reader = await DatabaseCancellation.RunAsync(
-            command.ExecuteReaderAsync,
+        await using var reader = await DatabaseCancellation.ExecuteReaderAsync(
+            command,
             cancellationToken
         );
         List<(RetainedOutgoing Message, (long, long, long) Place)> claimed = [];
-        while (await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken))
+        while (await DatabaseCancellation.ReadAsync(reader, cancellationToken))
             claimed.Add(
                 (
                     new(

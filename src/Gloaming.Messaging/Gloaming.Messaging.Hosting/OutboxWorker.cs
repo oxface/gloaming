@@ -1,3 +1,5 @@
+using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -26,8 +28,8 @@ internal sealed partial class OutboxWorker<TStore>(
         var (dispatcher, connections) = Resolve(services);
         // Neither the worker nor the dispatcher closes the connection; the attempt's scope does,
         // for example by disposing the context that owns it.
-        var connection = await DatabaseCancellation.RunAsync(
-            connections.OpenAsync,
+        var connection = await DatabaseCancellation.AwaitAndTranslateAsync(
+            OpenAsync(),
             cancellationToken
         );
         if (batchSize == 1)
@@ -42,6 +44,9 @@ internal sealed partial class OutboxWorker<TStore>(
             return null;
 
         return batch.Claimed > 0;
+
+        // The application's source can throw before it returns its task.
+        async Task<DbConnection> OpenAsync() => await connections.OpenAsync(cancellationToken);
     }
 
     protected override void LogFailure(Exception failure)

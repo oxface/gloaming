@@ -1,3 +1,4 @@
+using Gloaming.AdoNet.StorageAuthoring;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -21,8 +22,8 @@ internal sealed partial class InboxWorker<TStore>(
     )
     {
         var (processor, handler, transactions) = Resolve(services);
-        await using var transaction = await DatabaseCancellation.RunAsync(
-            transactions.BeginAsync,
+        await using var transaction = await DatabaseCancellation.AwaitAndTranslateAsync(
+            BeginAsync(),
             cancellationToken
         );
         try
@@ -42,6 +43,10 @@ internal sealed partial class InboxWorker<TStore>(
             Report(failure);
             return null;
         }
+
+        // The application's source can throw before it returns its task.
+        async Task<IInboxTransaction> BeginAsync() =>
+            await transactions.BeginAsync(cancellationToken);
     }
 
     protected override void LogFailure(Exception failure)

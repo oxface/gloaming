@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Messaging.StorageAuthoring;
 
 namespace Gloaming.Messaging.SqlServer;
@@ -51,7 +52,7 @@ public sealed class SqlServerInboxDeadLetters<TStore> : IInboxDeadLetters<TStore
             [subscriptionKey, producerKey],
             query
         );
-        SqlServerSql.RequireTransaction(transaction, Operation, readCommitted: false);
+        DriverTransaction.RequireOpen(transaction, Operation);
 
         await using var command = Lane(transaction, subscriptionKey, producerKey);
         command.CommandText = SqlServerDeadLetterPager.Page(
@@ -77,14 +78,14 @@ public sealed class SqlServerInboxDeadLetters<TStore> : IInboxDeadLetters<TStore
         MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
         MessagingStorageRules.AdmitKey(producerKey, nameof(producerKey));
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
-        SqlServerSql.RequireTransaction(transaction, Operation, readCommitted: false);
+        DriverTransaction.RequireOpen(transaction, Operation);
 
         await using var command = Lane(transaction, subscriptionKey, producerKey);
         command.CommandText =
             $"SELECT {Columns} FROM {_table} WHERE {LaneFilter} AND message_id = @id";
         SqlServerSql.Parameter(command, "id", messageId);
         var rows = await DriverRows.ReadAsync(command, Read, cancellationToken);
-        return rows.FirstOrDefault();
+        return rows.Count > 0 ? rows[0] : null;
     }
 
     /// <inheritdoc />
@@ -104,7 +105,7 @@ public sealed class SqlServerInboxDeadLetters<TStore> : IInboxDeadLetters<TStore
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfEqual(expectedReceiptId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfNegative(expectedRevision);
-        SqlServerSql.RequireTransaction(transaction, Operation, readCommitted: false);
+        DriverTransaction.RequireOpen(transaction, Operation);
 
         await using var command = SqlServerSql.Command(
             transaction,

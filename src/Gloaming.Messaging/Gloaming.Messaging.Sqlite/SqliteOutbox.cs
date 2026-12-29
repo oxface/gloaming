@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Json;
 
 namespace Gloaming.Messaging.Sqlite;
@@ -42,7 +43,7 @@ public sealed class SqliteOutbox<TStore> : IOutbox<TStore>
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(message);
         JsonAdmission.AdmitSize(message.Payload, "message payload", _maxPayloadBytes);
-        SqliteSql.RequireTransaction(transaction, "Enqueue");
+        DriverTransaction.RequireOpen(transaction, "Enqueue");
 
         await using var insert = SqliteSql.Command(
             transaction,
@@ -55,6 +56,6 @@ public sealed class SqliteOutbox<TStore> : IOutbox<TStore>
             """
         );
         SqliteSql.EnvelopeParameters(insert, message);
-        await DatabaseCancellation.RunAsync(insert.ExecuteNonQueryAsync, cancellationToken);
+        await DatabaseCancellation.ExecuteNonQueryAsync(insert, cancellationToken);
     }
 }

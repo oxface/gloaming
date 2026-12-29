@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Messaging.StorageAuthoring;
 
 namespace Gloaming.Messaging.Postgres;
@@ -41,11 +42,7 @@ public sealed class PostgresRecurringIntents<TStore> : RecurringIntents<TStore>
         CancellationToken cancellationToken
     )
     {
-        PostgresSql.RequireTransaction(
-            transaction,
-            "Registering a recurring generation",
-            readCommitted: false
-        );
+        DriverTransaction.RequireOpen(transaction, "Registering a recurring generation");
 
         await using var command = PostgresSql.Command(
             transaction,
@@ -58,7 +55,7 @@ public sealed class PostgresRecurringIntents<TStore> : RecurringIntents<TStore>
         IdentityParameters(command, key);
         ProgressParameters(command, generation);
         PostgresSql.Parameter(command, "definition", generation.Definition);
-        await DriverCallCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
+        await DriverCallCancellation.ExecuteNonQueryAsync(command, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -68,10 +65,9 @@ public sealed class PostgresRecurringIntents<TStore> : RecurringIntents<TStore>
         CancellationToken cancellationToken
     )
     {
-        PostgresSql.RequireTransaction(
+        DriverTransaction.RequireReadCommitted(
             transaction,
-            "Planning or stopping a recurring generation",
-            readCommitted: true
+            "Planning or stopping a recurring generation"
         );
 
         await using var command = PostgresSql.Command(
@@ -88,7 +84,7 @@ public sealed class PostgresRecurringIntents<TStore> : RecurringIntents<TStore>
             ),
             cancellationToken
         );
-        return rows.FirstOrDefault();
+        return rows.Count > 0 ? rows[0] : null;
     }
 
     /// <inheritdoc />
@@ -105,7 +101,7 @@ public sealed class PostgresRecurringIntents<TStore> : RecurringIntents<TStore>
         );
         IdentityParameters(command, key);
         ProgressParameters(command, generation);
-        await DriverCallCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
+        await DriverCallCancellation.ExecuteNonQueryAsync(command, cancellationToken);
     }
 
     private static void IdentityParameters(DbCommand command, RecurringIntentKey key)

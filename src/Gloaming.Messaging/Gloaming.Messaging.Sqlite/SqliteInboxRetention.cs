@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 
 namespace Gloaming.Messaging.Sqlite;
 
@@ -50,7 +51,7 @@ public static class SqliteInboxRetention
         MessagingStorageRules.AdmitRetentionBatchSize(batchSize);
 
         string quoted = SqliteSql.Quote(table);
-        SqliteSql.RequireTransaction(transaction, "Inbox retention");
+        DriverTransaction.RequireOpen(transaction, "Inbox retention");
 
         await using var command = SqliteSql.Command(
             transaction,
@@ -68,6 +69,6 @@ public static class SqliteInboxRetention
         SqliteSql.Parameter(command, "producer", producerKey);
         SqliteSql.Parameter(command, "cutoff", processedBefore);
         SqliteSql.Parameter(command, "batch", batchSize);
-        return await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
+        return await DatabaseCancellation.ExecuteNonQueryAsync(command, cancellationToken);
     }
 }
