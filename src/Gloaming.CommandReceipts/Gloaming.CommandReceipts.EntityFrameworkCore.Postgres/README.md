@@ -17,8 +17,9 @@ way for an application without EF.
 dotnet add package Gloaming.CommandReceipts.EntityFrameworkCore.Postgres
 ```
 
-It brings EF Core Relational and no other Gloaming package. Your context supplies the Npgsql provider,
-and the receipt store does not reference this package.
+It brings EF Core Relational and [`Gloaming.AdoNet.Postgres`](../../Gloaming.AdoNet/README.md), and no other
+Gloaming package. Your context supplies the Npgsql provider, and the receipt store does not reference this
+package.
 
 ## Example
 

@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 
 namespace Gloaming.Messaging.SqlServer;
 
@@ -22,7 +23,7 @@ public static class SqlServerOutboxDiagnostics
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
     /// completed.</exception>
     /// <exception cref="ArgumentException">A name in <paramref name="table"/> is longer than 128
-    /// characters, or a key is one that <see cref="MessagingStorageRules.AdmitKey"/>
+    /// UTF-16 code units, or a key is one that <see cref="MessagingStorageRules.AdmitKey"/>
     /// refuses.</exception>
     /// <exception cref="InvalidOperationException">The transaction has ended or is not
     /// ReadCommitted, or an ambient transaction is current.</exception>
@@ -37,7 +38,7 @@ public static class SqlServerOutboxDiagnostics
         MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
 
         string quoted = SqlServerSql.Quote(table);
-        SqlServerSql.RequireTransaction(transaction, "Outbox diagnostics", readCommitted: true);
+        DriverTransaction.RequireReadCommitted(transaction, "Outbox diagnostics");
         // Each subquery repeats one filtered index's predicate, so the read uses the pending and
         // dead-letter indexes and never reads the dispatched rows that retention keeps.
         await using var command = SqlServerSql.Command(

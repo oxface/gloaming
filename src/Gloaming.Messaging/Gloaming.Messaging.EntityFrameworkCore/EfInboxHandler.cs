@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -46,14 +47,7 @@ public abstract class EfInboxHandler<TContext> : IInboxHandler<TContext>
         ArgumentNullException.ThrowIfNull(delivery);
 
         RequireOwnTransaction(delivery.Transaction);
-        await DatabaseCancellation.RunAsync(
-            async token =>
-            {
-                await HandleAsync(delivery.Message, delivery.Transaction, token);
-                return true;
-            },
-            cancellationToken
-        );
+        await DatabaseCancellation.AwaitAndTranslateAsync(HandleMessageAsync(), cancellationToken);
         RequireOwnTransaction(delivery.Transaction);
 
         // Rollback under cancellation must not depend on EF or the driver observing the token.
@@ -62,7 +56,9 @@ public abstract class EfInboxHandler<TContext> : IInboxHandler<TContext>
         // cancelled command, so it is inside the cancellation and the next attempt records it.
         await CallerCancellation.AwaitAndTranslateAsync(SaveAsync(), cancellationToken);
 
-        // The save is virtual, and an override can throw before it returns its task.
+        // The handler and the save are virtual, and an override can throw before it returns its task.
+        async Task HandleMessageAsync() =>
+            await HandleAsync(delivery.Message, delivery.Transaction, cancellationToken);
         async Task<int> SaveAsync() => await Database.SaveChangesAsync(cancellationToken);
     }
 

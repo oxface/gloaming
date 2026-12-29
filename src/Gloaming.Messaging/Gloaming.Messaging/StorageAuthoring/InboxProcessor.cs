@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using System.Text.Json;
+using Gloaming.AdoNet.StorageAuthoring;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -82,8 +83,8 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
         {
             // One step locks the delivery and reads its stored envelope as text. Database
             // failures are not evidence that the envelope is invalid and are not charged.
-            locked = await DatabaseCancellation.RunAsync(
-                token => LockNextAsync(transaction, subscriptionKey, token),
+            locked = await DatabaseCancellation.AwaitAndTranslateAsync(
+                LockAsync(),
                 cancellationToken
             );
             if (locked is null)
@@ -126,14 +127,7 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
 
             // The delivery lock predates this savepoint, so rollback of local effects keeps
             // exclusion through failure accounting. Never schedule through a later transaction.
-            await DatabaseCancellation.RunAsync(
-                async token =>
-                {
-                    await transaction.SaveAsync(Savepoint, token);
-                    return true;
-                },
-                cancellationToken
-            );
+            await DatabaseCancellation.AwaitAndTranslateAsync(SaveAsync(), cancellationToken);
             attempt = MessagingInstrumentation.StartProcess(delivery);
             // A listener that threw keeps the delivery from the handler.
             attempt.ThrowStartFault();
@@ -143,12 +137,8 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
             // outcome and would only make it uncertain.
             try
             {
-                await DatabaseCancellation.RunAsync(
-                    async token =>
-                    {
-                        await handler.HandleAsync(new InboxDelivery(delivery, transaction), token);
-                        return true;
-                    },
+                await DatabaseCancellation.AwaitAndTranslateAsync(
+                    HandleAsync(delivery),
                     cancellationToken
                 );
                 // SqlClient runs a command whose transaction has ended in autocommit instead of
@@ -221,6 +211,15 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
                     AttemptLog.DiagnosticFailed(_logger, "process", locked?.MessageId, fault)
                 );
         }
+
+        // A store, a driver and a handler can throw before they return their task.
+        async Task<RetainedIncoming?> LockAsync() =>
+            await LockNextAsync(transaction, subscriptionKey, cancellationToken);
+
+        async Task SaveAsync() => await transaction.SaveAsync(Savepoint, cancellationToken);
+
+        async Task HandleAsync(IncomingMessage delivery) =>
+            await handler.HandleAsync(new InboxDelivery(delivery, transaction), cancellationToken);
     }
 
     /// <summary>Refuses, before any statement, a transaction this database cannot process a step

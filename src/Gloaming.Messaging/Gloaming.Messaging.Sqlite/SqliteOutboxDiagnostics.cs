@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 
 namespace Gloaming.Messaging.Sqlite;
 
@@ -34,7 +35,7 @@ public static class SqliteOutboxDiagnostics
         MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
 
         string quoted = SqliteSql.Quote(table);
-        SqliteSql.RequireTransaction(transaction, "Outbox diagnostics");
+        DriverTransaction.RequireOpen(transaction, "Outbox diagnostics");
         // One aggregate row is computed in one statement step, so every 'now' below is one time.
         // Each subquery repeats one partial index's predicate, so the read uses the pending and
         // dead-letter indexes and never reads the dispatched rows that retention keeps.
@@ -65,11 +66,11 @@ public static class SqliteOutboxDiagnostics
             """
         );
         SqliteSql.Parameter(command, "route", routeKey);
-        await using var reader = await DatabaseCancellation.RunAsync(
-            command.ExecuteReaderAsync,
+        await using var reader = await DatabaseCancellation.ExecuteReaderAsync(
+            command,
             cancellationToken
         );
-        await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken);
+        await DatabaseCancellation.ReadAsync(reader, cancellationToken);
         var observed = SqliteSql.Time(reader, 0);
         TimeSpan? age = reader.IsDBNull(6) ? null : observed - SqliteSql.Time(reader, 6);
         return new(

@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Unicode;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Agents.AI.Workflows.Checkpointing;
@@ -215,8 +216,8 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         var id = Guid.NewGuid().ToString("N");
 
         // Saving on the caller's context would also save whatever else it tracks.
-        await using var own = await DatabaseCancellation.RunAsync(
-            _contexts.CreateDbContextAsync,
+        await using var own = await DatabaseCancellation.AwaitAndTranslateAsync(
+            CreateContextAsync(),
             _cancellationToken
         );
         // A pooled context would carry the caller's connection to its next user.
@@ -250,6 +251,9 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         await CallerCancellation.AwaitAndTranslateAsync(SaveAsync(), _cancellationToken);
 
         return new(sessionId, id);
+
+        async Task<TContext> CreateContextAsync() =>
+            await _contexts.CreateDbContextAsync(_cancellationToken);
 
         // The save is virtual, and an override can throw before it returns its task.
         async Task<int> SaveAsync() => await own.SaveChangesAsync(_cancellationToken);

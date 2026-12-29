@@ -1,5 +1,6 @@
 using System.Runtime.ExceptionServices;
 using System.Transactions;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -54,24 +55,20 @@ internal static class OwnedTransaction
                 throw new InvalidOperationException(staleRefusal);
 
             // Not around the commit: once it has begun, a failure means not confirmed.
-            outcome = await DatabaseCancellation.RunAsync(
-                async caller =>
-                {
-                    transaction = await CallerCancellation.AwaitAndTranslateAsync(
-                        database.Database.BeginTransactionAsync(
-                            IsolationLevel.ReadCommitted,
-                            caller
-                        ),
-                        caller
-                    );
-                    return await operation(database, transaction, caller);
-                },
-                token
-            );
+            outcome = await DatabaseCancellation.AwaitAndTranslateAsync(OperateAsync(), token);
             // The operation can end without observing the token, whatever its outcome.
             token.ThrowIfCancellationRequested();
             if (outcome.Commit)
                 await CommitAsync(transaction!, notConfirmed);
+
+            async Task<Outcome<TResult>> OperateAsync()
+            {
+                transaction = await CallerCancellation.AwaitAndTranslateAsync(
+                    database.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, token),
+                    token
+                );
+                return await operation(database, transaction, token);
+            }
         }
         catch
         {

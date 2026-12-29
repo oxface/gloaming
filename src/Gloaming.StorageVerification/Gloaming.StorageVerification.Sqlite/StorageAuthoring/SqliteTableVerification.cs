@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.StorageVerification.StorageAuthoring;
 
 namespace Gloaming.StorageVerification.Sqlite.StorageAuthoring;
@@ -115,11 +116,8 @@ public sealed class SqliteTableVerification : TableVerification
         ArgumentNullException.ThrowIfNull(connection);
         try
         {
-            return await DatabaseCancellation.RunAsync(
-                token =>
-                    connection
-                        .BeginTransactionAsync(IsolationLevel.ReadUncommitted, token)
-                        .AsTask(),
+            return await DatabaseCancellation.AwaitAndTranslateAsync(
+                BeginDriverAsync(),
                 cancellationToken
             );
         }
@@ -131,6 +129,12 @@ public sealed class SqliteTableVerification : TableVerification
                 refusal
             );
         }
+
+        async Task<DbTransaction> BeginDriverAsync() =>
+            await connection.BeginTransactionAsync(
+                IsolationLevel.ReadUncommitted,
+                cancellationToken
+            );
     }
 
     /// <inheritdoc/>
@@ -157,11 +161,13 @@ public sealed class SqliteTableVerification : TableVerification
         {
             AddParameter(stored, "schema", schema);
             AddParameter(stored, "name", table);
-            await DriverRows.ReadSetsAsync(
+            var texts = await DriverRows.ReadAsync(
                 stored,
-                [row => definitions.Add(row.GetString(0), row.GetString(1), row.GetString(2))],
+                row => (Kind: row.GetString(0), Name: row.GetString(1), Sql: row.GetString(2)),
                 cancellationToken
             );
+            foreach (var (kind, name, sql) in texts)
+                definitions.Add(kind, name, sql);
         }
 
         var command = CreateCommand(transaction, Description);

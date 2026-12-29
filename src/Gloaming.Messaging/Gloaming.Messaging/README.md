@@ -17,8 +17,8 @@ and the traces and metrics of dispatch and processing.
 dotnet add package Gloaming.Messaging
 ```
 
-It brings `Gloaming.Json`, and no database driver, EF Core, transport or workers. Logging and dependency
-injection come from the .NET shared framework.
+It brings `Gloaming.AdoNet` and `Gloaming.Json`, and no database driver, EF Core, transport or workers.
+Logging and dependency injection come from the .NET shared framework.
 
 ## Example
 

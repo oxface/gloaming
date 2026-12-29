@@ -756,10 +756,12 @@ public abstract class FeedProjectionBehaviour(FeedHarness harness)
     }
 
     // Microsoft.Data.Sqlite refuses a statement whose token is cancelled with a cancellation that
-    // doesn't carry the token, and a reducer can end with a token of its own.
+    // doesn't carry the token. A reducer can end with a token of its own, also before it returns its
+    // task.
     [Theory]
     [InlineData("refused statement")]
     [InlineData("another token")]
+    [InlineData("another token before its task")]
     public async Task Turn_WhoseReducerIsCancelledWithoutTheRunner_ThrowsTheCallersCancellation(
         string shape
     )
@@ -779,7 +781,12 @@ public abstract class FeedProjectionBehaviour(FeedHarness harness)
         );
         var reducer = new CancellingReducer(
             caller,
-            shape == "another token" ? new ThrowingReducer(failure) : new SqlLedger(harness)
+            shape switch
+            {
+                "refused statement" => new SqlLedger(harness).ApplyAsync,
+                "another token" => (_, _, _, _) => Task.FromException(failure),
+                _ => (_, _, _, _) => throw failure,
+            }
         );
 
         var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
@@ -787,34 +794,26 @@ public abstract class FeedProjectionBehaviour(FeedHarness harness)
         );
 
         Assert.Equal(caller.Token, cancelled.CancellationToken);
-        if (shape == "another token")
+        if (shape != "refused statement")
             Assert.Same(failure, cancelled.InnerException);
     }
 
     // Cancels the caller once the turn has reached its reducer, and then runs that reducer.
-    private sealed class CancellingReducer(CancellationTokenSource caller, IProjection reducer)
-        : IProjection
-    {
-        public async Task ApplyAsync(
-            DbTransaction transaction,
-            string generation,
-            FeedPage page,
-            CancellationToken cancellationToken
-        )
-        {
-            await caller.CancelAsync();
-            await reducer.ApplyAsync(transaction, generation, page, cancellationToken);
-        }
-    }
-
-    private sealed class ThrowingReducer(Exception failure) : IProjection
+    private sealed class CancellingReducer(
+        CancellationTokenSource caller,
+        Func<DbTransaction, string, FeedPage, CancellationToken, Task> reducer
+    ) : IProjection
     {
         public Task ApplyAsync(
             DbTransaction transaction,
             string generation,
             FeedPage page,
             CancellationToken cancellationToken
-        ) => Task.FromException(failure);
+        )
+        {
+            caller.Cancel();
+            return reducer(transaction, generation, page, cancellationToken);
+        }
     }
 
     // A Dapper-style reducer: one row per page's ledger event count, written with SQL on the

@@ -5,5 +5,6 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Agents.AI.Workflows" />
+    <ProjectReference Include="../../Gloaming.AdoNet/Gloaming.AdoNet/Gloaming.AdoNet.csproj" />
   </ItemGroup>
 </Project>

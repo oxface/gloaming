@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Gloaming.AdoNet.StorageAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -104,19 +105,16 @@ internal sealed class CapabilityInterceptor<TContext>(IServiceProvider provider)
     }
 
     // A capability is consumer code too, such as an event reaction that queries the database.
-    private static async Task RunAsync(
+    private static Task RunAsync(
         ISaveCapability<TContext> capability,
         TContext context,
         CancellationToken cancellationToken
-    ) =>
-        await DatabaseCancellation.RunAsync(
-            async token =>
-            {
-                await capability.RunAsync(context, token);
-                return true;
-            },
-            cancellationToken
-        );
+    )
+    {
+        return DatabaseCancellation.AwaitAndTranslateAsync(StartAsync(), cancellationToken);
+
+        async Task StartAsync() => await capability.RunAsync(context, cancellationToken);
+    }
 
     private static TContext Saving(DbContextEventData eventData) =>
         eventData.Context as TContext

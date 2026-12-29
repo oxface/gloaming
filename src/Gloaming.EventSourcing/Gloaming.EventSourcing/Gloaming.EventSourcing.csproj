@@ -3,4 +3,7 @@
     <Description>The contracts of an event-sourced aggregate, with a base class that keeps its version and new events, and the contract of a committed event feed.</Description>
     <PackageTags>event-sourcing;aggregates;projections</PackageTags>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Gloaming.AdoNet/Gloaming.AdoNet/Gloaming.AdoNet.csproj" />
+  </ItemGroup>
 </Project>

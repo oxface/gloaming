@@ -18,7 +18,7 @@ public static class SqlServerInboxServiceCollectionExtensions
     /// <param name="table">The inbox table.</param>
     /// <param name="maxPayloadBytes">The most UTF-8 bytes of JSON text a payload can have.</param>
     /// <returns>The same service collection.</returns>
-    /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
+    /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPayloadBytes"/> is not
     /// positive.</exception>
     /// <exception cref="InvalidOperationException">An inbox is already registered for
@@ -48,7 +48,7 @@ public static class SqlServerInboxServiceCollectionExtensions
     /// <param name="services">The service collection.</param>
     /// <param name="table">The inbox table.</param>
     /// <returns>The same service collection.</returns>
-    /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
+    /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units.</exception>
     /// <exception cref="InvalidOperationException">A dead-letter reader is already registered for
     /// <typeparamref name="TStore"/>.</exception>
     public static IServiceCollection AddSqlServerInboxDeadLetters<TStore>(
@@ -84,7 +84,7 @@ public static class SqlServerInboxServiceCollectionExtensions
     /// no failure policy is registered; zero makes it eligible at once. Other eligible work may
     /// proceed while the delivery waits.</param>
     /// <returns>The same service collection.</returns>
-    /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
+    /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="retryDelay"/> is
     /// negative.</exception>
     /// <exception cref="InvalidOperationException">A processor is already registered for

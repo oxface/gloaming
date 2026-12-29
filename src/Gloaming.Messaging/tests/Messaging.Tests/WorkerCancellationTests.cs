@@ -43,22 +43,27 @@ public sealed class WorkerCancellationTests
         Assert.True(execution.IsCompletedSuccessfully);
     }
 
-    // The driver can report the cancelled open or begin as a failure of the database.
+    // The driver can report the cancelled open or begin as a failure of the database, and a source can
+    // throw it before it returns its task.
     [Theory]
-    [InlineData("outbox", false)]
-    [InlineData("outbox", true)]
-    [InlineData("inbox", false)]
-    [InlineData("inbox", true)]
+    [InlineData("outbox", false, false)]
+    [InlineData("outbox", true, false)]
+    [InlineData("outbox", true, true)]
+    [InlineData("inbox", false, false)]
+    [InlineData("inbox", true, false)]
+    [InlineData("inbox", true, true)]
     public async Task Worker_StoppedWhileItsSourceConnects_EndsWithoutALoggedFailure(
         string role,
-        bool statement
+        bool statement,
+        bool beforeItsTask
     )
     {
         var (alerts, execution) = await StopDuringAsync(
             role,
             new(
                 _ => statement ? new CancelledStatement() : new TaskCanceledException(),
-                inSource: true
+                inSource: true,
+                beforeItsTask
             )
         );
 
@@ -183,7 +188,11 @@ public sealed class WorkerCancellationTests
 
     // Waits until the worker stops, then fails: in the consumer's source or in the attempt after
     // it.
-    private sealed class Work(Func<CancellationToken, Exception> failure, bool inSource)
+    private sealed class Work(
+        Func<CancellationToken, Exception> failure,
+        bool inSource,
+        bool beforeItsTask = false
+    )
         : IOutboxDispatcher<Store>,
             IOutboxConnectionSource<Store>,
             IInboxProcessor<Store>,
@@ -234,9 +243,18 @@ public sealed class WorkerCancellationTests
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
-        private async Task<T> CancelledAsync<T>(CancellationToken cancellationToken)
+        private Task<T> CancelledAsync<T>(CancellationToken cancellationToken)
         {
             _started.TrySetResult();
+            if (!beforeItsTask)
+                return CancelledTaskAsync<T>(cancellationToken);
+
+            cancellationToken.WaitHandle.WaitOne(Patience);
+            throw failure(cancellationToken);
+        }
+
+        private async Task<T> CancelledTaskAsync<T>(CancellationToken cancellationToken)
+        {
             var stopped = new TaskCompletionSource(
                 TaskCreationOptions.RunContinuationsAsynchronously
             );

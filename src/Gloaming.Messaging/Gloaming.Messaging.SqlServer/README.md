@@ -16,9 +16,9 @@ Server store. Read [the differences from PostgreSQL](#differences-from-postgresq
 dotnet add package Gloaming.Messaging.SqlServer
 ```
 
-It brings `Gloaming.Messaging` and `Gloaming.StorageVerification.SqlServer`, and no EF Core, transport or
-workers. It uses the base ADO.NET types and the driver of your connection, so your project references
-`Microsoft.Data.SqlClient` itself.
+It brings `Gloaming.Messaging`, `Gloaming.AdoNet.SqlServer` and `Gloaming.StorageVerification.SqlServer`, and no
+EF Core, transport or workers. It uses the base ADO.NET types and the driver of your connection, so your
+project references `Microsoft.Data.SqlClient` itself.
 
 ## Example
 
@@ -75,7 +75,7 @@ use `migrationBuilder.EnsureSchema(...)`. Grants stay yours.
 
 - **Quoted.** The package quotes each name in brackets with `]` doubled, so a name may contain any character
   that `StorageTable` accepts.
-- **At most 128 characters,** as SQL Server's identifiers. Every constructor, registration method, DDL
+- **At most 128 UTF-16 code units,** as SQL Server's identifiers. Every constructor, registration method, DDL
   method and static operation rejects a longer name with an `ArgumentException` before any database work.
 - **Constraints hold the table's name,** such as `pk_outbox`, `ck_outbox_lease` and `df_outbox_revision`, so
   a later migration can drop one by name. Every `]` of the table's name is a `)` in them. The table's name is

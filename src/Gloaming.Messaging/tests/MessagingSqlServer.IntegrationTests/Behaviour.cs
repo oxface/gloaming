@@ -357,7 +357,7 @@ public sealed class ArgumentTests()
 
 public sealed class RegistrationTests() : RegistrationBehaviour(new SqlServerRegistrations());
 
-// The limit is 128 characters.
+// The limit is 128 UTF-16 code units.
 public sealed class IdentifierLimitTests()
     : IdentifierLimitBehaviour(
         new SqlServerRegistrations(),

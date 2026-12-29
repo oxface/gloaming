@@ -84,6 +84,29 @@ public sealed class SchedulingDriverCallTests : SchedulingSuite<BillingStore>
         );
     }
 
+    // Npgsql checks the transaction before it returns the savepoint's task.
+    [Fact]
+    public async Task Savepoint_FailingBeforeItsTask_ThrowsTheCallersCancellation()
+    {
+        var failure = Driver.Create("InvalidOperationException");
+        using var caller = new CancellationTokenSource();
+        await using var connection = new CancelledConnection(
+            caller,
+            DriverCall.Savepoint,
+            failure,
+            Driver,
+            beforeItsTask: true
+        );
+
+        var thrown = await Record.ExceptionAsync(() =>
+            RunAsync(connection, "start workflow", caller.Token)
+        );
+
+        var cancelled = Assert.IsType<OperationCanceledException>(thrown);
+        Assert.Equal(caller.Token, cancelled.CancellationToken);
+        Assert.Same(failure, cancelled.InnerException);
+    }
+
     // Nobody opens this harness.
     protected override Task<SchedulingHarness<BillingStore>> HarnessAsync() =>
         Task.FromResult<SchedulingHarness<BillingStore>>(

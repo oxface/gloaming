@@ -56,6 +56,27 @@ public sealed class RoleCancellationTests : SchedulingSuite<BillingStore>
         Assert.Same(failure, cancelled.InnerException);
     }
 
+    // A consumer's method without async throws before it returns its task.
+    [Theory]
+    [MemberData(nameof(Names))]
+    public async Task Role_CancelledBeforeItReturnsItsTask_ThrowsTheCallersCancellation(
+        string operation
+    )
+    {
+        var failure = CancelledStatement.Create("driver");
+
+        var (caller, thrown) = await FailAsync(
+            operation,
+            failure,
+            cancel: true,
+            beforeItsTask: true
+        );
+
+        var cancelled = Assert.IsType<OperationCanceledException>(thrown);
+        Assert.Equal(caller, cancelled.CancellationToken);
+        Assert.Same(failure, cancelled.InnerException);
+    }
+
     [Theory]
     [MemberData(nameof(Names))]
     public async Task Role_RefusingAfterTheCallerCancelled_ThrowsTheRefusal(string operation)
@@ -86,7 +107,8 @@ public sealed class RoleCancellationTests : SchedulingSuite<BillingStore>
     private async Task<(CancellationToken Caller, Exception? Thrown)> FailAsync(
         string operation,
         Exception failure,
-        bool cancel
+        bool cancel,
+        bool beforeItsTask = false
     )
     {
         await using var harness = await HarnessAsync();
@@ -112,7 +134,8 @@ public sealed class RoleCancellationTests : SchedulingSuite<BillingStore>
             harness.DueIntents(),
             call,
             cancel ? caller : null,
-            failure
+            failure,
+            beforeItsTask
         );
         Exception? thrown;
         await using (var transaction = await harness.Storage.BeginAsync())
@@ -223,62 +246,78 @@ public sealed class RoleCancellationTests : SchedulingSuite<BillingStore>
         IDueIntents<BillingStore> dueIntents,
         int failingCall,
         CancellationTokenSource? caller,
-        Exception failure
+        Exception failure,
+        bool beforeItsTask
     ) : IOutbox<BillingStore>, IDueIntents<BillingStore>
     {
         private int _calls;
 
         public CancellationToken Received { get; private set; }
 
-        public async Task EnqueueAsync(
+        public Task EnqueueAsync(
             DbTransaction transaction,
             OutgoingMessage message,
             CancellationToken cancellationToken
-        )
-        {
-            await FailInTurnAsync(cancellationToken);
-            await outbox.EnqueueAsync(transaction, message, cancellationToken);
-        }
+        ) =>
+            InTurnAsync(
+                async () =>
+                {
+                    await outbox.EnqueueAsync(transaction, message, cancellationToken);
+                    return true;
+                },
+                cancellationToken
+            );
 
-        public async Task StageAsync(
+        public Task StageAsync(
             DbTransaction transaction,
             DueIntentKey key,
             DateTimeOffset dueAt,
             OutgoingMessage message,
             CancellationToken cancellationToken
-        )
-        {
-            await FailInTurnAsync(cancellationToken);
-            await dueIntents.StageAsync(transaction, key, dueAt, message, cancellationToken);
-        }
+        ) =>
+            InTurnAsync(
+                async () =>
+                {
+                    await dueIntents.StageAsync(
+                        transaction,
+                        key,
+                        dueAt,
+                        message,
+                        cancellationToken
+                    );
+                    return true;
+                },
+                cancellationToken
+            );
 
-        public async Task<DueIntentSuppression> SuppressAsync(
+        public Task<DueIntentSuppression> SuppressAsync(
             DbTransaction transaction,
             DueIntentKey key,
             CancellationToken cancellationToken
-        )
-        {
-            await FailInTurnAsync(cancellationToken);
-            return await dueIntents.SuppressAsync(transaction, key, cancellationToken);
-        }
+        ) =>
+            InTurnAsync(
+                () => dueIntents.SuppressAsync(transaction, key, cancellationToken),
+                cancellationToken
+            );
 
-        public async Task<DueIntentBatchSuppression> SuppressPendingAsync(
+        public Task<DueIntentBatchSuppression> SuppressPendingAsync(
             DbTransaction transaction,
             string scopeKey,
             Guid scheduleId,
             int maxCount,
             CancellationToken cancellationToken
-        )
-        {
-            await FailInTurnAsync(cancellationToken);
-            return await dueIntents.SuppressPendingAsync(
-                transaction,
-                scopeKey,
-                scheduleId,
-                maxCount,
+        ) =>
+            InTurnAsync(
+                () =>
+                    dueIntents.SuppressPendingAsync(
+                        transaction,
+                        scopeKey,
+                        scheduleId,
+                        maxCount,
+                        cancellationToken
+                    ),
                 cancellationToken
             );
-        }
 
         public Task<IReadOnlyList<Guid>> ReleaseAsync(
             DbTransaction transaction,
@@ -288,15 +327,21 @@ public sealed class RoleCancellationTests : SchedulingSuite<BillingStore>
             CancellationToken cancellationToken
         ) => throw new NotSupportedException();
 
-        private async Task FailInTurnAsync(CancellationToken cancellationToken)
+        private Task<T> InTurnAsync<T>(Func<Task<T>> call, CancellationToken cancellationToken)
         {
             Received = cancellationToken;
             if (++_calls != failingCall)
-                return;
+                return call();
 
-            if (caller is not null)
-                await caller.CancelAsync();
-            throw failure;
+            caller?.Cancel();
+
+            return beforeItsTask ? throw failure : FailAsync();
+
+            async Task<T> FailAsync()
+            {
+                await Task.Yield();
+                throw failure;
+            }
         }
     }
 }

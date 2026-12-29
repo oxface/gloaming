@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Globalization;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.StorageVerification.StorageAuthoring;
 
 namespace Gloaming.CommandReceipts.Sqlite;
@@ -106,7 +107,7 @@ public sealed class SqliteCommandReceipts : CommandReceiptStore
         await using var command = transaction.Connection!.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = $"UPDATE {QuotedTable} SET scope_key = scope_key WHERE 0";
-        await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
+        await DatabaseCancellation.ExecuteNonQueryAsync(command, cancellationToken);
     }
 
     // The ID is bound as text the package chooses, not in the driver's GUID format.

@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 
 namespace Gloaming.Messaging.Postgres;
 
@@ -52,7 +53,7 @@ public static class PostgresOutboxRetention
         MessagingStorageRules.AdmitRetentionBatchSize(batchSize);
 
         string quoted = PostgresSql.Quote(table);
-        PostgresSql.RequireTransaction(transaction, "Outbox retention", readCommitted: true);
+        DriverTransaction.RequireReadCommitted(transaction, "Outbox retention");
         completedBefore = completedBefore.ToUniversalTime();
 
         // Retention waits for no row, so it is never one side of a deadlock over them. The
@@ -81,9 +82,6 @@ public static class PostgresOutboxRetention
         PostgresSql.Parameter(command, "route", routeKey);
         PostgresSql.Parameter(command, "cutoff", completedBefore);
         PostgresSql.Parameter(command, "batch", batchSize);
-        return await DriverCallCancellation.RunAsync(
-            command.ExecuteNonQueryAsync,
-            cancellationToken
-        );
+        return await DriverCallCancellation.ExecuteNonQueryAsync(command, cancellationToken);
     }
 }

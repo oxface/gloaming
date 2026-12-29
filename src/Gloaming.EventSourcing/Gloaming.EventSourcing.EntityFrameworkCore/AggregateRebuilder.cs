@@ -1,3 +1,4 @@
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Gloaming.Events.History;
 using Microsoft.EntityFrameworkCore;
@@ -128,15 +129,8 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
 
         var prefix = CapturedPrefix.Capture(observedStream, observedStream.Version);
         // The consumer's reader can return a list that it fills only while it is read.
-        var replayedEvents = await DatabaseCancellation.RunAsync(
-            async token =>
-            {
-                var history = await _historyReader.ReadAsync(
-                    observedStream,
-                    cancellationToken: token
-                );
-                return history?.ToArray();
-            },
+        var replayedEvents = await DatabaseCancellation.AwaitAndTranslateAsync(
+            ReadHistoryAsync(),
             cancellationToken
         ) ?? throw new InvalidDataException("IEventHistoryReader.ReadAsync returned null.");
         if (replayedEvents.Any(replayedEvent => replayedEvent?.Event is null))
@@ -185,6 +179,15 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
         _database.Entry(observedStream).State = EntityState.Detached;
         _database.Entry(state).State = EntityState.Detached;
         return new(observedStream.Version, observedStream.UpdatedAt);
+
+        async Task<ReplayedEvent<TEvent>[]?> ReadHistoryAsync()
+        {
+            var history = await _historyReader.ReadAsync(
+                observedStream,
+                cancellationToken: cancellationToken
+            );
+            return history?.ToArray();
+        }
 
         // The save is virtual, and an override can throw before it returns its task.
         async Task<int> SaveAsync() => await _database.SaveChangesAsync(cancellationToken);

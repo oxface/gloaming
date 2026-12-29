@@ -1,6 +1,8 @@
 using System.Data;
 using System.Data.Common;
 using System.Text.Json;
+using Gloaming.AdoNet.SqlServer.StorageAuthoring;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Json;
 using Gloaming.Messaging.StorageAuthoring;
 
@@ -39,8 +41,8 @@ internal static class SqlServerSql
     internal static string Quote(StorageTable table)
     {
         ArgumentNullException.ThrowIfNull(table);
-        Identifier(table.Schema, nameof(table));
-        Identifier(table.Name, nameof(table));
+        SqlServerIdentifier.Require(table.Schema, nameof(table));
+        SqlServerIdentifier.Require(table.Name, nameof(table));
 
         return Bracket(table.Schema) + "." + Bracket(table.Name);
     }
@@ -57,15 +59,6 @@ internal static class SqlServerSql
     private static string Bracket(string identifier) =>
         "[" + identifier.Replace("]", "]]", StringComparison.Ordinal) + "]";
 
-    private static void Identifier(string identifier, string paramName)
-    {
-        if (identifier.Length > SqlServerConstraintName.MaxIdentifierLength)
-            throw new ArgumentException(
-                "Use SQL Server identifiers of at most 128 characters.",
-                paramName
-            );
-    }
-
     // SqlClient clears the connection of an ended transaction.
     internal static DbCommand Command(DbTransaction transaction, string sql)
     {
@@ -75,27 +68,6 @@ internal static class SqlServerSql
         command.Transaction = transaction;
         command.CommandText = sql;
         return command;
-    }
-
-    // The caller's transaction for one operation: open, no ambient transaction beside it, and
-    // ReadCommitted where the operation depends on per-statement visibility and locking hints. An
-    // ended transaction is recognized first, because SqlClient doesn't tell its isolation level.
-    internal static void RequireTransaction(
-        DbTransaction transaction,
-        string operation,
-        bool readCommitted
-    )
-    {
-        if (
-            System.Transactions.Transaction.Current is not null
-            || transaction.Connection is null
-            || (readCommitted && transaction.IsolationLevel != IsolationLevel.ReadCommitted)
-        )
-            throw new InvalidOperationException(
-                readCommitted
-                    ? $"{operation} requires the caller's open ReadCommitted transaction without an ambient transaction."
-                    : $"{operation} requires the caller's open transaction without an ambient transaction."
-            );
     }
 
     // SqlClient refuses only a transaction begun through its API. Inside one begun as SQL text the
@@ -115,12 +87,7 @@ internal static class SqlServerSql
         try
         {
             open = (int)
-                (
-                    await DriverCallCancellation.RunAsync(
-                        command.ExecuteScalarAsync,
-                        cancellationToken
-                    )
-                )!;
+                (await DriverCallCancellation.ExecuteScalarAsync(command, cancellationToken))!;
         }
         // SqlClient refuses the query itself on a closed connection or beside its own transaction.
         catch (InvalidOperationException failure)
@@ -146,7 +113,7 @@ internal static class SqlServerSql
     {
         var count = Output(command, "rowCount", DbType.Int32);
         command.CommandText += ";\nSET @rowCount = @@ROWCOUNT;";
-        await DriverCallCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
+        await DriverCallCancellation.ExecuteNonQueryAsync(command, cancellationToken);
         return (int)count.Value!;
     }
 

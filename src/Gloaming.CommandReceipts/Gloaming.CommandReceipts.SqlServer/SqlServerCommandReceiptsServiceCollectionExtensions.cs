@@ -24,7 +24,7 @@ public static class SqlServerCommandReceiptsServiceCollectionExtensions
     /// <paramref name="services"/>, <paramref name="schema"/> or <paramref name="table"/> is null.
     /// </exception>
     /// <exception cref="ArgumentException">A name is blank, contains NUL or has more than 128
-    /// characters.</exception>
+    /// UTF-16 code units.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxTextBytes"/> is not
     /// positive.</exception>
     /// <exception cref="InvalidOperationException">A receipt store is already registered for

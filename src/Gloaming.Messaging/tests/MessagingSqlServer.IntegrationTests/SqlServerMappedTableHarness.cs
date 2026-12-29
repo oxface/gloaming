@@ -33,16 +33,16 @@ internal sealed class SqlServerMappedTableHarness(SqlServerFixture sqlServer)
             ),
         ];
 
-    // The first name has brackets and reads like a part of the DDL text. A name of 128 characters is
-    // cut in every constraint's name, in some between the two code units of one character.
+    // The first name has brackets and reads like a part of the DDL text. A name of 128 UTF-16 code
+    // units is cut in every constraint's name, in some between the two code units of one character.
     public override IReadOnlyList<string> TableNames =>
         [
             "Work [in] CONSTRAINT ck_*_x progress",
             "w" + string.Concat(Enumerable.Repeat("😀", 63)) + "w",
         ];
 
-    // SQL Server refuses a name of 129 characters, and keeps no table under a name that starts
-    // with #.
+    // SQL Server refuses a name of 129 UTF-16 code units, and keeps no table under a name that
+    // starts with #.
     public override IReadOnlyList<StorageTable> RejectedTables =>
         [new(new('w', 129), "work"), new(Schema, new('w', 129)), new(Schema, "#work")];
 

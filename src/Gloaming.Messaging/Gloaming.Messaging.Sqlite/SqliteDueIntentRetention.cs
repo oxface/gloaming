@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 
 namespace Gloaming.Messaging.Sqlite;
 
@@ -49,7 +50,7 @@ public static class SqliteDueIntentRetention
         MessagingStorageRules.AdmitRetentionBatchSize(batchSize);
 
         string quoted = SqliteSql.Quote(table);
-        SqliteSql.RequireTransaction(transaction, "Due-intent retention");
+        DriverTransaction.RequireOpen(transaction, "Due-intent retention");
 
         // Only a released or suppressed occurrence has a closing time (ck_due_intent_closed).
         await using var command = SqliteSql.Command(
@@ -66,6 +67,6 @@ public static class SqliteDueIntentRetention
         SqliteSql.Parameter(command, "scope", scopeKey);
         SqliteSql.Parameter(command, "cutoff", closedBefore);
         SqliteSql.Parameter(command, "batch", batchSize);
-        return await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
+        return await DatabaseCancellation.ExecuteNonQueryAsync(command, cancellationToken);
     }
 }

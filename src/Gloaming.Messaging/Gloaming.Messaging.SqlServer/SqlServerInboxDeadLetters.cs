@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Messaging.StorageAuthoring;
 
 namespace Gloaming.Messaging.SqlServer;
@@ -25,7 +26,7 @@ public sealed class SqlServerInboxDeadLetters<TStore> : IInboxDeadLetters<TStore
 
     /// <summary>Binds the operations to one inbox table without opening a connection.</summary>
     /// <param name="table">The inbox table.</param>
-    /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
+    /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units.</exception>
     public SqlServerInboxDeadLetters(StorageTable table)
     {
         _table = SqlServerSql.Quote(table);
@@ -51,7 +52,7 @@ public sealed class SqlServerInboxDeadLetters<TStore> : IInboxDeadLetters<TStore
             [subscriptionKey, producerKey],
             query
         );
-        SqlServerSql.RequireTransaction(transaction, Operation, readCommitted: false);
+        DriverTransaction.RequireOpen(transaction, Operation);
 
         await using var command = Lane(transaction, subscriptionKey, producerKey);
         command.CommandText = SqlServerDeadLetterPager.Page(
@@ -77,14 +78,14 @@ public sealed class SqlServerInboxDeadLetters<TStore> : IInboxDeadLetters<TStore
         MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
         MessagingStorageRules.AdmitKey(producerKey, nameof(producerKey));
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
-        SqlServerSql.RequireTransaction(transaction, Operation, readCommitted: false);
+        DriverTransaction.RequireOpen(transaction, Operation);
 
         await using var command = Lane(transaction, subscriptionKey, producerKey);
         command.CommandText =
             $"SELECT {Columns} FROM {_table} WHERE {LaneFilter} AND message_id = @id";
         SqlServerSql.Parameter(command, "id", messageId);
         var rows = await DriverRows.ReadAsync(command, Read, cancellationToken);
-        return rows.FirstOrDefault();
+        return rows.Count > 0 ? rows[0] : null;
     }
 
     /// <inheritdoc />
@@ -104,7 +105,7 @@ public sealed class SqlServerInboxDeadLetters<TStore> : IInboxDeadLetters<TStore
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfEqual(expectedReceiptId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfNegative(expectedRevision);
-        SqlServerSql.RequireTransaction(transaction, Operation, readCommitted: false);
+        DriverTransaction.RequireOpen(transaction, Operation);
 
         await using var command = SqlServerSql.Command(
             transaction,

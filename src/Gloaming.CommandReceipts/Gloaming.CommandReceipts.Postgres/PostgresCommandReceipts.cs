@@ -1,8 +1,9 @@
 using System.Buffers.Binary;
-using System.Data;
 using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text;
+using Gloaming.AdoNet.Postgres.StorageAuthoring;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.StorageVerification.StorageAuthoring;
 using Npgsql;
 
@@ -17,7 +18,6 @@ namespace Gloaming.CommandReceipts.Postgres;
 /// </remarks>
 public sealed class PostgresCommandReceipts : CommandReceiptStore
 {
-    private const int MaxIdentifierBytes = 63;
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private readonly string _schema;
     private readonly string _table;
@@ -100,10 +100,7 @@ public sealed class PostgresCommandReceipts : CommandReceiptStore
     {
         // Each ReadCommitted statement reads a new snapshot, so the read after the lock sees the
         // previous holder's commit. A transaction snapshot could predate it.
-        if (transaction.IsolationLevel != IsolationLevel.ReadCommitted)
-            throw new InvalidOperationException(
-                "A command receipt requires the caller's open ReadCommitted transaction without an ambient transaction."
-            );
+        DriverTransaction.RequireReadCommitted(transaction, "A command receipt");
 
         await using var command = transaction.Connection!.CreateCommand();
         command.Transaction = transaction;
@@ -112,7 +109,7 @@ public sealed class PostgresCommandReceipts : CommandReceiptStore
         lockKey.ParameterName = "key";
         lockKey.Value = LockKey(key);
         command.Parameters.Add(lockKey);
-        await DriverCallCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
+        await DriverCallCancellation.ExecuteNonQueryAsync(command, cancellationToken);
     }
 
     // Protocol v1: fixed prefix, then five UTF-8 strings with signed 32-bit BE byte lengths.
@@ -145,25 +142,10 @@ public sealed class PostgresCommandReceipts : CommandReceiptStore
     // The base is constructed with the quoted name, so the names are validated here.
     private static string Quote(string schema, string table)
     {
-        ValidateIdentifier(schema, nameof(schema));
-        ValidateIdentifier(table, nameof(table));
+        PostgresIdentifier.Require(schema, nameof(schema));
+        PostgresIdentifier.Require(table, nameof(table));
 
         using var identifiers = new NpgsqlCommandBuilder();
         return identifiers.QuoteIdentifier(schema) + "." + identifiers.QuoteIdentifier(table);
-    }
-
-    private static void ValidateIdentifier(string identifier, string paramName)
-    {
-        ArgumentNullException.ThrowIfNull(identifier, paramName);
-
-        if (
-            string.IsNullOrWhiteSpace(identifier)
-            || identifier.Contains('\0', StringComparison.Ordinal)
-            || Encoding.UTF8.GetByteCount(identifier) > MaxIdentifierBytes
-        )
-            throw new ArgumentException(
-                "Use a nonblank PostgreSQL identifier of at most 63 UTF-8 bytes with no NUL character.",
-                paramName
-            );
     }
 }

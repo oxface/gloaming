@@ -32,7 +32,7 @@ public static class SqlServerMessagingSchema
     /// <summary>The DDL of one outbox table.</summary>
     /// <param name="table">The outbox table.</param>
     /// <returns>A CREATE TABLE statement followed by three CREATE INDEX statements.</returns>
-    /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
+    /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units.</exception>
     public static string CreateOutboxTableSql(StorageTable table)
     {
         string quoted = SqlServerSql.Quote(table);
@@ -109,7 +109,7 @@ public static class SqlServerMessagingSchema
     /// <param name="table">The live outbox table.</param>
     /// <param name="cancellationToken">Cancels the comparison.</param>
     /// <returns>A task that completes when the table lacks nothing.</returns>
-    /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
+    /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units.</exception>
     /// <exception cref="InvalidOperationException">The table differs, and the message lists every
     /// difference; or the connection has a transaction or is not open; or an ambient transaction is
     /// current; or the login lacks <c>VIEW DEFINITION</c> on the table.</exception>
@@ -131,7 +131,7 @@ public static class SqlServerMessagingSchema
     /// <param name="table">The inbox table.</param>
     /// <returns>A CREATE TABLE statement with a nonclustered primary key, a unique clustered index on
     /// the arrival time and receipt, and three CREATE INDEX statements.</returns>
-    /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
+    /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units.</exception>
     public static string CreateInboxTableSql(StorageTable table)
     {
         string quoted = SqlServerSql.Quote(table);
@@ -207,7 +207,7 @@ public static class SqlServerMessagingSchema
     /// <param name="table">The live inbox table.</param>
     /// <param name="cancellationToken">Cancels the comparison.</param>
     /// <returns>A task that completes when the table lacks nothing.</returns>
-    /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
+    /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units.</exception>
     /// <exception cref="InvalidOperationException">The table differs, and the message lists every
     /// difference; or the connection has a transaction or is not open; or an ambient transaction is
     /// current; or the login lacks <c>VIEW DEFINITION</c> on the table.</exception>
@@ -228,7 +228,7 @@ public static class SqlServerMessagingSchema
     /// <summary>The DDL of one workflow table.</summary>
     /// <param name="table">The workflow table.</param>
     /// <returns>A CREATE TABLE statement.</returns>
-    /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
+    /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units.</exception>
     public static string CreateWorkflowTableSql(StorageTable table) =>
         $"""
         CREATE TABLE {SqlServerSql.Quote(table)} (
@@ -264,7 +264,7 @@ public static class SqlServerMessagingSchema
     /// <param name="table">The live workflow table.</param>
     /// <param name="cancellationToken">Cancels the comparison.</param>
     /// <returns>A task that completes when the table lacks nothing.</returns>
-    /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
+    /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units.</exception>
     /// <exception cref="InvalidOperationException">The table differs, and the message lists every
     /// difference; or the connection has a transaction or is not open; or an ambient transaction is
     /// current; or the login lacks <c>VIEW DEFINITION</c> on the table.</exception>

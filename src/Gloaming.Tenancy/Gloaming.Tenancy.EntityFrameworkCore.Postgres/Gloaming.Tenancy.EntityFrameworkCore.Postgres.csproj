@@ -5,6 +5,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Gloaming.Tenancy.EntityFrameworkCore/Gloaming.Tenancy.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="../../Gloaming.AdoNet/Gloaming.AdoNet/Gloaming.AdoNet.csproj" />
+    <ProjectReference Include="../../Gloaming.AdoNet/Gloaming.AdoNet.Postgres/Gloaming.AdoNet.Postgres.csproj" />
     <ProjectReference Include="../../Gloaming.StorageVerification/Gloaming.StorageVerification/Gloaming.StorageVerification.csproj" />
     <ProjectReference Include="../Gloaming.Tenancy/Gloaming.Tenancy.csproj" />
     <PackageReference Include="Npgsql" />

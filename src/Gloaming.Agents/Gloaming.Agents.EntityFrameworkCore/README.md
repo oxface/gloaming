@@ -17,7 +17,8 @@ The history is what the model works from. What your users see belongs in a
 dotnet add package Gloaming.Agents.EntityFrameworkCore
 ```
 
-It brings MAF's abstractions, EF Core Relational and
+It brings MAF's abstractions, EF Core Relational,
+[`Gloaming.AdoNet`](../../Gloaming.AdoNet/README.md) and
 [`Gloaming.EntityFrameworkCore`](../../Gloaming.EntityFrameworkCore/README.md)
 ([versions](../../../docs/compatibility.md#dependency-baseline)). It brings no workflow package, database provider or
 model client.

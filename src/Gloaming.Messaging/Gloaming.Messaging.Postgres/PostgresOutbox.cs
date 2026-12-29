@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Json;
 
 namespace Gloaming.Messaging.Postgres;
@@ -43,7 +44,7 @@ public sealed class PostgresOutbox<TStore> : IOutbox<TStore>
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(message);
         JsonAdmission.AdmitSize(message.Payload, "message payload", _maxPayloadBytes);
-        PostgresSql.RequireTransaction(transaction, "Enqueue", readCommitted: false);
+        DriverTransaction.RequireOpen(transaction, "Enqueue");
 
         await using var insert = PostgresSql.Command(
             transaction,
@@ -56,6 +57,6 @@ public sealed class PostgresOutbox<TStore> : IOutbox<TStore>
             """
         );
         PostgresSql.EnvelopeParameters(insert, message);
-        await DriverCallCancellation.RunAsync(insert.ExecuteNonQueryAsync, cancellationToken);
+        await DriverCallCancellation.ExecuteNonQueryAsync(insert, cancellationToken);
     }
 }

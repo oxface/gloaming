@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Text.Json;
+using Gloaming.AdoNet.StorageAuthoring;
 
 namespace Gloaming.Messaging.StorageAuthoring;
 
@@ -127,15 +128,8 @@ public abstract class RecurringIntents<TStore> : IRecurringIntents<TStore>
         if (row.State == RecurringIntentState.Stopped)
             return new(0, false);
 
-        var batch = await DatabaseCancellation.RunAsync(
-            token =>
-                _dueIntents.SuppressPendingAsync(
-                    transaction,
-                    key.ScopeKey,
-                    key.Schedule,
-                    maxCount,
-                    token
-                ),
+        var batch = await DatabaseCancellation.AwaitAndTranslateAsync(
+            SuppressAsync(),
             cancellationToken
         );
         await UpdateAsync(
@@ -150,6 +144,16 @@ public abstract class RecurringIntents<TStore> : IRecurringIntents<TStore>
             cancellationToken
         );
         return new(batch.Suppressed, batch.MoreWork);
+
+        // The due intents can be another store's, which can throw before it returns its task.
+        async Task<DueIntentBatchSuppression> SuppressAsync() =>
+            await _dueIntents.SuppressPendingAsync(
+                transaction,
+                key.ScopeKey,
+                key.Schedule,
+                maxCount,
+                cancellationToken
+            );
     }
 
     /// <summary>Inserts one generation, with a plain insert whose unique violation
@@ -236,19 +240,18 @@ public abstract class RecurringIntents<TStore> : IRecurringIntents<TStore>
                 "The pure envelope factory must retain the supplied recurring delivery identity."
             );
 
-        await DatabaseCancellation.RunAsync(
-            async token =>
-            {
-                await _dueIntents.StageAsync(
-                    transaction,
-                    new(key.ScopeKey, key.Schedule, occurrence.OccurrenceId),
-                    dueAt,
-                    message,
-                    token
-                );
-                return true;
-            },
+        await DatabaseCancellation.AwaitAndTranslateAsync(
+            StageOccurrenceAsync(),
             cancellationToken
         );
+
+        async Task StageOccurrenceAsync() =>
+            await _dueIntents.StageAsync(
+                transaction,
+                new(key.ScopeKey, key.Schedule, occurrence.OccurrenceId),
+                dueAt,
+                message,
+                cancellationToken
+            );
     }
 }

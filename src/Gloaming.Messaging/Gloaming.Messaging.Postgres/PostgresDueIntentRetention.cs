@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 
 namespace Gloaming.Messaging.Postgres;
 
@@ -57,7 +58,7 @@ public static class PostgresDueIntentRetention
         MessagingStorageRules.AdmitRetentionBatchSize(batchSize);
 
         string quoted = PostgresSql.Quote(table);
-        PostgresSql.RequireTransaction(transaction, "Due-intent retention", readCommitted: true);
+        DriverTransaction.RequireReadCommitted(transaction, "Due-intent retention");
         closedBefore = closedBefore.ToUniversalTime();
 
         // Retention waits for no row, so it is never one side of a deadlock over them. PostgreSQL's
@@ -85,9 +86,6 @@ public static class PostgresDueIntentRetention
         PostgresSql.Parameter(command, "scope", scopeKey);
         PostgresSql.Parameter(command, "cutoff", closedBefore);
         PostgresSql.Parameter(command, "batch", batchSize);
-        return await DriverCallCancellation.RunAsync(
-            command.ExecuteNonQueryAsync,
-            cancellationToken
-        );
+        return await DriverCallCancellation.ExecuteNonQueryAsync(command, cancellationToken);
     }
 }

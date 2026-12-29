@@ -1,3 +1,4 @@
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -147,8 +148,8 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
         EventStreamValidation.ValidateExistingStream(stream, _streamType);
         if (expectedVersion is { } expectation && expectation != stream.Version)
             throw new StreamVersionMismatchException(id, expectation, stream.Version);
-        var aggregate = await DatabaseCancellation.RunAsync(
-            token => LoadAggregateAsync(stream, token),
+        var aggregate = await DatabaseCancellation.AwaitAndTranslateAsync(
+            LoadAsync(),
             cancellationToken
         ) ?? throw new InvalidDataException("LoadAggregateAsync returned null.");
         if (
@@ -166,6 +167,8 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
             );
         _loadedStreams[id] = new(stream, aggregate, transaction, expectedVersion);
         return aggregate;
+
+        async Task<TAggregate?> LoadAsync() => await LoadAggregateAsync(stream, cancellationToken);
     }
 
     /// <summary>Adds an aggregate's pending events, and in an inline state store its state, to the

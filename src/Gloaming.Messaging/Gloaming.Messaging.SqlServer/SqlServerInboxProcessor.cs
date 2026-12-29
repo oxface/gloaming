@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Messaging.StorageAuthoring;
 using Microsoft.Extensions.Logging;
 
@@ -33,7 +34,8 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
     /// rebuilt bypasses it.</param>
     /// <param name="logger">Records each failure returned as a result, while its activity is
     /// current, or null. A thrown failure is left to the caller to log.</param>
-    /// <exception cref="ArgumentException">A table name is longer than 128 characters.</exception>
+    /// <exception cref="ArgumentException">A table name is longer than 128 UTF-16 code
+    /// units.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="retryDelay"/> is negative.</exception>
     public SqlServerInboxProcessor(
         StorageTable table,
@@ -48,7 +50,7 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
 
     /// <inheritdoc />
     protected override void RequireLocking(DbTransaction transaction) =>
-        SqlServerSql.RequireTransaction(transaction, "Inbox processing", readCommitted: true);
+        DriverTransaction.RequireReadCommitted(transaction, "Inbox processing");
 
     /// <inheritdoc />
     protected override async Task<RetainedIncoming?> LockNextAsync(
@@ -100,7 +102,7 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
             SqlServerInboxRows.Retained,
             cancellationToken
         );
-        return rows.FirstOrDefault();
+        return rows.Count > 0 ? rows[0] : null;
     }
 
     /// <inheritdoc />

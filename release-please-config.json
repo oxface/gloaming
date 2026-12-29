@@ -18,6 +18,7 @@
         "modular-monolith-patterns",
         "samples",
         "src/Gloaming.ActorIdentity/tests",
+        "src/Gloaming.AdoNet/tests",
         "src/Gloaming.Agents/samples",
         "src/Gloaming.Agents/tests",
         "src/Gloaming.Auditing/tests",

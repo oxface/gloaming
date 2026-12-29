@@ -34,8 +34,8 @@ public sealed class ConstraintNameTests(SqlServerFixture sqlServer)
         Assert.Equal(["ck_work_format_version", "pk_work"], await NamesAsync(connection));
     }
 
-    // SQL Server keeps constraint names unique in a schema and at most 128 characters long. A
-    // migration file is UTF-8, which has no form for half of a surrogate pair.
+    // SQL Server keeps constraint names unique in a schema and at most 128 UTF-16 code units long.
+    // A migration file is UTF-8, which has no form for half of a surrogate pair.
     [Fact]
     public async Task TableNames_AtTheIdentifierLimitInOneSchema_GiveConstraintsOfWholeCharacters()
     {

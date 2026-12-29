@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Messaging.StorageAuthoring;
 using Microsoft.Extensions.Logging;
 
@@ -47,7 +48,7 @@ public sealed class SqliteInboxProcessor<TStore> : InboxProcessor<TStore>
 
     /// <inheritdoc />
     protected override void RequireLocking(DbTransaction transaction) =>
-        SqliteSql.RequireTransaction(transaction, "Inbox processing");
+        DriverTransaction.RequireOpen(transaction, "Inbox processing");
 
     /// <inheritdoc />
     protected override async Task<RetainedIncoming?> LockNextAsync(
@@ -71,11 +72,11 @@ public sealed class SqliteInboxProcessor<TStore> : InboxProcessor<TStore>
             """
         );
         SqliteSql.Parameter(command, "subscription", subscriptionKey);
-        await using var reader = await DatabaseCancellation.RunAsync(
-            command.ExecuteReaderAsync,
+        await using var reader = await DatabaseCancellation.ExecuteReaderAsync(
+            command,
             cancellationToken
         );
-        return await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken)
+        return await DatabaseCancellation.ReadAsync(reader, cancellationToken)
             ? SqliteInboxRows.Retained(reader, _table)
             : null;
     }

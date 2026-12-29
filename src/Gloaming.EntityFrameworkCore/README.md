@@ -29,7 +29,7 @@ The feature packages bring it. To write a capability of your own, install it:
 dotnet add package Gloaming.EntityFrameworkCore
 ```
 
-It references EF Core, and no database provider and no other Gloaming package.
+It brings EF Core and [`Gloaming.AdoNet`](../Gloaming.AdoNet/README.md), and no database provider.
 
 ## Example
 

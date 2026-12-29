@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Json;
 
 namespace Gloaming.Messaging.Postgres;
@@ -51,7 +52,7 @@ public sealed class PostgresInbox<TStore> : IInbox<TStore>
         MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
         ArgumentNullException.ThrowIfNull(message);
         JsonAdmission.AdmitSize(message.Payload, "message payload", _maxPayloadBytes);
-        PostgresSql.RequireTransaction(transaction, "Inbox intake", readCommitted: true);
+        DriverTransaction.RequireReadCommitted(transaction, "Inbox intake");
 
         // A missing comparison row can be concurrent retention or an RLS-hidden key. Recheck
         // finitely: command timeouts alone cannot bound repeated successful empty statements.
@@ -71,7 +72,7 @@ public sealed class PostgresInbox<TStore> : IInbox<TStore>
             );
             PostgresInboxRows.EnvelopeParameters(insert, subscriptionKey, message);
             if (
-                await DriverCallCancellation.RunAsync(insert.ExecuteScalarAsync, cancellationToken)
+                await DriverCallCancellation.ExecuteScalarAsync(insert, cancellationToken)
                 is not null
             )
                 return InboxReceiveResult.Queued;

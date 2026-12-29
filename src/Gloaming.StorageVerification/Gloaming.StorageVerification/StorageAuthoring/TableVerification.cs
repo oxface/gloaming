@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using System.Transactions;
+using Gloaming.AdoNet.StorageAuthoring;
 
 namespace Gloaming.StorageVerification.StorageAuthoring;
 
@@ -89,7 +90,7 @@ public abstract class TableVerification : IStorageVerification
         // Never committed, so the temporary table ends with it.
         await using var transaction = await BeginAsync(connection, cancellationToken);
         await using (var create = CreateCommand(transaction, _createExpectedSql))
-            await DriverCallCancellation.RunAsync(create.ExecuteNonQueryAsync, cancellationToken);
+            await DriverCallCancellation.ExecuteNonQueryAsync(create, cancellationToken);
 
         var expected = await ReadAsync(
             transaction,
@@ -126,8 +127,8 @@ public abstract class TableVerification : IStorageVerification
         ArgumentNullException.ThrowIfNull(connection);
         try
         {
-            return await DriverCallCancellation.RunAsync(
-                token => connection.BeginTransactionAsync(token).AsTask(),
+            return await DriverCallCancellation.AwaitAndTranslateAsync(
+                BeginDriverAsync(),
                 cancellationToken
             );
         }
@@ -138,6 +139,9 @@ public abstract class TableVerification : IStorageVerification
                 refusal
             );
         }
+
+        async Task<DbTransaction> BeginDriverAsync() =>
+            await connection.BeginTransactionAsync(cancellationToken);
     }
 
     /// <summary>Builds the command that describes one table, live or temporary, in two result
@@ -218,31 +222,22 @@ public abstract class TableVerification : IStorageVerification
             table,
             cancellationToken
         );
-        var shape = new TableShape();
-        await DriverRows.ReadSetsAsync(
+        var description = await DriverRows.ReadSetsAsync(
             command,
-            [
-                column =>
-                    shape.Columns.Add(
-                        new(
-                            column.GetString(0),
-                            column.GetString(1),
-                            column.GetBoolean(2),
-                            column.IsDBNull(3) ? null : column.GetString(3),
-                            column.GetBoolean(4)
-                        )
-                    ),
-                part =>
-                    shape.Parts.Add(
-                        new(
-                            part.GetString(0),
-                            part.GetString(1),
-                            part.IsDBNull(2) ? null : part.GetString(2)
-                        )
-                    ),
-            ],
+            column => new TableShape.Column(
+                column.GetString(0),
+                column.GetString(1),
+                column.GetBoolean(2),
+                column.IsDBNull(3) ? null : column.GetString(3),
+                column.GetBoolean(4)
+            ),
+            part => new TableShape.Part(
+                part.GetString(0),
+                part.GetString(1),
+                part.IsDBNull(2) ? null : part.GetString(2)
+            ),
             cancellationToken
         );
-        return shape;
+        return new(description.First, description.Second);
     }
 }

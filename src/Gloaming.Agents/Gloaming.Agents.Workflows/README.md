@@ -16,8 +16,8 @@ A turn runs only inside the call that started it. This is no scheduler and no du
 dotnet add package Gloaming.Agents.Workflows
 ```
 
-It brings MAF's workflows ([version](../../../docs/compatibility.md#dependency-baseline)) and references neither EF Core
-nor another Gloaming package. To keep checkpoints in your database, add the
+It brings MAF's workflows ([version](../../../docs/compatibility.md#dependency-baseline)) and
+[`Gloaming.AdoNet`](../../Gloaming.AdoNet/README.md), and no EF Core. To keep checkpoints in your database, add the
 [EF Core store](../Gloaming.Agents.Workflows.EntityFrameworkCore/README.md); every other
 `ICheckpointStore<JsonElement>` works too.
 

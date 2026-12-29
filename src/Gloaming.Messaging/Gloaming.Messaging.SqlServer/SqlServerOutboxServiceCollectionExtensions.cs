@@ -18,7 +18,7 @@ public static class SqlServerOutboxServiceCollectionExtensions
     /// <param name="table">The outbox table.</param>
     /// <param name="maxPayloadBytes">The most UTF-8 bytes of JSON text a payload can have.</param>
     /// <returns>The same service collection.</returns>
-    /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
+    /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPayloadBytes"/> is not
     /// positive.</exception>
     /// <exception cref="InvalidOperationException">An outbox is already registered for
@@ -50,7 +50,7 @@ public static class SqlServerOutboxServiceCollectionExtensions
     /// <param name="services">The service collection.</param>
     /// <param name="table">The outbox table.</param>
     /// <returns>The same service collection.</returns>
-    /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
+    /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units.</exception>
     /// <exception cref="InvalidOperationException">A dead-letter reader is already registered for
     /// <typeparamref name="TStore"/>.</exception>
     public static IServiceCollection AddSqlServerOutboxDeadLetters<TStore>(
@@ -86,8 +86,8 @@ public static class SqlServerOutboxServiceCollectionExtensions
     /// <param name="table">The outbox table.</param>
     /// <param name="options">The lease, the default retry delay and the routes to claim.</param>
     /// <returns>The same service collection.</returns>
-    /// <exception cref="ArgumentException">A name is longer than 128 characters, or the options name
-    /// more than 2,082 routes.</exception>
+    /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units, or the
+    /// options name more than 2,082 routes.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or is longer than
     /// <see cref="MessagingStorageRules.MaxLeaseDuration"/>, or the retry delay is
     /// negative.</exception>

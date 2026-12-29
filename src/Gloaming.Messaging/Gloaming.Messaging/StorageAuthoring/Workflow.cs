@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using System.Text.Json;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Json;
 
 namespace Gloaming.Messaging.StorageAuthoring;
@@ -436,14 +437,16 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
     )
     {
         if (proposal.Request is { } request)
-            await DatabaseCancellation.RunAsync(
-                async token =>
-                {
-                    await _outbox.EnqueueAsync(transaction, request, token);
-                    return true;
-                },
+        {
+            await DatabaseCancellation.AwaitAndTranslateAsync(
+                EnqueueRequestAsync(),
                 cancellationToken
             );
+
+            // The outbox can be another store's, which can throw before it returns its task.
+            async Task EnqueueRequestAsync() =>
+                await _outbox.EnqueueAsync(transaction, request, cancellationToken);
+        }
 
         return Snapshot(proposal.Row, proposal.State);
     }

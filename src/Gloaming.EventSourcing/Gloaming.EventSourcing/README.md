@@ -20,7 +20,7 @@ add the package of your database: [PostgreSQL](../Gloaming.EventSourcing.Postgre
 dotnet add package Gloaming.EventSourcing
 ```
 
-It brings no other package.
+It brings only [`Gloaming.AdoNet`](../../Gloaming.AdoNet/README.md).
 
 ## Example
 

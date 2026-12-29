@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Json;
 using Gloaming.Messaging.StorageAuthoring;
 using Microsoft.Extensions.Logging;
@@ -68,7 +69,7 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
             leaseToken,
             cancellationToken
         );
-        return rows.FirstOrDefault();
+        return rows.Count > 0 ? rows[0] : null;
     }
 
     /// <inheritdoc />
@@ -213,7 +214,7 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
                   failure_count, failures_since_redrive, available_at, queued_at
         """;
 
-    private async Task<List<RetainedOutgoing>> ReadClaimAsync(
+    private async Task<IReadOnlyList<RetainedOutgoing>> ReadClaimAsync(
         DbTransaction transaction,
         string sql,
         Guid leaseToken,

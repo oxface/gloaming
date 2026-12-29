@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Json;
 using Gloaming.Messaging.StorageAuthoring;
 
@@ -57,7 +58,7 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
         CancellationToken cancellationToken
     )
     {
-        SqliteSql.RequireTransaction(transaction, "Contribution-set registration");
+        DriverTransaction.RequireOpen(transaction, "Contribution-set registration");
 
         await using var command = SqliteSql.Command(
             transaction,
@@ -80,7 +81,7 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
         SqliteSql.Parameter(command, "signal", retained.TimeoutSignal);
         SqliteSql.Parameter(command, "outcome", retained.TimeoutOutcome);
         SqliteSql.Parameter(command, "state", (int)retained.State);
-        await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
+        await DatabaseCancellation.ExecuteNonQueryAsync(command, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -90,7 +91,7 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
         CancellationToken cancellationToken
     )
     {
-        SqliteSql.RequireTransaction(transaction, "Adding a contribution or timing out a set");
+        DriverTransaction.RequireOpen(transaction, "Adding a contribution or timing out a set");
 
         await SqliteSql.TakeWriteLockAsync(transaction, _sets, "state", cancellationToken);
         await using var command = SqliteSql.Command(
@@ -101,11 +102,11 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
             """
         );
         KeyParameters(command, key);
-        await using var reader = await DatabaseCancellation.RunAsync(
-            command.ExecuteReaderAsync,
+        await using var reader = await DatabaseCancellation.ExecuteReaderAsync(
+            command,
             cancellationToken
         );
-        if (!await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken))
+        if (!await DatabaseCancellation.ReadAsync(reader, cancellationToken))
             return null;
 
         return new(
@@ -135,11 +136,11 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
         );
         KeyParameters(command, key);
         SqliteSql.Parameter(command, "contributor", contributorId);
-        await using var reader = await DatabaseCancellation.RunAsync(
-            command.ExecuteReaderAsync,
+        await using var reader = await DatabaseCancellation.ExecuteReaderAsync(
+            command,
             cancellationToken
         );
-        return await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken)
+        return await DatabaseCancellation.ReadAsync(reader, cancellationToken)
             ? new(reader.GetString(0), reader.GetInt32(1), reader.GetString(2))
             : null;
     }
@@ -157,14 +158,7 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
         );
         KeyParameters(command, key);
         return checked(
-            (int)
-                (long)
-                    (
-                        await DatabaseCancellation.RunAsync(
-                            command.ExecuteScalarAsync,
-                            cancellationToken
-                        )
-                    )!
+            (int)(long)(await DatabaseCancellation.ExecuteScalarAsync(command, cancellationToken))!
         );
     }
 
@@ -190,7 +184,7 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
         SqliteSql.Parameter(command, "name", value.Name);
         SqliteSql.Parameter(command, "schema", value.SchemaVersion);
         SqliteSql.Parameter(command, "payload", value.Payload.GetRawText());
-        await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
+        await DatabaseCancellation.ExecuteNonQueryAsync(command, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -207,7 +201,7 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
         );
         KeyParameters(command, key);
         SqliteSql.Parameter(command, "state", (int)state);
-        await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
+        await DatabaseCancellation.ExecuteNonQueryAsync(command, cancellationToken);
     }
 
     private static void KeyParameters(DbCommand command, ContributionSetKey key)

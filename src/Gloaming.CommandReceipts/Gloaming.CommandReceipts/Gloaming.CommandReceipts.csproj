@@ -3,4 +3,7 @@
     <Description>The base class and types of the PostgreSQL, SQL Server and SQLite command receipt stores, which let a retried command return its first result instead of running again.</Description>
     <PackageTags>command-receipts;idempotency</PackageTags>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Gloaming.AdoNet/Gloaming.AdoNet/Gloaming.AdoNet.csproj" />
+  </ItemGroup>
 </Project>

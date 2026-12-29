@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Text.RegularExpressions;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.StorageVerification.StorageAuthoring;
 
 namespace Gloaming.StorageVerification.SqlServer.StorageAuthoring;
@@ -199,8 +200,7 @@ public sealed partial class SqlServerTableVerification : TableVerification
         try
         {
             if (
-                await DriverCallCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken)
-                is not 0
+                await DriverCallCancellation.ExecuteScalarAsync(command, cancellationToken) is not 0
             )
                 throw new InvalidOperationException("@@TRANCOUNT is not 0.");
         }
@@ -256,7 +256,7 @@ public sealed partial class SqlServerTableVerification : TableVerification
         CancellationToken cancellationToken
     )
     {
-        List<string?> texts;
+        IReadOnlyList<string?> texts;
         await using (var command = Command(transaction, Texts, schema, table))
             texts = await DriverRows.ReadAsync(
                 command,
@@ -283,7 +283,7 @@ public sealed partial class SqlServerTableVerification : TableVerification
 
         // Without parameters the driver sends the text as it is, and the table outlives the command.
         await using (var create = CreateCommand(transaction, CreateWritten))
-            await DriverCallCancellation.RunAsync(create.ExecuteNonQueryAsync, cancellationToken);
+            await DriverCallCancellation.ExecuteNonQueryAsync(create, cancellationToken);
 
         foreach (var batch in changed.Chunk(BatchSize))
         {
@@ -301,7 +301,7 @@ public sealed partial class SqlServerTableVerification : TableVerification
                 AddParameter(insert, $"written{index}", batch[index].Written);
             }
 
-            await DriverCallCancellation.RunAsync(insert.ExecuteNonQueryAsync, cancellationToken);
+            await DriverCallCancellation.ExecuteNonQueryAsync(insert, cancellationToken);
         }
 
         return "#gloaming_written";
@@ -310,7 +310,7 @@ public sealed partial class SqlServerTableVerification : TableVerification
     // For each name in the texts, the expected columns that the server holds equal to it.
     private async Task<ILookup<string, string>> ColumnsAsync(
         DbTransaction transaction,
-        List<string?> texts,
+        IReadOnlyList<string?> texts,
         CancellationToken cancellationToken
     )
     {

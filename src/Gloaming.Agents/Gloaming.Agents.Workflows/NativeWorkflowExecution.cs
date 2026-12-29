@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using Gloaming.AdoNet.StorageAuthoring;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Agents.AI.Workflows.Checkpointing;
 
@@ -289,7 +290,7 @@ public static class NativeWorkflowExecution
     )
     {
         // A restore reads the checkpoint store.
-        var run = await RunAsync(async token => await start(token), stored, cancellationToken);
+        var run = await TranslateAsync(BeginAsync(), stored, cancellationToken);
         IReadOnlyList<WorkflowEvent> events;
         bool failed = false;
         try
@@ -324,6 +325,8 @@ public static class NativeWorkflowExecution
 
         cancellationToken.ThrowIfCancellationRequested();
         return events;
+
+        async Task<StreamingRun> BeginAsync() => await start(cancellationToken);
     }
 
     // MAF drops an input that the start executor cannot handle and ends the run without its start
@@ -362,7 +365,7 @@ public static class NativeWorkflowExecution
                 cancellationToken
             )
             .GetAsyncEnumerator(cancellationToken);
-        while (await RunAsync(async _ => await stream.MoveNextAsync(), stored, cancellationToken))
+        while (await TranslateAsync(MoveNextAsync(), stored, cancellationToken))
         {
             // The observer gets no token, so what it throws stays outside the translation.
             observer?.OnEvent(stream.Current);
@@ -372,38 +375,36 @@ public static class NativeWorkflowExecution
 
         cancellationToken.ThrowIfCancellationRequested();
         return events;
+
+        async Task<bool> MoveNextAsync() => await stream.MoveNextAsync();
     }
 
     // A turn with checkpoints reads or writes their store, and its executors run as part of that
     // work. A turn without them does no database work, so what its executors throw stays what it
     // is.
-    private static Task<T> RunAsync<T>(
-        Func<CancellationToken, Task<T>> call,
+    private static Task<T> TranslateAsync<T>(
+        Task<T> work,
         bool stored,
         CancellationToken cancellationToken
-    ) => stored ? DatabaseCancellation.RunAsync(call, cancellationToken) : call(cancellationToken);
+    ) => stored ? DatabaseCancellation.AwaitAndTranslateAsync(work, cancellationToken) : work;
 
     // MAF reports what an executor, a tool or a write of the checkpoint store threw as an event.
-    private static Task<bool> ThrowIfFailedAsync(
+    private static Task ThrowIfFailedAsync(
         WorkflowEvent item,
         bool stored,
         CancellationToken cancellationToken
-    ) =>
-        RunAsync(
-            token =>
-                item switch
-                {
-                    WorkflowErrorEvent error => throw Failed(null, error.Exception, token),
-                    ExecutorFailedEvent failed => throw Failed(
-                        failed.ExecutorId,
-                        failed.Data,
-                        token
-                    ),
-                    _ => Task.FromResult(true),
-                },
-            stored,
-            cancellationToken
-        );
+    )
+    {
+        var failure = item switch
+        {
+            WorkflowErrorEvent error => Failed(null, error.Exception, cancellationToken),
+            ExecutorFailedEvent failed => Failed(failed.ExecutorId, failed.Data, cancellationToken),
+            _ => null,
+        };
+        return failure is null
+            ? Task.CompletedTask
+            : TranslateAsync(Task.FromException<bool>(failure), stored, cancellationToken);
+    }
 
     // A cancelled caller sees its own cancellation, even when the MAF run reports the
     // cancellation as a failure; every other reported failure is wrapped.

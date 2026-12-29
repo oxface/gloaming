@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Unicode;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Gloaming.Json;
 using Microsoft.EntityFrameworkCore;
@@ -217,8 +218,8 @@ public sealed class EfConversationTranscript<TContext>
         };
 
         // Saving on the caller's context would also save whatever else it tracks.
-        await using var own = await DatabaseCancellation.RunAsync(
-            _contexts.CreateDbContextAsync,
+        await using var own = await DatabaseCancellation.AwaitAndTranslateAsync(
+            CreateContextAsync(),
             cancellationToken
         );
         // A pooled context would carry the caller's connection to its next user.
@@ -236,6 +237,9 @@ public sealed class EfConversationTranscript<TContext>
         await CallerCancellation.AwaitAndTranslateAsync(SaveAsync(), cancellationToken);
 
         return entry;
+
+        async Task<TContext> CreateContextAsync() =>
+            await _contexts.CreateDbContextAsync(cancellationToken);
 
         // The save is virtual, and an override can throw before it returns its task.
         async Task<int> SaveAsync() => await own.SaveChangesAsync(cancellationToken);

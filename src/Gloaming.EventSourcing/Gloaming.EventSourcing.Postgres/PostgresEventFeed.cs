@@ -3,6 +3,7 @@ using System.Data;
 using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.EventSourcing.StorageAuthoring;
 using Npgsql;
 
@@ -95,7 +96,7 @@ public sealed class PostgresEventFeed : EventFeed
         PostgresFeedSql.Parameter(command, "bytes", limits.MaxPayloadBytes);
         var rows = await DriverRows.ReadAsync(command, PageRow, cancellationToken);
         return new(
-            rows.LastOrDefault().Head,
+            rows.Count > 0 ? rows[^1].Head : null,
             rows.Select(row => row.Entry).OfType<RetainedFeedEntry>().ToList().AsReadOnly()
         );
     }
@@ -143,8 +144,7 @@ public sealed class PostgresEventFeed : EventFeed
             "SELECT pg_catalog.pg_try_advisory_xact_lock(@key)"
         );
         PostgresFeedSql.Parameter(command, "key", BinaryPrimitives.ReadInt64BigEndian(key));
-        return (bool)
-            (await DriverCallCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken))!;
+        return (bool)(await DriverCallCancellation.ExecuteScalarAsync(command, cancellationToken))!;
     }
 
     /// <inheritdoc />
@@ -168,7 +168,7 @@ public sealed class PostgresEventFeed : EventFeed
         PostgresFeedSql.Parameter(command, "generation", generation);
         PostgresFeedSql.Parameter(command, "definition", definitionId);
         PostgresFeedSql.Parameter(command, "cursor", cursor);
-        await DriverCallCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
+        await DriverCallCancellation.ExecuteNonQueryAsync(command, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -190,22 +190,19 @@ public sealed class PostgresEventFeed : EventFeed
             reader => new RetainedCheckpoint(reader.GetString(0), reader.GetString(1)),
             cancellationToken
         );
-        return rows.FirstOrDefault();
+        return rows.Count > 0 ? rows[0] : null;
     }
 
     /// <inheritdoc />
     protected override Task GuardTransactionAsync(
         DbTransaction transaction,
         CancellationToken cancellationToken
-    ) =>
-        DriverCallCancellation.RunAsync(
-            async token =>
-            {
-                await transaction.SaveAsync(ReducerSavepoint, token);
-                return true;
-            },
-            cancellationToken
-        );
+    )
+    {
+        return DriverCallCancellation.AwaitAndTranslateAsync(SaveAsync(), cancellationToken);
+
+        async Task SaveAsync() => await transaction.SaveAsync(ReducerSavepoint, cancellationToken);
+    }
 
     /// <inheritdoc />
     protected override async Task<bool> AdvanceCheckpointAsync(
@@ -235,24 +232,26 @@ public sealed class PostgresEventFeed : EventFeed
         // Npgsql hands out an ended transaction's object again for the next one on its connection,
         // so the object can't show that the reducer replaced the transaction. The savepoint is gone
         // with it, and PostgreSQL then runs nothing after the failed release.
-        return await DriverCallCancellation.RunAsync(
-            async token =>
-            {
-                try
-                {
-                    return await command.ExecuteNonQueryAsync(token) == 1;
-                }
-                catch (PostgresException missing)
-                    when (missing.SqlState == PostgresErrorCodes.InvalidSavepointSpecification)
-                {
-                    throw new InvalidOperationException(
-                        "A reducer must not end the turn's transaction, or release or roll back to a savepoint it did not set.",
-                        missing
-                    );
-                }
-            },
+        return await DriverCallCancellation.AwaitAndTranslateAsync(
+            AdvanceAsync(),
             cancellationToken
         );
+
+        async Task<bool> AdvanceAsync()
+        {
+            try
+            {
+                return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
+            }
+            catch (PostgresException missing)
+                when (missing.SqlState == PostgresErrorCodes.InvalidSavepointSpecification)
+            {
+                throw new InvalidOperationException(
+                    "A reducer must not end the turn's transaction, or release or roll back to a savepoint it did not set.",
+                    missing
+                );
+            }
+        }
     }
 
     /// <inheritdoc />
@@ -274,7 +273,7 @@ public sealed class PostgresEventFeed : EventFeed
             ),
             cancellationToken
         );
-        return rows.FirstOrDefault();
+        return rows.Count > 0 ? rows[0] : null;
     }
 
     /// <inheritdoc />
@@ -289,7 +288,7 @@ public sealed class PostgresEventFeed : EventFeed
             $"SELECT generation FROM {_active} WHERE name = @name FOR UPDATE"
         );
         PostgresFeedSql.Parameter(command, "name", name);
-        return await DriverCallCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken)
+        return await DriverCallCancellation.ExecuteScalarAsync(command, cancellationToken)
             as string;
     }
 
@@ -314,8 +313,7 @@ public sealed class PostgresEventFeed : EventFeed
         PostgresFeedSql.Parameter(command, "stream", cursor.StreamKey);
         PostgresFeedSql.Parameter(command, "version", cursor.Version);
         PostgresFeedSql.Parameter(command, "event", cursor.EventKey);
-        return (bool)
-            (await DriverCallCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken))!;
+        return (bool)(await DriverCallCancellation.ExecuteScalarAsync(command, cancellationToken))!;
     }
 
     /// <inheritdoc />
@@ -335,6 +333,6 @@ public sealed class PostgresEventFeed : EventFeed
         );
         PostgresFeedSql.Parameter(command, "name", name);
         PostgresFeedSql.Parameter(command, "generation", generation);
-        await DriverCallCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
+        await DriverCallCancellation.ExecuteNonQueryAsync(command, cancellationToken);
     }
 }

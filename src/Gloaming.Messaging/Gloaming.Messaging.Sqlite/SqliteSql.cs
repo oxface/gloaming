@@ -1,12 +1,13 @@
 using System.Data.Common;
 using System.Globalization;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Messaging.StorageAuthoring;
 
 namespace Gloaming.Messaging.Sqlite;
 
-// The package's one command, quoting, clock, type-mapping and transaction rule. Commands are built
-// on the base ADO.NET types and never set CommandTimeout, so each inherits the connection's
-// default timeout, which also bounds every wait for the database write lock.
+// The package's one command, quoting, clock and type-mapping rule. Commands are built on the base
+// ADO.NET types and never set CommandTimeout, so each inherits the connection's default timeout,
+// which also bounds every wait for the database write lock.
 internal static class SqliteSql
 {
     // Database time is the host clock as integer Unix milliseconds. SQLite keeps 'now' constant
@@ -64,20 +65,11 @@ internal static class SqliteSql
         return command;
     }
 
-    // The caller's open transaction for one operation, with no ambient transaction beside it.
-    // SQLite transactions are serializable; operations that read before they write take the
-    // database write lock first instead of checking an isolation level.
-    internal static void RequireTransaction(DbTransaction transaction, string operation)
-    {
-        if (System.Transactions.Transaction.Current is not null || transaction.Connection is null)
-            throw new InvalidOperationException(
-                $"{operation} requires the caller's open transaction without an ambient transaction."
-            );
-    }
-
     // A write that changes nothing: it takes the database write lock before the operation reads,
     // so a deferred caller transaction reads the last writer's commit and cannot later fail to
-    // upgrade its read. A transaction that already holds the lock is unaffected.
+    // upgrade its read. A transaction that already holds the lock is unaffected. SQLite transactions
+    // are serializable, so no operation checks the isolation level; one that reads before it writes
+    // takes this lock instead.
     internal static async Task TakeWriteLockAsync(
         DbTransaction transaction,
         string table,
@@ -89,7 +81,7 @@ internal static class SqliteSql
             transaction,
             $"UPDATE {table} SET {column} = {column} WHERE 0"
         );
-        await DatabaseCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
+        await DatabaseCancellation.ExecuteNonQueryAsync(command, cancellationToken);
     }
 
     // Binds every value as the package maps it: GUIDs as lowercase D text, times as Unix

@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>What Gloaming's SQL Server packages share about names: the longest identifier that SQL Server takes, and the names of a table's constraints.</Description>
+    <PackageTags>ado.net;sqlserver;ddl;storage</PackageTags>
+  </PropertyGroup>
+</Project>

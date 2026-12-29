@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 
 namespace Gloaming.Messaging.SqlServer;
 
@@ -36,7 +37,7 @@ public static class SqlServerInboxRetention
     /// completed.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The batch size is out of range.</exception>
     /// <exception cref="ArgumentException">A name in <paramref name="table"/> is longer than 128
-    /// characters, or a key is one that <see cref="MessagingStorageRules.AdmitKey"/>
+    /// UTF-16 code units, or a key is one that <see cref="MessagingStorageRules.AdmitKey"/>
     /// refuses.</exception>
     /// <exception cref="InvalidOperationException">The transaction has ended or is not
     /// ReadCommitted, or an ambient transaction is current.</exception>
@@ -56,7 +57,7 @@ public static class SqlServerInboxRetention
         MessagingStorageRules.AdmitRetentionBatchSize(batchSize);
 
         string quoted = SqlServerSql.Quote(table);
-        SqlServerSql.RequireTransaction(transaction, "Inbox retention", readCommitted: true);
+        DriverTransaction.RequireReadCommitted(transaction, "Inbox retention");
         processedBefore = processedBefore.ToUniversalTime();
 
         // With the DDL's indexes, retention waits for no lock on a row or an index entry, so it is

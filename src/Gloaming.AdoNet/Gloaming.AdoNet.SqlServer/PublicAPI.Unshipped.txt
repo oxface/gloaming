@@ -1,0 +1,6 @@
+#nullable enable
+const Gloaming.AdoNet.SqlServer.StorageAuthoring.SqlServerIdentifier.MaxLength = 128 -> int
+Gloaming.AdoNet.SqlServer.StorageAuthoring.SqlServerConstraintName
+Gloaming.AdoNet.SqlServer.StorageAuthoring.SqlServerIdentifier
+static Gloaming.AdoNet.SqlServer.StorageAuthoring.SqlServerConstraintName.Of(string! start, string! table, string! end = "") -> string!
+static Gloaming.AdoNet.SqlServer.StorageAuthoring.SqlServerIdentifier.Require(string! identifier, string! paramName) -> void

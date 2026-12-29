@@ -2,6 +2,7 @@ using System.Data;
 using System.Data.Common;
 using System.Globalization;
 using System.Text;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -184,7 +185,7 @@ public static class TenantRls
             );
 
         await using var command = RlsCommands.Command(sql, connection, native);
-        await DriverCallCancellation.RunAsync(command.ExecuteNonQueryAsync, cancellationToken);
+        await DriverCallCancellation.ExecuteNonQueryAsync(command, cancellationToken);
     }
 
     /// <summary>Verifies, on a connection of the restricted runtime login, the deployed row
@@ -387,8 +388,9 @@ public static class TenantRls
             reader => LaneViolations(reader, exemptRole),
             cancellationToken
         );
-        return lanes.FirstOrDefault()
-            ?? throw new InvalidOperationException(
+        return lanes.Count > 0
+            ? lanes[0]
+            : throw new InvalidOperationException(
                 "PostgreSQL row security lane verification failed: the lane login was not found."
             );
     }
@@ -442,12 +444,7 @@ public static class TenantRls
                 )
             )
                 searchPath = (string[])
-                    (
-                        await DriverCallCancellation.RunAsync(
-                            command.ExecuteScalarAsync,
-                            cancellationToken
-                        )
-                    )!;
+                    (await DriverCallCancellation.ExecuteScalarAsync(command, cancellationToken))!;
 
             // Resolve unqualified model tables in the original runtime search path. Deparse under
             // pg_catalog so non-built-in policy functions/operators/collations stay qualified.
@@ -514,18 +511,15 @@ public static class TenantRls
         }
     }
 
-    private static Task<bool> RollbackAsync(
+    private static Task RollbackAsync(
         DbTransaction transaction,
         CancellationToken cancellationToken
-    ) =>
-        DriverCallCancellation.RunAsync(
-            async token =>
-            {
-                await transaction.RollbackAsync(token);
-                return true;
-            },
-            cancellationToken
-        );
+    )
+    {
+        return DriverCallCancellation.AwaitAndTranslateAsync(StartAsync(), cancellationToken);
+
+        async Task StartAsync() => await transaction.RollbackAsync(cancellationToken);
+    }
 
     // The read-only verification transaction refuses CREATE, even for temporary tables. In a
     // separate transaction that is always rolled back, create the policy ApplyAsync deploys on a
@@ -601,20 +595,21 @@ public static class TenantRls
             await using (var command = RlsCommands.Command(sql.ToString(), connection, transaction))
             {
                 RlsCommands.Parameter(command, "probes", names);
-                await DriverRows.ReadSetsAsync(
+                var policies = await DriverRows.ReadAsync(
                     command,
-                    [
-                        reader =>
-                        {
-                            var rendered =
-                                reader.GetString(1) == RlsPolicySql.ExemptPolicy
-                                    ? expectedExempt
-                                    : expected;
-                            rendered[reader.GetInt32(0) - 1] = reader.GetString(2);
-                        },
-                    ],
+                    reader =>
+                        (
+                            Probe: reader.GetInt32(0),
+                            Name: reader.GetString(1),
+                            Predicate: reader.GetString(2)
+                        ),
                     cancellationToken
                 );
+                foreach (var (probe, name, predicate) in policies)
+                {
+                    var rendered = name == RlsPolicySql.ExemptPolicy ? expectedExempt : expected;
+                    rendered[probe - 1] = predicate;
+                }
             }
 
             // Nothing the probe created survives: rolling back drops the temporary tables. On
@@ -690,8 +685,9 @@ public static class TenantRls
             reader => Login(reader, setting),
             cancellationToken
         );
-        return logins.FirstOrDefault()
-            ?? throw new InvalidOperationException(
+        return logins.Count > 0
+            ? logins[0]
+            : throw new InvalidOperationException(
                 "PostgreSQL tenant row security verification failed: runtime role or database owner not found."
             );
     }
@@ -727,7 +723,7 @@ public static class TenantRls
     )
     {
         string[] schemas = target.Schema is { } schema ? [schema] : searchPath;
-        List<(uint Oid, RlsFacts.Relation Relation)> found;
+        IReadOnlyList<(uint Oid, RlsFacts.Relation Relation)> found;
         await using (
             var command = RlsCommands.Command(
                 """

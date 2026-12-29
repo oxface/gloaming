@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Transactions;
+using Gloaming.AdoNet.StorageAuthoring;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -277,12 +278,8 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
     {
         try
         {
-            await DatabaseCancellation.RunAsync(
-                async _ =>
-                {
-                    await _publisher.PublishAsync(message, deadline);
-                    return true;
-                },
+            await DatabaseCancellation.AwaitAndTranslateAsync(
+                PublishBeforeDeadlineAsync(),
                 cancellationToken
             );
 
@@ -304,6 +301,9 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
         {
             return failure;
         }
+
+        // A publisher can throw before it returns its task.
+        async Task PublishBeforeDeadlineAsync() => await _publisher.PublishAsync(message, deadline);
     }
 
     // Publication may use three quarters of the lease. The rest leaves time to record the outcome
@@ -327,12 +327,12 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
         CancellationToken cancellationToken
     )
     {
-        await using var transaction = await DatabaseCancellation.RunAsync(
-            token => BeginTransactionAsync(connection, token).AsTask(),
+        await using var transaction = await DatabaseCancellation.AwaitAndTranslateAsync(
+            BeginAsync(),
             cancellationToken
         );
-        var claimed = await DatabaseCancellation.RunAsync(
-            token => claim(transaction, token),
+        var claimed = await DatabaseCancellation.AwaitAndTranslateAsync(
+            ClaimAsync(),
             cancellationToken
         );
         // Without a commit the claim rolls back, and the messages stay free for the next dispatcher.
@@ -356,6 +356,13 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
         cancellationToken.ThrowIfCancellationRequested();
 
         return claimed;
+
+        // A store can throw before it returns its task.
+        async Task<DbTransaction> BeginAsync() =>
+            await BeginTransactionAsync(connection, cancellationToken);
+
+        async Task<IReadOnlyList<RetainedOutgoing>> ClaimAsync() =>
+            await claim(transaction, cancellationToken);
     }
 
     private async Task<bool> DeadLetterUnreadableAsync(

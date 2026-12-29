@@ -1,25 +1,21 @@
 using System.Data;
 using System.Data.Common;
-using System.Text;
+using Gloaming.AdoNet.Postgres.StorageAuthoring;
 using Gloaming.Messaging.StorageAuthoring;
 using Npgsql;
 
 namespace Gloaming.Messaging.Postgres;
 
-// The package's one command, quoting and transaction rule. Commands are built on the base ADO.NET
-// types and never set CommandTimeout, so each inherits the connection string's Command Timeout.
+// The package's one command and quoting rule. Commands are built on the base ADO.NET types and never
+// set CommandTimeout, so each inherits the connection string's Command Timeout.
 internal static class PostgresSql
 {
-    // The length in bytes of PostgreSQL's longest identifier; it truncates a longer one, which would
-    // silently alias two configured tables.
-    private const int MaxIdentifierBytes = 63;
-
     // NpgsqlCommandBuilder always quotes.
     internal static string Quote(StorageTable table)
     {
         ArgumentNullException.ThrowIfNull(table);
-        Identifier(table.Schema, nameof(table));
-        Identifier(table.Name, nameof(table));
+        PostgresIdentifier.Require(table.Schema, nameof(table));
+        PostgresIdentifier.Require(table.Name, nameof(table));
 
         using var builder = new NpgsqlCommandBuilder();
         return builder.QuoteIdentifier(table.Schema) + "." + builder.QuoteIdentifier(table.Name);
@@ -42,15 +38,6 @@ internal static class PostgresSql
         return (quotedSets, quotedContributions);
     }
 
-    private static void Identifier(string identifier, string paramName)
-    {
-        if (Encoding.UTF8.GetByteCount(identifier) > MaxIdentifierBytes)
-            throw new ArgumentException(
-                $"Use PostgreSQL identifiers of at most {MaxIdentifierBytes} UTF-8 bytes.",
-                paramName
-            );
-    }
-
     // SqlClient and Microsoft.Data.Sqlite clear the connection of an ended transaction. Npgsql
     // clears it only when the connection is closed, and otherwise refuses the command itself.
     internal static DbCommand Command(DbTransaction transaction, string sql)
@@ -61,27 +48,6 @@ internal static class PostgresSql
         command.Transaction = transaction;
         command.CommandText = sql;
         return command;
-    }
-
-    // The caller's transaction for one operation: open, no ambient transaction beside it, and
-    // ReadCommitted where the operation depends on per-statement snapshots. Npgsql clears the
-    // connection only when it is closed; a completed transaction keeps it, and Npgsql refuses that.
-    internal static void RequireTransaction(
-        DbTransaction transaction,
-        string operation,
-        bool readCommitted
-    )
-    {
-        if (
-            System.Transactions.Transaction.Current is not null
-            || transaction.Connection is null
-            || (readCommitted && transaction.IsolationLevel != IsolationLevel.ReadCommitted)
-        )
-            throw new InvalidOperationException(
-                readCommitted
-                    ? $"{operation} requires the caller's open ReadCommitted transaction without an ambient transaction."
-                    : $"{operation} requires the caller's open transaction without an ambient transaction."
-            );
     }
 
     // Null binds SQL NULL typed as text; SQL casts any other optional value.

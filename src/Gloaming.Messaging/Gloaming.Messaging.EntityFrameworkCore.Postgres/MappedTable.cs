@@ -1,4 +1,4 @@
-using System.Text;
+using Gloaming.AdoNet.Postgres.StorageAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
@@ -18,8 +18,8 @@ internal sealed class MappedTable
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(table);
-        Identifier(table.Schema, nameof(table));
-        Identifier(table.Name, nameof(table));
+        PostgresIdentifier.Require(table.Schema, nameof(table));
+        PostgresIdentifier.Require(table.Name, nameof(table));
 
         _table = table;
         _row = model.SharedTypeEntity<Dictionary<string, object>>(
@@ -77,14 +77,4 @@ internal sealed class MappedTable
         _row
             .Metadata.GetIndexes()
             .Any(other => other != index.Metadata && other.GetDatabaseName() == name);
-
-    // PostgreSQL would cut a longer name, and the stores refuse it.
-    private static void Identifier(string identifier, string paramName)
-    {
-        if (Encoding.UTF8.GetByteCount(identifier) > PostgresDefaultName.MaxIdentifierBytes)
-            throw new ArgumentException(
-                "Use PostgreSQL identifiers of at most 63 UTF-8 bytes.",
-                paramName
-            );
-    }
 }

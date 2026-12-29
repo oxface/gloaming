@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Json;
 using Gloaming.Messaging.StorageAuthoring;
 
@@ -50,7 +51,7 @@ public sealed class SqliteInbox<TStore> : IInbox<TStore>
         MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
         ArgumentNullException.ThrowIfNull(message);
         JsonAdmission.AdmitSize(message.Payload, "message payload", _maxPayloadBytes);
-        SqliteSql.RequireTransaction(transaction, "Inbox intake");
+        DriverTransaction.RequireOpen(transaction, "Inbox intake");
 
         await using var insert = SqliteSql.Command(
             transaction,
@@ -66,10 +67,7 @@ public sealed class SqliteInbox<TStore> : IInbox<TStore>
         );
         SqliteInboxRows.EnvelopeParameters(insert, subscriptionKey, message);
         SqliteSql.Parameter(insert, "receipt", Guid.NewGuid());
-        if (
-            await DatabaseCancellation.RunAsync(insert.ExecuteScalarAsync, cancellationToken)
-            is not null
-        )
+        if (await DatabaseCancellation.ExecuteScalarAsync(insert, cancellationToken) is not null)
             return InboxReceiveResult.Queued;
 
         // Compare business content only (RetainedIncoming.HasSameContent): a retry may carry a
@@ -90,13 +88,10 @@ public sealed class SqliteInbox<TStore> : IInbox<TStore>
         );
         RetainedIncoming retained;
         await using (
-            var reader = await DatabaseCancellation.RunAsync(
-                compare.ExecuteReaderAsync,
-                cancellationToken
-            )
+            var reader = await DatabaseCancellation.ExecuteReaderAsync(compare, cancellationToken)
         )
         {
-            if (!await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken))
+            if (!await DatabaseCancellation.ReadAsync(reader, cancellationToken))
                 throw new DBConcurrencyException(
                     "Inbox intake found a retained receipt it could not read under the database write lock."
                 );

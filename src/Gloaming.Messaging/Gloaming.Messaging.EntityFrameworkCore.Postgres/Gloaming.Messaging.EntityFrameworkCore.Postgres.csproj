@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Gloaming.Messaging/Gloaming.Messaging.csproj" />
+    <ProjectReference Include="../../Gloaming.AdoNet/Gloaming.AdoNet.Postgres/Gloaming.AdoNet.Postgres.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
   </ItemGroup>
 </Project>

@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Messaging.StorageAuthoring;
 
 namespace Gloaming.Messaging.Postgres;
@@ -44,7 +45,7 @@ public sealed class PostgresOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStor
         MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
 
         var request = DeadLetterPageRequest.Admit("outbox", _identity, [routeKey], query);
-        PostgresSql.RequireTransaction(transaction, Operation, readCommitted: false);
+        DriverTransaction.RequireOpen(transaction, Operation);
 
         await using var command = DeadLetters(transaction, routeKey);
         command.CommandText += PostgresDeadLetterPager.Page(command, request);
@@ -62,13 +63,13 @@ public sealed class PostgresOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStor
         ArgumentNullException.ThrowIfNull(transaction);
         MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
-        PostgresSql.RequireTransaction(transaction, Operation, readCommitted: false);
+        DriverTransaction.RequireOpen(transaction, Operation);
 
         await using var command = DeadLetters(transaction, routeKey);
         command.CommandText += " AND message_id = @id";
         PostgresSql.Parameter(command, "id", messageId);
         var rows = await DriverRows.ReadAsync(command, Read, cancellationToken);
-        return rows.FirstOrDefault();
+        return rows.Count > 0 ? rows[0] : null;
     }
 
     /// <inheritdoc />
@@ -84,7 +85,7 @@ public sealed class PostgresOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStor
         MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfNegative(expectedRevision);
-        PostgresSql.RequireTransaction(transaction, Operation, readCommitted: false);
+        DriverTransaction.RequireOpen(transaction, Operation);
 
         await using var command = PostgresSql.Command(
             transaction,
@@ -100,10 +101,7 @@ public sealed class PostgresOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStor
         PostgresSql.Parameter(command, "route", routeKey);
         PostgresSql.Parameter(command, "id", messageId);
         PostgresSql.Parameter(command, "revision", expectedRevision);
-        int changed = await DriverCallCancellation.RunAsync(
-            command.ExecuteNonQueryAsync,
-            cancellationToken
-        );
+        int changed = await DriverCallCancellation.ExecuteNonQueryAsync(command, cancellationToken);
         return changed == 1 ? DeadLetterRedriveResult.Redriven : DeadLetterRedriveResult.NotApplied;
     }
 

@@ -3,11 +3,14 @@ namespace Gloaming.StorageVerification.StorageAuthoring;
 // One table as its database describes it, and what a live one lacks. Nothing here depends on the
 // database: each side's definitions are text that the same server rendered, and a live name that
 // the database holds equal to an expected one arrives in the expected spelling.
-internal sealed class TableShape
+internal sealed class TableShape(
+    IReadOnlyList<TableShape.Column> columns,
+    IReadOnlyList<TableShape.Part> parts
+)
 {
-    internal List<Column> Columns { get; } = [];
+    internal IReadOnlyList<Column> Columns { get; } = columns;
 
-    internal List<Part> Parts { get; } = [];
+    internal IReadOnlyList<Part> Parts { get; } = parts;
 
     // Looks from this shape, the expected one, to the live one. The consumer's additions are
     // accepted, except a column that is NOT NULL, has no default and is not filled by the database.

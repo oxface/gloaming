@@ -33,7 +33,8 @@ dotnet add package Gloaming.CommandReceipts.Postgres
 
 A project that only calls a store can reference `Gloaming.CommandReceipts` alone. It holds
 `CommandReceiptStore`, the base class of the three stores, with `CommandReceiptKey`,
-`CommandReceiptContent` and `CommandReceiptConflictException`, and references no other package.
+`CommandReceiptContent` and `CommandReceiptConflictException`, and brings only
+[`Gloaming.AdoNet`](../Gloaming.AdoNet/README.md).
 
 An application with EF Core can add the mapping package of its database, so that
 [its migrations create the table](#schema-deployment-and-result-readers). The stores don't use it.

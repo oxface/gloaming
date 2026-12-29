@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.AdoNet.StorageAuthoring;
 
 namespace Gloaming.Messaging.SqlServer;
 
@@ -14,58 +15,8 @@ internal static class OwnResultSet
     // The rows as the driver's values. Only the end of the command tells which set was the last, and a
     // trigger's set can have the name too, so the caller converts the values afterwards. Reading to
     // the end also throws the error that a trigger raises after a result set.
-    internal static async Task<IReadOnlyList<object[]>> ReadAsync(
+    internal static Task<IReadOnlyList<IReadOnlyList<object>>> ReadAsync(
         DbCommand command,
         CancellationToken cancellationToken
-    )
-    {
-        List<object[]>? rows;
-        var reader = await DriverCallCancellation.RunAsync(
-            command.ExecuteReaderAsync,
-            cancellationToken
-        );
-        try
-        {
-            do
-            {
-                rows = reader.FieldCount > 0 && reader.GetName(0) == Marker ? [] : null;
-                while (await DriverCallCancellation.RunAsync(reader.ReadAsync, cancellationToken))
-                {
-                    if (rows is null)
-                        continue;
-
-                    object[] values = new object[reader.FieldCount];
-                    reader.GetValues(values);
-                    rows.Add(values);
-                }
-            } while (
-                await DriverCallCancellation.RunAsync(reader.NextResultAsync, cancellationToken)
-            );
-        }
-        catch
-        {
-            // A disposal that fails too must not replace the failure of the read.
-            try
-            {
-                await reader.DisposeAsync();
-            }
-            catch (Exception) { }
-
-            throw;
-        }
-
-        await DriverCallCancellation.RunAsync(
-            async _ =>
-            {
-                await reader.DisposeAsync();
-                return true;
-            },
-            cancellationToken
-        );
-
-        return rows
-            ?? throw new InvalidOperationException(
-                $"SQL Server's answer did not end with the statement's own result set, whose first column is {Marker}."
-            );
-    }
+    ) => DriverRows.ReadLastSetAsync(command, Marker, cancellationToken);
 }
