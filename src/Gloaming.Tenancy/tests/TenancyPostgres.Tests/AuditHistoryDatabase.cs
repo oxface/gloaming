@@ -1,5 +1,4 @@
 using Gloaming.Auditing.EntityFrameworkCore;
-using Gloaming.Tenancy;
 using Gloaming.Tenancy.EntityFrameworkCore.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;

@@ -1,4 +1,3 @@
-using Aspire.Hosting;
 using Aspire.Hosting.Testing;
 using Gloaming.Samples.Wholesale.E2E.AppHost;
 

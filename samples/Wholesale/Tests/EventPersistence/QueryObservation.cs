@@ -1,5 +1,4 @@
 using System.Data.Common;
-using Gloaming.Samples.Wholesale.Tests.Scenarios.EventPersistence;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Gloaming.Samples.Wholesale.Tests.EventPersistence;

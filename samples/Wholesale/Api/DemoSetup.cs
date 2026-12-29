@@ -4,7 +4,6 @@ using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Tenancy;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.Api;

@@ -1,12 +1,7 @@
 using System.Net;
-using System.Net.Http.Json;
 using Gloaming.Messaging.TestSupport;
-using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Samples.Messaging.Producer;
-using Gloaming.Samples.Messaging.Rendering;
-using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using RabbitMQ.Client;
 

@@ -1,4 +1,3 @@
-using Gloaming.ActorIdentity;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.ActorIdentity.Tests;

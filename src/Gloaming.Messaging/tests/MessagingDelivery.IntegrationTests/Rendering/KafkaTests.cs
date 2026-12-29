@@ -1,16 +1,12 @@
 using System.Data.Common;
 using System.Text.Json;
 using Confluent.Kafka;
-using Gloaming.Messaging;
 using Gloaming.Messaging.Kafka;
 using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
-using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Samples.Messaging.Worker.Transport;
-using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using static Gloaming.Messaging.Delivery.IntegrationTests.Rendering.RenderingSteps;
 

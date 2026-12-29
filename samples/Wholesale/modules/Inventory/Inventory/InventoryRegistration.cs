@@ -1,6 +1,5 @@
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Postgres;
 using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;

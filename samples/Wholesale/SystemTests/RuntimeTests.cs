@@ -1,6 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
-using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
 using Aspire.Hosting.Testing;
 using Gloaming.Samples.Wholesale.Api;

@@ -1,6 +1,5 @@
 using System.Data.Common;
 using System.Text.Json;
-using Gloaming.Messaging.StorageBehaviour;
 using Gloaming.Tests.Infrastructure;
 
 namespace Gloaming.Messaging.SqlServer.IntegrationTests;

@@ -1,9 +1,6 @@
-using System.Net.Http.Json;
 using Gloaming.ActorIdentity;
 using Gloaming.Samples.Wholesale.Api;
 using Gloaming.Tests.Infrastructure;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.Extensions.Configuration;
 using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.Tests.Api;

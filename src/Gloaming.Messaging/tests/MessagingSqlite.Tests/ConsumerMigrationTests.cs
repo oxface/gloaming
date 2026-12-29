@@ -1,4 +1,3 @@
-using Gloaming.Messaging.Sqlite;
 using Gloaming.Messaging.Sqlite.Tests.Consumer;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;

@@ -2,7 +2,6 @@ using System.Text.Json;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 
 namespace Gloaming.Messaging.Postgres.Tests;
 

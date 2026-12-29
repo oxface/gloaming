@@ -1,6 +1,5 @@
 using System.Data.Common;
 using Gloaming.CommandReceipts.Behaviour;
-using Gloaming.CommandReceipts.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;

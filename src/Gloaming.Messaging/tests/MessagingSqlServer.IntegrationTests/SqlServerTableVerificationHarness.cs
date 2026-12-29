@@ -1,5 +1,4 @@
 using System.Data.Common;
-using System.Text;
 using System.Text.RegularExpressions;
 using Gloaming.Messaging.StorageBehaviour;
 using Gloaming.Tests.Infrastructure;

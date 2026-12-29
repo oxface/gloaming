@@ -3,11 +3,8 @@ using Gloaming.Messaging;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
-using Gloaming.Samples.Wholesale.Worker.Broker;
 using Gloaming.Tests.Infrastructure;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
 using RabbitMQ.Client;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;

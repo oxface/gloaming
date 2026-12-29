@@ -1,6 +1,5 @@
 using System.Data;
 using System.Data.Common;
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Gloaming.Messaging.Hosting;
 using Gloaming.Messaging.StorageAuthoring;

@@ -1,12 +1,10 @@
 using System.Data.Common;
 using System.Diagnostics;
 using System.Transactions;
-using Gloaming.Tenancy;
 using Gloaming.Tenancy.EntityFrameworkCore.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
-using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace Gloaming.Tenancy.Postgres.Tests;

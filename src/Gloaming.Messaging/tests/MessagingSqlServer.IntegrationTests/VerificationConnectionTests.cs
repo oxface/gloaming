@@ -1,7 +1,6 @@
 using Gloaming.Messaging.StorageBehaviour;
 using Gloaming.StorageVerification.SqlServer.StorageAuthoring;
 using Gloaming.Tests.Infrastructure;
-using Microsoft.Data.SqlClient;
 
 namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 

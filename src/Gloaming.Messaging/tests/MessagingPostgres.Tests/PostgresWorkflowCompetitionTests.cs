@@ -1,6 +1,5 @@
 using Gloaming.Messaging.WorkflowBehaviour;
 using Gloaming.Tests.Infrastructure;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 

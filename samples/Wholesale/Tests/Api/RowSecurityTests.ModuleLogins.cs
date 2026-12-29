@@ -1,5 +1,3 @@
-using Gloaming.Samples.Wholesale.Api;
-using Gloaming.Tests.Infrastructure;
 using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.Tests.Api;

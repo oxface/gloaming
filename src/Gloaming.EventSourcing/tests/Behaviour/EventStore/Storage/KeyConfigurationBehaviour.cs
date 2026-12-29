@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Gloaming.EventSourcing;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;

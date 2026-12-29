@@ -1,7 +1,6 @@
 using System.Data.Common;
 using Gloaming.Messaging.StorageAuthoring;
 using Gloaming.Messaging.StorageBehaviour;
-using Gloaming.Messaging.TestSupport;
 using Microsoft.Data.Sqlite;
 
 namespace Gloaming.Messaging.Sqlite.Tests;

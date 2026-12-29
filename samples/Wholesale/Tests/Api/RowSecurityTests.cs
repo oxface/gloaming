@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using Gloaming.Samples.Wholesale.Api;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;

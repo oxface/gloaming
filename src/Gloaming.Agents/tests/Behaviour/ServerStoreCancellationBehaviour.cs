@@ -1,5 +1,4 @@
 using Gloaming.Tests.Infrastructure;
-using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Agents.Behaviour;
 

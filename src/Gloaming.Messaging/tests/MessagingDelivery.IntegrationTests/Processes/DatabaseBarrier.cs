@@ -1,4 +1,3 @@
-using Gloaming.Tests.Infrastructure;
 using Npgsql;
 
 namespace Gloaming.Messaging.Delivery.IntegrationTests.Processes;

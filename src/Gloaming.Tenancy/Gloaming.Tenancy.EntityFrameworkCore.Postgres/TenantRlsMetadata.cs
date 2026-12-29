@@ -1,6 +1,5 @@
 using System.Runtime.CompilerServices;
 using Gloaming.AdoNet.Postgres.StorageAuthoring;
-using Gloaming.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 

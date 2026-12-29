@@ -1,4 +1,3 @@
-using Gloaming.Messaging.RabbitMQ;
 using RabbitMQ.Client;
 
 namespace Gloaming.Messaging.RabbitMQ.IntegrationTests;

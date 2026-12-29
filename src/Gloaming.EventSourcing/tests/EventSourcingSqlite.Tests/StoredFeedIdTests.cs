@@ -1,5 +1,4 @@
 using Gloaming.EventSourcing.FeedBehaviour;
-using Gloaming.EventSourcing.FeedProof;
 using Gloaming.Tests.Infrastructure;
 using static Gloaming.EventSourcing.FeedProof.FeedConsumer;
 

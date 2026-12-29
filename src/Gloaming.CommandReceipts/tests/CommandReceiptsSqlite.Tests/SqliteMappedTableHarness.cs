@@ -1,7 +1,6 @@
 using System.Data.Common;
 using Gloaming.CommandReceipts.Behaviour;
 using Gloaming.CommandReceipts.EntityFrameworkCore.Sqlite;
-using Gloaming.CommandReceipts.Sqlite;
 using Gloaming.EntityFrameworkCore.Sqlite;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;

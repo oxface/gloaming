@@ -1,7 +1,6 @@
 using System.Data.Common;
 using Gloaming.CommandReceipts.Behaviour;
 using Gloaming.CommandReceipts.EntityFrameworkCore.SqlServer;
-using Gloaming.CommandReceipts.SqlServer;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 

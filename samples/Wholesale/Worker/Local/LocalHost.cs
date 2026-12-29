@@ -2,7 +2,6 @@ using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.ServiceDefaults;
 using Gloaming.Tenancy;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
 namespace Gloaming.Samples.Wholesale.Worker.Local;

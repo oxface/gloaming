@@ -1,5 +1,3 @@
-using Gloaming.Tests.Infrastructure;
-
 namespace Gloaming.Messaging.Delivery.IntegrationTests.Processes;
 
 // Outages on the suite's shared broker. Only BrokerRecoveryTests uses them, and its collection

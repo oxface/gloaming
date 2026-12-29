@@ -1,5 +1,3 @@
-using Gloaming.Tenancy;
-
 namespace Gloaming.Tenancy.Tests;
 
 public sealed class IdentityAndContextTests

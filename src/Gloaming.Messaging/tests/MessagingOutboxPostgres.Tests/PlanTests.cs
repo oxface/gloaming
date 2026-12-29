@@ -3,7 +3,6 @@ using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Npgsql;
 using static Gloaming.Messaging.OutboxPostgres.Tests.OutboxProof;
-using static Gloaming.Messaging.OutboxPostgres.Tests.OutboxRecoveryProof;
 
 namespace Gloaming.Messaging.OutboxPostgres.Tests;
 

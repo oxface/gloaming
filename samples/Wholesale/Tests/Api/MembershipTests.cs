@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using Gloaming.ActorIdentity;
 using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Access.Contracts;
@@ -9,7 +8,6 @@ using Gloaming.Samples.Wholesale.Api.Endpoints;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
-using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;

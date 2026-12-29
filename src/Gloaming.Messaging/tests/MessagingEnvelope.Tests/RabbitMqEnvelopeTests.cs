@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Text;
 using Gloaming.Messaging.RabbitMQ;
-using RabbitMQ.Client;
 using static Gloaming.Messaging.Envelope.Tests.EnvelopeSamples;
 
 namespace Gloaming.Messaging.Envelope.Tests;

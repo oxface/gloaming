@@ -1,7 +1,5 @@
-using Gloaming.Tenancy.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 
 namespace Gloaming.Tenancy.Postgres.Tests;

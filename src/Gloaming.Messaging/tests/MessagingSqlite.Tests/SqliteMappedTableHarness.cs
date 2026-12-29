@@ -2,7 +2,6 @@ using System.Data.Common;
 using Gloaming.EntityFrameworkCore.Sqlite;
 using Gloaming.Messaging.EntityFrameworkCore.Sqlite;
 using Gloaming.Messaging.MappingBehaviour;
-using Gloaming.Messaging.Sqlite;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;

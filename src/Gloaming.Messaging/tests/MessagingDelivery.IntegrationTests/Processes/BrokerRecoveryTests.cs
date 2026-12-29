@@ -1,7 +1,4 @@
 using Gloaming.Messaging.TestSupport;
-using Gloaming.Samples.Messaging.Exports;
-using Gloaming.Samples.Messaging.Rendering;
-using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Messaging.Delivery.IntegrationTests.Processes;

@@ -1,5 +1,4 @@
 using System.Data.Common;
-using Gloaming.EventSourcing.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using static Gloaming.EventSourcing.FeedProof.FeedConsumer;

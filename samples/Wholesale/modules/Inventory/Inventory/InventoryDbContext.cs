@@ -1,4 +1,3 @@
-using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Messaging;
 using Gloaming.Samples.Wholesale.Inventory.StockPositions;
 using Gloaming.Tenancy;

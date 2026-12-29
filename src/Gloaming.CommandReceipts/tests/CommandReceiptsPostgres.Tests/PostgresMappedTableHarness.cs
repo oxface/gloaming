@@ -2,7 +2,6 @@ using System.Data.Common;
 using System.Text;
 using Gloaming.CommandReceipts.Behaviour;
 using Gloaming.CommandReceipts.EntityFrameworkCore.Postgres;
-using Gloaming.CommandReceipts.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 

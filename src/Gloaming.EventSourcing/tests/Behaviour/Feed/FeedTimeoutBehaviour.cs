@@ -1,5 +1,4 @@
 using System.Data.Common;
-using Gloaming.EventSourcing.EntityFrameworkCore;
 using static Gloaming.EventSourcing.FeedProof.FeedConsumer;
 
 namespace Gloaming.EventSourcing.FeedBehaviour;

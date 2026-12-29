@@ -1,4 +1,3 @@
-using Gloaming.Samples.Wholesale.Worker.Local;
 using Npgsql;
 using static Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Local.ProcessRecoveryTests;
 

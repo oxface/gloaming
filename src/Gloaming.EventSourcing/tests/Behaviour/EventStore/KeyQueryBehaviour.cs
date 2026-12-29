@@ -1,6 +1,5 @@
 using System.Data.Common;
 using System.Text.Json;
-using Gloaming.Events.History;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;

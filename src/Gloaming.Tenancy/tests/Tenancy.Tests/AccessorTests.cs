@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
-using Gloaming.Tenancy;
 
 namespace Gloaming.Tenancy.Tests;
 

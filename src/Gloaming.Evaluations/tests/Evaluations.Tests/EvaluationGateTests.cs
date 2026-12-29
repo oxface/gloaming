@@ -1,4 +1,3 @@
-using Gloaming.Evaluations;
 using Microsoft.Extensions.AI.Evaluation;
 
 namespace Gloaming.Evaluations.Tests;

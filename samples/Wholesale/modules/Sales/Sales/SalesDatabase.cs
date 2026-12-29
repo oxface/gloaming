@@ -1,7 +1,6 @@
 using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.CommandReceipts.Postgres;
 using Gloaming.EventReactions.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Tenancy.EntityFrameworkCore;
 using Gloaming.Tenancy.EntityFrameworkCore.Postgres;
 using Microsoft.EntityFrameworkCore;

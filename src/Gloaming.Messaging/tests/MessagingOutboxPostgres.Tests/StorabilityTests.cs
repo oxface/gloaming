@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using static Gloaming.Messaging.OutboxPostgres.Tests.OutboxProof;

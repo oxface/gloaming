@@ -1,4 +1,3 @@
-using Gloaming.EventReactions;
 using Gloaming.EventReactions.EntityFrameworkCore;
 using Gloaming.EventReactions.ReactionEvents;
 

@@ -1,4 +1,3 @@
-using Gloaming.EventReactions;
 using Gloaming.EventReactions.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
