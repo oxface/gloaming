@@ -1,12 +1,10 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Unicode;
-using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Agents.AI.Workflows.Checkpointing;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Agents.Workflows.EntityFrameworkCore;
 
@@ -204,26 +202,11 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         var id = Guid.NewGuid().ToString("N");
 
         // Saving on the caller's context would also save whatever else it tracks.
-        await using var own = await DatabaseCancellation.AwaitAndTranslateAsync(
-            CreateContextAsync(),
+        await using var own = await CallerTransaction.CreateContextAsync(
+            _contexts,
+            _database,
             _cancellationToken
         );
-        // A pooled context would carry the caller's connection to its next user.
-        if (own.ContextId.Lease != 0)
-            throw new InvalidOperationException(
-                "Give the store a context factory without pooling."
-            );
-
-        own.Database.SetDbConnection(_database.Database.GetDbConnection());
-        if (_database.Database.CurrentTransaction is { } transaction)
-            await CallerCancellation.AwaitAndTranslateAsync(
-                own.Database.UseTransactionAsync(
-                    transaction.GetDbTransaction(),
-                    _cancellationToken
-                ),
-                _cancellationToken
-            );
-
         own.Add(
             new AgentCheckpoint
             {
@@ -239,9 +222,6 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         await CallerCancellation.AwaitAndTranslateAsync(SaveAsync(), _cancellationToken);
 
         return new(sessionId, id);
-
-        async Task<TContext> CreateContextAsync() =>
-            await _contexts.CreateDbContextAsync(_cancellationToken);
 
         // The save is virtual, and an override can throw before it returns its task.
         async Task<int> SaveAsync() => await own.SaveChangesAsync(_cancellationToken);
