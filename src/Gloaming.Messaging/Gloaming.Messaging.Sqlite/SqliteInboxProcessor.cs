@@ -51,13 +51,14 @@ public sealed class SqliteInboxProcessor<TStore> : InboxProcessor<TStore>
         DriverTransaction.RequireOpen(transaction, "Inbox processing");
 
     /// <inheritdoc />
-    protected override async Task<RetainedIncoming?> LockNextAsync(
+    protected override async Task<IReadOnlyList<RetainedIncoming>> LockAsync(
         DbTransaction transaction,
         string subscriptionKey,
+        int batchSize,
         CancellationToken cancellationToken
     )
     {
-        // Takes the write lock first: the step then holds the delivery, as the only writer, until
+        // Takes the write lock first: the step then holds the deliveries, as the only writer, until
         // the caller's commit or rollback.
         await SqliteSql.TakeWriteLockAsync(transaction, _table, "revision", cancellationToken);
         await using var command = SqliteSql.Command(
@@ -68,7 +69,7 @@ public sealed class SqliteInboxProcessor<TStore> : InboxProcessor<TStore>
             WHERE subscription_key = @subscription AND processed_at IS NULL AND dead_lettered_at IS NULL
                 AND available_at <= {SqliteSql.Now}
             ORDER BY available_at, received_at, producer_key, message_id
-            LIMIT 1
+            LIMIT {batchSize}
             """
         );
         SqliteSql.Parameter(command, "subscription", subscriptionKey);
@@ -76,9 +77,11 @@ public sealed class SqliteInboxProcessor<TStore> : InboxProcessor<TStore>
             command,
             cancellationToken
         );
-        return await DatabaseCancellation.ReadAsync(reader, cancellationToken)
-            ? SqliteInboxRows.Retained(reader, _table)
-            : null;
+        List<RetainedIncoming> locked = [];
+        while (await DatabaseCancellation.ReadAsync(reader, cancellationToken))
+            locked.Add(SqliteInboxRows.Retained(reader, _table));
+
+        return locked;
     }
 
     /// <inheritdoc />

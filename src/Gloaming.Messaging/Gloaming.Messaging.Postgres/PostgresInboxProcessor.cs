@@ -49,14 +49,17 @@ public sealed class PostgresInboxProcessor<TStore> : InboxProcessor<TStore>
         DriverTransaction.RequireReadCommitted(transaction, "Inbox processing");
 
     /// <inheritdoc />
-    protected override async Task<RetainedIncoming?> LockNextAsync(
+    protected override async Task<IReadOnlyList<RetainedIncoming>> LockAsync(
         DbTransaction transaction,
         string subscriptionKey,
+        int batchSize,
         CancellationToken cancellationToken
     )
     {
         // The stable statement clock bounds the pending index scan; volatile clock_timestamp()
-        // would read every delayed entry of the subscription on an idle poll.
+        // would read every delayed entry of the subscription on an idle poll. The size is a number
+        // in the text, because PostgreSQL can't estimate a LIMIT that is a parameter of a generic
+        // plan.
         await using var command = PostgresSql.Command(
             transaction,
             $"""
@@ -64,16 +67,11 @@ public sealed class PostgresInboxProcessor<TStore> : InboxProcessor<TStore>
             FROM {_table}
             WHERE subscription_key = @subscription AND processed_at IS NULL AND dead_lettered_at IS NULL AND available_at <= statement_timestamp()
             ORDER BY available_at, received_at, producer_key, message_id
-            FOR UPDATE SKIP LOCKED LIMIT 1
+            FOR UPDATE SKIP LOCKED LIMIT {batchSize}
             """
         );
         PostgresSql.Parameter(command, "subscription", subscriptionKey);
-        var rows = await DriverRows.ReadAsync(
-            command,
-            PostgresInboxRows.Retained,
-            cancellationToken
-        );
-        return rows.Count > 0 ? rows[0] : null;
+        return await DriverRows.ReadAsync(command, PostgresInboxRows.Retained, cancellationToken);
     }
 
     /// <inheritdoc />

@@ -385,12 +385,13 @@ public sealed class FailureLoggingTests
     {
         protected override void RequireLocking(DbTransaction transaction) { }
 
-        protected override Task<RetainedIncoming?> LockNextAsync(
+        protected override Task<IReadOnlyList<RetainedIncoming>> LockAsync(
             DbTransaction transaction,
             string subscriptionKey,
+            int batchSize,
             CancellationToken cancellationToken
         ) =>
-            Task.FromResult<RetainedIncoming?>(
+            Task.FromResult<IReadOnlyList<RetainedIncoming>>([
                 new(
                     "billing",
                     MessageId,
@@ -404,8 +405,8 @@ public sealed class FailureLoggingTests
                     null,
                     null,
                     null
-                )
-            );
+                ),
+            ]);
 
         protected override Task<bool> CompleteAsync(
             DbTransaction transaction,

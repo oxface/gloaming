@@ -151,6 +151,32 @@ public sealed class PlanTests : IAsyncLifetime
         }
     }
 
+    // The inbox's lock step holds the only write lock, so it must not read the whole backlog: it
+    // walks the pending index in order and sorts only deliveries that the index can't tell apart.
+    [Theory]
+    [InlineData(10)]
+    [InlineData(100)]
+    public async Task InboxLockStep_BySqliteQueryPlan_WalksThePendingIndexInOrder(int batchSize)
+    {
+        var session = await OpenAsync();
+        var processor = new SqliteInboxProcessor<PlanTests>(SqliteBilling.Inbox, TimeSpan.Zero);
+        var traced = await TraceAsync(session, transaction =>
+            InboxLockStep.LockAsync(processor, transaction, "billing", batchSize, Token)
+        );
+        string selection = Assert.Single(traced, text =>
+            text.StartsWith("SELECT", StringComparison.Ordinal)
+        );
+
+        Assert.EndsWith($"LIMIT {batchSize}", selection.TrimEnd());
+        Assert.Equal(
+            [
+                $"SEARCH main.{SqliteBilling.Inbox.Name} USING INDEX {SqliteBilling.Inbox.Name}_pending (subscription_key=? AND available_at<?)",
+                "USE TEMP B-TREE FOR LAST 2 TERMS OF ORDER BY",
+            ],
+            await PlanAsync(session, selection)
+        );
+    }
+
     // A releaser polls beside a scope's whole backlog and history, holding the only write lock. Its
     // statements and retention's walk the partial index in order from the scope's earliest row and
     // stop at the maximum, so they sort nothing they don't take and scan no table.

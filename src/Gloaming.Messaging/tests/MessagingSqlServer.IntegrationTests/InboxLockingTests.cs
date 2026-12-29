@@ -34,13 +34,10 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
     {
         if (indexOutOfOrder)
             await ExecuteAsync(PendingIndexOutOfOrder);
+        await SeedAsync(10000);
         await ExecuteAsync(
             $"""
             ALTER DATABASE CURRENT SET AUTO_UPDATE_STATISTICS OFF;
-            INSERT INTO billing.inbox (subscription_key, producer_key, message_id, message_name, schema_version, payload, received_at, available_at)
-            SELECT N'{Subscription}', N'orders', NEWID(), N'orders.placed', 1, N'7', at, at
-            FROM (SELECT TOP (10000) DATEADD(second, ROW_NUMBER() OVER (ORDER BY (SELECT 1)) - 11000, SYSDATETIMEOFFSET()) AS at
-                FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS rows;
             UPDATE STATISTICS billing.inbox WITH FULLSCAN;
             UPDATE STATISTICS billing.inbox {statistics};
             """
@@ -50,6 +47,51 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
         var second = await ScalarAsync<Guid>(inOrder + "1 ROWS FETCH NEXT 1 ROWS ONLY");
 
         await AssertTwoOpenStepsAsync(first, second);
+    }
+
+    // A step that takes several, whether the backlog is much larger than the batch or about as
+    // large, which SQL Server plans differently. Two are open at once, and each locks the
+    // deliveries it takes, through the clustered index alone.
+    [Theory]
+    [InlineData(10000, 10)]
+    [InlineData(10000, 100)]
+    [InlineData(200, 100)]
+    [InlineData(20, 10)]
+    public async Task OpenLockSteps_OfSeveralDeliveries_LockOnlyTheirDeliveriesInQueueOrder(
+        int pending,
+        int batchSize
+    )
+    {
+        await SeedAsync(pending);
+        await ExecuteAsync("UPDATE STATISTICS billing.inbox WITH FULLSCAN");
+        await AssertLockStepsAsync(batchSize);
+    }
+
+    // The same for a step that takes several, with the statistics and the index of the first test.
+    // In the last case the table looks as small as the batch. SQL Server then sorts above the
+    // locking read, and locks the whole backlog, unless the inner TOP keeps the sort below it.
+    [Theory]
+    [InlineData(false, "[ix_pending] WITH ROWCOUNT = 10000, PAGECOUNT = 100000")]
+    [InlineData(false, "WITH ROWCOUNT = 50000000, PAGECOUNT = 5000000")]
+    [InlineData(true, "[ix_pending] WITH ROWCOUNT = 10000, PAGECOUNT = 100000")]
+    [InlineData(true, "WITH ROWCOUNT = 100, PAGECOUNT = 1")]
+    public async Task OpenLockSteps_MisleadingStatistics_LockOnlyTheirDeliveriesInQueueOrder(
+        bool indexOutOfOrder,
+        string statistics
+    )
+    {
+        if (indexOutOfOrder)
+            await ExecuteAsync(PendingIndexOutOfOrder);
+
+        await SeedAsync(10000);
+        await ExecuteAsync(
+            $"""
+            ALTER DATABASE CURRENT SET AUTO_UPDATE_STATISTICS OFF;
+            UPDATE STATISTICS billing.inbox WITH FULLSCAN;
+            UPDATE STATISTICS billing.inbox {statistics};
+            """
+        );
+        await AssertLockStepsAsync(100);
     }
 
     // Deliveries stored by one statement share a received_at. A step that finds its row by that time
@@ -487,6 +529,48 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
             );
         await transaction.CommitAsync();
         return result;
+    }
+
+    // Deliveries that became available one second after another, all of them due.
+    private Task SeedAsync(int pending) =>
+        ExecuteAsync(
+            $"""
+            INSERT INTO billing.inbox (subscription_key, producer_key, message_id, message_name, schema_version, payload, received_at, available_at)
+            SELECT N'{Subscription}', N'orders', NEWID(), N'orders.placed', 1, N'7', at, at
+            FROM (SELECT TOP ({pending}) DATEADD(second, ROW_NUMBER() OVER (ORDER BY (SELECT 1)) - 11000, SYSDATETIMEOFFSET()) AS at
+                FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS rows;
+            """
+        );
+
+    private async Task AssertLockStepsAsync(int batchSize)
+    {
+        List<Guid> queue = [];
+        await using (var command = Harness.Reads.CreateCommand())
+        {
+            command.CommandText =
+                $"SELECT TOP ({2 * batchSize}) message_id FROM billing.inbox ORDER BY available_at";
+            await using var reader = await command.ExecuteReaderAsync(Token);
+            while (await reader.ReadAsync(Token))
+                queue.Add(reader.GetGuid(0));
+        }
+
+        await using var first = await Harness.BeginAsync();
+        await using var second = await Harness.BeginAsync();
+        Assert.Equal(queue[..batchSize], await LockAsync(first));
+        Assert.Equal(queue[batchSize..], await LockAsync(second));
+        Assert.Equal(batchSize, (await HeldInboxLocksAsync(first.Transaction)).Rows);
+        Assert.Equal(batchSize, (await HeldInboxLocksAsync(second.Transaction)).Rows);
+
+        Task<IReadOnlyList<Guid>> LockAsync(StorageTransaction transaction) =>
+            InboxLockStep
+                .LockAsync(
+                    Harness.Processor(),
+                    transaction.Transaction,
+                    Subscription,
+                    batchSize,
+                    Token
+                )
+                .WaitAsync(TimeSpan.FromSeconds(10), Token);
     }
 
     // Two steps are open at once, the second inside the first one's handler, so it passes a delivery
