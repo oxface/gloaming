@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using System.Text;
-using System.Text.Json;
+using Gloaming.Messaging.TransportAuthoring;
 using global::RabbitMQ.Client;
 
 namespace Gloaming.Messaging.RabbitMQ;
@@ -114,33 +114,18 @@ public static class RabbitMqEnvelope
         if (Header(properties, SchemaVersion) is not int schemaVersion || schemaVersion <= 0)
             throw new MessageEnvelopeException(MessageEnvelopeFailure.InvalidSchemaVersion);
 
-        try
-        {
-            using var document = JsonDocument.Parse(body);
-            if (document.RootElement.ValueKind == JsonValueKind.Null)
-                throw new JsonException("A message requires a non-null JSON payload.");
-
-            return new(
-                messageId,
-                producerKey,
-                properties.Type!,
-                schemaVersion,
-                document.RootElement,
-                Text(properties, TenantKey),
-                properties.CorrelationId,
-                Text(properties, CausationId),
-                DiagnosticText(properties, TraceParent),
-                DiagnosticText(properties, TraceState)
-            );
-        }
-        catch (JsonException failure)
-        {
-            throw new MessageEnvelopeException(MessageEnvelopeFailure.InvalidPayload, failure);
-        }
-        catch (ArgumentException failure)
-        {
-            throw new MessageEnvelopeException(MessageEnvelopeFailure.InvalidText, failure);
-        }
+        return IncomingEnvelope.Read(
+            body,
+            messageId,
+            producerKey,
+            properties.Type,
+            schemaVersion,
+            Text(properties, TenantKey),
+            properties.CorrelationId,
+            Text(properties, CausationId),
+            DiagnosticText(properties, TraceParent),
+            DiagnosticText(properties, TraceState)
+        );
     }
 
     // The broker returns a text header as UTF-8 bytes. Replacing invalid bytes could turn one

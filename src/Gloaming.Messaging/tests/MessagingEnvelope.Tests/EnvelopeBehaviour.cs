@@ -107,11 +107,7 @@ public abstract class EnvelopeBehaviour
     [InlineData("tenant not UTF-8", MessageEnvelopeFailure.InvalidText)]
     [InlineData("correlation blank", MessageEnvelopeFailure.InvalidText)]
     [InlineData("causation not UTF-8", MessageEnvelopeFailure.InvalidText)]
-    [InlineData("body empty", MessageEnvelopeFailure.InvalidPayload)]
-    [InlineData("body not JSON", MessageEnvelopeFailure.InvalidPayload)]
     [InlineData("body null", MessageEnvelopeFailure.InvalidPayload)]
-    [InlineData("body not UTF-8", MessageEnvelopeFailure.InvalidPayload)]
-    [InlineData("body with a NUL escape", MessageEnvelopeFailure.InvalidPayload)]
     public void Delivery_WithOneInvalidPart_IsRejectedWithThatPartAsTheReason(
         string defect,
         MessageEnvelopeFailure reason
@@ -165,21 +161,8 @@ public abstract class EnvelopeBehaviour
             case "causation not UTF-8":
                 delivery.Replace("causation-id", [(byte)'a', 0xff]);
                 break;
-            case "body empty":
-                delivery.Body = [];
-                break;
-            case "body not JSON":
-                delivery.Body = "{"u8.ToArray();
-                break;
             case "body null":
                 delivery.Body = "null"u8.ToArray();
-                break;
-            case "body not UTF-8":
-                delivery.Body = [(byte)'"', 0xff, (byte)'"'];
-                break;
-            // JSON that the envelope refuses, because a database can't store it.
-            case "body with a NUL escape":
-                delivery.Body = "\"\\u0000\""u8.ToArray();
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(defect));

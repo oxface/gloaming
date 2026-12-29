@@ -1,8 +1,8 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
-using System.Text.Json;
 using Confluent.Kafka;
+using Gloaming.Messaging.TransportAuthoring;
 
 namespace Gloaming.Messaging.Kafka;
 
@@ -141,34 +141,20 @@ public static class KafkaEnvelope
             throw new MessageEnvelopeException(MessageEnvelopeFailure.InvalidSchemaVersion);
 
         var (traceParent, traceState) = TraceContext(headers);
-        try
-        {
-            // Kafka's deletion marker has no value, which parses as empty text and so is refused.
-            using var document = JsonDocument.Parse(record.Value);
-            if (document.RootElement.ValueKind == JsonValueKind.Null)
-                throw new JsonException("A message requires a non-null JSON payload.");
 
-            return new(
-                messageId,
-                producerKey,
-                Text(headers, MessageName)!,
-                schemaVersion,
-                document.RootElement,
-                Text(headers, TenantKey),
-                Text(headers, CorrelationId),
-                Text(headers, CausationId),
-                traceParent,
-                traceState
-            );
-        }
-        catch (JsonException failure)
-        {
-            throw new MessageEnvelopeException(MessageEnvelopeFailure.InvalidPayload, failure);
-        }
-        catch (ArgumentException failure)
-        {
-            throw new MessageEnvelopeException(MessageEnvelopeFailure.InvalidText, failure);
-        }
+        // Kafka's deletion marker has no value, which parses as empty text and so is refused.
+        return IncomingEnvelope.Read(
+            record.Value,
+            messageId,
+            producerKey,
+            Text(headers, MessageName),
+            schemaVersion,
+            Text(headers, TenantKey),
+            Text(headers, CorrelationId),
+            Text(headers, CausationId),
+            traceParent,
+            traceState
+        );
     }
 
     // A null header value counts as absent. Replacing invalid bytes could turn one tenant key
