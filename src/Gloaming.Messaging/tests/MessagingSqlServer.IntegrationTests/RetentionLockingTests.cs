@@ -11,11 +11,14 @@ public sealed class RetentionLockingTests(SqlServerFixture sqlServer) : SqlServe
     private const int BatchSize = 1000;
     private const string LockTimeout = "SET LOCK_TIMEOUT 5000";
 
-    // A deadlock needs both sides to wait for each other, so this proves that neither waits. A batch
-    // that scans the clustered index waits for the page of the open enqueue and keeps the pages it
-    // has read; the enqueue's next message goes into one of those. False statistics make the index
-    // on dispatched messages look expensive, so that SQL Server scans if the statement lets it, and
-    // with this many rows it locks pages.
+    // A deadlock needs both sides to wait for each other, so this proves that neither waits. A
+    // batch that scans the clustered index waits for the page of the open enqueue and keeps the
+    // pages it has read; the enqueue's next message goes into one of those. False statistics make
+    // the index on dispatched messages look expensive, so that SQL Server scans if the statement
+    // lets it, and with this many rows it locks pages. Retention passes locked rows, so a batch
+    // that reads too much may not wait; it shows in the locks that the batch keeps. Those are two
+    // for each deleted message, its row and its entry in ix_dispatched, and one for each entry that
+    // SQL Server reads ahead, some hundreds at most.
     [Fact]
     public async Task OutboxRetention_BesideAnOpenEnqueue_NeitherWaitsForTheOther()
     {
@@ -42,6 +45,11 @@ public sealed class RetentionLockingTests(SqlServerFixture sqlServer) : SqlServe
             BatchSize,
             await Harness.DeleteCompletedAsync(retention.Transaction, Route, now, BatchSize)
         );
+        Assert.InRange(
+            (await HeldOutboxLocksAsync(retention.Transaction)).Rows,
+            2 * BatchSize,
+            3 * BatchSize
+        );
         // And these go in between the deleted ones, while the batch is uncommitted.
         for (int index = 0; index < 16; index++)
             await EnqueueOnAsync($"00000000-0000-0000-0000-{index:x}00000000001");
@@ -62,14 +70,154 @@ public sealed class RetentionLockingTests(SqlServerFixture sqlServer) : SqlServe
             );
     }
 
-    // The same for the inbox, where an open processing step is a third party. False statistics make an
-    // index that the statement needs look expensive, so that SQL Server avoids it if the statement
-    // lets it: every other way meets the pending deliveries too. The first batch runs with an
-    // expensive ix_processed, the second with an expensive primary key. Retention passes what others
-    // hold, so a batch that reads too much does not wait; it shows in the locks that the batch keeps,
-    // which are three for each deleted receipt: its row, its primary key entry and its entry in
-    // ix_processed. The open intake is of another producer, because the key range that an intake locks
-    // can end at a receipt of its own lane, which the batch would pass.
+    // A batch loses its third message to a successor, which dispatches it, and records its
+    // outcomes: the first is completed, and the second waits for the holder. The cutoff is later
+    // than all of this. A batch of retention that waited for the open completion, with the
+    // successor's message locked, would deadlock with it, because the completion wants that message
+    // next. The completion then waits for retention, which ends without it.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OutboxRetention_BesideAnOpenBatchCompletion_PassesItsMessagesAndDeletesTheSuccessors(
+        bool readCommittedSnapshot
+    )
+    {
+        await SetReadCommittedSnapshotAsync(readCommittedSnapshot);
+        for (int number = 1; number <= 3; number++)
+            await EnqueueAsync(new(Id(number), Route, Route, 1, Message().Payload));
+
+        await using var holder = await Harness.BeginAsync();
+        await using var retention = await Harness.BeginAsync();
+        await ExecuteAsync(LockTimeout, retention.Transaction);
+        var session = await Harness.OpenAsync();
+        var publisher = new RecordingPublisher
+        {
+            OnPublish = (message, _) =>
+                message.MessageId == Id(3)
+                    ? LoseTheThirdAndHoldTheSecondAsync()
+                    : Task.CompletedTask,
+        };
+        var dispatching = Harness.Dispatcher(publisher).DispatchBatchAsync(session, 3, Token);
+        await Harness.WaitForBlockedSessionAsync(session.ServerProcessId);
+        var cutoff = await Harness.CutoffAfterCompletedWorkAsync();
+
+        Assert.Equal(1, await Harness.DeleteCompletedAsync(retention.Transaction, Route, cutoff));
+        await holder.RollbackAsync();
+        await Harness.WaitForBlockedSessionAsync(session.ServerProcessId);
+        await retention.CommitAsync();
+
+        Assert.Equal(
+            new OutboxBatchResult(2, 0, 1),
+            await dispatching.WaitAsync(TimeSpan.FromSeconds(10), Token)
+        );
+        Assert.Equal([1, 2], await StoredAsync("billing.[outbox]]messages]"));
+
+        async Task LoseTheThirdAndHoldTheSecondAsync()
+        {
+            await Harness.ExpireOutboxLeaseAsync(Id(3));
+            Assert.Equal(
+                OutboxDispatchResult.Published,
+                await Harness
+                    .Dispatcher(new RecordingPublisher())
+                    .DispatchNextAsync(await Harness.OpenAsync(), Token)
+            );
+            await Harness.SetAsync(
+                Harness.OutboxTable,
+                Id(2),
+                "revision = revision",
+                transaction: holder.Transaction
+            );
+        }
+    }
+
+    // A deletion locks two things, and another transaction can hold either. As for the inbox below,
+    // a shared lock is the weakest that a deletion waits for. The IDs are in the reverse order of
+    // the times, by which a batch takes the oldest.
+    [Fact]
+    public async Task OutboxRetention_MessagesThatAReaderHoldsByEachIndex_ArePassedWithoutWaiting()
+    {
+        for (int day = 1; day <= 5; day++)
+            await ExecuteAsync(
+                $"""
+                INSERT INTO billing.[outbox]]messages] (message_id, route_key, message_name, schema_version, payload, attempts, dispatched_at)
+                VALUES ('{Id(60 - 10 * day)}', N'{Route}', N'{Route}', 1, N'7', 1, '2001-01-0{day}')
+                """
+            );
+
+        await using var reader = await Harness.BeginAsync();
+        await using var retention = await Harness.BeginAsync();
+        await ExecuteAsync(LockTimeout, retention.Transaction);
+        await HoldAsync(
+            "ix_dispatched",
+            $"route_key = N'{Route}' AND dispatched_at = '2001-01-01'"
+        );
+        await HoldAsync("[pk_outbox)messages]", $"message_id = '{Id(40)}'");
+
+        Assert.Equal(
+            2,
+            await Harness.DeleteCompletedAsync(
+                retention.Transaction,
+                Route,
+                new(2002, 1, 1, 0, 0, 0, TimeSpan.Zero),
+                batchSize: 2
+            )
+        );
+        await retention.CommitAsync();
+
+        Assert.Equal([10, 40, 50], await StoredAsync("billing.[outbox]]messages]"));
+
+        Task HoldAsync(string index, string message) =>
+            ExecuteAsync(
+                $"""
+                DECLARE @id uniqueidentifier;
+                SELECT @id = message_id FROM billing.[outbox]]messages] WITH (REPEATABLEREAD, ROWLOCK, FORCESEEK, INDEX({index}))
+                WHERE {message}
+                """,
+                reader.Transaction
+            );
+    }
+
+    // The first batch has room for the message at its own cutoff, which it neither deletes nor may
+    // keep locked: the second, with a later cutoff, would pass it.
+    [Fact]
+    public async Task OutboxRetention_BesideABatchWithAnEarlierCutoff_DeletesTheMessageAtThatCutoff()
+    {
+        for (int day = 1; day <= 2; day++)
+            await ExecuteAsync(
+                $"""
+                INSERT INTO billing.[outbox]]messages] (message_id, route_key, message_name, schema_version, payload, attempts, dispatched_at)
+                VALUES ('{Id(day)}', N'{Route}', N'{Route}', 1, N'7', 1, '2001-01-0{day}')
+                """
+            );
+
+        await using var first = await Harness.BeginAsync();
+        await using var second = await Harness.BeginAsync();
+        await ExecuteAsync(LockTimeout, second.Transaction);
+
+        Assert.Equal(1, await DeleteBeforeAsync(first, day: 2));
+        Assert.Equal(1, await DeleteBeforeAsync(second, day: 3));
+        await first.RollbackAsync();
+        await second.CommitAsync();
+
+        Assert.Equal([1], await StoredAsync("billing.[outbox]]messages]"));
+
+        Task<int> DeleteBeforeAsync(StorageTransaction batch, int day) =>
+            Harness.DeleteCompletedAsync(
+                batch.Transaction,
+                Route,
+                new(2001, 1, day, 0, 0, 0, TimeSpan.Zero)
+            );
+    }
+
+    // The same as beside an open enqueue, for the inbox, where an open processing step is a third
+    // party. False statistics make an index that the statement needs look expensive, so that SQL
+    // Server avoids it if the statement lets it: every other way meets the pending deliveries too.
+    // The first batch runs with an expensive ix_processed, the second with an expensive primary
+    // key. Retention passes what others hold, so a batch that reads too much does not wait; it
+    // shows in the locks that the batch keeps, which are three for each deleted receipt: its row,
+    // its primary key entry and its entry in ix_processed. The open intake is of another producer,
+    // because the key range that an intake locks can end at a receipt of its own lane, which the
+    // batch would pass.
     [Fact]
     public async Task InboxRetention_BesideAnOpenStepAndAnOpenIntake_LocksOnlyWhatItDeletes()
     {
@@ -181,7 +329,7 @@ public sealed class RetentionLockingTests(SqlServerFixture sqlServer) : SqlServe
         await first.RollbackAsync();
         await second.CommitAsync();
 
-        Assert.Equal([10, 40, 50], await StoredAsync());
+        Assert.Equal([10, 40, 50], await StoredAsync("billing.inbox"));
     }
 
     // A deletion locks three things, and another transaction can hold any of them. A shared lock is
@@ -202,7 +350,7 @@ public sealed class RetentionLockingTests(SqlServerFixture sqlServer) : SqlServe
         Assert.Equal(1, await DeleteAsync(retention, 10));
         await retention.CommitAsync();
 
-        Assert.Equal([10, 20, 30], await StoredAsync());
+        Assert.Equal([10, 20, 30], await StoredAsync("billing.inbox"));
 
         Task HoldAsync(string index, string receipt) =>
             ExecuteAsync(
@@ -237,12 +385,13 @@ public sealed class RetentionLockingTests(SqlServerFixture sqlServer) : SqlServe
             batchSize: batchSize
         );
 
-    // The numbers of the stored deliveries, after every change that is not committed yet.
-    private async Task<IReadOnlyList<int>> StoredAsync()
+    // The numbers of the stored rows, after every change that is not committed yet. Only the tests'
+    // own table names are concatenated.
+    private async Task<IReadOnlyList<int>> StoredAsync(string table)
     {
         await using var command = Harness.Reads.CreateCommand();
         command.CommandText =
-            "SELECT CAST(RIGHT(CAST(message_id AS char(36)), 12) AS int) FROM billing.inbox WITH (NOLOCK) ORDER BY 1";
+            $"SELECT CAST(RIGHT(CAST(message_id AS char(36)), 12) AS int) FROM {table} WITH (NOLOCK) ORDER BY 1";
         await using var reader = await command.ExecuteReaderAsync(Token);
         var stored = new List<int>();
         while (await reader.ReadAsync(Token))

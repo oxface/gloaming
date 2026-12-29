@@ -16,16 +16,11 @@ public static class SqlServerInboxRetention
     /// The caller commits; deletion takes effect then. SQL Server permissions apply, not EF
     /// query filters.
     /// <para>
-    /// A batch takes the oldest receipts that no other transaction holds. It passes a held one,
-    /// such as one that an open intake or another cleaner has locked, without waiting, and goes on
-    /// to the next. A result smaller than <paramref name="batchSize"/>, zero included, therefore
-    /// means that no other receipt was free, not that none is left. Repeat the call while a batch
-    /// comes back full, and leave the rest to the next scheduled run: repeated at once, the call
-    /// would pass the same receipts.
-    /// </para>
-    /// <para>
-    /// The deletion also locks the receipt's entry in every index that you added. It waits while
-    /// another transaction holds that entry, or a lock on a whole page or table.
+    /// A batch takes the oldest eligible receipts first and skips any it cannot lock immediately.
+    /// A result smaller than <paramref name="batchSize"/>, even zero, can leave eligible receipts
+    /// behind. Commit each batch and repeat while the batch is full. After a short batch, try again
+    /// on the next scheduled run. The call can still wait for a page or table lock, or for a
+    /// receipt's entry in an index that you added.
     /// </para>
     /// </remarks>
     /// <param name="transaction">The caller's open ReadCommitted transaction.</param>

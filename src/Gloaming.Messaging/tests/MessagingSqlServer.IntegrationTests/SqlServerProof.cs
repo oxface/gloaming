@@ -94,23 +94,32 @@ public abstract class SqlServerProof(SqlServerFixture sqlServer) : IAsyncLifetim
             $"ALTER DATABASE CURRENT SET READ_COMMITTED_SNAPSHOT {(on ? "ON" : "OFF")} WITH ROLLBACK IMMEDIATE"
         );
 
-    // The locks a transaction holds in the inbox: its rows and index entries, plus any lock on the
-    // whole table that is more than the intent to lock rows, and the pages it holds an intent lock on.
-    protected static async Task<(int Rows, int Pages)> HeldInboxLocksAsync(
-        DbTransaction transaction
+    // The locks a transaction holds in the inbox or the outbox: its rows and index entries, plus
+    // any lock on the whole table that is more than the intent to lock rows, and the pages it holds
+    // an intent lock on.
+    protected static Task<(int Rows, int Pages)> HeldInboxLocksAsync(DbTransaction transaction) =>
+        HeldLocksAsync(transaction, "billing.inbox");
+
+    protected static Task<(int Rows, int Pages)> HeldOutboxLocksAsync(DbTransaction transaction) =>
+        HeldLocksAsync(transaction, "billing.[outbox]]messages]");
+
+    // Only the fixed table names above are concatenated.
+    private static async Task<(int Rows, int Pages)> HeldLocksAsync(
+        DbTransaction transaction,
+        string table
     )
     {
         await using var command = transaction.Connection!.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = """
+        command.CommandText = $"""
             SELECT COUNT(CASE WHEN locks.resource_type <> 'PAGE' THEN 1 END),
                 COUNT(CASE WHEN locks.resource_type = 'PAGE' THEN 1 END)
             FROM sys.dm_tran_locks AS locks
             LEFT JOIN sys.partitions AS part ON part.hobt_id = locks.resource_associated_entity_id
             WHERE locks.request_session_id = @@SPID AND locks.request_status = 'GRANT'
-                AND ((locks.resource_type IN ('KEY', 'PAGE') AND part.object_id = OBJECT_ID('billing.inbox'))
+                AND ((locks.resource_type IN ('KEY', 'PAGE') AND part.object_id = OBJECT_ID('{table}'))
                     OR (locks.resource_type = 'OBJECT' AND locks.request_mode NOT IN ('IS', 'IX')
-                        AND locks.resource_associated_entity_id = OBJECT_ID('billing.inbox')))
+                        AND locks.resource_associated_entity_id = OBJECT_ID('{table}')))
             """;
         await using var reader = await command.ExecuteReaderAsync(Token);
         Assert.True(await reader.ReadAsync(Token));
