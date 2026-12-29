@@ -29,7 +29,8 @@ The feature packages bring it. To write a capability of your own, install it:
 dotnet add package Gloaming.EntityFrameworkCore
 ```
 
-It brings EF Core and [`Gloaming.AdoNet`](../Gloaming.AdoNet/README.md), and no database provider.
+It brings EF Core, EF Core Relational and [`Gloaming.AdoNet`](../Gloaming.AdoNet/README.md), and no
+database provider.
 
 ## Example
 
@@ -288,6 +289,35 @@ Neither can see everything. Three endings still count as open:
 
 Where the application's code runs inside an operation and that matters, set a savepoint before it and
 release it afterwards.
+
+A capability that saves rows of its own does so on a context of its own, so that it saves nothing else
+that the caller's context tracks. `CallerTransaction.CreateContextAsync` creates that context from a
+factory, on the caller's connection:
+
+```csharp
+CallerTransaction.RequireOpenOrNone(database, "A note write");
+
+await using var own = await CallerTransaction.CreateContextAsync(contexts, database, cancellationToken);
+own.Add(note);
+await CallerCancellation.AwaitAndTranslateAsync(SaveAsync(), cancellationToken);
+
+async Task<int> SaveAsync() => await own.SaveChangesAsync(cancellationToken);
+```
+
+The context is in the current transaction of `database` when there is one, and otherwise commits on its
+own. You save and dispose it. Where the write requires a transaction, pass the one that `FindOpen`
+returned instead of the caller's context, `transaction.GetDbTransaction()`: the write then cannot run
+outside it. For a context that already exists, such as the one of a dependency injection scope,
+`CallerTransaction.JoinAsync(context, transaction, cancellationToken)` puts it on the transaction's
+connection and in the transaction; whoever created it still saves and disposes it. Join it before it
+first uses its database: a context whose own connection is open is refused, unless that is the
+transaction's connection, because EF would drop the open one without an error. A transaction that has ended
+is refused too, and a join that fails later leaves the context on the new connection, so dispose it.
+
+None of the three accepts a pooled context: the caller's connection would stay on it, and the pool's next
+user would work on that connection. They throw `InvalidOperationException`, so register the context or its
+factory without pooling. To refuse such a registration before there is a transaction, as when a worker
+starts, call `CallerTransaction.RequireUnpooled(context)`.
 
 ## The caller's cancellation for capability authors
 
