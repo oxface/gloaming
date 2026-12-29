@@ -90,7 +90,10 @@ public abstract class SchedulingSuite<TStore>
         var publisher = new CapturingPublisher();
         var dispatcher = harness.Storage.Dispatcher(publisher);
         var connection = await harness.Storage.DispatchConnectionAsync();
-        while (await dispatcher.DispatchNextAsync(connection, Token) != OutboxDispatchResult.NoWork)
+        while (
+            await dispatcher.DispatchAsync(connection, 1, Token)
+            != new OutboxDispatchResult(0, 0, 0)
+        )
             continue;
 
         return publisher.Messages;

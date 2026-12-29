@@ -31,10 +31,10 @@ public abstract class PayloadBehaviour<TStore> : StorageSuite<TStore>
 
         var publisher = new RecordingPublisher();
         Assert.Equal(
-            OutboxDispatchResult.Published,
+            new OutboxDispatchResult(1, 0, 0),
             await harness
                 .Dispatcher(publisher)
-                .DispatchNextAsync(await harness.DispatchConnectionAsync(), Token)
+                .DispatchAsync(await harness.DispatchConnectionAsync(), 1, Token)
         );
         var published = Assert.Single(publisher.Messages);
         Assert.Equal(outgoing.MessageId, published.MessageId);
@@ -159,10 +159,10 @@ public abstract class PayloadBehaviour<TStore> : StorageSuite<TStore>
         Assert.Equal(1, await CountAsync(harness, harness.InboxTable));
         var publisher = new RecordingPublisher();
         Assert.Equal(
-            OutboxDispatchResult.Published,
+            new OutboxDispatchResult(1, 0, 0),
             await harness
                 .Dispatcher(publisher)
-                .DispatchNextAsync(await harness.DispatchConnectionAsync(), Token)
+                .DispatchAsync(await harness.DispatchConnectionAsync(), 1, Token)
         );
         Assert.True(
             JsonElement.DeepEquals(Sized(budget), Assert.Single(publisher.Messages).Payload)
@@ -200,10 +200,10 @@ public abstract class PayloadBehaviour<TStore> : StorageSuite<TStore>
 
         var publisher = new RecordingPublisher();
         Assert.Equal(
-            OutboxDispatchResult.Published,
+            new OutboxDispatchResult(1, 0, 0),
             await harness
                 .Dispatcher(publisher)
-                .DispatchNextAsync(await harness.DispatchConnectionAsync(), Token)
+                .DispatchAsync(await harness.DispatchConnectionAsync(), 1, Token)
         );
         var published = Assert.Single(publisher.Messages);
         Assert.Equal(budget, JsonMarshal.GetRawUtf8Value(published.Payload).Length);
@@ -285,10 +285,10 @@ public abstract class PayloadBehaviour<TStore> : StorageSuite<TStore>
 
         var publisher = new RecordingPublisher();
         Assert.Equal(
-            OutboxDispatchResult.Published,
+            new OutboxDispatchResult(1, 0, 0),
             await harness
                 .Dispatcher(publisher)
-                .DispatchNextAsync(await harness.DispatchConnectionAsync(), Token)
+                .DispatchAsync(await harness.DispatchConnectionAsync(), 1, Token)
         );
         var published = Assert.Single(publisher.Messages).Payload;
         Assert.True(JsonElement.DeepEquals(bound, published), published.GetRawText());

@@ -12,7 +12,7 @@ public static class MessagingSteps
 {
     // Opens the scope's context connection through EF, as the worker's connection source does, and
     // dispatches one message. A connection the scope already opened is reused.
-    public static async Task<OutboxDispatchResult> DispatchNextAsync<TContext>(
+    public static async Task<OutboxDispatchResult> DispatchOneAsync<TContext>(
         this IServiceProvider services,
         CancellationToken cancellationToken
     )
@@ -26,12 +26,12 @@ public static class MessagingSteps
             await database.OpenDispatchConnectionAsync(cancellationToken);
         return await services
             .GetRequiredService<IOutboxDispatcher<TContext>>()
-            .DispatchNextAsync(connection, cancellationToken);
+            .DispatchAsync(connection, 1, cancellationToken);
     }
 
     // Dispatches one message on the context's connection, opening it through EF first when it is
     // closed.
-    public static async Task<OutboxDispatchResult> DispatchNextAsync<TContext>(
+    public static async Task<OutboxDispatchResult> DispatchOneAsync<TContext>(
         this IOutboxDispatcher<TContext> dispatcher,
         TContext database,
         CancellationToken cancellationToken
@@ -44,7 +44,7 @@ public static class MessagingSteps
         var connection = database.Database.GetDbConnection();
         if (connection.State != System.Data.ConnectionState.Open)
             await database.OpenDispatchConnectionAsync(cancellationToken);
-        return await dispatcher.DispatchNextAsync(connection, cancellationToken);
+        return await dispatcher.DispatchAsync(connection, 1, cancellationToken);
     }
 
     // Runs the subscription's keyed handler in a context transaction that commits when the step

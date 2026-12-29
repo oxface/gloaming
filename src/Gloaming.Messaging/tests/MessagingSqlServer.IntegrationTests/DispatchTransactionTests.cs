@@ -20,7 +20,7 @@ public sealed class DispatchTransactionTests(SqlServerFixture sqlServer) : SqlSe
         await RunAsync(connection, "INSERT INTO billing.invoices (id) VALUES (NEWID())");
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Harness.Dispatcher(publisher).DispatchNextAsync(connection, Token)
+            Harness.Dispatcher(publisher).DispatchAsync(connection, 1, Token)
         );
 
         await RunAsync(connection, "COMMIT");
@@ -29,8 +29,8 @@ public sealed class DispatchTransactionTests(SqlServerFixture sqlServer) : SqlSe
         Assert.Equal(1, await CountAsync(Harness.OutboxTable, "attempts = 0"));
 
         Assert.Equal(
-            OutboxDispatchResult.Published,
-            await Harness.Dispatcher(publisher).DispatchNextAsync(connection, Token)
+            new OutboxDispatchResult(1, 0, 0),
+            await Harness.Dispatcher(publisher).DispatchAsync(connection, 1, Token)
         );
         Assert.Equal(1, await CountAsync(Harness.OutboxTable, "dispatched_at IS NOT NULL"));
     }
@@ -38,11 +38,10 @@ public sealed class DispatchTransactionTests(SqlServerFixture sqlServer) : SqlSe
     // A publisher that shares the dispatch connection. Inside its transaction the outcome would be
     // reported and could still roll back.
     [Theory]
-    [InlineData(false, typeof(OutboxCompletionException))]
-    [InlineData(true, typeof(OutboxFailureAccountingException))]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Dispatch_WhosePublisherLeftATransactionOpen_ThrowsWithoutRecordingTheOutcome(
-        bool fails,
-        Type expected
+        bool fails
     )
     {
         await EnqueueAsync(Message());
@@ -57,15 +56,13 @@ public sealed class DispatchTransactionTests(SqlServerFixture sqlServer) : SqlSe
             },
         };
 
-        var failure = await Assert.ThrowsAsync(expected, () =>
-            Harness.Dispatcher(publisher).DispatchNextAsync(connection, Token)
+        var failure = await Assert.ThrowsAsync<OutboxOutcomeNotConfirmedException>(() =>
+            Harness.Dispatcher(publisher).DispatchAsync(connection, 1, Token)
         );
 
-        Assert.IsType<InvalidOperationException>(
-            failure is OutboxFailureAccountingException accounting
-                ? accounting.AccountingFailure
-                : failure.InnerException
-        );
+        Assert.Equal(fails ? 0 : 1, failure.CompletionFailures.Count);
+        Assert.Equal(fails ? 1 : 0, failure.AccountingFailures.Count);
+        Assert.IsType<InvalidOperationException>(failure.InnerException);
         await RunAsync(connection, "COMMIT");
         Assert.Equal(1, await CountAsync("billing.invoices"));
         Assert.Equal(

@@ -129,7 +129,7 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres)
             (await proof.ReadAsync(started.OrderId, Token)).Status
         );
         Assert.Equal(
-            OutboxDispatchResult.Published,
+            new OutboxDispatchResult(1, 0, 0),
             await proof.DispatchAsync<InventoryDbContext>(Token)
         );
         Assert.Equal(
@@ -170,7 +170,7 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres)
         );
         var originalOutcome = await proof.PendingAsync<InventoryDbContext>(Token);
         Assert.Equal(
-            OutboxDispatchResult.Published,
+            new OutboxDispatchResult(1, 0, 0),
             await proof.DispatchAsync<InventoryDbContext>(Token)
         );
         Assert.Equal(
@@ -259,7 +259,7 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres)
         await Wait.EventuallyAsync(
             async waiting =>
                 await proof.DispatchAsync<SalesDbContext>(waiting)
-                == OutboxDispatchResult.Published,
+                == new OutboxDispatchResult(1, 0, 0),
             TimeSpan.FromSeconds(30),
             Token
         );

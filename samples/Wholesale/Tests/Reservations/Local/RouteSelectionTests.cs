@@ -26,10 +26,13 @@ public sealed class RouteSelectionTests(PostgreSqlFixture postgres)
         );
         await proof.StartAsync(LocalWorkflowProof.Request(first, second), token);
         Assert.Equal(
-            OutboxDispatchResult.Published,
+            new OutboxDispatchResult(1, 0, 0),
             await proof.DispatchAsync<SalesDbContext>(token)
         );
-        Assert.Equal(OutboxDispatchResult.NoWork, await proof.DispatchAsync<SalesDbContext>(token));
+        Assert.Equal(
+            new OutboxDispatchResult(0, 0, 0),
+            await proof.DispatchAsync<SalesDbContext>(token)
+        );
         Assert.Equal(
             1,
             await Sql.CountAsync(

@@ -71,15 +71,7 @@ public abstract class CancelledDriverCallBehaviour<TStore>(
         {
             await unopened
                 .Dispatcher(new RecordingPublisher())
-                .DispatchNextAsync(connection, caller);
-            return;
-        }
-
-        if (operation == "dispatch batch")
-        {
-            await unopened
-                .Dispatcher(new RecordingPublisher())
-                .DispatchBatchAsync(connection, 10, caller);
+                .DispatchAsync(connection, 1, caller);
             return;
         }
 

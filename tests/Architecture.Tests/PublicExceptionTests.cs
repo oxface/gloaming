@@ -41,7 +41,7 @@ public sealed class PublicExceptionTests
         ["Gloaming.EventSourcing.EntityFrameworkCore.CommitNotConfirmedException"] =
             typeof(Exception),
         ["Gloaming.Messaging.InboxFailureAccountingException"] = typeof(Exception),
-        ["Gloaming.Messaging.OutboxBatchNotConfirmedException"] = typeof(Exception),
+        ["Gloaming.Messaging.OutboxOutcomeNotConfirmedException"] = typeof(Exception),
         ["Gloaming.Messaging.OutboxClaimNotConfirmedException"] = typeof(Exception),
         ["Gloaming.Messaging.OutboxCompletionException"] = typeof(Exception),
         ["Gloaming.Messaging.OutboxFailureAccountingException"] = typeof(Exception),

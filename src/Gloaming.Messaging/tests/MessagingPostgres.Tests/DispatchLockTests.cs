@@ -6,8 +6,8 @@ using Npgsql;
 
 namespace Gloaming.Messaging.Postgres.Tests;
 
-// The rows that the statements of a batch lock.
-public sealed class BatchLockTests(PostgreSqlFixture postgres) : StorageSuite<BillingStore>
+// The rows that the statements of a dispatch and the inbox's lock step lock.
+public sealed class DispatchLockTests(PostgreSqlFixture postgres) : StorageSuite<BillingStore>
 {
     // Two claims of each size are open at once, on the statement that the dispatcher sent. Each
     // gives the next messages of the queue in order, also when PostgreSQL finds the rows with a
@@ -29,12 +29,12 @@ public sealed class BatchLockTests(PostgreSqlFixture postgres) : StorageSuite<Bi
             await fill.ExecuteNonQueryAsync(Token);
         }
 
-        foreach (int size in new[] { 10, 100, 1000 })
+        foreach (int size in new[] { 1, 10, 100, 1000 })
         {
             using var statements = new PostgresStatements(harness.Connection);
             await harness
                 .Dispatcher(new RecordingPublisher { Failing = true })
-                .DispatchBatchAsync(await harness.DispatchConnectionAsync(), size, Token);
+                .DispatchAsync(await harness.DispatchConnectionAsync(), size, Token);
             string claim = statements.Sent("SKIP LOCKED");
             var queue = await IdsAsync(
                 harness.Reads,
@@ -114,7 +114,7 @@ public sealed class BatchLockTests(PostgreSqlFixture postgres) : StorageSuite<Bi
     }
 
     // PostgreSQL keeps the lock on a row that a statement waited for and then passed over, because
-    // a successor's claim had replaced the token. The first batch loses three of its four messages
+    // a successor's claim had replaced the token. The first dispatch loses three of its four messages
     // to a successor while its completion waits for the row of the remaining one. The successor
     // records its failures one after another in the order of the IDs and holds the first when the
     // completion goes on. The claim order is the reverse, so a completion that locked the rows in
@@ -145,7 +145,7 @@ public sealed class BatchLockTests(PostgreSqlFixture postgres) : StorageSuite<Bi
             await plan.ExecuteNonQueryAsync(Token);
         }
 
-        // Holds the row of the message that the first batch keeps, from before its completion.
+        // Holds the row of the message that the first dispatch keeps, from before its completion.
         await using var beforeCompletion = await harness.BeginAsync();
         // Holds the successor's second row, from before its failure records.
         await using var beforeRecords = await harness.BeginAsync();
@@ -159,7 +159,7 @@ public sealed class BatchLockTests(PostgreSqlFixture postgres) : StorageSuite<Bi
                             : Task.CompletedTask,
                 }
             )
-            .DispatchBatchAsync(session, 10, Token);
+            .DispatchAsync(session, 10, Token);
         await harness.WaitForBlockedSessionAsync();
         foreach (var message in new[] { first, middle, last })
             await harness.ExpireOutboxLeaseAsync(message.MessageId);
@@ -176,7 +176,7 @@ public sealed class BatchLockTests(PostgreSqlFixture postgres) : StorageSuite<Bi
                 },
                 new OutboxPolicy<BillingStore>("stopped")
             )
-            .DispatchBatchAsync(await harness.DispatchConnectionAsync(), 10, Token);
+            .DispatchAsync(await harness.DispatchConnectionAsync(), 10, Token);
         await PostgreSqlSessions.WaitForBlockedAsync(
             harness.Connection,
             count: 2,
@@ -189,11 +189,11 @@ public sealed class BatchLockTests(PostgreSqlFixture postgres) : StorageSuite<Bi
         await beforeRecords.RollbackAsync();
 
         Assert.Equal(
-            new OutboxBatchResult(0, 3, 0),
+            new OutboxDispatchResult(0, 3, 0),
             await recording.WaitAsync(TimeSpan.FromSeconds(10), Token)
         );
         Assert.Equal(
-            new OutboxBatchResult(1, 0, 3),
+            new OutboxDispatchResult(1, 0, 3),
             await completing.WaitAsync(TimeSpan.FromSeconds(10), Token)
         );
     }
@@ -227,9 +227,9 @@ public sealed class BatchLockTests(PostgreSqlFixture postgres) : StorageSuite<Bi
         }
     }
 
-    // A retry changes the claim order. The first batch loses two of its three messages while its
-    // completion waits for the row of the remaining one. A second batch gives the earlier of them
-    // the longer delay, so a third batch claims the two in reverse, with a new message between
+    // A retry changes the claim order. The first dispatch loses two of its three messages while its
+    // completion waits for the row of the remaining one. A second one gives the earlier of them
+    // the longer delay, so a third claims the two in reverse, with a new message between
     // them. It waits for that one's row while it records its failures.
     [Fact]
     public async Task Completion_BesideTheFailureRecordsOfAReorderedClaim_EndsWithoutADeadlock()
@@ -248,9 +248,9 @@ public sealed class BatchLockTests(PostgreSqlFixture postgres) : StorageSuite<Bi
                 now.AddMinutes(place - 10)
             );
 
-        // Holds the row of the message that the first batch keeps, from before its completion.
+        // Holds the row of the message that the first dispatch keeps, from before its completion.
         await using var beforeCompletion = await harness.BeginAsync();
-        // Holds the row of the new message, from before the third batch records its failures.
+        // Holds the row of the new message, from before the third dispatch records its failures.
         await using var beforeRecords = await harness.BeginAsync();
         var completing = harness
             .Dispatcher(
@@ -262,14 +262,14 @@ public sealed class BatchLockTests(PostgreSqlFixture postgres) : StorageSuite<Bi
                             : Task.CompletedTask,
                 }
             )
-            .DispatchBatchAsync(await harness.DispatchConnectionAsync(), 10, Token);
+            .DispatchAsync(await harness.DispatchConnectionAsync(), 10, Token);
         await harness.WaitForBlockedSessionAsync();
         foreach (var message in new[] { delayed, retried })
             await harness.ExpireOutboxLeaseAsync(message.MessageId);
 
         var delay = TimeSpan.FromMilliseconds(500);
         Assert.Equal(
-            new OutboxBatchResult(0, 2, 0),
+            new OutboxDispatchResult(0, 2, 0),
             await harness
                 .Dispatcher(
                     new RecordingPublisher { Failing = true },
@@ -278,7 +278,7 @@ public sealed class BatchLockTests(PostgreSqlFixture postgres) : StorageSuite<Bi
                         "again"
                     ))
                 )
-                .DispatchBatchAsync(await harness.DispatchConnectionAsync(), 10, Token)
+                .DispatchAsync(await harness.DispatchConnectionAsync(), 10, Token)
         );
         await EnqueueCommittedAsync(harness, added);
         await harness.SetAsync(
@@ -309,7 +309,7 @@ public sealed class BatchLockTests(PostgreSqlFixture postgres) : StorageSuite<Bi
                 },
                 new OutboxPolicy<BillingStore>("stopped")
             )
-            .DispatchBatchAsync(await harness.DispatchConnectionAsync(), 10, Token);
+            .DispatchAsync(await harness.DispatchConnectionAsync(), 10, Token);
         await PostgreSqlSessions.WaitForBlockedAsync(
             harness.Connection,
             count: 2,
@@ -323,11 +323,11 @@ public sealed class BatchLockTests(PostgreSqlFixture postgres) : StorageSuite<Bi
         await beforeRecords.RollbackAsync();
 
         Assert.Equal(
-            new OutboxBatchResult(0, 3, 0),
+            new OutboxDispatchResult(0, 3, 0),
             await recording.WaitAsync(TimeSpan.FromSeconds(10), Token)
         );
         Assert.Equal(
-            new OutboxBatchResult(1, 0, 2),
+            new OutboxDispatchResult(1, 0, 2),
             await completing.WaitAsync(TimeSpan.FromSeconds(10), Token)
         );
     }

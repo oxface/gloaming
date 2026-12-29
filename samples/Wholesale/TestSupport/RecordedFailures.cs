@@ -25,7 +25,7 @@ internal sealed class RecordedFailures : ILoggerProvider
     internal static async Task<Exception> OfAsync(Func<Task<OutboxDispatchResult>> operation)
     {
         var failures = Current.Value = [];
-        Assert.Equal(OutboxDispatchResult.FailureRecorded, await operation());
+        Assert.Equal(new OutboxDispatchResult(0, 1, 0), await operation());
         return Assert.Single(failures);
     }
 

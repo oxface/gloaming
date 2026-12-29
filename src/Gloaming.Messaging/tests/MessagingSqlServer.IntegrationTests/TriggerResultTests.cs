@@ -113,8 +113,8 @@ public sealed class TriggerResultTests(SqlServerFixture sqlServer) : SqlServerPr
         var publisher = new RecordingPublisher();
 
         Assert.Equal(
-            OutboxDispatchResult.Published,
-            await Harness.Dispatcher(publisher).DispatchNextAsync(await Harness.OpenAsync(), Token)
+            new OutboxDispatchResult(1, 0, 0),
+            await Harness.Dispatcher(publisher).DispatchAsync(await Harness.OpenAsync(), 1, Token)
         );
         Assert.Equal(message.MessageId, Assert.Single(publisher.Messages).MessageId);
         var cutoff = await Harness.CutoffAfterCompletedWorkAsync();

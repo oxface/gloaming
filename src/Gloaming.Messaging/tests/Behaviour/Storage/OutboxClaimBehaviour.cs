@@ -25,12 +25,12 @@ public abstract class OutboxClaimBehaviour<TStore> : StorageSuite<TStore>
         var connection = await harness.DispatchConnectionAsync();
 
         Assert.Equal(
-            OutboxDispatchResult.Published,
-            await dispatcher.DispatchNextAsync(connection, Token)
+            new OutboxDispatchResult(1, 0, 0),
+            await dispatcher.DispatchAsync(connection, 1, Token)
         );
         Assert.Equal(
-            OutboxDispatchResult.NoWork,
-            await dispatcher.DispatchNextAsync(connection, Token)
+            new OutboxDispatchResult(0, 0, 0),
+            await dispatcher.DispatchAsync(connection, 1, Token)
         );
 
         Assert.Equal(included.MessageId, Assert.Single(publisher.Messages).MessageId);
@@ -54,8 +54,8 @@ public abstract class OutboxClaimBehaviour<TStore> : StorageSuite<TStore>
         var dispatcher = harness.Dispatcher(publisher, options: new());
         var connection = await harness.DispatchConnectionAsync();
 
-        await dispatcher.DispatchNextAsync(connection, Token);
-        await dispatcher.DispatchNextAsync(connection, Token);
+        await dispatcher.DispatchAsync(connection, 1, Token);
+        await dispatcher.DispatchAsync(connection, 1, Token);
 
         Assert.Equal(
             (IEnumerable<string>)["billing.first", "billing.second"],
@@ -70,7 +70,7 @@ public abstract class OutboxClaimBehaviour<TStore> : StorageSuite<TStore>
         await EnqueueCommittedAsync(harness, Message("first"), Message("second"));
         var blocked = new BlockedPublisher();
         var pending = Selecting(harness, blocked, "first")
-            .DispatchNextAsync(await harness.DispatchConnectionAsync(), Token);
+            .DispatchAsync(await harness.DispatchConnectionAsync(), 1, Token);
         try
         {
             Assert.Equal(
@@ -79,9 +79,9 @@ public abstract class OutboxClaimBehaviour<TStore> : StorageSuite<TStore>
             );
             var publisher = new RecordingPublisher();
             Assert.Equal(
-                OutboxDispatchResult.Published,
+                new OutboxDispatchResult(1, 0, 0),
                 await Selecting(harness, publisher, "second")
-                    .DispatchNextAsync(await harness.DispatchConnectionAsync(), Token)
+                    .DispatchAsync(await harness.DispatchConnectionAsync(), 1, Token)
                     .WaitAsync(TimeSpan.FromSeconds(10), Token)
             );
             Assert.Equal("second", Assert.Single(publisher.Messages).RouteKey);
@@ -91,7 +91,7 @@ public abstract class OutboxClaimBehaviour<TStore> : StorageSuite<TStore>
             blocked.Release();
         }
 
-        Assert.Equal(OutboxDispatchResult.Published, await pending);
+        Assert.Equal(new OutboxDispatchResult(1, 0, 0), await pending);
     }
 
     // Pending is Eligible, Delayed and Leased together; a live lease counts as leased even when the
@@ -171,7 +171,7 @@ public abstract class OutboxClaimBehaviour<TStore> : StorageSuite<TStore>
         var late = new BlockedPublisher(lateFailure);
         var dispatch = harness
             .Dispatcher(late, new OutboxPolicy<TStore>("billing.publish-failed"))
-            .DispatchNextAsync(await harness.DispatchConnectionAsync(), Token);
+            .DispatchAsync(await harness.DispatchConnectionAsync(), 1, Token);
         try
         {
             await late.Entered.WaitAsync(TimeSpan.FromSeconds(10), Token);
@@ -180,7 +180,7 @@ public abstract class OutboxClaimBehaviour<TStore> : StorageSuite<TStore>
             await harness.ExpireOutboxLeaseAsync(message.MessageId);
             late.Release();
             Assert.Equal(
-                lateFailure ? OutboxDispatchResult.FailureRecorded : OutboxDispatchResult.Published,
+                lateFailure ? new OutboxDispatchResult(0, 1, 0) : new OutboxDispatchResult(1, 0, 0),
                 await dispatch.WaitAsync(TimeSpan.FromSeconds(10), Token)
             );
         }
@@ -201,10 +201,10 @@ public abstract class OutboxClaimBehaviour<TStore> : StorageSuite<TStore>
         );
         var publisher = new RecordingPublisher();
         Assert.Equal(
-            OutboxDispatchResult.NoWork,
+            new OutboxDispatchResult(0, 0, 0),
             await harness
                 .Dispatcher(publisher)
-                .DispatchNextAsync(await harness.DispatchConnectionAsync(), Token)
+                .DispatchAsync(await harness.DispatchConnectionAsync(), 1, Token)
         );
         Assert.Empty(publisher.Messages);
     }
@@ -228,8 +228,8 @@ public abstract class OutboxClaimBehaviour<TStore> : StorageSuite<TStore>
             {
                 await harness.ExpireOutboxLeaseAsync(message.MessageId);
                 Assert.Equal(
-                    OutboxDispatchResult.FailureRecorded,
-                    await successor.DispatchNextAsync(successorConnection, token)
+                    new OutboxDispatchResult(0, 1, 0),
+                    await successor.DispatchAsync(successorConnection, 1, token)
                 );
                 recorded = await ReadOutboxStateAsync(harness);
             },
@@ -242,10 +242,10 @@ public abstract class OutboxClaimBehaviour<TStore> : StorageSuite<TStore>
         });
 
         Assert.Equal(
-            OutboxDispatchResult.ClaimLost,
+            new OutboxDispatchResult(0, 0, 1),
             await harness
                 .Dispatcher(publisher, policy)
-                .DispatchNextAsync(await harness.DispatchConnectionAsync(), Token)
+                .DispatchAsync(await harness.DispatchConnectionAsync(), 1, Token)
         );
 
         Assert.Equal([(1L, 1L)], proposed);
@@ -272,19 +272,19 @@ public abstract class OutboxClaimBehaviour<TStore> : StorageSuite<TStore>
         var late = new BlockedPublisher();
         var stale = harness
             .Dispatcher(late)
-            .DispatchNextAsync(await harness.DispatchConnectionAsync(), Token);
+            .DispatchAsync(await harness.DispatchConnectionAsync(), 1, Token);
         try
         {
             await late.Entered.WaitAsync(TimeSpan.FromSeconds(10), Token);
             await harness.ExpireOutboxLeaseAsync(message.MessageId);
             Assert.Equal(
-                OutboxDispatchResult.FailureRecorded,
+                new OutboxDispatchResult(0, 1, 0),
                 await harness
                     .Dispatcher(
                         new RecordingPublisher { Failing = true },
                         new OutboxPolicy<TStore>("billing.stopped")
                     )
-                    .DispatchNextAsync(await harness.DispatchConnectionAsync(), Token)
+                    .DispatchAsync(await harness.DispatchConnectionAsync(), 1, Token)
             );
             await using (var transaction = await harness.BeginAsync())
             {
@@ -319,7 +319,7 @@ public abstract class OutboxClaimBehaviour<TStore> : StorageSuite<TStore>
             object[] redriven = await ReadOutboxStateAsync(harness);
             late.Release();
             Assert.Equal(
-                OutboxDispatchResult.ClaimLost,
+                new OutboxDispatchResult(0, 0, 1),
                 await stale.WaitAsync(TimeSpan.FromSeconds(10), Token)
             );
             // The late publication succeeded: a failed one would be reported the same way.
@@ -369,7 +369,7 @@ public abstract class OutboxClaimBehaviour<TStore> : StorageSuite<TStore>
         var blocked = new BlockedPublisher();
         var dispatch = harness
             .Dispatcher(blocked)
-            .DispatchNextAsync(await harness.DispatchConnectionAsync(), cancellation.Token);
+            .DispatchAsync(await harness.DispatchConnectionAsync(), 1, cancellation.Token);
         await blocked.Entered.WaitAsync(TimeSpan.FromSeconds(10), Token);
 
         await cancellation.CancelAsync();
@@ -386,10 +386,10 @@ public abstract class OutboxClaimBehaviour<TStore> : StorageSuite<TStore>
         await harness.ExpireOutboxLeaseAsync(message.MessageId);
         var publisher = new RecordingPublisher();
         Assert.Equal(
-            OutboxDispatchResult.Published,
+            new OutboxDispatchResult(1, 0, 0),
             await harness
                 .Dispatcher(publisher)
-                .DispatchNextAsync(await harness.DispatchConnectionAsync(), Token)
+                .DispatchAsync(await harness.DispatchConnectionAsync(), 1, Token)
         );
         Assert.Equal(message.MessageId, Assert.Single(publisher.Messages).MessageId);
     }
@@ -442,9 +442,9 @@ public abstract class OutboxClaimBehaviour<TStore> : StorageSuite<TStore>
         var connection = await harness.DispatchConnectionAsync();
 
         Assert.Equal(
-            OutboxDispatchResult.FailureRecorded,
+            new OutboxDispatchResult(0, 1, 0),
             await dispatcher
-                .DispatchNextAsync(connection, Token)
+                .DispatchAsync(connection, 1, Token)
                 .WaitAsync(TimeSpan.FromSeconds(10), Token)
         );
 
@@ -469,8 +469,8 @@ public abstract class OutboxClaimBehaviour<TStore> : StorageSuite<TStore>
             $"The failure was recorded at {failedAt}, after the lease ended at {leaseUntil}."
         );
         Assert.Equal(
-            OutboxDispatchResult.Published,
-            await dispatcher.DispatchNextAsync(connection, Token)
+            new OutboxDispatchResult(1, 0, 0),
+            await dispatcher.DispatchAsync(connection, 1, Token)
         );
         Assert.Equal(later.MessageId, Assert.Single(publisher.Messages).MessageId);
     }

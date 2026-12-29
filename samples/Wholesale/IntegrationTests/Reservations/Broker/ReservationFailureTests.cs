@@ -42,7 +42,7 @@ public sealed class ReservationFailureTests(PostgreSqlFixture postgres, RabbitMq
         }
 
         Assert.Equal(
-            OutboxDispatchResult.Published,
+            new OutboxDispatchResult(1, 0, 0),
             await proof.Workflow.DispatchAsync<SalesDbContext>(Token)
         );
         var scopes = proof.Workflow.Services.GetRequiredService<IServiceScopeFactory>();

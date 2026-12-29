@@ -197,7 +197,7 @@ public sealed class WorkflowTests(PostgreSqlFixture postgres, RabbitMqFixture ra
         var scopes = proof.Workflow.Services.GetRequiredService<IServiceScopeFactory>();
         _ = await proof.StartAsync(Request(), Token);
         Assert.Equal(
-            OutboxDispatchResult.Published,
+            new OutboxDispatchResult(1, 0, 0),
             await proof.Workflow.DispatchAsync<SalesDbContext>(Token)
         );
         await Sql.ExecuteAsync(

@@ -92,7 +92,7 @@ public sealed class SalesDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
         );
 
         await proof.Broker.SetupAsync(token);
-        Assert.Equal(OutboxDispatchResult.Published, await DispatchAsync(worker, token));
+        Assert.Equal(new OutboxDispatchResult(1, 0, 0), await DispatchAsync(worker, token));
         Assert.True(
             await proof.Broker.ReceiveReservationAsync(
                 proof.Services.GetRequiredService<IServiceScopeFactory>(),
@@ -236,7 +236,7 @@ public sealed class SalesDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
     )
     {
         await using var scope = services.CreateAsyncScope();
-        return await scope.ServiceProvider.DispatchNextAsync<SalesDbContext>(token);
+        return await scope.ServiceProvider.DispatchOneAsync<SalesDbContext>(token);
     }
 
     private static ChildHost Worker(Dictionary<string, string> environment, string role) =>

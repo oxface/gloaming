@@ -33,7 +33,7 @@ public sealed class UnreadableIdentifierTests : IAsyncLifetime
                     SqliteBilling.Outbox,
                     new RecordingPublisher(),
                     new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero }
-                ).DispatchNextAsync(session, Token)
+                ).DispatchAsync(session, 1, Token)
         ),
         ["Outbox dead letters"] = (
             "\"billing\"\"outbox\"",
@@ -178,10 +178,10 @@ public sealed class UnreadableIdentifierTests : IAsyncLifetime
         Assert.DoesNotContain(Own, refused.Message, StringComparison.Ordinal);
     }
 
-    // One statement claims the whole batch, so the transaction that refuses the unreadable row
-    // gives back the messages in front of it too. A single dispatch publishes them.
+    // One statement claims every message of a dispatch, so the transaction that refuses the unreadable row
+    // gives back the messages in front of it too. A dispatch of one message publishes them.
     [Fact]
-    public async Task BatchClaim_ThatReachesAnUnreadableIdentifier_ClaimsNothing()
+    public async Task Claim_ThatReachesAnUnreadableIdentifier_ClaimsNothing()
     {
         var front = Guid.NewGuid();
         await ExecuteAsync(
@@ -199,7 +199,7 @@ public sealed class UnreadableIdentifierTests : IAsyncLifetime
         );
 
         await Assert.ThrowsAsync<InvalidDataException>(() =>
-            dispatcher.DispatchBatchAsync(_session, 10, Token)
+            dispatcher.DispatchAsync(_session, 10, Token)
         );
 
         Assert.Empty(publisher.Messages);
@@ -211,8 +211,8 @@ public sealed class UnreadableIdentifierTests : IAsyncLifetime
         }
 
         Assert.Equal(
-            OutboxDispatchResult.Published,
-            await dispatcher.DispatchNextAsync(_session, Token)
+            new OutboxDispatchResult(1, 0, 0),
+            await dispatcher.DispatchAsync(_session, 1, Token)
         );
         Assert.Equal(front, Assert.Single(publisher.Messages).MessageId);
     }

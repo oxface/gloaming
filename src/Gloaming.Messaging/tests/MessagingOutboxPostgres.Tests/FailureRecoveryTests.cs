@@ -34,18 +34,20 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         );
         if (publicationFails)
         {
-            var error = await Assert.ThrowsAsync<OutboxFailureAccountingException>(() =>
-                dispatcher.DispatchNextAsync(Token)
+            var unconfirmed = await Assert.ThrowsAsync<OutboxOutcomeNotConfirmedException>(() =>
+                dispatcher.DispatchOneAsync(Token)
             );
+            var error = Assert.Single(unconfirmed.AccountingFailures);
             Assert.Equal(original.MessageId, error.MessageId);
             Assert.IsType<IOException>(error.PublicationFailure);
             Assert.IsAssignableFrom<NpgsqlException>(error.AccountingFailure);
         }
         else
         {
-            var error = await Assert.ThrowsAsync<OutboxCompletionException>(() =>
-                dispatcher.DispatchNextAsync(Token)
+            var unconfirmed = await Assert.ThrowsAsync<OutboxOutcomeNotConfirmedException>(() =>
+                dispatcher.DispatchOneAsync(Token)
             );
+            var error = Assert.Single(unconfirmed.CompletionFailures);
             Assert.Equal(original.MessageId, error.MessageId);
             Assert.IsAssignableFrom<NpgsqlException>(error.InnerException);
         }
@@ -58,8 +60,8 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Null(row.LeaseToken);
         await using var fresh = Context(connection);
         Assert.Equal(
-            OutboxDispatchResult.NoWork,
-            await Dispatcher(fresh, publisher).DispatchNextAsync(Token)
+            new OutboxDispatchResult(0, 0, 0),
+            await Dispatcher(fresh, publisher).DispatchOneAsync(Token)
         );
         Assert.Single(publisher.Messages);
     }
@@ -75,7 +77,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         await using var database = Context(lostResponse.ConnectionString);
 
         var error = await Assert.ThrowsAsync<OutboxClaimNotConfirmedException>(() =>
-            Dispatcher(database, publisher).DispatchNextAsync(Token)
+            Dispatcher(database, publisher).DispatchOneAsync(Token)
         );
 
         Assert.Equal([original.MessageId], error.MessageIds);
@@ -88,9 +90,9 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.NotNull(row.LeaseToken);
         await using var fresh = Context(connection);
         var successor = Dispatcher(fresh, publisher);
-        Assert.Equal(OutboxDispatchResult.NoWork, await successor.DispatchNextAsync(Token));
+        Assert.Equal(new OutboxDispatchResult(0, 0, 0), await successor.DispatchOneAsync(Token));
         await ExpireAsync(connection);
-        Assert.Equal(OutboxDispatchResult.Published, await successor.DispatchNextAsync(Token));
+        Assert.Equal(new OutboxDispatchResult(1, 0, 0), await successor.DispatchOneAsync(Token));
         Assert.Equal(original.MessageId, Assert.Single(publisher.Messages).MessageId);
     }
 
@@ -129,7 +131,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
                 new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero },
                 failurePolicy: Stop
             )
-            .DispatchNextAsync(Token);
+            .DispatchOneAsync(Token);
         try
         {
             await PostgreSqlSessions.WaitForBlockedAsync(
@@ -143,7 +145,10 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
                     "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'terminate-accounting'"
                 )
             );
-            var error = await Assert.ThrowsAsync<OutboxFailureAccountingException>(() => attempt);
+            var unconfirmed = await Assert.ThrowsAsync<OutboxOutcomeNotConfirmedException>(() =>
+                attempt
+            );
+            var error = Assert.Single(unconfirmed.AccountingFailures);
             Assert.Same(publication, error.PublicationFailure);
             Assert.IsAssignableFrom<NpgsqlException>(error.AccountingFailure);
         }
@@ -159,8 +164,8 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         await ExpireAsync(connection);
         await using var successor = Context(connection);
         Assert.Equal(
-            OutboxDispatchResult.Published,
-            await Dispatcher(successor, new()).DispatchNextAsync(Token)
+            new OutboxDispatchResult(1, 0, 0),
+            await Dispatcher(successor, new()).DispatchOneAsync(Token)
         );
     }
 }

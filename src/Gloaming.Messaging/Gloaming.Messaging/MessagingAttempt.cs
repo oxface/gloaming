@@ -18,9 +18,9 @@ namespace Gloaming.Messaging;
 /// <para>
 /// Metrics are recorded even when no listener samples the span. The span is the current activity
 /// from start until disposal on the asynchronous flow that starts the attempt, as with a
-/// <see langword="using"/> declaration. A batch starts an attempt on one flow and ends it on another,
-/// where <see cref="Resume"/> makes the span current. An attempt is not thread-safe. Disposal records the
-/// attempt once; a later disposal does nothing, so record the outcome first.
+/// <see langword="using"/> declaration. A dispatch starts an attempt on one flow and ends it on
+/// another, where <see cref="Resume"/> makes the span current. An attempt is not thread-safe.
+/// Disposal records the attempt once; a later disposal does nothing, so record the outcome first.
 /// </para>
 /// <para>
 /// An attempt also exists when a listener threw at its start, so that it is ended and counted like

@@ -131,7 +131,7 @@ public sealed class RowCountTests(SqlServerFixture sqlServer) : SqlServerProof(s
     }
 
     // Every outbox result decided on a changed-row count, on one session: failure accounting,
-    // redrive, completion, alone and in a batch, and retention.
+    // redrive, completion of one message and of several, and retention.
     private async Task AssertOutboxRowCountsAsync(SqlConnection session)
     {
         var message = Message();
@@ -142,13 +142,13 @@ public sealed class RowCountTests(SqlServerFixture sqlServer) : SqlServerProof(s
         });
 
         Assert.Equal(
-            OutboxDispatchResult.FailureRecorded,
+            new OutboxDispatchResult(0, 1, 0),
             await Harness
                 .Dispatcher(
                     new RecordingPublisher { Failing = true },
                     new OutboxPolicy<Billing>("billing.refused")
                 )
-                .DispatchNextAsync(session, Token)
+                .DispatchAsync(session, 1, Token)
         );
 
         long revision = await ScalarAsync<long>(
@@ -168,16 +168,14 @@ public sealed class RowCountTests(SqlServerFixture sqlServer) : SqlServerProof(s
             )
         );
         Assert.Equal(
-            OutboxDispatchResult.Published,
-            await Harness.Dispatcher(new RecordingPublisher()).DispatchNextAsync(session, Token)
+            new OutboxDispatchResult(1, 0, 0),
+            await Harness.Dispatcher(new RecordingPublisher()).DispatchAsync(session, 1, Token)
         );
         await EnqueueAsync(Message());
         await EnqueueAsync(Message());
         Assert.Equal(
-            new OutboxBatchResult(2, 0, 0),
-            await Harness
-                .Dispatcher(new RecordingPublisher())
-                .DispatchBatchAsync(session, 10, Token)
+            new OutboxDispatchResult(2, 0, 0),
+            await Harness.Dispatcher(new RecordingPublisher()).DispatchAsync(session, 10, Token)
         );
 
         var cutoff = await Harness.CutoffAfterCompletedWorkAsync();

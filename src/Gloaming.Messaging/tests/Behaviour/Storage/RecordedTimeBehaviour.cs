@@ -22,8 +22,8 @@ public abstract class RecordedTimeBehaviour<TStore> : StorageSuite<TStore>
         );
 
         Assert.Equal(
-            OutboxDispatchResult.FailureRecorded,
-            await dispatcher.DispatchNextAsync(await harness.DispatchConnectionAsync(), Token)
+            new OutboxDispatchResult(0, 1, 0),
+            await dispatcher.DispatchAsync(await harness.DispatchConnectionAsync(), 1, Token)
         );
 
         var row = await RowAsync(
@@ -47,8 +47,8 @@ public abstract class RecordedTimeBehaviour<TStore> : StorageSuite<TStore>
         );
 
         Assert.Equal(
-            OutboxDispatchResult.FailureRecorded,
-            await dispatcher.DispatchNextAsync(await harness.DispatchConnectionAsync(), Token)
+            new OutboxDispatchResult(0, 1, 0),
+            await dispatcher.DispatchAsync(await harness.DispatchConnectionAsync(), 1, Token)
         );
         var stopped = await RowAsync(
             harness,
@@ -109,8 +109,8 @@ public abstract class RecordedTimeBehaviour<TStore> : StorageSuite<TStore>
         );
 
         Assert.Equal(
-            OutboxDispatchResult.Published,
-            await dispatcher.DispatchNextAsync(await harness.DispatchConnectionAsync(), Token)
+            new OutboxDispatchResult(1, 0, 0),
+            await dispatcher.DispatchAsync(await harness.DispatchConnectionAsync(), 1, Token)
         );
 
         Assert.True(until <= seenAt + lease, $"{until:O} is more than {lease} after {seenAt:O}.");

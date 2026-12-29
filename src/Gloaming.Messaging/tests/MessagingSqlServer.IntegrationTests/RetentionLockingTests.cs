@@ -97,7 +97,7 @@ public sealed class RetentionLockingTests(SqlServerFixture sqlServer) : SqlServe
                     ? LoseTheThirdAndHoldTheSecondAsync()
                     : Task.CompletedTask,
         };
-        var dispatching = Harness.Dispatcher(publisher).DispatchBatchAsync(session, 3, Token);
+        var dispatching = Harness.Dispatcher(publisher).DispatchAsync(session, 3, Token);
         await Harness.WaitForBlockedSessionAsync(session.ServerProcessId);
         var cutoff = await Harness.CutoffAfterCompletedWorkAsync();
 
@@ -107,7 +107,7 @@ public sealed class RetentionLockingTests(SqlServerFixture sqlServer) : SqlServe
         await retention.CommitAsync();
 
         Assert.Equal(
-            new OutboxBatchResult(2, 0, 1),
+            new OutboxDispatchResult(2, 0, 1),
             await dispatching.WaitAsync(TimeSpan.FromSeconds(10), Token)
         );
         Assert.Equal([1, 2], await StoredAsync("billing.[outbox]]messages]"));
@@ -116,10 +116,10 @@ public sealed class RetentionLockingTests(SqlServerFixture sqlServer) : SqlServe
         {
             await Harness.ExpireOutboxLeaseAsync(Id(3));
             Assert.Equal(
-                OutboxDispatchResult.Published,
+                new OutboxDispatchResult(1, 0, 0),
                 await Harness
                     .Dispatcher(new RecordingPublisher())
-                    .DispatchNextAsync(await Harness.OpenAsync(), Token)
+                    .DispatchAsync(await Harness.OpenAsync(), 1, Token)
             );
             await Harness.SetAsync(
                 Harness.OutboxTable,

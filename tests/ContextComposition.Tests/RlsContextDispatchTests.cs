@@ -33,8 +33,8 @@ public sealed class RlsContextDispatchTests(PostgreSqlFixture postgres)
         var connection = await operation.Database.OpenDispatchConnectionAsync(Token);
 
         Assert.Equal(
-            OutboxDispatchResult.NoWork,
-            await dispatcher.DispatchNextAsync(connection, Token)
+            new OutboxDispatchResult(0, 0, 0),
+            await dispatcher.DispatchAsync(connection, 1, Token)
         );
         Assert.Empty(publisher.Published);
         // No EF transaction began, so the interceptor's tenant setup never ran.
@@ -98,12 +98,12 @@ public sealed class RlsContextDispatchTests(PostgreSqlFixture postgres)
         var connection = await operation.Database.OpenDispatchConnectionAsync(Token);
 
         Assert.Equal(
-            OutboxDispatchResult.Published,
-            await dispatcher.DispatchNextAsync(connection, Token)
+            new OutboxDispatchResult(1, 0, 0),
+            await dispatcher.DispatchAsync(connection, 1, Token)
         );
         Assert.Equal(
-            OutboxDispatchResult.NoWork,
-            await dispatcher.DispatchNextAsync(connection, Token)
+            new OutboxDispatchResult(0, 0, 0),
+            await dispatcher.DispatchAsync(connection, 1, Token)
         );
         Assert.Equal(
             [LaneOutbox.AlphaMessage],

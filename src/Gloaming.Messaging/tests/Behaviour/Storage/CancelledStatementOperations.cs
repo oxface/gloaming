@@ -8,7 +8,6 @@ public static class CancelledStatementOperations
         new(
             "enqueue",
             "dispatch",
-            "dispatch batch",
             "list outbox",
             "get outbox",
             "redrive outbox",

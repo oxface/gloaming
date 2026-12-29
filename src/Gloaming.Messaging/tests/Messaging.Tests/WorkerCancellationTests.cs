@@ -19,8 +19,6 @@ public sealed class WorkerCancellationTests
     [Theory]
     [InlineData("outbox", true)]
     [InlineData("outbox", false)]
-    [InlineData("outbox batch", true)]
-    [InlineData("outbox batch", false)]
     [InlineData("inbox", true)]
     [InlineData("inbox", false)]
     public async Task Worker_StoppedDuringAnAttempt_EndsWithoutALoggedFailure(
@@ -106,11 +104,15 @@ public sealed class WorkerCancellationTests
         Exception failure = (role, step) switch
         {
             (_, "statement") => statement,
-            ("outbox", "completion") => new OutboxCompletionException(Guid.NewGuid(), statement),
-            ("outbox", "accounting") => new OutboxFailureAccountingException(
-                Guid.NewGuid(),
-                statement,
-                statement
+            ("outbox", "completion") => new OutboxOutcomeNotConfirmedException(
+                new(0, 0, 0),
+                [new(Guid.NewGuid(), statement)],
+                []
+            ),
+            ("outbox", "accounting") => new OutboxOutcomeNotConfirmedException(
+                new(0, 0, 0),
+                [],
+                [new(Guid.NewGuid(), statement, statement)]
             ),
             ("outbox", "claim") => new OutboxClaimNotConfirmedException(
                 [Guid.NewGuid()],
@@ -129,7 +131,18 @@ public sealed class WorkerCancellationTests
 
         var alert = Assert.Single(alerts);
         Assert.Equal(level, alert.Level);
-        Assert.Same(failure, alert.Exception);
+        // The entry of an unconfirmed outcome carries the failure of its message.
+        Assert.Same(
+            failure switch
+            {
+                OutboxOutcomeNotConfirmedException { CompletionFailures: [var completion] } =>
+                    completion,
+                OutboxOutcomeNotConfirmedException { AccountingFailures: [var accounting] } =>
+                    accounting,
+                _ => failure,
+            },
+            alert.Exception
+        );
         AssertEndedInTheFailureDelay(execution);
     }
 
@@ -165,11 +178,11 @@ public sealed class WorkerCancellationTests
     {
         var services = new ServiceCollection();
         logs.Install(services);
-        if (role is "outbox" or "outbox batch")
+        if (role == "outbox")
         {
             services.AddSingleton<IOutboxDispatcher<Store>>(work);
             services.AddSingleton<IOutboxConnectionSource<Store>>(work);
-            services.AddOutboxWorker<Store>(new(), batchSize: role == "outbox" ? 1 : 10);
+            services.AddOutboxWorker<Store>(new());
         }
         else
         {
@@ -218,16 +231,11 @@ public sealed class WorkerCancellationTests
                 ? CancelledAsync<IInboxTransaction>(cancellationToken)
                 : Task.FromResult<IInboxTransaction>(this);
 
-        public Task<OutboxDispatchResult> DispatchNextAsync(
-            DbConnection connection,
-            CancellationToken cancellationToken
-        ) => CancelledAsync<OutboxDispatchResult>(cancellationToken);
-
-        public Task<OutboxBatchResult> DispatchBatchAsync(
+        public Task<OutboxDispatchResult> DispatchAsync(
             DbConnection connection,
             int batchSize,
             CancellationToken cancellationToken
-        ) => CancelledAsync<OutboxBatchResult>(cancellationToken);
+        ) => CancelledAsync<OutboxDispatchResult>(cancellationToken);
 
         public Task<InboxProcessingResult> ProcessNextAsync(
             DbTransaction transaction,

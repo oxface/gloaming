@@ -39,19 +39,8 @@ public sealed class SqlClientOutboxClaimTests(SqlServerFixture sqlServer)
         );
 }
 
-public sealed class SqlClientBatchDispatchTests(SqlServerFixture sqlServer)
-    : BatchDispatchBehaviour<BillingStore>
-{
-    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
-        await SqlServerBilling.SqlClientAsync<BillingStore>(
-            sqlServer,
-            readCommittedSnapshot: true,
-            Token
-        );
-}
-
-public sealed class SqlClientConcurrentBatchTests(SqlServerFixture sqlServer)
-    : ConcurrentBatchBehaviour<BillingStore>
+public sealed class SqlClientDispatchOutcomeTests(SqlServerFixture sqlServer)
+    : DispatchOutcomeBehaviour<BillingStore>
 {
     protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
         await SqlServerBilling.SqlClientAsync<BillingStore>(
@@ -197,8 +186,7 @@ public sealed class SqlClientDriverCallTests()
     protected override IReadOnlyDictionary<string, DriverCall[]> Calls { get; } =
         new Dictionary<string, DriverCall[]>
         {
-            ["dispatch"] = [DriverCall.TransactionCheck, DriverCall.NonQuery],
-            ["dispatch batch"] =
+            ["dispatch"] =
             [
                 DriverCall.TransactionCheck,
                 DriverCall.Reader,
@@ -310,17 +298,6 @@ public sealed class SqlClientLockingReadOutboxTests(SqlServerFixture sqlServer)
 
 public sealed class SqlClientLockingReadConcurrentDispatchTests(SqlServerFixture sqlServer)
     : ConcurrentDispatchBehaviour<BillingStore>
-{
-    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
-        await SqlServerBilling.SqlClientAsync<BillingStore>(
-            sqlServer,
-            readCommittedSnapshot: false,
-            Token
-        );
-}
-
-public sealed class SqlClientLockingReadConcurrentBatchTests(SqlServerFixture sqlServer)
-    : ConcurrentBatchBehaviour<BillingStore>
 {
     protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
         await SqlServerBilling.SqlClientAsync<BillingStore>(

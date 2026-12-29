@@ -65,7 +65,11 @@ public sealed class WorkerResolutionTests
     public async Task WorkerAttempt_WhoseScopeFailsAfterTheAttemptFailed_IsLoggedForBoth()
     {
         var unconfirmed = new OutboxCompletionException(Guid.NewGuid(), new TimeoutException());
-        var scopes = new FailingScopes("disposal", failingScope: 3, unconfirmed);
+        var scopes = new FailingScopes(
+            "disposal",
+            failingScope: 3,
+            new OutboxOutcomeNotConfirmedException(new(0, 0, 0), [unconfirmed], [])
+        );
         var clock = new TimerSignallingTimeProvider();
         using var logs = new RecordingLogs();
         await using var provider = Services("outbox", scopes, clock, logs).BuildServiceProvider();
@@ -317,19 +321,16 @@ public sealed class WorkerResolutionTests
             IInboxProcessor<Store>,
             IAsyncDisposable
     {
-        public Task<OutboxDispatchResult> DispatchNextAsync(
-            DbConnection connection,
-            CancellationToken cancellationToken
-        ) =>
-            Task.FromResult(
-                scopes.Attempt(scope) ? OutboxDispatchResult.Published : OutboxDispatchResult.NoWork
-            );
-
-        public Task<OutboxBatchResult> DispatchBatchAsync(
+        public Task<OutboxDispatchResult> DispatchAsync(
             DbConnection connection,
             int batchSize,
             CancellationToken cancellationToken
-        ) => throw new NotSupportedException();
+        ) =>
+            Task.FromResult(
+                scopes.Attempt(scope)
+                    ? new OutboxDispatchResult(1, 0, 0)
+                    : new OutboxDispatchResult(0, 0, 0)
+            );
 
         public Task<InboxProcessingResult> ProcessNextAsync(
             DbTransaction transaction,

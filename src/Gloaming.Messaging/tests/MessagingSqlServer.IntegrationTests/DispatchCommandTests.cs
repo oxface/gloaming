@@ -6,17 +6,17 @@ using Microsoft.Data.SqlClient;
 
 namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 
-// The two commands of a batch: how the IDs travel, how the answer is found, and what a completion
+// The two commands of a dispatch: how the IDs travel, how the answer is found, and what a completion
 // keeps locked while it waits. Triggers are in OutboxClaimTriggerTests, plans and the locks of a claim
-// in BatchLockingTests.
-public sealed class BatchCommandTests(SqlServerFixture sqlServer) : SqlServerProof(sqlServer)
+// in DispatchLockingTests.
+public sealed class DispatchCommandTests(SqlServerFixture sqlServer) : SqlServerProof(sqlServer)
 {
     private const string Table = "billing.[outbox]]messages]";
 
     // SQL Server stores the first three groups of an ID in another byte order than their text, so the
-    // IDs of the batch differ in every byte. A newer feature in a command fails at the older levels.
+    // IDs of the claim differ in every byte. A newer feature in a command fails at the older levels.
     [Fact]
-    public async Task Batch_AtEachCompatibilityLevel_CompletesExactlyTheMessagesItStillHolds()
+    public async Task Dispatch_AtEachCompatibilityLevel_CompletesExactlyTheMessagesItStillHolds()
     {
         Guid[] ids =
         [
@@ -46,9 +46,9 @@ public sealed class BatchCommandTests(SqlServerFixture sqlServer) : SqlServerPro
 
             var result = await Harness
                 .Dispatcher(publisher)
-                .DispatchBatchAsync(await Harness.OpenAsync(), 10, Token);
+                .DispatchAsync(await Harness.OpenAsync(), 10, Token);
 
-            Assert.True(new OutboxBatchResult(2, 0, 1) == result, $"{level}: {result}");
+            Assert.True(new OutboxDispatchResult(2, 0, 1) == result, $"{level}: {result}");
             Assert.Equal(ids, publisher.Messages.Select(message => message.MessageId).Order());
             Assert.Equal(
                 1,
@@ -74,11 +74,11 @@ public sealed class BatchCommandTests(SqlServerFixture sqlServer) : SqlServerPro
         Assert.Empty(publisher.Messages);
         Assert.Equal(2, await CountAsync(Table, "lease_token IS NULL AND attempts = 0"));
 
-        var failure = await Assert.ThrowsAsync<OutboxBatchNotConfirmedException>(() =>
+        var failure = await Assert.ThrowsAsync<OutboxOutcomeNotConfirmedException>(() =>
             DispatchWithoutNameAsync("@completed")
         );
         Assert.Equal(2, publisher.Messages.Count);
-        Assert.Equal(new OutboxBatchResult(0, 0, 0), failure.Confirmed);
+        Assert.Equal(new OutboxDispatchResult(0, 0, 0), failure.Confirmed);
         Assert.Equal(2, failure.CompletionFailures.Count);
         Assert.Equal(
             2,
@@ -99,30 +99,30 @@ public sealed class BatchCommandTests(SqlServerFixture sqlServer) : SqlServerPro
                         StringComparison.Ordinal
                     )
             );
-            await dispatcher.DispatchBatchAsync(session, 10, Token);
+            await dispatcher.DispatchAsync(session, 10, Token);
         }
     }
 
-    // Two sessions hold the two messages that the batch lost. When the first lets go, the batch goes on
+    // Two sessions hold the two messages that the dispatch lost. When the first lets go, it goes on
     // to the second message and waits there. The session that holds it then writes the first one, as a
-    // successor does that records its outcomes in another order. If the batch still locked that message,
+    // successor does that records its outcomes in another order. If the dispatch still locked that message,
     // the two would wait for each other. The IDs ascend in claim order, so either order gives this one.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Outcomes_WaitingForAMessageTheBatchLost_LockNoOtherMessageItLost(
+    public async Task Outcomes_WaitingForAMessageTheDispatchLost_LockNoOtherMessageItLost(
         bool readCommittedSnapshot
     )
     {
         if (!readCommittedSnapshot)
             await SetReadCommittedSnapshotAsync(false);
 
-        Assert.Equal(new OutboxBatchResult(1, 0, 2), await DispatchBesideASuccessorAsync(false));
+        Assert.Equal(new OutboxDispatchResult(1, 0, 2), await DispatchBesideASuccessorAsync(false));
         await ExecuteAsync($"DELETE FROM {Table}");
-        Assert.Equal(new OutboxBatchResult(0, 1, 2), await DispatchBesideASuccessorAsync(true));
+        Assert.Equal(new OutboxDispatchResult(0, 1, 2), await DispatchBesideASuccessorAsync(true));
     }
 
-    private async Task<OutboxBatchResult> DispatchBesideASuccessorAsync(bool failing)
+    private async Task<OutboxDispatchResult> DispatchBesideASuccessorAsync(bool failing)
     {
         OutgoingMessage[] messages =
         [
@@ -153,7 +153,7 @@ public sealed class BatchCommandTests(SqlServerFixture sqlServer) : SqlServerPro
             },
         };
         var session = await Harness.OpenAsync();
-        var batch = Harness.Dispatcher(publisher).DispatchBatchAsync(session, 10, Token);
+        var dispatch = Harness.Dispatcher(publisher).DispatchAsync(session, 10, Token);
         await using var first = await Harness.BeginAsync();
         await using var second = await Harness.BeginAsync();
         try
@@ -166,7 +166,7 @@ public sealed class BatchCommandTests(SqlServerFixture sqlServer) : SqlServerPro
             await first.CommitAsync();
 
             await ReplaceTokenAsync(messages[1], second.Transaction);
-            Assert.False(batch.IsCompleted);
+            Assert.False(dispatch.IsCompleted);
             await second.CommitAsync();
         }
         finally
@@ -174,10 +174,10 @@ public sealed class BatchCommandTests(SqlServerFixture sqlServer) : SqlServerPro
             publish.TrySetResult();
         }
 
-        return await batch.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        return await dispatch.WaitAsync(TimeSpan.FromSeconds(10), Token);
     }
 
-    // Another session holds every message of the batch. A consumer bounds a wait with LOCK_TIMEOUT, so
+    // Another session holds every message of the claim. A consumer bounds a wait with LOCK_TIMEOUT, so
     // the completion waits that long once, and not once for each message.
     [Fact]
     public async Task Completion_WhoseLockWaitTimesOut_WaitsForNoOtherMessage()
@@ -211,10 +211,10 @@ public sealed class BatchCommandTests(SqlServerFixture sqlServer) : SqlServerPro
             await bound.ExecuteNonQueryAsync(Token);
         }
 
-        var failure = await Assert.ThrowsAsync<OutboxBatchNotConfirmedException>(() =>
+        var failure = await Assert.ThrowsAsync<OutboxOutcomeNotConfirmedException>(() =>
             Harness
                 .Dispatcher(publisher)
-                .DispatchBatchAsync(session, messages, Token)
+                .DispatchAsync(session, messages, Token)
                 .WaitAsync(TimeSpan.FromSeconds(5), Token)
         );
 
@@ -228,7 +228,7 @@ public sealed class BatchCommandTests(SqlServerFixture sqlServer) : SqlServerPro
 
     // Another session has locked the whole table, so no hint skips its lock. A claim is several
     // statements, and each of them needs the table: the first one that times out ends the claim. An
-    // empty dispatch of each form comes first, so that its compilation is not in the measured time.
+    // empty dispatch comes first, so that its compilation is not in the measured time.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -242,13 +242,7 @@ public sealed class BatchCommandTests(SqlServerFixture sqlServer) : SqlServerPro
         var publisher = new RecordingPublisher();
         var dispatcher = Harness.Dispatcher(publisher);
         var session = await Harness.OpenAsync();
-        var claims = new Dictionary<string, Func<Task>>
-        {
-            ["one message"] = () => dispatcher.DispatchNextAsync(session, Token),
-            ["a batch"] = () => dispatcher.DispatchBatchAsync(session, 10, Token),
-        };
-        foreach (var claim in claims.Values)
-            await claim();
+        await dispatcher.DispatchAsync(session, 10, Token);
 
         await EnqueueAsync(Message());
         await EnqueueAsync(Message());
@@ -263,18 +257,14 @@ public sealed class BatchCommandTests(SqlServerFixture sqlServer) : SqlServerPro
             $"DECLARE @rows int; SELECT @rows = COUNT(*) FROM {Table} WITH (TABLOCKX)",
             other.Transaction
         );
-        List<string> repeated = [];
-        foreach (var (name, claim) in claims)
-        {
-            var watch = Stopwatch.StartNew();
-            var failure = await Assert.ThrowsAsync<SqlException>(claim);
+        var watch = Stopwatch.StartNew();
+        var failure = await Assert.ThrowsAsync<SqlException>(() =>
+            dispatcher.DispatchAsync(session, 10, Token)
+        );
+        watch.Stop();
 
-            Assert.Equal(1222, failure.Number);
-            if (watch.ElapsedMilliseconds >= 1750)
-                repeated.Add($"The claim of {name} waited {watch.ElapsedMilliseconds} ms.");
-        }
-
-        Assert.Empty(repeated);
+        Assert.Equal(1222, failure.Number);
+        Assert.InRange(watch.ElapsedMilliseconds, 0, 1749);
         await other.RollbackAsync();
         Assert.Empty(publisher.Messages);
         Assert.Equal(2, await CountAsync(Table, "lease_token IS NULL AND attempts = 0"));

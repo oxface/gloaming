@@ -57,7 +57,7 @@ public abstract class ServerCancellationBehaviour<TStore> : CancellationBehaviou
         await AssertCancelledWhileWaitingAsync(harness, async caller =>
             await harness
                 .Dispatcher(new CountingPublisher(harness))
-                .DispatchNextAsync(await harness.DispatchConnectionAsync(), caller)
+                .DispatchAsync(await harness.DispatchConnectionAsync(), 1, caller)
         );
 
         await AssertMessageUnchargedAsync(harness);

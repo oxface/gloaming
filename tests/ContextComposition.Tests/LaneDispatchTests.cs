@@ -29,9 +29,9 @@ public sealed class LaneDispatchTests(PostgreSqlFixture postgres)
         var publisher = new RecordingPublisher();
         await using var lane = new LaneScope(outbox.Runtime);
         Assert.Equal(
-            OutboxDispatchResult.NoWork,
+            new OutboxDispatchResult(0, 0, 0),
             await Dispatcher(publisher)
-                .DispatchNextAsync(await lane.Database.OpenDispatchConnectionAsync(Token), Token)
+                .DispatchAsync(await lane.Database.OpenDispatchConnectionAsync(Token), 1, Token)
         );
         Assert.Empty(publisher.Published);
         AssertUnclaimed(await outbox.RowsAsync(Token));
@@ -49,8 +49,9 @@ public sealed class LaneDispatchTests(PostgreSqlFixture postgres)
         await lane.Database.Database.OpenConnectionAsync(Token);
 
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-            await dispatcher.DispatchNextAsync(
+            await dispatcher.DispatchAsync(
                 await lane.Database.OpenDispatchConnectionAsync(Token),
+                1,
                 Token
             )
         );
@@ -79,16 +80,16 @@ public sealed class LaneDispatchTests(PostgreSqlFixture postgres)
         Assert.Same(lane.Database.Database.GetDbConnection(), connection);
 
         Assert.Equal(
-            OutboxDispatchResult.Published,
-            await dispatcher.DispatchNextAsync(connection, Token)
+            new OutboxDispatchResult(1, 0, 0),
+            await dispatcher.DispatchAsync(connection, 1, Token)
         );
         Assert.Equal(
-            OutboxDispatchResult.Published,
-            await dispatcher.DispatchNextAsync(connection, Token)
+            new OutboxDispatchResult(1, 0, 0),
+            await dispatcher.DispatchAsync(connection, 1, Token)
         );
         Assert.Equal(
-            OutboxDispatchResult.NoWork,
-            await dispatcher.DispatchNextAsync(connection, Token)
+            new OutboxDispatchResult(0, 0, 0),
+            await dispatcher.DispatchAsync(connection, 1, Token)
         );
 
         Assert.Equal(

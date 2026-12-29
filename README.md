@@ -61,7 +61,7 @@ var dispatcher = new SqliteOutboxDispatcher<ShopDbContext>(
 );
 await using var connection = new SqliteConnection(connectionString);
 await connection.OpenAsync();
-OutboxDispatchResult result = await dispatcher.DispatchNextAsync(connection);
+OutboxDispatchResult result = await dispatcher.DispatchAsync(connection, batchSize: 1);
 ```
 
 `Order`, `ShopDbContext` and `ConsolePublisher` are your code; the publisher is where your broker client

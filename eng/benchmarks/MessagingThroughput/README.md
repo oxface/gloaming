@@ -131,8 +131,8 @@ Every half second the program samples differences between these counts. `meanInO
 Retries and concurrent counter updates can affect the estimates.
 
 Over the entire run, including warm-up and drain, `meanBatch` averages the nonempty claims
-reported by the dispatcher. A worker configured for one message uses a separate operation
-and reports no batch histogram. `meanIntakeBatch` averages the records per committed intake,
+reported by the dispatcher. A dispatch that asks for one message records no batch size,
+so a worker configured for one reports none. `meanIntakeBatch` averages the records per committed intake,
 including repeats. `positionMs` averages the time of a successful position commit.
 `redelivered` counts records the inbox already held. `intakeDeadlocks` counts transactions
 retried after a deadlock.

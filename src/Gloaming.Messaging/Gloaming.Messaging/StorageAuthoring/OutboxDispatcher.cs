@@ -1,4 +1,6 @@
 using System.Data.Common;
+using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Transactions;
 using Gloaming.AdoNet.StorageAuthoring;
@@ -24,7 +26,7 @@ namespace Gloaming.Messaging.StorageAuthoring;
 /// </para>
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
-public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStore>
+public abstract class OutboxDispatcher<TStore> : IOutboxDispatcher<TStore>
 {
     private readonly IMessagePublisher _publisher;
     private readonly IOutboxFailurePolicy<TStore>? _failurePolicy;
@@ -66,130 +68,94 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
     protected OutboxDispatchOptions Options { get; }
 
     /// <inheritdoc />
-    public async Task<OutboxDispatchResult> DispatchNextAsync(
+    public async Task<OutboxDispatchResult> DispatchAsync(
         DbConnection connection,
+        int batchSize,
         CancellationToken cancellationToken = default
     )
     {
         ArgumentNullException.ThrowIfNull(connection);
+        MessagingStorageRules.AdmitDispatchBatchSize(batchSize);
         RefuseAmbientTransaction();
 
-        // The lease starts on the database clock during the claim, so a local clock started
-        // before the claim never outlasts it.
+        // The leases start on the database clock during the claim, so a local clock started
+        // before the claim never outlasts them.
         long claimStarted = _timeProvider.GetTimestamp();
         Guid leaseToken = Guid.NewGuid();
         var claimed = await ClaimCommittedAsync(
             connection,
-            async (transaction, token) =>
-                await ClaimAsync(transaction, leaseToken, token) is { } next ? [next] : [],
+            leaseToken,
+            batchSize,
             cancellationToken
         );
-        if (claimed is not [var retained])
-            return OutboxDispatchResult.NoWork;
+        if (claimed.Count == 0)
+            return new(0, 0, 0);
 
-        OutgoingMessage message;
-        try
-        {
-            message = retained.Rebuild();
-        }
-        catch (Exception rebuildFailure) when (rebuildFailure is JsonException or ArgumentException)
-        {
-            return await DeadLetterUnreadableAsync(connection, retained, leaseToken, rebuildFailure)
-                ? OutboxDispatchResult.FailureRecorded
-                : OutboxDispatchResult.ClaimLost;
-        }
-
+        var outcomes = new DispatchOutcomes();
+        // A call for one message has only the span of that message.
+        using var activity =
+            batchSize > 1 ? MessagingInstrumentation.StartDispatchBatch(claimed.Count) : null;
         using var expiry = PublicationExpiry(claimStarted);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(
             cancellationToken,
             expiry.Token
         );
-        var diagnostics = new DiagnosticSteps();
-        bool thrown = false;
-        var attempt = MessagingInstrumentation.StartDispatch(message);
-        try
+
+        // Each publication starts on this flow before the next one, so a publisher sees the calls in
+        // claim order. None waits for an earlier one to finish.
+        var publications = new List<Publication>(claimed.Count);
+        foreach (var retained in claimed)
         {
-            // A listener that threw keeps the message from the publisher. The claim expires.
-            attempt.ThrowStartFault();
-
-            var publicationFailure = await PublishAsync(message, deadline.Token, cancellationToken);
-            if (publicationFailure is not null)
-            {
-                bool recorded;
-                try
-                {
-                    // The failure already happened; cancelling its record would only lose it.
-                    recorded = await AccountAsync(
-                        connection,
-                        retained,
-                        leaseToken,
-                        message,
-                        publicationFailure
-                    );
-                }
-                catch (Exception storageFailure)
-                {
-                    throw new OutboxFailureAccountingException(
-                        message.MessageId,
-                        publicationFailure,
-                        storageFailure
-                    );
-                }
-
-                // A durable outcome is known, so this is a result: the failure was recorded under
-                // the claim's fence, or the claim was lost and the row is unchanged.
-                attempt.Fail(publicationFailure);
-                diagnostics.Run(() =>
-                    AttemptLog.AttemptFailed(
-                        _logger,
-                        "dispatch",
-                        message.MessageId,
-                        publicationFailure
-                    )
-                );
-
-                return recorded
-                    ? OutboxDispatchResult.FailureRecorded
-                    : OutboxDispatchResult.ClaimLost;
-            }
-
-            bool completed;
-            try
-            {
-                // The publisher has accepted the message. Cancelling completion cannot undo
-                // that; it would only make the outcome uncertain and force a redelivery.
-                completed = await CompleteClaimAsync(connection, message.MessageId, leaseToken);
-            }
-            catch (Exception completionFailure)
-            {
-                throw new OutboxCompletionException(message.MessageId, completionFailure);
-            }
-
-            attempt.Complete(
-                completed ? MessagingCompletion.Published : MessagingCompletion.ClaimLost
+            var publication = new Publication(retained);
+            publication.Ended = PublishAsync(
+                publication,
+                outcomes,
+                deadline.Token,
+                cancellationToken
             );
-            return completed ? OutboxDispatchResult.Published : OutboxDispatchResult.ClaimLost;
+            publications.Add(publication);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+
+        var allEnded = Task.WhenAll(publications.Select(publication => publication.Ended));
+        await Task.WhenAny(
+            allEnded,
+            Task.Delay(Timeout.InfiniteTimeSpan, _timeProvider, deadline.Token)
+        );
+
+        // The deadline or cancellation can leave publications running. The dispatcher records the
+        // outcomes it has before it waits for the remaining calls. No call may still run once this
+        // method ends, because the caller can then dispose the publisher.
+        var ended = publications.ToLookup(publication => publication.Ended.IsCompleted);
+        await RecordAsync(connection, leaseToken, [.. ended[true]], batchSize, outcomes);
+        await allEnded.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await RecordAsync(connection, leaseToken, [.. ended[false]], batchSize, outcomes);
+
+        var confirmed = outcomes.Confirmed;
+        OutboxOutcomeNotConfirmedException? unconfirmed = null;
+        if (outcomes.CompletionFailures.Count > 0 || outcomes.AccountingFailures.Count > 0)
         {
-            attempt.Cancel();
-            throw;
+            unconfirmed = new(confirmed, outcomes.CompletionFailures, outcomes.AccountingFailures);
+            activity?.SetStatus(ActivityStatusCode.Error);
+            activity?.SetTag("error.type", unconfirmed.GetType().FullName);
         }
-        catch (Exception failure)
-        {
-            // Whoever catches a thrown failure logs it; the dispatcher logs only what it returns.
-            thrown = true;
-            attempt.Fail(failure);
-            throw;
-        }
-        finally
-        {
-            diagnostics.Run(attempt.Dispose);
-            // A fault replaces neither the exception that names an unconfirmed write nor the fault
-            // of the start, which came before it.
-            if (!thrown)
-                diagnostics.ThrowFirstFault();
-        }
+
+        // The span ends before the call does, because its listener can throw and would replace the
+        // exception that names the unconfirmed messages.
+        outcomes.Diagnostics.Run(() => activity?.Dispose());
+        if (unconfirmed is not null)
+            throw unconfirmed;
+
+        // The first fault of the host's logger or listeners, now that every outcome is recorded: one
+        // that kept a message from the publisher, or one while recording.
+        outcomes.Diagnostics.ThrowFirstFault();
+
+        await allEnded;
+
+        // A claim whose publication was cancelled is left to expire: acceptance can be ambiguous.
+        if (outcomes.Cancellation is { } cancellation)
+            ExceptionDispatchInfo.Throw(cancellation);
+
+        return confirmed;
     }
 
     /// <summary>Begins one of the dispatcher's short transactions on
@@ -203,39 +169,59 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
         CancellationToken cancellationToken
     );
 
-    /// <summary>Claims the first eligible message in queue order on
+    /// <summary>Claims up to <paramref name="batchSize"/> eligible messages on
     /// <paramref name="transaction"/>, without waiting for a row another claim holds.</summary>
     /// <remarks>
     /// A message is eligible when it is neither dispatched nor dead-lettered, is available, carries
-    /// no live lease and is of a route that <see cref="Options"/> select. The claim writes
-    /// <paramref name="leaseToken"/>, a lease until the database clock plus
-    /// <see cref="OutboxDispatchOptions.LeaseDuration"/>, and adds one to the attempts and the
-    /// revision. The dispatcher commits the claim before it rebuilds the envelope.
+    /// no live lease and is of a route that <see cref="Options"/> select. Take the first eligible
+    /// messages in queue order, each once, and skip rows locked by another claim where the database
+    /// allows concurrent writers. The claim writes to each row <paramref name="leaseToken"/>, a lease
+    /// until the database clock plus <see cref="OutboxDispatchOptions.LeaseDuration"/>, and adds one
+    /// to the attempts and the revision. The leases start during this call. The dispatcher commits
+    /// the claim before it rebuilds any envelope.
     /// </remarks>
     /// <param name="transaction">The claim's transaction from
     /// <see cref="BeginTransactionAsync"/>.</param>
-    /// <param name="leaseToken">The claim's fresh lease token, the fence for its outcome.</param>
-    /// <param name="cancellationToken">The caller's token.</param>
-    /// <returns>The claimed row's stored values, or null when no message is eligible.</returns>
-    protected abstract Task<RetainedOutgoing?> ClaimAsync(
+    /// <param name="leaseToken">The claim's fresh lease token, the fence for every outcome of
+    /// it.</param>
+    /// <param name="batchSize">The most messages to claim.</param>
+    /// <param name="cancellationToken">The caller's token for database calls. If the caller has
+    /// cancelled when this step returns, the dispatcher rolls back the claim.</param>
+    /// <returns>The claimed rows' stored values in queue order, or an empty list if none were
+    /// claimed. The dispatcher starts publication calls in this order.</returns>
+    protected abstract Task<IReadOnlyList<RetainedOutgoing>> ClaimAsync(
         DbTransaction transaction,
         Guid leaseToken,
+        int batchSize,
         CancellationToken cancellationToken
     );
 
-    /// <summary>Marks the message dispatched on <paramref name="transaction"/> and clears its
-    /// lease, if the row still carries <paramref name="leaseToken"/>.</summary>
-    /// <remarks>Also adds one to the revision. Waits for a successor's uncommitted claim. The
-    /// dispatcher commits.</remarks>
+    /// <summary>Marks the listed messages dispatched on <paramref name="transaction"/> and clears
+    /// their leases where the row still carries <paramref name="leaseToken"/>.</summary>
+    /// <remarks>
+    /// <para>
+    /// Also adds one to the revision of each such row, even after lease expiry, and leaves the other
+    /// rows alone. Waits for a successor's uncommitted claim. The dispatcher passes no cancellation
+    /// token and commits the changes. A missing ID counts as a lost claim. Throw if a statement fails
+    /// so the dispatcher reports the whole group as unconfirmed.
+    /// </para>
+    /// <para>
+    /// Where dispatchers can record concurrently, avoid deadlocks over rows they both claimed.
+    /// Either neither this step nor <see cref="RecordFailureAsync"/> keeps a lock on a row that
+    /// lost the token, or this step locks rows in the order of <see cref="Guid.CompareTo(Guid)"/>
+    /// on their IDs, the order in which the dispatcher records failures.
+    /// </para>
+    /// </remarks>
     /// <param name="transaction">The completion's transaction from
     /// <see cref="BeginTransactionAsync"/>.</param>
-    /// <param name="messageId">The claimed message.</param>
+    /// <param name="messageIds">One or more distinct IDs of messages the publisher accepted.
+    /// The dispatcher can pass a second group for the same token when publications finish after
+    /// the first group is recorded.</param>
     /// <param name="leaseToken">The claim's lease token.</param>
-    /// <returns>True when the row changed; false when another claim had replaced the
-    /// token.</returns>
-    protected abstract Task<bool> CompleteAsync(
+    /// <returns>The IDs of the rows that changed.</returns>
+    protected abstract Task<IReadOnlySet<Guid>> CompleteAsync(
         DbTransaction transaction,
-        Guid messageId,
+        IReadOnlyList<Guid> messageIds,
         Guid leaseToken
     );
 
@@ -266,6 +252,112 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
             throw new InvalidOperationException(
                 "Dispatch requires a connection without an ambient transaction; the dispatcher begins its own transactions on it."
             );
+    }
+
+    // Runs the claim in a transaction of its own and commits it.
+    private async Task<IReadOnlyList<RetainedOutgoing>> ClaimCommittedAsync(
+        DbConnection connection,
+        Guid leaseToken,
+        int batchSize,
+        CancellationToken cancellationToken
+    )
+    {
+        await using var transaction = await DatabaseCancellation.AwaitAndTranslateAsync(
+            BeginAsync(),
+            cancellationToken
+        );
+        var claimed = await DatabaseCancellation.AwaitAndTranslateAsync(
+            ClaimStepAsync(),
+            cancellationToken
+        );
+        // Without a commit the claim rolls back, and the messages stay free for the next dispatcher.
+        cancellationToken.ThrowIfCancellationRequested();
+
+        try
+        {
+            // Commit the lease before rebuilding an envelope. A stored row that current admission
+            // rejects is then charged under its fence instead of rolling back at the queue head.
+            await transaction.CommitAsync(CancellationToken.None);
+        }
+        catch (Exception commitFailure)
+        {
+            throw new OutboxClaimNotConfirmedException(
+                [.. claimed.Select(retained => retained.MessageId)],
+                commitFailure
+            );
+        }
+
+        // The commit didn't look at the token. A claim that nobody publishes expires with its lease.
+        cancellationToken.ThrowIfCancellationRequested();
+
+        return claimed;
+
+        // A store can throw before it returns its task.
+        async Task<DbTransaction> BeginAsync() =>
+            await BeginTransactionAsync(connection, cancellationToken);
+
+        async Task<IReadOnlyList<RetainedOutgoing>> ClaimStepAsync() =>
+            await ClaimAsync(transaction, leaseToken, batchSize, cancellationToken);
+    }
+
+    // Each publisher runs on its own asynchronous flow with its attempt current. The attempt starts
+    // before this method first waits, so faults are kept in the order of the calls.
+    private async Task PublishAsync(
+        Publication publication,
+        DispatchOutcomes outcomes,
+        CancellationToken deadline,
+        CancellationToken cancellationToken
+    )
+    {
+        // The caller can cancel while the dispatch still starts its publications.
+        if (cancellationToken.IsCancellationRequested)
+        {
+            publication.Cancellation = new OperationCanceledException(cancellationToken);
+            return;
+        }
+
+        try
+        {
+            publication.Message = publication.Retained.Rebuild();
+        }
+        catch (Exception rebuildFailure) when (rebuildFailure is JsonException or ArgumentException)
+        {
+            publication.Failure = rebuildFailure;
+            publication.Attempt = MessagingInstrumentation.StartDispatch(
+                publication.Retained.MessageId
+            );
+            // A listener can throw when the attempt starts. The failure is recorded all the same.
+            outcomes.Diagnostics.Run(publication.Attempt.ThrowStartFault);
+            return;
+        }
+
+        publication.Attempt = MessagingInstrumentation.StartDispatch(publication.Message);
+        if (publication.Attempt.StartFault is { } fault)
+        {
+            // It keeps the message from the publisher. The claim expires.
+            outcomes.Diagnostics.Run(publication.Attempt.ThrowStartFault);
+            if (fault is OperationCanceledException && cancellationToken.IsCancellationRequested)
+                publication.Attempt.Cancel();
+            else
+                publication.Attempt.Fail(fault);
+
+            outcomes.End(publication);
+            return;
+        }
+
+        try
+        {
+            publication.Failure = await PublishAsync(
+                publication.Message,
+                deadline,
+                cancellationToken
+            );
+            publication.Accepted = publication.Failure is null;
+        }
+        catch (OperationCanceledException cancellation)
+        {
+            publication.Cancellation = cancellation;
+        }
     }
 
     // Returns the failure of the publication, or null when the publisher accepted the message. Throws
@@ -319,145 +411,184 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
         );
     }
 
-    // Runs the claim's statements in a transaction of their own and commits it, for one message and
-    // for a batch.
-    private async Task<IReadOnlyList<RetainedOutgoing>> ClaimCommittedAsync(
+    // Completions commit before failures and apart from them, so that a failure that cannot be
+    // recorded does not undo them.
+    private async Task RecordAsync(
         DbConnection connection,
-        Func<DbTransaction, CancellationToken, Task<IReadOnlyList<RetainedOutgoing>>> claim,
-        CancellationToken cancellationToken
+        Guid leaseToken,
+        IReadOnlyList<Publication> ended,
+        int batchSize,
+        DispatchOutcomes outcomes
     )
     {
-        await using var transaction = await DatabaseCancellation.AwaitAndTranslateAsync(
-            BeginAsync(),
-            cancellationToken
-        );
-        var claimed = await DatabaseCancellation.AwaitAndTranslateAsync(
-            ClaimAsync(),
-            cancellationToken
-        );
-        // Without a commit the claim rolls back, and the messages stay free for the next dispatcher.
-        cancellationToken.ThrowIfCancellationRequested();
+        // The spans of the database driver belong to the span of the batch, or without one to that of
+        // the only message.
+        using var current =
+            batchSize == 1 && ended is [{ Attempt: { } only }]
+                ? only.Resume(outcomes.Diagnostics)
+                : (MessagingAttempt.ResumedActivity?)null;
 
-        try
+        List<Publication> accepted = [];
+        List<Publication> failed = [];
+        foreach (var publication in ended)
         {
-            // Commit the lease before rebuilding an envelope. A stored row that current admission
-            // rejects is then charged under its fence instead of rolling back at the queue head.
-            await transaction.CommitAsync(CancellationToken.None);
+            if (publication.Cancellation is { } cancellation)
+            {
+                outcomes.Cancellation ??= cancellation;
+                publication.Attempt?.Cancel();
+                outcomes.End(publication);
+            }
+            else if (publication.Failure is not null)
+                failed.Add(publication);
+            else if (publication.Accepted)
+                accepted.Add(publication);
+            // Otherwise a fault kept the message from the publisher. It has no outcome to record,
+            // and its attempt has ended.
         }
-        catch (Exception commitFailure)
-        {
-            throw new OutboxClaimNotConfirmedException(
-                [.. claimed.Select(retained => retained.MessageId)],
-                commitFailure
-            );
-        }
 
-        // The commit didn't look at the token. A claim that nobody publishes expires with its lease.
-        cancellationToken.ThrowIfCancellationRequested();
-
-        return claimed;
-
-        // A store can throw before it returns its task.
-        async Task<DbTransaction> BeginAsync() =>
-            await BeginTransactionAsync(connection, cancellationToken);
-
-        async Task<IReadOnlyList<RetainedOutgoing>> ClaimAsync() =>
-            await claim(transaction, cancellationToken);
+        if (accepted.Count > 0)
+            await CompleteAcceptedAsync(connection, leaseToken, accepted, outcomes);
+        if (failed.Count > 0)
+            await AccountFailedAsync(connection, leaseToken, failed, outcomes);
     }
 
-    private async Task<bool> DeadLetterUnreadableAsync(
+    private async Task CompleteAcceptedAsync(
         DbConnection connection,
-        RetainedOutgoing retained,
         Guid leaseToken,
-        Exception rebuildFailure
+        IReadOnlyList<Publication> accepted,
+        DispatchOutcomes outcomes
     )
     {
-        var diagnostics = new DiagnosticSteps();
-        var attempt = MessagingInstrumentation.StartDispatch(retained.MessageId);
-        // A listener can throw when the attempt starts. The failure is recorded all the same.
-        diagnostics.Run(attempt.ThrowStartFault);
-        bool recorded;
+        IReadOnlySet<Guid> completed;
         try
         {
-            recorded = await AccountAsync(
+            await using var transaction = await BeginTransactionAsync(
                 connection,
-                retained,
-                leaseToken,
-                message: null,
-                rebuildFailure
+                CancellationToken.None
             );
+            completed = await CompleteAsync(
+                transaction,
+                [.. accepted.Select(publication => publication.Retained.MessageId)],
+                leaseToken
+            );
+            // A missing commit response is ambiguous; never classify it as a publication failure.
+            await transaction.CommitAsync(CancellationToken.None);
+        }
+        catch (Exception completionFailure)
+        {
+            foreach (var publication in accepted)
+            {
+                var failure = new OutboxCompletionException(
+                    publication.Retained.MessageId,
+                    completionFailure
+                );
+                outcomes.CompletionFailures.Add(failure);
+                publication.Attempt!.Fail(failure);
+                outcomes.End(publication);
+            }
+
+            return;
+        }
+
+        foreach (var publication in accepted)
+        {
+            bool confirmed = completed.Contains(publication.Retained.MessageId);
+            if (confirmed)
+                outcomes.Published++;
+            else
+                outcomes.ClaimsLost++;
+
+            publication.Attempt!.Complete(
+                confirmed ? MessagingCompletion.Published : MessagingCompletion.ClaimLost
+            );
+            outcomes.End(publication);
+        }
+    }
+
+    private async Task AccountFailedAsync(
+        DbConnection connection,
+        Guid leaseToken,
+        IReadOnlyList<Publication> failed,
+        DispatchOutcomes outcomes
+    )
+    {
+        // The policy is the consumer's code: ask it before the transaction begins, for one message
+        // after another. When it throws, only its message stays without an outcome.
+        List<(Publication Publication, AccountedFailure Decision)> decided = [];
+        foreach (var publication in failed)
+        {
+            try
+            {
+                using (publication.Attempt!.Resume(outcomes.Diagnostics))
+                    decided.Add(
+                        (
+                            publication,
+                            MessagingFailureRules.Normalize(
+                                Decide(
+                                    publication.Retained,
+                                    publication.Message,
+                                    publication.Failure!
+                                )
+                            )
+                        )
+                    );
+            }
+            catch (Exception policyFailure)
+            {
+                LeaveUnaccounted(publication, policyFailure, outcomes);
+            }
+        }
+
+        if (decided.Count == 0)
+            return;
+
+        var recorded = new bool[decided.Count];
+        try
+        {
+            await using var transaction = await BeginTransactionAsync(
+                connection,
+                CancellationToken.None
+            );
+            // In the order in which a completion of one statement locks its rows, so that the two
+            // can't wait for each other.
+            foreach (
+                int index in Enumerable
+                    .Range(0, recorded.Length)
+                    .OrderBy(place => decided[place].Publication.Retained.MessageId)
+            )
+                recorded[index] = await RecordFailureAsync(
+                    transaction,
+                    decided[index].Publication.Retained.MessageId,
+                    leaseToken,
+                    decided[index].Decision
+                );
+
+            // Do not issue compensating accounting after a missing commit response.
+            await transaction.CommitAsync(CancellationToken.None);
         }
         catch (Exception storageFailure)
         {
-            var failure = new OutboxFailureAccountingException(
-                retained.MessageId,
-                rebuildFailure,
-                storageFailure,
-                retainedEnvelopeUnreadable: true
-            );
-            attempt.Fail(failure);
-            diagnostics.Run(attempt.Dispose);
-            throw failure;
+            foreach (var (publication, _) in decided)
+                LeaveUnaccounted(publication, storageFailure, outcomes);
+
+            return;
         }
 
-        attempt.Fail(rebuildFailure);
-        diagnostics.Run(() =>
-            AttemptLog.EnvelopeUnreadable(
-                _logger,
-                "dispatch",
-                retained.MessageId,
-                rebuildFailure.GetType().FullName,
-                deadLettered: recorded
-            )
-        );
-        diagnostics.Run(attempt.Dispose);
-        diagnostics.ThrowFirstFault();
+        for (int index = 0; index < recorded.Length; index++)
+        {
+            var publication = decided[index].Publication;
+            bool confirmed = recorded[index];
+            if (confirmed)
+                outcomes.FailuresRecorded++;
+            else
+                outcomes.ClaimsLost++;
 
-        return recorded;
-    }
+            publication.Attempt!.Fail(publication.Failure!);
+            using (publication.Attempt.Resume(outcomes.Diagnostics))
+                outcomes.Diagnostics.Run(() => LogFailure(publication, confirmed));
 
-    private async Task<bool> CompleteClaimAsync(
-        DbConnection connection,
-        Guid messageId,
-        Guid leaseToken
-    )
-    {
-        await using var transaction = await BeginTransactionAsync(
-            connection,
-            CancellationToken.None
-        );
-        bool completed = await CompleteAsync(transaction, messageId, leaseToken);
-        // A missing commit response is ambiguous; never classify it as a publication failure.
-        await transaction.CommitAsync(CancellationToken.None);
-        return completed;
-    }
-
-    // Takes the decision on the counts the claim returned, then writes it in one fenced
-    // transaction. While the row carries the token nothing else changes them; once it doesn't, the
-    // write changes no row and the decision is dropped. A null message is a stored row that no
-    // longer forms an envelope.
-    private async Task<bool> AccountAsync(
-        DbConnection connection,
-        RetainedOutgoing retained,
-        Guid leaseToken,
-        OutgoingMessage? message,
-        Exception failure
-    )
-    {
-        var decision = MessagingFailureRules.Normalize(Decide(retained, message, failure));
-        await using var transaction = await BeginTransactionAsync(
-            connection,
-            CancellationToken.None
-        );
-        bool recorded = await RecordFailureAsync(
-            transaction,
-            retained.MessageId,
-            leaseToken,
-            decision
-        );
-        // Do not issue compensating accounting after a missing commit response.
-        await transaction.CommitAsync(CancellationToken.None);
-        return recorded;
+            outcomes.End(publication);
+        }
     }
 
     private FailureDecision Decide(
@@ -484,5 +615,71 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
                     checked(retained.FailuresSinceRedrive + 1)
                 )
             );
+    }
+
+    private void LogFailure(Publication publication, bool recorded)
+    {
+        if (publication.Message is null)
+            AttemptLog.EnvelopeUnreadable(
+                _logger,
+                "dispatch",
+                publication.Retained.MessageId,
+                publication.Failure!.GetType().FullName,
+                deadLettered: recorded
+            );
+        else
+            AttemptLog.AttemptFailed(
+                _logger,
+                "dispatch",
+                publication.Retained.MessageId,
+                publication.Failure!
+            );
+    }
+
+    private static void LeaveUnaccounted(
+        Publication publication,
+        Exception accountingFailure,
+        DispatchOutcomes outcomes
+    )
+    {
+        var failure = new OutboxFailureAccountingException(
+            publication.Retained.MessageId,
+            publication.Failure!,
+            accountingFailure,
+            retainedEnvelopeUnreadable: publication.Message is null
+        );
+        outcomes.AccountingFailures.Add(failure);
+        publication.Attempt!.Fail(failure);
+        outcomes.End(publication);
+    }
+
+    // One claimed message. A failure without a message means the envelope is unreadable.
+    private sealed class Publication(RetainedOutgoing retained)
+    {
+        public RetainedOutgoing Retained { get; } = retained;
+        public Task Ended { get; set; } = Task.CompletedTask;
+        public OutgoingMessage? Message { get; set; }
+        public MessagingAttempt? Attempt { get; set; }
+        public bool Accepted { get; set; }
+        public Exception? Failure { get; set; }
+        public OperationCanceledException? Cancellation { get; set; }
+    }
+
+    private sealed class DispatchOutcomes
+    {
+        public int Published { get; set; }
+        public int FailuresRecorded { get; set; }
+        public int ClaimsLost { get; set; }
+        public List<OutboxCompletionException> CompletionFailures { get; } = [];
+        public List<OutboxFailureAccountingException> AccountingFailures { get; } = [];
+        public OperationCanceledException? Cancellation { get; set; }
+        public OutboxDispatchResult Confirmed => new(Published, FailuresRecorded, ClaimsLost);
+
+        // Keeps a fault for the end of the dispatch, so that the outcomes of the other messages are
+        // still recorded.
+        public DiagnosticSteps Diagnostics { get; } = new();
+
+        public void End(Publication publication) =>
+            Diagnostics.Run(() => publication.Attempt?.Dispose());
     }
 }

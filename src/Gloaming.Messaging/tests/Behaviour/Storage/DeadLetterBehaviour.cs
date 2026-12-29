@@ -457,7 +457,7 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
             )
         );
         var connection = await harness.DispatchConnectionAsync();
-        await DispatchAsync(budget, OutboxDispatchResult.FailureRecorded);
+        await DispatchAsync(budget, new OutboxDispatchResult(0, 1, 0));
         Assert.Equal(
             1L,
             await CountAsync(
@@ -466,8 +466,8 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
                 "attempts = 1 AND revision = 2 AND failure_count = 1 AND failures_since_redrive = 1 AND lease_token IS NULL"
             )
         );
-        await DispatchAsync(budget, OutboxDispatchResult.FailureRecorded);
-        await DispatchAsync(budget, OutboxDispatchResult.NoWork);
+        await DispatchAsync(budget, new OutboxDispatchResult(0, 1, 0));
+        await DispatchAsync(budget, new OutboxDispatchResult(0, 0, 0));
         var stopped = await LetterAsync();
         Assert.Equal(
             (2L, 2L, 2L),
@@ -488,7 +488,7 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
         );
         await DispatchAsync(
             harness.Dispatcher(publisher, new OutboxPolicy<TStore>("review")),
-            OutboxDispatchResult.FailureRecorded
+            new OutboxDispatchResult(0, 1, 0)
         );
         var again = await LetterAsync();
         Assert.Equal(
@@ -510,7 +510,7 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
         );
 
         publisher.Failing = false;
-        await DispatchAsync(harness.Dispatcher(publisher), OutboxDispatchResult.Published);
+        await DispatchAsync(harness.Dispatcher(publisher), new OutboxDispatchResult(1, 0, 0));
 
         // What is published is read back from the row, so it is the envelope as it was enqueued.
         var published = Assert.Single(publisher.Messages);
@@ -550,7 +550,7 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
         async Task DispatchAsync(
             IOutboxDispatcher<TStore> dispatcher,
             OutboxDispatchResult expected
-        ) => Assert.Equal(expected, await dispatcher.DispatchNextAsync(connection, Token));
+        ) => Assert.Equal(expected, await dispatcher.DispatchAsync(connection, 1, Token));
 
         Task<object[]> RetainedAsync() =>
             RowAsync(
@@ -830,8 +830,8 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
         var connection = await harness.DispatchConnectionAsync();
         foreach (var _ in messages)
             Assert.Equal(
-                OutboxDispatchResult.FailureRecorded,
-                await dispatcher.DispatchNextAsync(connection, Token)
+                new OutboxDispatchResult(0, 1, 0),
+                await dispatcher.DispatchAsync(connection, 1, Token)
             );
     }
 

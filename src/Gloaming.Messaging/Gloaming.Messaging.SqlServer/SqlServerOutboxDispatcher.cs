@@ -1,6 +1,5 @@
 using System.Data;
 using System.Data.Common;
-using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Messaging.StorageAuthoring;
 using Microsoft.Extensions.Logging;
 
@@ -22,9 +21,8 @@ namespace Gloaming.Messaging.SqlServer;
 /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
 public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
 {
-    // What a claim binds beside its routes: the lease token and the three parts of the lease, and the
-    // twelve columns that the claim of one message returns. The claim of a batch returns rows.
-    private const int ClaimParameters = 4 + 12;
+    // What a claim binds beside its routes: the lease token and the three parts of the lease.
+    private const int ClaimParameters = 4;
 
     // A claim binds each route key as a parameter of its own.
     internal const int MaxRoutes = SqlServerSql.MaxParameters - ClaimParameters;
@@ -44,7 +42,7 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     /// current, or null. A thrown failure is left to the caller to log.</param>
     /// <param name="timeProvider">Times the publication deadline; the system provider when null.</param>
     /// <exception cref="ArgumentException">A table name is longer than 128 UTF-16 code units, or
-    /// the options name more than 2,082 routes.</exception>
+    /// the options name more than 2,094 routes.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or is longer than
     /// <see cref="MessagingStorageRules.MaxLeaseDuration"/>, or the retry delay is
     /// negative.</exception>
@@ -89,73 +87,7 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     }
 
     /// <inheritdoc />
-    protected override async Task<RetainedOutgoing?> ClaimAsync(
-        DbTransaction transaction,
-        Guid leaseToken,
-        CancellationToken cancellationToken
-    )
-    {
-        // The row leaves through output parameters. SQL Server refuses OUTPUT beside an enabled
-        // UPDATE trigger, and a result set could be a trigger's. The second statement reads the row
-        // by the new token, so a claim whose lease a trigger suppressed or undid returns no row. A lock
-        // wait that times out (error 1222) ends the UPDATE and not the command, and the second
-        // statement could wait as long again, so the command returns there. The error still reaches
-        // the caller. No other number is tested: a trigger can set @@ERROR without raising an error.
-        await using var command = SqlServerSql.Command(transaction, "");
-        command.CommandText = $"""
-            {SqlServerSql.DeclareNow}
-            WITH candidate AS (
-                {Candidates(command, 1, "claimed.*")}
-            )
-            UPDATE candidate
-            SET @messageId = message_id, {Lease(command, leaseToken)};
-            IF @@ERROR = 1222 RETURN;
-            SELECT @routeKey = route_key, @messageName = message_name, @schemaVersion = schema_version,
-                   @payload = payload, @tenantKey = tenant_key, @correlationId = correlation_id,
-                   @causationId = causation_id, @traceParent = trace_parent, @traceState = trace_state,
-                   @failureCount = failure_count, @failuresSinceRedrive = failures_since_redrive
-            FROM {_table}
-            WHERE message_id = @messageId AND lease_token = @token;
-            """;
-        var messageId = SqlServerSql.Output(command, "messageId", DbType.Guid);
-        var routeKey = SqlServerSql.Output(command, "routeKey", DbType.String);
-        var messageName = SqlServerSql.Output(command, "messageName", DbType.String);
-        var schemaVersion = SqlServerSql.Output(command, "schemaVersion", DbType.Int32);
-        var payload = SqlServerSql.Output(command, "payload", DbType.String);
-        var tenantKey = SqlServerSql.Output(command, "tenantKey", DbType.String);
-        var correlationId = SqlServerSql.Output(command, "correlationId", DbType.String);
-        var causationId = SqlServerSql.Output(command, "causationId", DbType.String);
-        var traceParent = SqlServerSql.Output(command, "traceParent", DbType.String);
-        var traceState = SqlServerSql.Output(command, "traceState", DbType.String);
-        var failureCount = SqlServerSql.Output(command, "failureCount", DbType.Int64);
-        var failuresSinceRedrive = SqlServerSql.Output(
-            command,
-            "failuresSinceRedrive",
-            DbType.Int64
-        );
-
-        await DriverCallCancellation.ExecuteNonQueryAsync(command, cancellationToken);
-
-        return routeKey.Value is string claimedRoute
-            ? new RetainedOutgoing(
-                (Guid)messageId.Value!,
-                claimedRoute,
-                (string)messageName.Value!,
-                (int)schemaVersion.Value!,
-                (string)payload.Value!,
-                tenantKey.Value as string,
-                correlationId.Value as string,
-                causationId.Value as string,
-                traceParent.Value as string,
-                traceState.Value as string,
-                (long)failureCount.Value!,
-                (long)failuresSinceRedrive.Value!
-            )
-            : null;
-    }
-
-    /// <inheritdoc />
-    protected override async Task<IReadOnlyList<RetainedOutgoing>> ClaimBatchAsync(
+    protected override async Task<IReadOnlyList<RetainedOutgoing>> ClaimAsync(
         DbTransaction transaction,
         Guid leaseToken,
         int batchSize,
@@ -163,10 +95,11 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     )
     {
         // The INSERT locks the messages, and the UPDATE leases those. In one statement SQL Server
-        // would have to store the rows between reading and changing them, and for a batch about as
+        // would have to store the rows between reading and changing them, and for a size about as
         // large as the backlog it does that with a sort above the locking read. Such a claim locks
-        // every eligible message, and the other workers find none. The command returns when the
-        // INSERT's lock wait times out, as the claim of one does at its UPDATE.
+        // every eligible message, and the other workers find none. A lock wait that times out (error
+        // 1222) ends the INSERT and not the command, and each later statement could wait as long
+        // again, so the command returns there. The error still reaches the caller.
         //
         // The last statement reads the table again, by the new token, so a row whose lease a trigger
         // suppressed or undid is not returned. FORCESEEK keeps that read to the claimed rows. A scan
@@ -176,7 +109,7 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
             {SqlServerSql.DeclareNow}
             DECLARE @claimed TABLE (message_id uniqueidentifier NOT NULL PRIMARY KEY);
             INSERT INTO @claimed (message_id)
-            {Candidates(command, batchSize, "claimed.message_id")};
+            {Candidates(command, batchSize)};
             IF @@ERROR = 1222 RETURN;
             UPDATE leased
             SET {Lease(command, leaseToken)}
@@ -226,8 +159,8 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     }
 
     // Binds the routes and returns the SELECT that locks the first eligible messages in claim order.
-    // The count goes into the text as a number, which DispatchBatchAsync has admitted.
-    private string Candidates(DbCommand command, int count, string columns)
+    // The count goes into the text as a number, which the dispatcher has admitted.
+    private string Candidates(DbCommand command, int count)
     {
         // In place of FOR UPDATE SKIP LOCKED. When the plan filters or sorts above the read,
         // UPDLOCK keeps every row it reads, and the other workers find no work. So "pending" lists
@@ -251,7 +184,7 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         }
 
         return $"""
-            SELECT TOP ({count}) {columns}
+            SELECT TOP ({count}) claimed.message_id
             FROM (
                 SELECT TOP ({long.MaxValue}) message_id, available_at, queued_at
                 FROM {_table} WITH (READCOMMITTEDLOCK, READPAST, ROWLOCK, FORCESEEK)
@@ -270,9 +203,9 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     }
 
     /// <inheritdoc />
-    protected override async Task<bool> CompleteAsync(
+    protected override async Task<IReadOnlySet<Guid>> CompleteAsync(
         DbTransaction transaction,
-        Guid messageId,
+        IReadOnlyList<Guid> messageIds,
         Guid leaseToken
     )
     {
@@ -281,35 +214,14 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         // on an undispatched, non-dead-lettered row (the recovery-state check). An UPDATE reads its
         // target rows under update locks even with READ_COMMITTED_SNAPSHOT on, so waiting on a
         // successor's uncommitted claim evaluates the predicate on the row it commits.
-        await using var command = SqlServerSql.Command(
-            transaction,
-            $"""
-            {SqlServerSql.DeclareNow}
-            UPDATE {_table}
-            SET dispatched_at = {SqlServerSql.Now}, lease_token = NULL, lease_until = NULL,
-                revision = revision + 1
-            WHERE message_id = @id AND lease_token = @token
-            """
-        );
-        SqlServerSql.Parameter(command, "id", messageId);
-        SqlServerSql.Parameter(command, "token", leaseToken);
-        return await SqlServerSql.ExecuteCountAsync(command, CancellationToken.None) == 1;
-    }
-
-    /// <inheritdoc />
-    protected override async Task<IReadOnlySet<Guid>> CompleteBatchAsync(
-        DbTransaction transaction,
-        IReadOnlyList<Guid> messageIds,
-        Guid leaseToken
-    )
-    {
-        // The server runs the UPDATE of CompleteAsync for one message after another. One UPDATE
-        // joined to all the IDs could deadlock with a successor's outcomes: when SQL Server had to
-        // wait for a row, the statement keeps that row's lock until it ends, also when the row has
-        // lost the token, and the successor may need it. An UPDATE of its own releases such a row
-        // before the next message, and so does each failure record. So a batch that waits holds only
-        // rows with its own token, and among batches only the outcomes of earlier claims wait for
-        // those. Batches cannot wait for each other in a circle, whatever the order of the messages.
+        //
+        // The server runs one UPDATE for one message after another. One UPDATE joined to all the IDs
+        // could deadlock with a successor's outcomes: when SQL Server had to wait for a row, the
+        // statement keeps that row's lock until it ends, also when the row has lost the token, and
+        // the successor may need it. An UPDATE of its own releases such a row before the next
+        // message, and so does each failure record. So a dispatcher that waits holds only rows with
+        // its own token, and only the outcomes of earlier claims wait for those. Dispatchers cannot
+        // wait for each other in a circle, whatever the order of the messages.
         //
         // A lock wait that times out (error 1222) ends its UPDATE and not the command. The loop stops
         // there, or every later message could wait as long again. The error still reaches the reader.

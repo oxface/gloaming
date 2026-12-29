@@ -25,16 +25,16 @@ public sealed class ClockReadTests(SqlServerFixture sqlServer) : SqlServerProof(
 
         var commands = await ClockCommandsAsync(run);
 
-        // Outbox: claim, completion, retry, dead letter, redrive, backlog, and the claim and the
-        // completion of a batch. Inbox: lock, completion, retry, dead letter and redrive.
-        Assert.Equal(13, commands.Count);
+        // Outbox: claim, completion, retry, dead letter, redrive and backlog. Inbox: lock, completion,
+        // retry, dead letter and redrive.
+        Assert.Equal(11, commands.Count);
         Assert.All(commands, text => Assert.Single(Regex.Matches(text, "SYSDATETIMEOFFSET")));
     }
 
     private async Task UseOutboxAsync(StorageTable table)
     {
         var outbox = new SqlServerOutbox<Billing>(table);
-        var messages = new[] { Message(), Message(), Message(), Message() };
+        var messages = new[] { Message(), Message(), Message() };
         await using (var transaction = await Harness.BeginAsync())
         {
             foreach (var message in messages)
@@ -52,14 +52,6 @@ public sealed class ClockReadTests(SqlServerFixture sqlServer) : SqlServerProof(
             table,
             fails: true,
             new FailureDecision.DeadLetter("billing.stopped")
-        );
-        Assert.Equal(
-            new OutboxBatchResult(1, 0, 0),
-            await new SqlServerOutboxDispatcher<Billing>(
-                table,
-                new RecordingPublisher(),
-                new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero }
-            ).DispatchBatchAsync(await Harness.OpenAsync(), 10, Token)
         );
 
         await using var redrive = await Harness.BeginAsync();
@@ -97,7 +89,7 @@ public sealed class ClockReadTests(SqlServerFixture sqlServer) : SqlServerProof(
             new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero },
             decision is null ? null : new OutboxPolicy<Billing>(_ => decision)
         );
-        await dispatcher.DispatchNextAsync(await Harness.OpenAsync(), Token);
+        await dispatcher.DispatchAsync(await Harness.OpenAsync(), 1, Token);
         return claimed;
     }
 

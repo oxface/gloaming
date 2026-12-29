@@ -1,9 +1,9 @@
 namespace Gloaming.Messaging.StorageBehaviour;
 
 // A claim beside a trigger of the consumer's that clears the lease after the claim wrote it, on a
-// database that claims a batch in one statement and returns the rows as it wrote them. The
-// statement takes a row once, so the batch offers it once; its outcome is recorded if the row
-// carries the batch's token when the outcome is written, and is a lost claim if not. SQL Server
+// database that claims in one statement and returns the rows as it wrote them. The statement takes
+// a row once, so the dispatch offers it once; its outcome is recorded if the row carries the
+// claim's token when the outcome is written, and is a lost claim if not. SQL Server
 // reads the row back by its token and returns none: OutboxClaimTriggerTests proves that.
 public abstract class UndoneLeaseBehaviour<TStore> : StorageSuite<TStore>
 {
@@ -14,10 +14,10 @@ public abstract class UndoneLeaseBehaviour<TStore> : StorageSuite<TStore>
     // the condition on NEW.
     protected abstract string UndoLeaseSql(string outboxTable, string condition);
 
-    // The message is free again at once. A batch offers it once and counts the claim as lost, and
-    // the next dispatch of either method offers it again.
+    // The message is free again at once. A dispatch offers it once and counts the claim as lost,
+    // and the next one offers it again.
     [Fact]
-    public async Task Batch_WhoseMessageLosesEveryLease_OffersItOnceAndLosesTheClaim()
+    public async Task Dispatch_WhoseMessageLosesEveryLease_OffersItOnceAndLosesTheClaim()
     {
         await using var harness = await HarnessAsync();
         await EnqueueCommittedAsync(harness, Message());
@@ -26,10 +26,10 @@ public abstract class UndoneLeaseBehaviour<TStore> : StorageSuite<TStore>
         var dispatcher = harness.Dispatcher(publisher);
         var connection = await harness.DispatchConnectionAsync();
 
-        var result = await dispatcher.DispatchBatchAsync(connection, 10, Token);
+        var result = await dispatcher.DispatchAsync(connection, 10, Token);
 
         Assert.Single(publisher.Messages);
-        Assert.Equal(new OutboxBatchResult(0, 0, 1), result);
+        Assert.Equal(new OutboxDispatchResult(0, 0, 1), result);
         Assert.Equal(
             1L,
             await CountAsync(
@@ -40,20 +40,16 @@ public abstract class UndoneLeaseBehaviour<TStore> : StorageSuite<TStore>
         );
 
         Assert.Equal(
-            new OutboxBatchResult(0, 0, 1),
-            await dispatcher.DispatchBatchAsync(connection, 10, Token)
+            new OutboxDispatchResult(0, 0, 1),
+            await dispatcher.DispatchAsync(connection, 10, Token)
         );
-        Assert.Equal(
-            OutboxDispatchResult.ClaimLost,
-            await dispatcher.DispatchNextAsync(connection, Token)
-        );
-        Assert.Equal(3, publisher.Messages.Count);
+        Assert.Equal(2, publisher.Messages.Count);
     }
 
-    // Two messages in one batch: only the one that keeps the batch's token completes. The next
-    // batch claims the other one again, keeps that lease and completes it.
+    // Two messages in one claim: only the one that keeps the claim's token completes. The next
+    // dispatch claims the other one again, keeps that lease and completes it.
     [Fact]
-    public async Task Batch_WhereOneMessageLosesItsFirstLease_CompletesTheOtherAndThenThatOne()
+    public async Task Dispatch_WhereOneMessageLosesItsFirstLease_CompletesTheOtherAndThenThatOne()
     {
         await using var harness = await HarnessAsync();
         var losing = new OutgoingMessage(Guid.NewGuid(), Route, Route, 2, Amount(), "tenant-alpha");
@@ -67,13 +63,13 @@ public abstract class UndoneLeaseBehaviour<TStore> : StorageSuite<TStore>
         var connection = await harness.DispatchConnectionAsync();
 
         Assert.Equal(
-            new OutboxBatchResult(1, 0, 1),
-            await dispatcher.DispatchBatchAsync(connection, 10, Token)
+            new OutboxDispatchResult(1, 0, 1),
+            await dispatcher.DispatchAsync(connection, 10, Token)
         );
         Assert.Equal(2, publisher.Messages.Count);
         Assert.Equal(
-            new OutboxBatchResult(1, 0, 0),
-            await dispatcher.DispatchBatchAsync(connection, 10, Token)
+            new OutboxDispatchResult(1, 0, 0),
+            await dispatcher.DispatchAsync(connection, 10, Token)
         );
 
         Assert.Equal(losing.MessageId, publisher.Messages.Last().MessageId);
