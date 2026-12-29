@@ -9,9 +9,10 @@ namespace Gloaming.Messaging.Postgres;
 /// <remarks>
 /// <see cref="DueIntents{TStore}"/> holds the checks and decisions; this class issues the
 /// PostgreSQL statements. Staging accepts any isolation; suppression and release require
-/// ReadCommitted, because they decide on what a transaction they waited for committed. The object
-/// holds only the table identities and opens no connection, so it can be constructed directly or
-/// registered with
+/// ReadCommitted. Suppression waits for a holder and decides on what it committed. Release skips
+/// occurrences that another transaction holds, and at a stricter level it would fail on one that was
+/// changed after the transaction's snapshot. The object holds only the table identities and opens no
+/// connection, so it can be constructed directly or registered with
 /// <see cref="PostgresDueIntentServiceCollectionExtensions.AddPostgresDueIntents{TStore}"/>.
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's registration.</typeparam>

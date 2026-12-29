@@ -323,9 +323,11 @@ public sealed class PostgresSchedulingTests(PostgreSqlFixture postgres)
         await transaction.RollbackAsync(Token);
     }
 
-    // Staging and registration only insert, so they keep the caller's isolation. The operations
-    // that wait for another transaction decide on what it committed, which needs ReadCommitted.
-    // Neither call on the set would close it, so only the set's own check can refuse them.
+    // Staging and registration only insert, so they keep the caller's isolation. The others need
+    // ReadCommitted. Suppression and the calls on a set wait for another transaction and decide on
+    // what it committed. Release and retention skip what it holds, and at a stricter level they would
+    // fail on an occurrence that was changed after the transaction's snapshot. Neither call on the set
+    // would close it, so only the set's own check can refuse them.
     [Theory]
     [InlineData(IsolationLevel.RepeatableRead)]
     [InlineData(IsolationLevel.Serializable)]
