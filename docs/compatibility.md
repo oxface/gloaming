@@ -21,8 +21,8 @@ Microsoft.Data.SqlClient 8 and Microsoft.Data.Sqlite 11. SqlClient 8 brings a
 version that the advisory lists as patched, until a newer driver brings one. The `.AspNetCore`
 packages need the ASP.NET Core 11 shared framework, the `Gloaming.Agents.*` packages Microsoft
 Agent Framework 1 and `Gloaming.Evaluations` Microsoft AI Evaluation 11. Packages such as
-`Gloaming.Events.History`, and the `Gloaming.StorageVerification` packages that the storage packages
-bring, depend on no external package. Each package's nuspec lists its minimum
+`Gloaming.Events.History`, and the `Gloaming.AdoNet` and `Gloaming.StorageVerification` packages that
+the storage packages bring, depend on no external package. Each package's nuspec lists its minimum
 versions. Package selection, application composition and migration ownership remain with the
 consumer. Native MAF owns workflow scheduling, request correlation and checkpoint serialization;
 consumers compose their own native graphs.
