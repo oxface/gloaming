@@ -946,3 +946,5 @@ virtual Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>.Wai
 ~override Gloaming.Messaging.StorageAuthoring.DeadLetterPosition.ToString() -> string
 ~static Gloaming.Messaging.WorkflowSnapshot<TState>.operator !=(Gloaming.Messaging.WorkflowSnapshot<TState>? left, Gloaming.Messaging.WorkflowSnapshot<TState>? right) -> bool
 ~static Gloaming.Messaging.WorkflowSnapshot<TState>.operator ==(Gloaming.Messaging.WorkflowSnapshot<TState>? left, Gloaming.Messaging.WorkflowSnapshot<TState>? right) -> bool
+Gloaming.Messaging.TransportAuthoring.IncomingEnvelope
+static Gloaming.Messaging.TransportAuthoring.IncomingEnvelope.Read(System.ReadOnlyMemory<byte> body, System.Guid messageId, string! producerKey, string? messageName, int schemaVersion, string? tenantKey, string? correlationId, string? causationId, string? traceParent, string? traceState) -> Gloaming.Messaging.IncomingMessage!
