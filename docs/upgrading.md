@@ -569,6 +569,10 @@ What the compiler doesn't tell you:
 - **Text is bounded.** Message names, tenant keys and correlation and causation IDs have at most 256
   UTF-16 code units, route, producer, subscription and scope keys also no trailing space. Others throw
   `ArgumentException` ([key rule](../src/Gloaming.Messaging/Gloaming.Messaging/README.md#shared-storage-rules)).
+- **A key holds no character below U+0020,** such as a tab or a line break. A route, producer, subscription
+  or scope key, a contributor ID, a workflow type or a workflow's tenant key that has one throws
+  `ArgumentException`. Finish the work stored under it on 0.3.0, then rename it: the new key doesn't find the
+  old rows, so a message received again under a new producer or subscription key is processed again.
 - **A failure code** still has at most 128 units, and now no trailing space or NUL either. When your
   policy returns another one, the call throws the accounting exception
   ([failure codes](../src/Gloaming.Messaging/Gloaming.Messaging/README.md#failure-codes)).

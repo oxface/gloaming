@@ -210,9 +210,9 @@ These rules hold for the outbox and the inbox:
   `ArgumentException` before it reads. The page size may change.
 - The order is the time of the dead letter, then the message ID in the database's own order.
 - A route, subscription or producer that isn't a [valid
-  key](../Gloaming.Messaging/README.md#shared-storage-rules) throws `ArgumentException`. A stored row can
-  have such a key only through other SQL, and then no query or redrive reaches it, except on SQL Server,
-  where a key without the trailing space finds one that has it. Repair the row with SQL: a row with such a
+  key](../Gloaming.Messaging/README.md#shared-storage-rules) throws `ArgumentException`. The stores write no
+  row with such a key. If a table holds one, no query or redrive reaches it, except on SQL Server, where a key
+  without the trailing space finds one that has it. Repair the row with SQL: a row with such a
   route or producer doesn't form an envelope, so a redrive alone only dead-letters it again.
 - Pages show the live state, without a total. A redriven message disappears; one that is dead-lettered again
   can appear a second time; a continuation can return an empty page.

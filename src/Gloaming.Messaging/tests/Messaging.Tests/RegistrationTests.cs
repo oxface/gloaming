@@ -188,6 +188,9 @@ public sealed class RegistrationTests
         Assert.Throws<ArgumentException>("subscriptionKey", () =>
             services.AddInboxHandler<Billing, Handler>("billing ")
         );
+        Assert.Throws<ArgumentException>("subscriptionKey", () =>
+            services.AddInboxWorker<Billing>("billing\t", polling)
+        );
         Assert.Empty(services);
     }
 
