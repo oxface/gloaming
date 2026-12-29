@@ -135,6 +135,7 @@ public sealed class EventReactionDispatcher<TModule>
                     foreach (var reaction in _registry.For(eventData))
                     {
                         cancellationToken.ThrowIfCancellationRequested();
+
                         Count(ref invocations);
 
                         await reaction.Async(eventData, cancellationToken);
