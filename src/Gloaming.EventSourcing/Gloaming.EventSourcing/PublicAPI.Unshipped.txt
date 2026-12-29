@@ -158,6 +158,7 @@ Gloaming.EventSourcing.EventFeedSource.Columns.get -> System.Collections.Generic
 Gloaming.EventSourcing.EventFeedSource.EventFeedSource(string! name, string! schema, string! table, System.Collections.Generic.IEnumerable<Gloaming.EventSourcing.EventFeedColumn!>! columns, System.Collections.Generic.IEnumerable<string!>! streamKeyColumns, string! versionColumn, System.Collections.Generic.IEnumerable<string!>! eventKeyColumns) -> void
 Gloaming.EventSourcing.EventFeedSource.EventKeyColumns.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Gloaming.EventSourcing.EventFeedSource.Name.get -> string!
+Gloaming.EventSourcing.EventFeedSource.RequiresValue(string! column) -> bool
 Gloaming.EventSourcing.EventFeedSource.Schema.get -> string!
 Gloaming.EventSourcing.EventFeedSource.StreamKeyColumns.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Gloaming.EventSourcing.EventFeedSource.Table.get -> string!

@@ -199,7 +199,7 @@ public static class PostgresEventFeedSchema
         string.Join(
             ", ",
             source.Columns.Select(column =>
-                $"({Literal(column.Name)}, {Literal(TypeName(column.Type))}, {(IsKey(source, column.Name) ? "true" : "false")})"
+                $"({Literal(column.Name)}, {Literal(TypeName(column.Type))}, {(source.RequiresValue(column.Name) ? "true" : "false")})"
             )
         );
 
@@ -212,11 +212,6 @@ public static class PostgresEventFeedSchema
             EventFeedColumnType.Timestamp => "timestamp",
             _ => "json",
         };
-
-    private static bool IsKey(EventFeedSource source, string column) =>
-        source.StreamKeyColumns.Contains(column)
-        || source.EventKeyColumns.Contains(column)
-        || source.VersionColumn == column;
 
     private static string Key(EventFeedSource source, IEnumerable<string> columns, string row) =>
         "pg_catalog.jsonb_build_array("

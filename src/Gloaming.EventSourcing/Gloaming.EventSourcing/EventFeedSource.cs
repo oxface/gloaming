@@ -106,6 +106,18 @@ public sealed class EventFeedSource
     /// <summary>The complete primary-key columns in primary-key order.</summary>
     public IReadOnlyList<string> EventKeyColumns { get; }
 
+    /// <summary>Tells whether a captured column must be nonnullable: a column of either key, or the
+    /// version.</summary>
+    /// <remarks>Each package's schema script calls it to check the source table.</remarks>
+    /// <param name="column">The name of a column in <see cref="Columns"/>, compared
+    /// ordinally.</param>
+    /// <returns>True for a column of the stream key or the event key and for the version
+    /// column.</returns>
+    public bool RequiresValue(string column) =>
+        StreamKeyColumns.Contains(column)
+        || EventKeyColumns.Contains(column)
+        || VersionColumn == column;
+
     /// <summary>Refuses a source selection that no database package installs.</summary>
     /// <remarks>Each package's schema script calls it; installation verifies the rest against the
     /// database.</remarks>

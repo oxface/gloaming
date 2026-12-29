@@ -196,14 +196,9 @@ public static class SqliteEventFeedSchema
         string.Join(
             ", ",
             source.Columns.Select(column =>
-                $"({Literal(column.Name)}, {(column.Type == EventFeedColumnType.WholeNumber ? "'integer'" : "'text'")}, {(IsKey(source, column.Name) ? 1 : 0)})"
+                $"({Literal(column.Name)}, {(column.Type == EventFeedColumnType.WholeNumber ? "'integer'" : "'text'")}, {(source.RequiresValue(column.Name) ? 1 : 0)})"
             )
         );
-
-    private static bool IsKey(EventFeedSource source, string column) =>
-        source.StreamKeyColumns.Contains(column)
-        || source.EventKeyColumns.Contains(column)
-        || source.VersionColumn == column;
 
     private static string Key(EventFeedSource source, IEnumerable<string> columns, string row) =>
         "json_array("
