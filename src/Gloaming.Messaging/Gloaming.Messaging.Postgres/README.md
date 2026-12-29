@@ -325,7 +325,9 @@ commits. A rolled-back winner lets the contender insert, and if retention remove
 before the comparison, intake inserts again. Three insert-and-compare observations that see
 neither a new row nor a stored one throw `System.Data.DBConcurrencyException`. Payloads compare
 [as JSON values](../docs/inbox.md#intake-before-acceptance). Intakes of distinct identities never
-wait for each other.
+wait for each other. A receiver that stores
+[several deliveries in one transaction](../docs/inbox.md#store-several-deliveries-in-one-transaction)
+still sorts them, because receivers that hold the same deliveries in crossed orders deadlock.
 
 The processing step locks one eligible delivery with `FOR UPDATE SKIP LOCKED`, ordered by
 available time, received time and key, and holds the row lock until the caller's transaction

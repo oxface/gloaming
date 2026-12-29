@@ -11,15 +11,18 @@ public interface IInbox<TStore>
     /// <summary>Inserts the delivery, or compares it with the one already stored under the same
     /// identity.</summary>
     /// <remarks>
-    /// Never commits; commit before acknowledging the transport. Requires no ambient transaction;
-    /// the storage package states the isolation it requires (ReadCommitted on PostgreSQL and SQL
-    /// Server). A redelivery of a stored identity is AlreadyReceived, on every database, when the
-    /// message name, schema version, tenant, correlation and causation are equal ordinally and the
-    /// payloads are equal JSON values, as <see cref="System.Text.Json.JsonElement.DeepEquals"/>
-    /// compares them; the trace context is not compared, and a stored payload that no longer parses
-    /// differs. A receipt removed by retention can queue again. The login must be allowed to select
-    /// the row it conflicts with, which is the consumer's to grant. Each store bounds the payload's
-    /// size with its own budget,
+    /// Never commits; commit before acknowledging the transport. Several calls can share one
+    /// transaction:
+    /// <see href="https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/docs/inbox.md#store-several-deliveries-in-one-transaction">the
+    /// inbox guide</see> says in which order to make them and what a refusal leaves. Requires no
+    /// ambient transaction; the storage package states the isolation it requires (ReadCommitted on
+    /// PostgreSQL and SQL Server). A redelivery of a stored identity is AlreadyReceived, on every
+    /// database, when the message name, schema version, tenant, correlation and causation are equal
+    /// ordinally and the payloads are equal JSON values, as
+    /// <see cref="System.Text.Json.JsonElement.DeepEquals"/> compares them; the trace context is
+    /// not compared, and a stored payload that no longer parses differs. A receipt removed by
+    /// retention can queue again. The login must be allowed to select the row it conflicts with,
+    /// which is the consumer's to grant. Each store bounds the payload's size with its own budget,
     /// <see cref="Gloaming.Json.JsonAdmission.DefaultMaxBytes"/> (1 MiB of UTF-8 JSON text) unless
     /// configured otherwise; classify a refusal as an invalid envelope, as for a failed
     /// construction.
