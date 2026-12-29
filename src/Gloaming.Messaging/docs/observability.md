@@ -54,6 +54,7 @@ has the reasons.
 | `gloaming.messaging.outbox.dispatch` | Internal | From the committed claim to the recorded outcome: the publication, and the completion or the failure |
 | `gloaming.messaging.outbox.dispatch_batch` | Internal | The same for all messages of a dispatch together, when it asks for [more than one](outbox.md#the-batch-size) |
 | `gloaming.messaging.inbox.process` | Consumer | From the selected delivery to the completion or the recorded failure. Your commit comes after it |
+| `gloaming.messaging.inbox.process_batch` | Internal | The same for all deliveries of a processing step together, when it asks for [more than one](inbox.md#process-several-deliveries-in-one-transaction) |
 
 Every attempt has its own span, under the current activity if there is one, with a link to the message's
 trace context. A sampler sees the link, and an upstream span that wasn't sampled is linked too. A call that
@@ -62,7 +63,7 @@ attempt from starting. Intake has no span. Look at the driver's and the transpor
 
 A dispatch has a batch span, which parents its attempts, and records a batch size when it asks for more than
 one message, whatever number it finds. So a worker has them for every dispatch that claimed something, or
-never.
+never. The same holds for a processing step that asks for more than one delivery.
 
 | Attribute | Value |
 | --- | --- |
@@ -72,10 +73,11 @@ never.
 | `gloaming.messaging.causation_id` | The causation ID, if there is one |
 | `gloaming.messaging.result` | The result, below |
 | `error.type` | The exception's type, for a failure |
-| `messaging.batch.message_count` | On the batch span alone: the messages that the dispatch claimed |
+| `messaging.batch.message_count` | On the batch span alone: the messages that the dispatch claimed or the processing step locked |
 
-The batch span has no result, because each message has one. Its status is Error when the call throws
-`OutboxOutcomeNotConfirmedException`, and otherwise unset.
+The batch span has no result, because each message has one. Its status is Error when a dispatch throws
+`OutboxOutcomeNotConfirmedException` or a processing step throws anything but your cancellation, and
+otherwise unset.
 
 | Result | Meaning | Span status |
 | --- | --- | --- |
@@ -100,6 +102,11 @@ A row that no longer forms an envelope has an entry of its own. It names the exc
 whether the row was dead-lettered: a dispatcher that lost its claim meanwhile leaves the row as it is and
 logs `False`. In the inbox the dead letter lasts only if your transaction commits.
 
+An exception of a telemetry listener or of the host's logger doesn't change what a processing step returns or
+throws, so the step logs it as an error of its own. One entry says that the listener threw before the handler
+and kept that delivery from it: nothing is recorded, and the delivery stays eligible. When no other delivery
+of the step has an outcome, the step throws the listener's exception instead.
+
 A dispatcher or processor doesn't log what it throws. The [hosted
 workers](../Gloaming.Messaging.Hosting/README.md) do that, outside the span, and a loop of your own [must do
 it itself](../Gloaming.Messaging/README.md#logging-a-thrown-failure). A publisher's or handler's exception can
@@ -111,11 +118,11 @@ hold sensitive text, so filter your logs accordingly.
 | --- | --- | --- |
 | `gloaming.messaging.attempts` | Counter, `{attempt}` | Finished attempts |
 | `gloaming.messaging.attempt.duration` | Histogram, `s` | The time of an attempt, the recording of its outcome included |
-| `gloaming.messaging.batch.size` | Histogram, `{message}` | The messages that a dispatch of more than one claimed |
+| `gloaming.messaging.batch.size` | Histogram, `{message}` | The messages that a dispatch of more than one claimed, or that a processing step of more than one locked |
 
 The first two measure each attempt that starts. Its duration includes the wait until its own
 outcome is recorded. They carry only `messaging.operation.name` and `gloaming.messaging.result`.
-The batch size counts every claimed message and carries only the operation name. The metrics ignore
+The batch size counts every claimed or locked message and carries only the operation name. The metrics ignore
 trace sampling. An attempt that a crash ended is not counted, nor is a call that found no work. The
 histograms suggest buckets from 5 milliseconds through 10 seconds and from 1 through 1,000 messages; a view in
 the host replaces them.
@@ -128,7 +135,8 @@ read](outbox-observability.md); the inbox has no such read.
 
 A dispatch span parents the broker client's send span when the host subscribes to both.
 The driver's spans for recording outcomes belong to the batch span, or to the dispatch span when the
-dispatch asks for one message.
+dispatch asks for one message. In a processing step they belong to the delivery's span, whatever the size, and
+the span of the lock belongs to the caller's.
 A dispatch span links to the producer's activity. A process span links to the context the transport
 delivers, such as the send span with RabbitMQ.Client tracing. A retry or a later
 attempt is usually a trace of its own, so follow the links instead of looking for one long trace.

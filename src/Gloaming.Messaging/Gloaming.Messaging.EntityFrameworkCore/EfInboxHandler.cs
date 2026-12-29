@@ -14,11 +14,20 @@ namespace Gloaming.Messaging.EntityFrameworkCore;
 /// running. The base class checks this before it calls
 /// <see cref="HandleAsync(IncomingMessage, DbTransaction, CancellationToken)"/> and again after it
 /// returns, and then saves the context in that transaction.
+/// <para>
+/// One instance gets all deliveries of a step of
+/// <see cref="IInboxProcessor{TStore}.ProcessAsync"/>. From its second call on, in the same
+/// step or a later one, the base class clears the context's change tracker first, because a
+/// savepoint's rollback undoes rows but not what the context tracks. Entities that you keep from an
+/// earlier call, or track between two steps, are then no longer tracked.
+/// </para>
 /// </remarks>
 /// <typeparam name="TContext">The processing context, also the store key.</typeparam>
 public abstract class EfInboxHandler<TContext> : IInboxHandler<TContext>
     where TContext : DbContext
 {
+    private bool _called;
+
     /// <summary>Binds the handler to its processing context.</summary>
     /// <param name="database">The scoped processing context.</param>
     protected EfInboxHandler(TContext database)
@@ -45,9 +54,12 @@ public abstract class EfInboxHandler<TContext> : IInboxHandler<TContext>
     public async Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(delivery);
-
         RequireOwnTransaction(delivery.Transaction);
 
+        if (_called)
+            Database.ChangeTracker.Clear();
+
+        _called = true;
         await DatabaseCancellation.AwaitAndTranslateAsync(HandleMessageAsync(), cancellationToken);
         RequireOwnTransaction(delivery.Transaction);
 

@@ -505,8 +505,9 @@ var inbox = new StorageTable("orders", "inbox_messages");
 | `inbox.ReceiveAsync(subscription, message, token)` | `inbox.ReceiveAsync(transaction, subscription, message, token)` |
 | `dispatcher.DispatchNextAsync(token)` | `dispatcher.DispatchAsync(connection, 1, token)`, with `connection = await db.OpenDispatchConnectionAsync(token)` |
 | `OutboxDispatchResult`, an enum | A record of counts. For `NoWork` test `Claimed: 0`, for `Published` `Published: 1`, and for `ClaimLost` `ClaimsLost: 1`. `FailuresRecorded: 1` is a failed publication, which 0.3.0 threw |
-| `processor.ProcessNextAsync(subscription, token)` | `processor.ProcessNextAsync(transaction, subscription, handler, token)`, which you commit, also after `FailureRecorded` |
-| `IInboxHandler<TContext>.HandleAsync(message, token)` that saved the context | Derive from `EfInboxHandler<TContext>` and override `HandleAsync(message, transaction, token)`. The base class saves |
+| `processor.ProcessNextAsync(subscription, token)` | `processor.ProcessAsync(transaction, subscription, handler, 1, token)`, which you commit whenever it returns, also after a recorded failure |
+| `InboxProcessingResult`, an enum | A record of counts. For `NoWork` test `Outcomes: 0`, and for `Processed` `Processed: 1`. `FailuresRecorded: 1` is a failed delivery, which 0.3.0 threw |
+| `IInboxHandler<TContext>.HandleAsync(message, token)` that saved the context | Derive from `EfInboxHandler<TContext>` and override `HandleAsync(message, transaction, token)`. The base class saves, and from its second call on clears the change tracker first, so use a fresh scope for each step |
 | `IInboxHandler<TContext>` without EF | `HandleAsync(delivery, token)`, with `delivery.Message` and `delivery.Transaction` |
 | `InboxFailureDecision`, `OutboxFailureDecision`, which `Decide` of a failure policy returns | `FailureDecision`, with the same `RetryAfter` and `DeadLetter` |
 | `AddInboxFailurePolicy<TContext, TPolicy>(subscription)` | `AddInboxFailurePolicy<TContext, TPolicy>()`: one policy for the store, which reads `InboxFailure.SubscriptionKey` |
@@ -539,9 +540,9 @@ What the compiler doesn't tell you:
 - **EF transaction interceptors don't run for the dispatcher.** `OpenDispatchConnectionAsync` runs the
   connection interceptors. It and the EF inbox source throw when the context's connection is already
   open.
-- **A recorded failure is returned, not thrown,** as `FailureRecorded` of a processing step and in
-  `FailuresRecorded` of a dispatch. A loop of your own checks the result, and logs what is still
-  thrown. With a retry delay of zero the message is tried again at once.
+- **A recorded failure is returned, not thrown,** in `FailuresRecorded` of a dispatch and of a
+  processing step. A loop of your own checks the result, and logs what is still thrown. With a retry
+  delay of zero the message is tried again at once.
 - **`ClaimsLost` counts messages that another dispatcher has claimed.** A publication that ends after
   its lease, with no other claim, counts in `Published` or `FailuresRecorded`.
 - **The publisher's token is cancelled after three quarters of the lease,** and that is recorded as a

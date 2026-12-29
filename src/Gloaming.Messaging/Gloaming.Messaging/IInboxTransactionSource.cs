@@ -3,7 +3,7 @@ namespace Gloaming.Messaging;
 /// <summary>Begins the transaction one inbox processing step runs in.</summary>
 /// <remarks>
 /// The optional Hosting worker resolves the source in each attempt's scope, begins one
-/// transaction, passes it to <see cref="IInboxProcessor{TStore}.ProcessNextAsync"/>, commits it
+/// transaction, passes it to <see cref="IInboxProcessor{TStore}.ProcessAsync"/>, commits it
 /// when the step returns and disposes it either way. It runs neither the step nor the commit a
 /// second time. The subscription's handler must work in the same transaction. The EF adapter's
 /// <c>EfInboxTransactionSource&lt;TContext&gt;</c> begins it through a scoped context, so EF's

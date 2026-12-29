@@ -87,10 +87,11 @@ public abstract class CancelledDriverCallBehaviour<TStore>(
             {
                 "process" => unopened
                     .Processor()
-                    .ProcessNextAsync(
+                    .ProcessAsync(
                         transaction,
                         Subscription,
                         new RecordingHandler<TStore>(),
+                        batchSize: 1,
                         caller
                     ),
                 "enqueue" => unopened.Outbox.EnqueueAsync(transaction, Message(), caller),

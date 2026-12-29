@@ -237,10 +237,11 @@ public sealed class WorkerCancellationTests
             CancellationToken cancellationToken
         ) => CancelledAsync<OutboxDispatchResult>(cancellationToken);
 
-        public Task<InboxProcessingResult> ProcessNextAsync(
+        public Task<InboxProcessingResult> ProcessAsync(
             DbTransaction transaction,
             string subscriptionKey,
             IInboxHandler<Store> handler,
+            int batchSize,
             CancellationToken cancellationToken
         ) => CancelledAsync<InboxProcessingResult>(cancellationToken);
 

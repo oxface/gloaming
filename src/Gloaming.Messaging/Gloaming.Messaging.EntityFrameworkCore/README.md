@@ -144,6 +144,11 @@ the same again, and then saves the context in that transaction. The commit stays
 - **One context instance.** Begin the step's transaction through the handler's context, for example with
   `EfInboxTransactionSource<TContext>`, and register the context scoped. A delivery on another transaction
   throws `InvalidOperationException` before the handler runs, so nothing the handler would save is stored.
+- **Several deliveries on one instance.** `ProcessAsync` gives every delivery of a step to the same handler.
+  From its second call on, the base class clears the context's change tracker first, because a failed
+  delivery's rows are rolled back and the context would still track them. What you tracked before the first
+  call is saved with the first delivery; what you track between two steps that share the handler is dropped,
+  so use a fresh scope for each step. Keep no entity from one delivery for the next.
 - **No `UseTransaction`.** The transaction is the context's own, so EF's interceptors run for the handler's
   writes.
 - **Cancellation.** When the token is cancelled as your `HandleAsync` returns, the handler throws

@@ -19,7 +19,7 @@ public sealed class MessagingTelemetryProbe : IDisposable
     )> Metrics { get; } = new();
 
     // The recorded sizes of batches. They have no result, because each message has its own.
-    public ConcurrentQueue<int> BatchSizes { get; } = new();
+    public ConcurrentQueue<(string Operation, int Size)> BatchSizes { get; } = new();
 
     public MessagingTelemetryProbe(
         ActivitySamplingResult sampling = ActivitySamplingResult.AllDataAndRecorded
@@ -55,8 +55,8 @@ public sealed class MessagingTelemetryProbe : IDisposable
             {
                 Assert.Equal("gloaming.messaging.batch.size", instrument.Name);
                 Assert.Equal(1, tags.Length);
-                Assert.Equal(new("messaging.operation.name", "dispatch"), tags[0]);
-                BatchSizes.Enqueue(value);
+                Assert.Equal("messaging.operation.name", tags[0].Key);
+                BatchSizes.Enqueue(((string)tags[0].Value!, value));
             }
         );
         _measurements.Start();

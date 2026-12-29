@@ -25,7 +25,7 @@ public sealed class PlanTests(PostgreSqlFixture postgres)
         );
         using var statements = new PostgresStatements(connection);
         await using (var provider = Provider(connection))
-            Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(provider));
+            Assert.Equal(new InboxProcessingResult(0, 0), await ProcessAsync(provider));
 
         var plan = await PostgresStatements.PlanAsync(
             connection,

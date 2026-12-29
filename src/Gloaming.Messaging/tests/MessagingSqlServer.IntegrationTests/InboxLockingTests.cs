@@ -57,14 +57,14 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
     [InlineData(10000, 100)]
     [InlineData(200, 100)]
     [InlineData(20, 10)]
-    public async Task OpenLockSteps_OfSeveralDeliveries_LockOnlyTheirDeliveriesInQueueOrder(
+    public async Task OpenProcessingSteps_OfSeveralDeliveries_LockOnlyTheirDeliveriesInQueueOrder(
         int pending,
         int batchSize
     )
     {
         await SeedAsync(pending);
         await ExecuteAsync("UPDATE STATISTICS billing.inbox WITH FULLSCAN");
-        await AssertLockStepsAsync(batchSize);
+        await AssertTwoOpenBatchesAsync(batchSize);
     }
 
     // The same for a step that takes several, with the statistics and the index of the first test.
@@ -75,7 +75,7 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
     [InlineData(false, "WITH ROWCOUNT = 50000000, PAGECOUNT = 5000000")]
     [InlineData(true, "[ix_pending] WITH ROWCOUNT = 10000, PAGECOUNT = 100000")]
     [InlineData(true, "WITH ROWCOUNT = 100, PAGECOUNT = 1")]
-    public async Task OpenLockSteps_MisleadingStatistics_LockOnlyTheirDeliveriesInQueueOrder(
+    public async Task OpenProcessingSteps_MisleadingStatistics_LockOnlyTheirDeliveriesInQueueOrder(
         bool indexOutOfOrder,
         string statistics
     )
@@ -91,7 +91,7 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
             UPDATE STATISTICS billing.inbox {statistics};
             """
         );
-        await AssertLockStepsAsync(100);
+        await AssertTwoOpenBatchesAsync(100);
     }
 
     // Deliveries stored by one statement share a received_at. A step that finds its row by that time
@@ -166,7 +166,7 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
         await gate.CommitAsync();
 
         Assert.Equal(
-            InboxProcessingResult.Processed,
+            new InboxProcessingResult(1, 0),
             await step.WaitAsync(TimeSpan.FromSeconds(10), Token)
         );
         Assert.Equal(next.MessageId, Assert.Single(handled));
@@ -188,7 +188,7 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
         var message = Incoming();
         await ReceiveAsync(message);
         Assert.Equal(
-            InboxProcessingResult.FailureRecorded,
+            new InboxProcessingResult(0, 1),
             await ProcessAsync(
                 _ => throw new InvalidOperationException("Refused."),
                 deadLetterCode: "refused"
@@ -204,7 +204,7 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
             await Harness.WaitForBlockedSessionAsync();
         });
 
-        Assert.Equal(InboxProcessingResult.Processed, step);
+        Assert.Equal(new InboxProcessingResult(1, 0), step);
         Assert.Equal(
             DeadLetterRedriveResult.NotApplied,
             await stale!.WaitAsync(TimeSpan.FromSeconds(10), Token)
@@ -266,7 +266,7 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
         );
 
         Assert.Equal(
-            handlerFails ? InboxProcessingResult.FailureRecorded : InboxProcessingResult.Processed,
+            handlerFails ? new InboxProcessingResult(0, 1) : new InboxProcessingResult(1, 0),
             step
         );
         await holder.RollbackAsync();
@@ -518,13 +518,14 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
         await using var transaction = await Harness.BeginAsync();
         var result = await Harness
             .Processor(deadLetterCode is null ? null : new InboxPolicy<Billing>(deadLetterCode))
-            .ProcessNextAsync(
+            .ProcessAsync(
                 transaction.Transaction,
                 Subscription,
                 new InvoiceHandler<Billing>(Harness)
                 {
                     AfterWrite = (delivery, _) => handle(delivery),
                 },
+                batchSize: 1,
                 Token
             );
         await transaction.CommitAsync();
@@ -542,7 +543,7 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
             """
         );
 
-    private async Task AssertLockStepsAsync(int batchSize)
+    private async Task AssertTwoOpenBatchesAsync(int batchSize)
     {
         List<Guid> queue = [];
         await using (var command = Harness.Reads.CreateCommand())
@@ -554,23 +555,51 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
                 queue.Add(reader.GetGuid(0));
         }
 
-        await using var first = await Harness.BeginAsync();
-        await using var second = await Harness.BeginAsync();
-        Assert.Equal(queue[..batchSize], await LockAsync(first));
-        Assert.Equal(queue[batchSize..], await LockAsync(second));
-        Assert.Equal(batchSize, (await HeldInboxLocksAsync(first.Transaction)).Rows);
-        Assert.Equal(batchSize, (await HeldInboxLocksAsync(second.Transaction)).Rows);
+        // The second batch runs inside the first one's first handler, and each counts its locks
+        // before it completes a delivery.
+        List<Guid> handled = [];
+        List<int> held = [];
+        Assert.Equal(
+            new InboxProcessingResult(batchSize, 0),
+            await BatchAsync(async () =>
+                Assert.Equal(
+                    new InboxProcessingResult(batchSize, 0),
+                    await BatchAsync(() => Task.CompletedTask)
+                        .WaitAsync(TimeSpan.FromSeconds(30), Token)
+                )
+            )
+        );
+        Assert.Equal([batchSize, batchSize], held);
+        Assert.Equal([queue[0], .. queue[batchSize..], .. queue[1..batchSize]], handled);
 
-        Task<IReadOnlyList<Guid>> LockAsync(StorageTransaction transaction) =>
-            InboxLockStep
-                .LockAsync(
-                    Harness.Processor(),
+        async Task<InboxProcessingResult> BatchAsync(Func<Task> insideTheFirst)
+        {
+            bool isFirst = true;
+            await using var transaction = await Harness.BeginAsync();
+            var result = await Harness
+                .Processor()
+                .ProcessAsync(
                     transaction.Transaction,
                     Subscription,
+                    new InvoiceHandler<Billing>(Harness)
+                    {
+                        AfterWrite = async (delivery, _) =>
+                        {
+                            handled.Add(delivery.Message.MessageId);
+                            if (!isFirst)
+                                return;
+
+                            isFirst = false;
+                            held.Add((await HeldInboxLocksAsync(delivery.Transaction)).Rows);
+                            await insideTheFirst();
+                        },
+                    },
                     batchSize,
                     Token
-                )
-                .WaitAsync(TimeSpan.FromSeconds(10), Token);
+                );
+            await transaction.CommitAsync();
+            return result;
+        }
     }
 
     // Two steps are open at once, the second inside the first one's handler, so it passes a delivery
@@ -586,12 +615,12 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
         }
 
         Assert.Equal(
-            InboxProcessingResult.Processed,
+            new InboxProcessingResult(1, 0),
             await ProcessAsync(async delivery =>
             {
                 await RecordAsync(delivery);
                 Assert.Equal(
-                    InboxProcessingResult.Processed,
+                    new InboxProcessingResult(1, 0),
                     await ProcessAsync(RecordAsync).WaitAsync(TimeSpan.FromSeconds(10), Token)
                 );
             })

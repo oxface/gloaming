@@ -5,7 +5,8 @@ using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.Sqlite;
 
-/// <summary>One SQLite inbox processing step from one inbox table, in the caller's transaction.</summary>
+/// <summary>Processes the deliveries of one SQLite inbox table, in the caller's
+/// transaction.</summary>
 /// <remarks>
 /// <see cref="InboxProcessor{TStore}"/> holds the step; this class issues its SQLite statements.
 /// The step's first statement takes the database write lock, so the caller's transaction holds the

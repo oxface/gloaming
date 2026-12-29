@@ -115,11 +115,11 @@ public sealed class ProvidedTableTests(PostgreSqlFixture postgres)
         )
         {
             Assert.Equal(
-                InboxProcessingResult.Processed,
+                new InboxProcessingResult(1, 0),
                 await new PostgresInboxProcessor<InboxConsumer>(
                     table,
                     TimeSpan.FromSeconds(1)
-                ).ProcessNextAsync(processing, "render", handler, Token)
+                ).ProcessAsync(processing, "render", handler, batchSize: 1, Token)
             );
             await processing.CommitAsync(Token);
         }

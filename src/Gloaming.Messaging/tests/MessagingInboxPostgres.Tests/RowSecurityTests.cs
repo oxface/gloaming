@@ -30,8 +30,8 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
         var (connection, runtime, foreign, own) = await CreateAsync(ProcessorGrants);
         await using var provider = TenantProvider(runtime, "alpha");
 
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
-        Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(provider));
+        Assert.Equal(new InboxProcessingResult(1, 0), await ProcessAsync(provider));
+        Assert.Equal(new InboxProcessingResult(0, 0), await ProcessAsync(provider));
 
         Assert.NotNull((await FailureRecoveryTests.ReadAsync(connection, own)).ProcessedAt);
         await AssertUntouchedAsync(connection, foreign);
@@ -45,7 +45,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
         var (connection, runtime, foreign, own) = await CreateAsync(ProcessorGrants);
         await using var provider = TenantProvider(runtime, tenant: null);
 
-        Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(provider));
+        Assert.Equal(new InboxProcessingResult(0, 0), await ProcessAsync(provider));
 
         await AssertUntouchedAsync(connection, foreign);
         await AssertUntouchedAsync(connection, own);
@@ -68,14 +68,14 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
         };
         await using var provider = TenantProvider(runtime, "alpha", SaveThenFail(failure), policy);
 
-        Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
+        Assert.Equal(new InboxProcessingResult(0, 1), await ProcessAsync(provider));
         var retried = await FailureRecoveryTests.ReadAsync(connection, own);
         Assert.Equal((1L, "temporary"), (retried.FailureCount, retried.LastFailureCode));
         Assert.Null(retried.DeadLetteredAt);
 
         await ReadyAsync(connection);
-        Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
-        Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(provider));
+        Assert.Equal(new InboxProcessingResult(0, 1), await ProcessAsync(provider));
+        Assert.Equal(new InboxProcessingResult(0, 0), await ProcessAsync(provider));
 
         // The handler's own failure both times, not a denied write.
         Assert.Equal([failure, failure], causes);

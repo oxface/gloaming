@@ -71,10 +71,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
                 InboxProof.ProcessAsync(provider, cancellation.Token)
             );
         else
-            Assert.Equal(
-                InboxProcessingResult.FailureRecorded,
-                await InboxProof.ProcessAsync(provider)
-            );
+            Assert.Equal(new InboxProcessingResult(0, 1), await InboxProof.ProcessAsync(provider));
 
         await using (var read = InboxProof.Context(connection))
         {
@@ -98,7 +95,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
 
         scenario.OnHandle = null;
         await InboxProof.ReadyAsync(connection);
-        Assert.Equal(InboxProcessingResult.Processed, await InboxProof.ProcessAsync(provider));
+        Assert.Equal(new InboxProcessingResult(1, 0), await InboxProof.ProcessAsync(provider));
         var success = probe.Spans.Last();
         Assert.Equal(ActivityKind.Consumer, success.Kind);
         Assert.Equal(ActivityStatusCode.Ok, success.Status);
@@ -114,7 +111,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
         Assert.NotNull((await recovered.Set<InboxRow>().SingleAsync(InboxProof.Token)).ProcessedAt);
         Assert.Equal(2, probe.Metrics.Count(m => m.Instrument == "gloaming.messaging.attempts"));
         Assert.All(probe.Metrics, measurement => Assert.Equal("process", measurement.Operation));
-        Assert.Equal(InboxProcessingResult.NoWork, await InboxProof.ProcessAsync(provider));
+        Assert.Equal(new InboxProcessingResult(0, 0), await InboxProof.ProcessAsync(provider));
         Assert.Equal(2, probe.Spans.Count);
         Assert.Equal(4, probe.Metrics.Count);
     }
@@ -156,10 +153,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
         }
         else
         {
-            Assert.Equal(
-                InboxProcessingResult.FailureRecorded,
-                await InboxProof.ProcessAsync(provider)
-            );
+            Assert.Equal(new InboxProcessingResult(0, 1), await InboxProof.ProcessAsync(provider));
         }
 
         var failed = Assert.Single(probe.Spans);
@@ -195,7 +189,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
         Assert.Equal("failed", count.Result);
 
         if (!accountingFails)
-            Assert.Equal(InboxProcessingResult.Processed, await InboxProof.ProcessAsync(provider));
+            Assert.Equal(new InboxProcessingResult(1, 0), await InboxProof.ProcessAsync(provider));
 
         await using var read = InboxProof.Context(connection);
         var rows = read.Set<InboxRow>();
@@ -226,7 +220,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
         await using var provider = InboxProof.Provider(connection);
         await InboxProof.ReceiveAsync(provider, Message(parent: parent));
         using var probe = new MessagingTelemetryProbe();
-        Assert.Equal(InboxProcessingResult.Processed, await InboxProof.ProcessAsync(provider));
+        Assert.Equal(new InboxProcessingResult(1, 0), await InboxProof.ProcessAsync(provider));
         var span = Assert.Single(probe.Spans);
         if (parent is null)
             Assert.Empty(span.Links);

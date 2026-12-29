@@ -81,10 +81,11 @@ public abstract class InboxCompetitionBehaviour<TStore> : StorageSuite<TStore>
         var processor = harness.Processor();
         var blocking = new BlockingHandler<TStore>(harness);
         await using var holding = await harness.BeginAsync();
-        var holdingStep = processor.ProcessNextAsync(
+        var holdingStep = processor.ProcessAsync(
             holding.Transaction,
             Subscription,
             blocking,
+            batchSize: 1,
             Token
         );
         try
@@ -98,11 +99,12 @@ public abstract class InboxCompetitionBehaviour<TStore> : StorageSuite<TStore>
             await using (var other = await harness.BeginAsync())
             {
                 Assert.Equal(
-                    InboxProcessingResult.Processed,
-                    await processor.ProcessNextAsync(
+                    new InboxProcessingResult(1, 0),
+                    await processor.ProcessAsync(
                         other.Transaction,
                         Subscription,
                         handler,
+                        batchSize: 1,
                         Token
                     )
                 );
@@ -114,8 +116,14 @@ public abstract class InboxCompetitionBehaviour<TStore> : StorageSuite<TStore>
             await using (var idle = await harness.BeginAsync())
             {
                 Assert.Equal(
-                    InboxProcessingResult.NoWork,
-                    await processor.ProcessNextAsync(idle.Transaction, Subscription, handler, Token)
+                    new InboxProcessingResult(0, 0),
+                    await processor.ProcessAsync(
+                        idle.Transaction,
+                        Subscription,
+                        handler,
+                        batchSize: 1,
+                        Token
+                    )
                 );
                 await idle.CommitAsync();
             }
@@ -126,7 +134,7 @@ public abstract class InboxCompetitionBehaviour<TStore> : StorageSuite<TStore>
         }
 
         Assert.Equal(
-            InboxProcessingResult.Processed,
+            new InboxProcessingResult(1, 0),
             await holdingStep.WaitAsync(TimeSpan.FromSeconds(10), Token)
         );
         await holding.CommitAsync();
@@ -137,41 +145,28 @@ public abstract class InboxCompetitionBehaviour<TStore> : StorageSuite<TStore>
     // Each open transaction holds what it took, so the next one passes those deliveries without
     // waiting and takes the following ones, and the last finds fewer than it asked for.
     [Fact]
-    public async Task LockStep_BesideOpenBatches_TakesTheNextDeliveriesOfTheQueue()
+    public async Task ProcessingSteps_OpenAtOnce_ShareTheQueueWithoutWaiting()
     {
         await using var harness = await HarnessAsync();
-        var start = (await harness.DatabaseNowAsync()).AddMinutes(-10);
-        List<Guid> queue = [];
-        for (int index = 0; index < 5; index++)
-        {
-            var message = Incoming();
-            await ReceiveCommittedAsync(harness, message);
-            await harness.SetAsync(
-                harness.InboxTable,
-                message.MessageId,
-                "available_at = @at",
-                start.AddMinutes(index)
-            );
-            queue.Add(message.MessageId);
-        }
+        var queue = await ReceiveInOrderAsync(harness, 5);
 
         await using var first = await harness.BeginAsync();
         await using var second = await harness.BeginAsync();
         await using var third = await harness.BeginAsync();
-        Assert.Equal(queue[..2], await LockAsync(first));
-        Assert.Equal(queue[2..4], await LockAsync(second));
-        Assert.Equal(queue[4..], await LockAsync(third));
+        Assert.Equal(queue[..2], await ProcessAsync(first));
+        Assert.Equal(queue[2..4], await ProcessAsync(second));
+        Assert.Equal(queue[4..], await ProcessAsync(third));
 
-        Task<IReadOnlyList<Guid>> LockAsync(StorageTransaction transaction) =>
-            InboxLockStep
-                .LockAsync(
-                    harness.Processor(),
-                    transaction.Transaction,
-                    Subscription,
-                    batchSize: 2,
-                    Token
-                )
+        async Task<IEnumerable<Guid>> ProcessAsync(StorageTransaction transaction)
+        {
+            var handler = new InvoiceHandler<TStore>(harness);
+            var result = await harness
+                .Processor()
+                .ProcessAsync(transaction.Transaction, Subscription, handler, 2, Token)
                 .WaitAsync(TimeSpan.FromSeconds(10), Token);
+            Assert.Equal(new(handler.Handled.Count, 0), result);
+            return handler.Handled.Select(message => message.MessageId);
+        }
     }
 
     // Operations that must not wait for a running handler: a redelivery of the held message, intake
@@ -186,7 +181,7 @@ public abstract class InboxCompetitionBehaviour<TStore> : StorageSuite<TStore>
         var processed = Incoming(after);
         await ReceiveCommittedAsync(harness, processed);
         Assert.Equal(
-            InboxProcessingResult.Processed,
+            new InboxProcessingResult(1, 0),
             await StepAsync(harness, harness.Processor(), new RecordingHandler<TStore>())
         );
         var cutoff = await harness.CutoffAfterCompletedWorkAsync();
@@ -224,7 +219,7 @@ public abstract class InboxCompetitionBehaviour<TStore> : StorageSuite<TStore>
             },
         };
         Assert.Equal(
-            InboxProcessingResult.Processed,
+            new InboxProcessingResult(1, 0),
             await StepAsync(harness, harness.Processor(), handler)
         );
         Assert.Equal(held.MessageId, Assert.Single(handler.Handled).MessageId);
@@ -241,7 +236,7 @@ public abstract class InboxCompetitionBehaviour<TStore> : StorageSuite<TStore>
                 await ReceiveCommittedAsync(harness, Incoming("order"), token: bound.Token)
             );
             Assert.Equal(
-                InboxProcessingResult.FailureRecorded,
+                new InboxProcessingResult(0, 1),
                 await StepAsync(
                     harness,
                     harness.Processor(new InboxPolicy<TStore>("billing.refused")),

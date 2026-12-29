@@ -136,7 +136,7 @@ Messaging's tables also accept a `tenant_key` tightened to `NOT NULL`.
 | `SqliteOutbox.EnqueueAsync` | The caller's transaction | Its insert takes the write lock | The caller |
 | `SqliteOutboxDispatcher.DispatchAsync` | An open connection with no transaction on it | Begins its own `IMMEDIATE` transactions | The dispatcher, per transaction |
 | `SqliteInbox.ReceiveAsync` | The caller's transaction | Its insert takes the write lock | The caller |
-| `SqliteInboxProcessor.ProcessNextAsync` | The caller's transaction | Takes the write lock with its first statement | The caller |
+| `SqliteInboxProcessor.ProcessAsync` | The caller's transaction | Takes the write lock with its first statement | The caller |
 | `SqliteDueIntents.StageAsync`, `SqliteContributionSets.RegisterAsync` | The caller's transaction | Its insert takes the write lock | The caller |
 | `SqliteDueIntents.SuppressAsync`, `SuppressPendingAsync`, `ReleaseAsync` | The caller's transaction | Takes the write lock with its first statement, also when it finds nothing | The caller |
 | `SqliteContributionSets.AddAsync`, `TimeoutAsync` | The caller's transaction | Takes the write lock with its first statement | The caller |
@@ -179,7 +179,7 @@ released before the timeout passes, a cancelled call does this:
 
 | Waiting call | The lock is released |
 | --- | --- |
-| `DispatchAsync` that waits to claim, `ProcessNextAsync` | It throws `OperationCanceledException` |
+| `DispatchAsync` that waits to claim, `ProcessAsync` | It throws `OperationCanceledException` |
 | `EfInboxTransactionSource<TContext>` | It returns the transaction, and the processing step throws `OperationCanceledException` |
 | `ReleaseAsync` | The cancellation no longer stops it, because it doesn't pass the token on once it has the lock: it releases the batch and returns the IDs |
 | Any other operation | It goes on to its next statement that takes the token, which throws `OperationCanceledException`. With none left, the cancellation doesn't stop it, as with an enqueue, `RedriveAsync` or a retention batch |
@@ -281,9 +281,10 @@ took, so no concurrent intake or retention can change the row between the two st
 such attempt. Payloads compare as JSON values, as on
 [every database](../docs/inbox.md#intake-before-acceptance).
 
-The processing step takes the write lock, reads the oldest eligible delivery of the
-subscription, sets a savepoint and calls the handler, holding the lock until the caller's
-transaction ends.
+The processing step takes the write lock and reads the oldest eligible deliveries of the subscription, up to
+its batch size. For one after another it sets a savepoint and calls the handler. It holds the lock until the
+caller's transaction ends, so it blocks every other writer until all its handlers have run and you commit. A
+size above 1 saves commits, and each one waits for the disk. Keep the size small, such as 10.
 
 ## Due intents and contribution sets
 
@@ -327,7 +328,8 @@ The guarantees of the shared guides hold on SQLite, within these limits:
 - **Run one dispatcher per database.** Every claim, completion and failure record is a write
   transaction on the one database lock, so dispatchers wait for each other and one can take all the work.
 - **An inbox handler blocks every other writer** for as long as its step's transaction is open,
-  business writes and dispatch included. Keep handlers short.
+  business writes and dispatch included. A batch adds up the time of all its handlers. Keep handlers
+  short.
 - **Any open default transaction holds the write lock** from `BEGIN`, before it writes anything.
 - **A blocked writer fails with `SQLITE_BUSY`** when the
   [default timeout of its connection](#how-long-a-call-waits-for-the-write-lock) passes, or with

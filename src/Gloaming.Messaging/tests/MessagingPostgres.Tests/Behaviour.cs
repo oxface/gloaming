@@ -65,8 +65,8 @@ public sealed class NpgsqlRecordedTimeTests(PostgreSqlFixture postgres)
         await NpgsqlHarness<BillingStore>.CreateWithMovingClockAsync(postgres);
 }
 
-public sealed class NpgsqlInboxLockTests(PostgreSqlFixture postgres)
-    : InboxLockBehaviour<BillingStore>
+public sealed class NpgsqlInboxProcessingTests(PostgreSqlFixture postgres)
+    : InboxProcessingBehaviour<BillingStore>
 {
     protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
         await NpgsqlHarness<BillingStore>.CreateAsync(postgres);

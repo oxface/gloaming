@@ -126,7 +126,7 @@ internal static class InboxProof
     )
     {
         await using var scope = provider.CreateAsyncScope();
-        return await scope.ServiceProvider.ProcessNextAsync<InboxConsumer>(
+        return await scope.ServiceProvider.ProcessOneAsync<InboxConsumer>(
             subscription,
             token ?? Token
         );

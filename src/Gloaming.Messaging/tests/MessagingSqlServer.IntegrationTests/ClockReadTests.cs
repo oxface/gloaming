@@ -151,7 +151,7 @@ public sealed class ClockReadTests(SqlServerFixture sqlServer) : SqlServerProof(
         );
         var handler = new LastDelivery(fails);
         await using var step = await Harness.BeginAsync();
-        await processor.ProcessNextAsync(step.Transaction, Subscription, handler, Token);
+        await processor.ProcessAsync(step.Transaction, Subscription, handler, batchSize: 1, Token);
         await step.CommitAsync();
         return handler.MessageId;
     }

@@ -20,7 +20,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         var pending = Message();
         await ReceiveAsync(provider, pending);
         await using (var success = Provider(connection))
-            Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(success));
+            Assert.Equal(new InboxProcessingResult(1, 0), await ProcessAsync(success));
         var waiting = Message();
         await ReceiveAsync(provider, waiting);
 
@@ -111,7 +111,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         }
 
         Assert.Null(await letters.GetAsync("render", "exports", message.MessageId, Token));
-        Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
+        Assert.Equal(new InboxProcessingResult(0, 1), await ProcessAsync(provider));
         var again = (await letters.GetAsync("render", "exports", message.MessageId, Token))!;
         Assert.Equal(before.FailureCount + 1, again.FailureCount);
         Assert.Equal(before.Revision + 2, again.Revision);
@@ -174,7 +174,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     {
         await ReceiveAsync(provider, message, subscription);
         Assert.Equal(
-            InboxProcessingResult.FailureRecorded,
+            new InboxProcessingResult(0, 1),
             await ProcessAsync(provider, subscription: subscription)
         );
     }

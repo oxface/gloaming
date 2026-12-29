@@ -412,7 +412,7 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
         Assert.Empty(continued.Items);
         Assert.Null(continued.NextCursor);
         Assert.Equal(
-            InboxProcessingResult.FailureRecorded,
+            new InboxProcessingResult(0, 1),
             await StepAsync(
                 harness,
                 harness.Processor(new InboxPolicy<TStore>("billing.refused")),
@@ -617,7 +617,7 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
                 ? new FailureDecision.RetryAfter(TimeSpan.FromHours(1), "temporary")
                 : new FailureDecision.DeadLetter("review")
         );
-        await ProcessAsync(budget, InboxProcessingResult.FailureRecorded);
+        await ProcessAsync(budget, new InboxProcessingResult(0, 1));
         Assert.Equal(0L, await CountAsync(harness, harness.InvoiceTable));
         Assert.Equal(0L, await CountAsync(harness, harness.OutboxTable));
         Assert.Equal(
@@ -628,15 +628,15 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
                 "failure_count = 1 AND dead_lettered_at IS NULL"
             )
         );
-        await ProcessAsync(budget, InboxProcessingResult.NoWork);
+        await ProcessAsync(budget, new InboxProcessingResult(0, 0));
         await harness.SetAsync(
             harness.InboxTable,
             message.MessageId,
             "available_at = @at",
             (await harness.DatabaseNowAsync()).AddSeconds(-1)
         );
-        await ProcessAsync(budget, InboxProcessingResult.FailureRecorded);
-        await ProcessAsync(budget, InboxProcessingResult.NoWork);
+        await ProcessAsync(budget, new InboxProcessingResult(0, 1));
+        await ProcessAsync(budget, new InboxProcessingResult(0, 0));
         var stopped = await LetterAsync();
         Assert.Equal((2L, 2L, "review"), Counts(stopped));
         Assert.Equal(
@@ -663,10 +663,7 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
         );
 
         // A later decision can stop the delivery at once; the first redrive stays stale.
-        await ProcessAsync(
-            new InboxPolicy<TStore>("permanent"),
-            InboxProcessingResult.FailureRecorded
-        );
+        await ProcessAsync(new InboxPolicy<TStore>("permanent"), new InboxProcessingResult(0, 1));
         var again = await LetterAsync();
         Assert.Equal((3L, 1L, "permanent"), Counts(again));
         Assert.Equal(DeadLetterRedriveResult.NotApplied, await RedriveAsync(harness, stopped));
@@ -674,7 +671,7 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
         Assert.Equal(DeadLetterRedriveResult.Redriven, await RedriveAsync(harness, again));
         Assert.Equal(lastFailure, await LastFailureAsync());
         handler.Failing = false;
-        await ProcessAsync(budget, InboxProcessingResult.Processed);
+        await ProcessAsync(budget, new InboxProcessingResult(1, 0));
 
         Assert.Equal(1L, await CountAsync(harness, harness.InvoiceTable));
         Assert.Equal(0L, await CountAsync(harness, harness.OutboxTable));
@@ -756,7 +753,7 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
         var original = await GetAsync(harness, message.MessageId);
         Assert.Equal(DeadLetterRedriveResult.Redriven, await RedriveAsync(harness, original));
         Assert.Equal(
-            InboxProcessingResult.Processed,
+            new InboxProcessingResult(1, 0),
             await StepAsync(harness, harness.Processor(), new RecordingHandler<TStore>())
         );
         var cutoff = await harness.CutoffAfterCompletedWorkAsync();

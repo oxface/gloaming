@@ -5,7 +5,8 @@ using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.SqlServer;
 
-/// <summary>One SQL Server inbox processing step from one inbox table, in the caller's transaction.</summary>
+/// <summary>Processes the deliveries of one SQL Server inbox table, in the caller's
+/// transaction.</summary>
 /// <remarks>
 /// <see cref="InboxProcessor{TStore}"/> holds the step; this class issues its SQL Server
 /// statements. The caller begins a ReadCommitted transaction, passes it with the subscription's

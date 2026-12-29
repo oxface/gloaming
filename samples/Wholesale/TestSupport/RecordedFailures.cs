@@ -18,7 +18,7 @@ internal sealed class RecordedFailures : ILoggerProvider
     internal static async Task<Exception> OfAsync(Func<Task<InboxProcessingResult>> operation)
     {
         var failures = Current.Value = [];
-        Assert.Equal(InboxProcessingResult.FailureRecorded, await operation());
+        Assert.Equal(new InboxProcessingResult(0, 1), await operation());
         return Assert.Single(failures);
     }
 
@@ -33,13 +33,13 @@ internal sealed class RecordedFailures : ILoggerProvider
     internal static async Task<Exception?> OrNullAsync(Func<Task<InboxProcessingResult>> operation)
     {
         var failures = Current.Value = [];
-        if (await operation() is var result && result == InboxProcessingResult.Processed)
+        if (await operation() is var result && result == new InboxProcessingResult(1, 0))
         {
             Assert.Empty(failures);
             return null;
         }
 
-        Assert.Equal(InboxProcessingResult.FailureRecorded, result);
+        Assert.Equal(new InboxProcessingResult(0, 1), result);
         return Assert.Single(failures);
     }
 

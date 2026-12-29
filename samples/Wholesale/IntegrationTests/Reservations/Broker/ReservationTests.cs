@@ -148,7 +148,7 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
                 Token
             );
             Assert.Equal(
-                InboxProcessingResult.Processed,
+                new InboxProcessingResult(1, 0),
                 await proof.Workflow.ProcessAsync<SalesDbContext>(
                     StockReservationReplyAdmission.Subscription,
                     Token
@@ -331,7 +331,7 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
             Token
         );
         Assert.Equal(
-            InboxProcessingResult.Processed,
+            new InboxProcessingResult(1, 0),
             await proof.Workflow.ProcessAsync<SalesDbContext>(
                 StockReservationReplyAdmission.Subscription,
                 Token
@@ -359,7 +359,7 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
             Token
         );
         Assert.Equal(
-            InboxProcessingResult.Processed,
+            new InboxProcessingResult(1, 0),
             await proof.Workflow.ProcessAsync<SalesDbContext>(
                 StockReservationReplyAdmission.Subscription,
                 Token

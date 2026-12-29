@@ -28,14 +28,15 @@ internal sealed partial class InboxWorker<TStore>(
         );
         try
         {
-            var result = await processor.ProcessNextAsync(
+            var result = await processor.ProcessAsync(
                 transaction.Transaction,
                 subscriptionKey,
                 handler,
+                batchSize: 1,
                 cancellationToken
             );
             await transaction.CommitAsync();
-            return result != InboxProcessingResult.NoWork;
+            return result.Outcomes > 0;
         }
         catch (Exception failure) when (IsReportable(failure, cancellationToken))
         {

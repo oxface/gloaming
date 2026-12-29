@@ -76,12 +76,13 @@ public sealed class RowCountTests(SqlServerFixture sqlServer) : SqlServerProof(s
             )
         );
         Assert.Equal(
-            InboxProcessingResult.FailureRecorded,
+            new InboxProcessingResult(0, 1),
             await InTransactionAsync(session, transaction =>
-                processor.ProcessNextAsync(
+                processor.ProcessAsync(
                     transaction,
                     Subscription,
                     new RecordingHandler<Billing> { Failing = true },
+                    batchSize: 1,
                     Token
                 )
             )
@@ -110,12 +111,13 @@ public sealed class RowCountTests(SqlServerFixture sqlServer) : SqlServerProof(s
             )
         );
         Assert.Equal(
-            InboxProcessingResult.Processed,
+            new InboxProcessingResult(1, 0),
             await InTransactionAsync(session, transaction =>
-                processor.ProcessNextAsync(
+                processor.ProcessAsync(
                     transaction,
                     Subscription,
                     new RecordingHandler<Billing>(),
+                    batchSize: 1,
                     Token
                 )
             )

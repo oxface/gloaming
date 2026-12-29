@@ -247,7 +247,7 @@ public sealed class RetentionLockingTests(SqlServerFixture sqlServer) : SqlServe
         var handler = new BlockingHandler<Billing>(Harness);
         var processing = Harness
             .Processor()
-            .ProcessNextAsync(step.Transaction, Subscription, handler, Token);
+            .ProcessAsync(step.Transaction, Subscription, handler, batchSize: 1, Token);
         InboxProcessingResult result;
         try
         {
@@ -263,7 +263,7 @@ public sealed class RetentionLockingTests(SqlServerFixture sqlServer) : SqlServe
             result = await processing;
         }
 
-        Assert.Equal(InboxProcessingResult.Processed, result);
+        Assert.Equal(new InboxProcessingResult(1, 0), result);
         await step.CommitAsync();
         await intake.CommitAsync();
         await retention.CommitAsync();

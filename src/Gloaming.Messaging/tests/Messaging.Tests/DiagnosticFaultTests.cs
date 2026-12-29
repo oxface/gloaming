@@ -8,19 +8,42 @@ using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.Tests;
 
-// What a dispatch of one message and an inbox step record and report when the host's logger or a
-// telemetry listener throws; OutboxDispatchTests has the same for several messages. Both are the
-// shipped sequences over storage steps without a database. A diagnostic throws before the span
-// exists, in the sampler ("start"), once the span has "started", as it becomes the "current"
-// activity, at its "stop", on the count of the attempt ("metrics"), on its "duration" or in the
-// "log".
+// What a dispatch and an inbox step record and report for one message when the host's logger or a
+// telemetry listener throws. "inbox batch" is a step with a larger size, which has the batch's span
+// around the attempt. OutboxDispatchTests and InboxProcessingTests have the same for several
+// messages. Both are the shipped sequences over storage steps without a database. A diagnostic
+// throws before the span exists, in the sampler ("start"), once the span has "started", as it
+// becomes the "current" activity, at its "stop", on the count of the attempt ("metrics"), on its
+// "duration" or in the "log".
 [Collection(typeof(AttemptsOutsideInstrumentationTests))]
 public sealed class DiagnosticFaultTests
 {
     private static readonly Guid MessageId = Guid.NewGuid();
 
     public static MatrixTheoryData<string, string, string> StartFaults =>
-        new(["outbox", "inbox"], ["accepted", "unreadable"], ["start", "started", "current"]);
+        new(
+            ["outbox", "inbox", "inbox batch"],
+            ["accepted", "unreadable"],
+            ["start", "started", "current"]
+        );
+
+    public static TheoryData<string, string, string> InboxFaults
+    {
+        get
+        {
+            var faults = new TheoryData<string, string, string>();
+            foreach (string role in new[] { "inbox", "inbox batch" })
+            {
+                faults.Add(role, "accepted", "stop");
+                faults.Add(role, "accepted", "metrics");
+                faults.Add(role, "refused", "log");
+                faults.Add(role, "unreadable", "start");
+                faults.Add(role, "unreadable", "log");
+            }
+
+            return faults;
+        }
+    }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -32,9 +55,13 @@ public sealed class DiagnosticFaultTests
     [InlineData("outbox", "unreadable", "start")]
     [InlineData("outbox", "unreadable", "stop")]
     [InlineData("inbox", "refused", "stop")]
+    [InlineData("inbox batch", "refused", "stop")]
     [InlineData("inbox", "refused", "metrics")]
+    [InlineData("inbox batch", "refused", "metrics")]
     [InlineData("inbox", "unreadable", "start")]
+    [InlineData("inbox batch", "unreadable", "start")]
     [InlineData("inbox", "unreadable", "stop")]
+    [InlineData("inbox batch", "unreadable", "stop")]
     public async Task UnconfirmedOutcome_BesideADiagnosticFault_IsReportedWithItsMessageAndCause(
         string role,
         string message,
@@ -95,22 +122,23 @@ public sealed class DiagnosticFaultTests
 
     // The caller commits what an inbox step records, and a throw would make it roll back instead.
     [Theory]
-    [InlineData("accepted", "stop", InboxProcessingResult.Processed)]
-    [InlineData("accepted", "metrics", InboxProcessingResult.Processed)]
-    [InlineData("refused", "log", InboxProcessingResult.FailureRecorded)]
-    [InlineData("unreadable", "start", InboxProcessingResult.FailureRecorded)]
-    [InlineData("unreadable", "log", InboxProcessingResult.FailureRecorded)]
+    [MemberData(nameof(InboxFaults))]
     public async Task InboxStep_BesideADiagnosticFault_ReturnsItsOutcomeAndLogsTheFault(
+        string role,
         string message,
-        string diagnostic,
-        InboxProcessingResult result
+        string diagnostic
     )
     {
         var fault = new InvalidOperationException(diagnostic);
-        var storage = new Storage("inbox", message);
+        var storage = new Storage(role, message);
         using var throwing = storage.Throw(diagnostic, fault);
 
-        Assert.Equal(result, await storage.AttemptAsync(Token));
+        Assert.Equal(
+            message == "accepted"
+                ? new InboxProcessingResult(1, 0)
+                : new InboxProcessingResult(0, 1),
+            await storage.AttemptAsync(Token)
+        );
 
         Assert.Equal(storage.StepsOfTheOutcome, storage.Steps);
         Assert.Contains((LogLevel.Error, MessageId, fault), storage.Logger.Entries);
@@ -127,7 +155,7 @@ public sealed class DiagnosticFaultTests
         storage.Throw("log", logging);
         using var throwing = storage.Throw("stop", listening);
 
-        Assert.Equal(InboxProcessingResult.FailureRecorded, await storage.AttemptAsync(Token));
+        Assert.Equal(new InboxProcessingResult(0, 1), await storage.AttemptAsync(Token));
 
         Assert.Equal(storage.StepsOfTheOutcome, storage.Steps);
         var offered = storage.Logger.Entries.Select(entry => entry.Exception).ToArray();
@@ -154,6 +182,7 @@ public sealed class DiagnosticFaultTests
     [Theory]
     [InlineData("outbox")]
     [InlineData("inbox")]
+    [InlineData("inbox batch")]
     public async Task Message_WhoseAttemptFaultsAtItsStart_IsNeitherOfferedNorRecorded(string role)
     {
         var fault = new InvalidOperationException("sampler");
@@ -187,7 +216,10 @@ public sealed class DiagnosticFaultTests
         var thrown = await Record.ExceptionAsync(() => storage.AttemptAsync(Token));
 
         bool unreadable = message == "unreadable";
-        Assert.Same(role == "inbox" && unreadable ? null : fault, thrown);
+        Assert.Same(
+            role.StartsWith("inbox", StringComparison.Ordinal) && unreadable ? null : fault,
+            thrown
+        );
         Assert.Equal(unreadable ? storage.StepsOfTheOutcome : [], storage.Steps);
         // The entry about an unreadable row carries no exception; one about a fault does.
         Assert.Equal(
@@ -200,7 +232,10 @@ public sealed class DiagnosticFaultTests
             storage.Logger.Entries.Contains((LogLevel.Error, MessageId, fault))
         );
         Assert.Equal(["failed", "failed"], probe.Metrics.Select(metric => metric.Result));
-        var spans = probe.Spans.ToArray();
+        // Only a step that asks for more than one has a span of its own beside that of the message.
+        var spans = probe
+            .Spans.Where(span => role != "inbox batch" || Storage.IsOfTheMessage(span))
+            .ToArray();
         // Without a sampling decision there is no span.
         if (diagnostic == "start")
         {
@@ -299,6 +334,7 @@ public sealed class DiagnosticFaultTests
     [Theory]
     [InlineData("outbox", typeof(InvalidOperationException))]
     [InlineData("inbox", typeof(OperationCanceledException))]
+    [InlineData("inbox batch", typeof(OperationCanceledException))]
     public async Task CancelledAttempt_WhoseListenerThrows_RecordsNothing(string role, Type thrown)
     {
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
@@ -330,6 +366,8 @@ public sealed class DiagnosticFaultTests
         // What the recording of the outcome throws.
         public Exception? Unconfirmed { get; init; }
 
+        private bool OfAnInbox { get; } = role.StartsWith("inbox", StringComparison.Ordinal);
+
         public Func<CancellationToken, Task> OnCall { get; init; } =
             _ =>
                 message == "refused"
@@ -347,11 +385,11 @@ public sealed class DiagnosticFaultTests
                 message switch
                 {
                     "accepted" => "complete",
-                    "refused" when role == "inbox" => "fail: processing-failed",
+                    "refused" when OfAnInbox => "fail: processing-failed",
                     "refused" => "fail: publication-failed",
                     _ => "fail: materialization-failed",
                 },
-                .. role == "inbox" ? Array.Empty<string>() : ["commit"],
+                .. OfAnInbox ? Array.Empty<string>() : ["commit"],
             ];
 
         public async Task<object> AttemptAsync(CancellationToken caller) =>
@@ -362,10 +400,11 @@ public sealed class DiagnosticFaultTests
                     1,
                     caller
                 ),
-                _ => await new Processor(this).ProcessNextAsync(
+                _ => await new Processor(this).ProcessAsync(
                     new Transaction(this),
                     "orders",
                     this,
+                    batchSize: role == "inbox batch" ? 2 : 1,
                     caller
                 ),
             };

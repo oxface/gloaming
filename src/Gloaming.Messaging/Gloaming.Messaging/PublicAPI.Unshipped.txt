@@ -35,6 +35,7 @@ const Gloaming.Messaging.MessagingFailureRules.MaxCodeLength = 128 -> int
 const Gloaming.Messaging.MessagingInstrumentation.ActivitySourceName = "Gloaming.Messaging" -> string!
 const Gloaming.Messaging.MessagingInstrumentation.MeterName = "Gloaming.Messaging" -> string!
 const Gloaming.Messaging.MessagingStorageRules.MaxDispatchBatchSize = 1000 -> int
+const Gloaming.Messaging.MessagingStorageRules.MaxProcessingBatchSize = 100 -> int
 const Gloaming.Messaging.MessagingStorageRules.MaxRetentionBatchSize = 1000 -> int
 const Gloaming.Messaging.StorageAuthoring.DeadLetterPageRequest.MaxPageSize = 100 -> int
 Gloaming.Messaging.ContributionConflictException
@@ -157,7 +158,7 @@ Gloaming.Messaging.IInboxFailurePolicy<TStore>.Decide(Gloaming.Messaging.InboxFa
 Gloaming.Messaging.IInboxHandler<TStore>
 Gloaming.Messaging.IInboxHandler<TStore>.HandleAsync(Gloaming.Messaging.InboxDelivery! delivery, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Gloaming.Messaging.IInboxProcessor<TStore>
-Gloaming.Messaging.IInboxProcessor<TStore>.ProcessNextAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, Gloaming.Messaging.IInboxHandler<TStore>! handler, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.InboxProcessingResult>!
+Gloaming.Messaging.IInboxProcessor<TStore>.ProcessAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, Gloaming.Messaging.IInboxHandler<TStore>! handler, int batchSize, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.InboxProcessingResult!>!
 Gloaming.Messaging.IInboxTransaction
 Gloaming.Messaging.IInboxTransaction.CommitAsync() -> System.Threading.Tasks.Task!
 Gloaming.Messaging.IInboxTransaction.Transaction.get -> System.Data.Common.DbTransaction!
@@ -238,9 +239,15 @@ Gloaming.Messaging.InboxMessageConflictException.MessageId.get -> System.Guid
 Gloaming.Messaging.InboxMessageConflictException.ProducerKey.get -> string!
 Gloaming.Messaging.InboxMessageConflictException.SubscriptionKey.get -> string!
 Gloaming.Messaging.InboxProcessingResult
-Gloaming.Messaging.InboxProcessingResult.FailureRecorded = 3 -> Gloaming.Messaging.InboxProcessingResult
-Gloaming.Messaging.InboxProcessingResult.NoWork = 1 -> Gloaming.Messaging.InboxProcessingResult
-Gloaming.Messaging.InboxProcessingResult.Processed = 2 -> Gloaming.Messaging.InboxProcessingResult
+Gloaming.Messaging.InboxProcessingResult.<Clone>$() -> Gloaming.Messaging.InboxProcessingResult!
+Gloaming.Messaging.InboxProcessingResult.Deconstruct(out int Processed, out int FailuresRecorded) -> void
+Gloaming.Messaging.InboxProcessingResult.Equals(Gloaming.Messaging.InboxProcessingResult? other) -> bool
+Gloaming.Messaging.InboxProcessingResult.FailuresRecorded.get -> int
+Gloaming.Messaging.InboxProcessingResult.FailuresRecorded.init -> void
+Gloaming.Messaging.InboxProcessingResult.InboxProcessingResult(int Processed, int FailuresRecorded) -> void
+Gloaming.Messaging.InboxProcessingResult.Outcomes.get -> int
+Gloaming.Messaging.InboxProcessingResult.Processed.get -> int
+Gloaming.Messaging.InboxProcessingResult.Processed.init -> void
 Gloaming.Messaging.InboxReceiveResult
 Gloaming.Messaging.InboxReceiveResult.AlreadyReceived = 2 -> Gloaming.Messaging.InboxReceiveResult
 Gloaming.Messaging.InboxReceiveResult.Queued = 1 -> Gloaming.Messaging.InboxReceiveResult
@@ -515,7 +522,7 @@ Gloaming.Messaging.StorageAuthoring.DueIntentState.Released = 3 -> Gloaming.Mess
 Gloaming.Messaging.StorageAuthoring.DueIntentState.Suppressed = 2 -> Gloaming.Messaging.StorageAuthoring.DueIntentState
 Gloaming.Messaging.StorageAuthoring.InboxProcessor<TStore>
 Gloaming.Messaging.StorageAuthoring.InboxProcessor<TStore>.InboxProcessor(System.TimeSpan retryDelay, Gloaming.Messaging.IInboxFailurePolicy<TStore>? failurePolicy, Microsoft.Extensions.Logging.ILogger? logger) -> void
-Gloaming.Messaging.StorageAuthoring.InboxProcessor<TStore>.ProcessNextAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, Gloaming.Messaging.IInboxHandler<TStore>! handler, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.InboxProcessingResult>!
+Gloaming.Messaging.StorageAuthoring.InboxProcessor<TStore>.ProcessAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, Gloaming.Messaging.IInboxHandler<TStore>! handler, int batchSize, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.InboxProcessingResult!>!
 Gloaming.Messaging.StorageAuthoring.OutboxDispatcher<TStore>
 Gloaming.Messaging.StorageAuthoring.OutboxDispatcher<TStore>.DispatchAsync(System.Data.Common.DbConnection! connection, int batchSize, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.OutboxDispatchResult!>!
 Gloaming.Messaging.StorageAuthoring.OutboxDispatcher<TStore>.Options.get -> Gloaming.Messaging.OutboxDispatchOptions!
@@ -755,6 +762,9 @@ override Gloaming.Messaging.InboxFailure.Equals(object? obj) -> bool
 override Gloaming.Messaging.InboxFailure.GetHashCode() -> int
 override Gloaming.Messaging.InboxFailure.ToString() -> string!
 override Gloaming.Messaging.InboxFailureAccountingException.ToString() -> string!
+override Gloaming.Messaging.InboxProcessingResult.Equals(object? obj) -> bool
+override Gloaming.Messaging.InboxProcessingResult.GetHashCode() -> int
+override Gloaming.Messaging.InboxProcessingResult.ToString() -> string!
 override Gloaming.Messaging.OutboxBacklogSnapshot.Equals(object? obj) -> bool
 override Gloaming.Messaging.OutboxBacklogSnapshot.GetHashCode() -> int
 override Gloaming.Messaging.OutboxBacklogSnapshot.ToString() -> string!
@@ -853,6 +863,8 @@ static Gloaming.Messaging.InboxDelivery.operator !=(Gloaming.Messaging.InboxDeli
 static Gloaming.Messaging.InboxDelivery.operator ==(Gloaming.Messaging.InboxDelivery? left, Gloaming.Messaging.InboxDelivery? right) -> bool
 static Gloaming.Messaging.InboxFailure.operator !=(Gloaming.Messaging.InboxFailure? left, Gloaming.Messaging.InboxFailure? right) -> bool
 static Gloaming.Messaging.InboxFailure.operator ==(Gloaming.Messaging.InboxFailure? left, Gloaming.Messaging.InboxFailure? right) -> bool
+static Gloaming.Messaging.InboxProcessingResult.operator !=(Gloaming.Messaging.InboxProcessingResult? left, Gloaming.Messaging.InboxProcessingResult? right) -> bool
+static Gloaming.Messaging.InboxProcessingResult.operator ==(Gloaming.Messaging.InboxProcessingResult? left, Gloaming.Messaging.InboxProcessingResult? right) -> bool
 static Gloaming.Messaging.MessagingFailureRules.AdmitCode(string? code, string! paramName) -> void
 static Gloaming.Messaging.MessagingServiceCollectionExtensions.AddInboxFailurePolicy<TStore, TPolicy>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.MessagingServiceCollectionExtensions.AddInboxHandler<TStore, THandler>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! subscriptionKey) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
@@ -860,6 +872,7 @@ static Gloaming.Messaging.MessagingServiceCollectionExtensions.AddOutboxFailureP
 static Gloaming.Messaging.MessagingStorageRules.AdmitDispatchBatchSize(int batchSize) -> void
 static Gloaming.Messaging.MessagingStorageRules.AdmitDispatchOptions(Gloaming.Messaging.OutboxDispatchOptions! options) -> void
 static Gloaming.Messaging.MessagingStorageRules.AdmitKey(string? key, string! paramName) -> void
+static Gloaming.Messaging.MessagingStorageRules.AdmitProcessingBatchSize(int batchSize) -> void
 static Gloaming.Messaging.MessagingStorageRules.AdmitRegistration<TService>(Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> void
 static Gloaming.Messaging.MessagingStorageRules.AdmitRetentionBatchSize(int batchSize) -> void
 static Gloaming.Messaging.MissedOccurrences.CatchUp(int maxCount) -> Gloaming.Messaging.MissedOccurrences!

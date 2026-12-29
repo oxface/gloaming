@@ -155,7 +155,7 @@ public abstract class RetentionBehaviour<TStore> : StorageSuite<TStore>
         var handler = new ReplyingHandler(harness);
         var processor = harness.Processor();
         Assert.Equal(InboxReceiveResult.Queued, await ReceiveCommittedAsync(harness, original));
-        Assert.Equal(InboxProcessingResult.Processed, await StepAsync(harness, processor, handler));
+        Assert.Equal(new InboxProcessingResult(1, 0), await StepAsync(harness, processor, handler));
         object[] retained = await ReceiptAsync();
         Assert.Equal(
             InboxReceiveResult.AlreadyReceived,
@@ -199,8 +199,8 @@ public abstract class RetentionBehaviour<TStore> : StorageSuite<TStore>
                 "revision = 0 AND failure_count = 0 AND redrive_count = 0 AND processed_at IS NULL"
             )
         );
-        Assert.Equal(InboxProcessingResult.Processed, await StepAsync(harness, processor, handler));
-        Assert.Equal(InboxProcessingResult.NoWork, await StepAsync(harness, processor, handler));
+        Assert.Equal(new InboxProcessingResult(1, 0), await StepAsync(harness, processor, handler));
+        Assert.Equal(new InboxProcessingResult(0, 0), await StepAsync(harness, processor, handler));
         Assert.Equal(2L, await CountAsync(harness, harness.OutboxTable));
 
         Task<object[]> ReceiptAsync() =>

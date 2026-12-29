@@ -151,17 +151,23 @@ public sealed class PlanTests : IAsyncLifetime
         }
     }
 
-    // The inbox's lock step holds the only write lock, so it must not read the whole backlog: it
+    // An inbox step holds the only write lock, so it must not read the whole backlog: it
     // walks the pending index in order and sorts only deliveries that the index can't tell apart.
     [Theory]
     [InlineData(10)]
     [InlineData(100)]
-    public async Task InboxLockStep_BySqliteQueryPlan_WalksThePendingIndexInOrder(int batchSize)
+    public async Task ProcessingStep_BySqliteQueryPlan_WalksThePendingIndexInOrder(int batchSize)
     {
         var session = await OpenAsync();
         var processor = new SqliteInboxProcessor<PlanTests>(SqliteBilling.Inbox, TimeSpan.Zero);
         var traced = await TraceAsync(session, transaction =>
-            InboxLockStep.LockAsync(processor, transaction, "billing", batchSize, Token)
+            processor.ProcessAsync(
+                transaction,
+                "billing",
+                new RecordingHandler<PlanTests>(),
+                batchSize,
+                Token
+            )
         );
         string selection = Assert.Single(traced, text =>
             text.StartsWith("SELECT", StringComparison.Ordinal)

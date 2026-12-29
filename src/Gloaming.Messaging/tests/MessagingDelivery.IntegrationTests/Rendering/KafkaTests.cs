@@ -82,7 +82,7 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
 
         Assert.Equal(new Offset(1), await PositionAsync(group, topic));
         await using var provider = Rendering(receiver);
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
+        Assert.Equal(new InboxProcessingResult(1, 0), await ProcessAsync(provider));
         await using var exports = DeliveryRows.Create(sender);
         await using var rendering = RenderDbContext.Create(receiver);
         await using var retained = DeliveryRows.Create(receiver);
@@ -159,7 +159,7 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
             restarted.Close();
         }
 
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(recovery));
+        Assert.Equal(new InboxProcessingResult(1, 0), await ProcessAsync(recovery));
         await using var fresh = RenderDbContext.Create(receiver);
         await using var stored = DeliveryRows.Create(receiver);
         Assert.Single(await fresh.Set<RenderJob>().ToArrayAsync(Token));

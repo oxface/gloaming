@@ -60,10 +60,16 @@ public abstract class IdentityBehaviour<TStore> : StorageSuite<TStore>
         await using (var transaction = await harness.BeginAsync())
         {
             Assert.Equal(
-                InboxProcessingResult.Processed,
+                new InboxProcessingResult(1, 0),
                 await harness
                     .Processor()
-                    .ProcessNextAsync(transaction.Transaction, subscription, handler, Token)
+                    .ProcessAsync(
+                        transaction.Transaction,
+                        subscription,
+                        handler,
+                        batchSize: 1,
+                        Token
+                    )
             );
             await transaction.CommitAsync();
         }
@@ -161,7 +167,7 @@ public abstract class IdentityBehaviour<TStore> : StorageSuite<TStore>
 
         var handler = new RecordingHandler<TStore>();
         Assert.Equal(
-            InboxProcessingResult.Processed,
+            new InboxProcessingResult(1, 0),
             await StepAsync(harness, harness.Processor(), handler)
         );
         var delivered = Assert.Single(handler.Handled);
@@ -201,10 +207,16 @@ public abstract class IdentityBehaviour<TStore> : StorageSuite<TStore>
         await using (var transaction = await harness.BeginAsync())
         {
             Assert.Equal(
-                InboxProcessingResult.Processed,
+                new InboxProcessingResult(1, 0),
                 await harness
                     .Processor()
-                    .ProcessNextAsync(transaction.Transaction, Subscription, handler, Token)
+                    .ProcessAsync(
+                        transaction.Transaction,
+                        Subscription,
+                        handler,
+                        batchSize: 1,
+                        Token
+                    )
             );
             await transaction.CommitAsync();
         }
@@ -344,7 +356,7 @@ public abstract class IdentityBehaviour<TStore> : StorageSuite<TStore>
         var handler = new RecordingHandler<TStore>();
         for (int index = 0; index < 2; index++)
             Assert.Equal(
-                InboxProcessingResult.Processed,
+                new InboxProcessingResult(1, 0),
                 await StepAsync(harness, harness.Processor(), handler)
             );
         var retained = Assert.Single(handler.Handled, message =>
@@ -415,11 +427,11 @@ public abstract class IdentityBehaviour<TStore> : StorageSuite<TStore>
         Assert.Equal(5L, await CountAsync(harness, harness.InboxTable));
         var handler = new RecordingHandler<TStore>();
         Assert.Equal(
-            InboxProcessingResult.Processed,
+            new InboxProcessingResult(1, 0),
             await StepAsync(harness, harness.Processor(), handler, subscription: "billing.audit")
         );
         Assert.Equal(
-            InboxProcessingResult.NoWork,
+            new InboxProcessingResult(0, 0),
             await StepAsync(harness, harness.Processor(), handler, subscription: "billing.audit")
         );
         Assert.Equal(Producer, Assert.Single(handler.Handled).ProducerKey);
@@ -439,7 +451,7 @@ public abstract class IdentityBehaviour<TStore> : StorageSuite<TStore>
         var handler = new InvoiceHandler<TStore>(harness) { Failing = deadLettered };
         var processor = harness.Processor(new InboxPolicy<TStore>("billing.refused"));
         Assert.Equal(
-            deadLettered ? InboxProcessingResult.FailureRecorded : InboxProcessingResult.Processed,
+            deadLettered ? new InboxProcessingResult(0, 1) : new InboxProcessingResult(1, 0),
             await StepAsync(harness, processor, handler)
         );
 
@@ -455,7 +467,7 @@ public abstract class IdentityBehaviour<TStore> : StorageSuite<TStore>
         );
 
         // Neither redelivery revives it.
-        Assert.Equal(InboxProcessingResult.NoWork, await StepAsync(harness, processor, handler));
+        Assert.Equal(new InboxProcessingResult(0, 0), await StepAsync(harness, processor, handler));
         Assert.Equal(
             1L,
             await CountAsync(

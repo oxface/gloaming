@@ -85,12 +85,12 @@ public static class Application
 
             if (action == "process")
             {
-                var result = await scope.ServiceProvider.ProcessNextAsync<DeploymentDatabase>(
+                var result = await scope.ServiceProvider.ProcessOneAsync<DeploymentDatabase>(
                     Subscription,
                     token
                 );
                 Console.WriteLine($"PROCESS {result}");
-                if (result != InboxProcessingResult.FailureRecorded)
+                if (result != new InboxProcessingResult(0, 1))
                     return 0;
 
                 // The processor recorded and logged the failure; report only its type.

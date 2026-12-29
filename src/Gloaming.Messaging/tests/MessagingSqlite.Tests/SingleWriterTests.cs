@@ -44,7 +44,7 @@ public sealed class SingleWriterTests : IAsyncLifetime
         var step = new SqliteInboxProcessor<SingleWriterTests>(
             SqliteBilling.Inbox,
             TimeSpan.Zero
-        ).ProcessNextAsync(transaction, Subscription, handler, Token);
+        ).ProcessAsync(transaction, Subscription, handler, batchSize: 1, Token);
         try
         {
             await handler.Entered.WaitAsync(TimeSpan.FromSeconds(10), Token);
@@ -60,7 +60,7 @@ public sealed class SingleWriterTests : IAsyncLifetime
             handler.Release();
         }
 
-        Assert.Equal(InboxProcessingResult.Processed, await step);
+        Assert.Equal(new InboxProcessingResult(1, 0), await step);
         await transaction.CommitAsync(Token);
         await ExecuteAsync(await OpenAsync(), "INSERT INTO \"invoices\" (id) VALUES ('after')");
     }

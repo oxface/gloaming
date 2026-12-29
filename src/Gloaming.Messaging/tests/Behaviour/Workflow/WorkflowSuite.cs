@@ -183,7 +183,7 @@ public abstract class WorkflowSuite(WorkflowHarness harness)
     protected static async Task<InboxProcessingResult> Process(ServiceProvider services)
     {
         await using var scope = services.CreateAsyncScope();
-        return await scope.ServiceProvider.ProcessNextAsync<WorkflowDatabase>(
+        return await scope.ServiceProvider.ProcessOneAsync<WorkflowDatabase>(
             "workspace-replies",
             Token
         );

@@ -332,17 +332,21 @@ public sealed class WorkerResolutionTests
                     : new OutboxDispatchResult(0, 0, 0)
             );
 
-        public Task<InboxProcessingResult> ProcessNextAsync(
+        public Task<InboxProcessingResult> ProcessAsync(
             DbTransaction transaction,
             string subscriptionKey,
             IInboxHandler<Store> handler,
+            int batchSize,
             CancellationToken cancellationToken
-        ) =>
-            Task.FromResult(
+        )
+        {
+            Assert.Equal(1, batchSize);
+            return Task.FromResult(
                 scopes.Attempt(scope)
-                    ? InboxProcessingResult.Processed
-                    : InboxProcessingResult.NoWork
+                    ? new InboxProcessingResult(1, 0)
+                    : new InboxProcessingResult(0, 0)
             );
+        }
 
         public ValueTask DisposeAsync()
         {

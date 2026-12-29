@@ -163,7 +163,7 @@ public sealed class EfInboxHandlerCancellationTests : IAsyncLifetime
 
         var result = await ProcessAsync(place, cancel ? caller : null, caller.Token);
 
-        Assert.Equal(InboxProcessingResult.FailureRecorded, result);
+        Assert.Equal(new InboxProcessingResult(0, 1), result);
         Assert.Equal(1L, await FailuresAsync());
     }
 
@@ -185,7 +185,7 @@ public sealed class EfInboxHandlerCancellationTests : IAsyncLifetime
         Assert.IsType<InvalidOperationException>(cancelled.InnerException);
         Assert.Equal(0L, await FailuresAsync());
         Assert.Equal(
-            InboxProcessingResult.FailureRecorded,
+            new InboxProcessingResult(0, 1),
             await ProcessAsync(place, cancelling: null, Token)
         );
         Assert.Equal(1L, await FailuresAsync());
@@ -222,10 +222,11 @@ public sealed class EfInboxHandlerCancellationTests : IAsyncLifetime
         var result = await new SqliteInboxProcessor<Billing>(
             SqliteBilling.Inbox,
             TimeSpan.Zero
-        ).ProcessNextAsync(
+        ).ProcessAsync(
             transaction.GetDbTransaction(),
             Subscription,
             new Handler(database, failing),
+            batchSize: 1,
             caller
         );
         await transaction.CommitAsync(Token);

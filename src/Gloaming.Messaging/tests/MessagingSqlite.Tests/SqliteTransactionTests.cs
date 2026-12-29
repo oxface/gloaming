@@ -24,7 +24,13 @@ public sealed class SqliteTransactionTests : TransactionBehaviour<BillingStore>
             await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
                 harness
                     .Processor()
-                    .ProcessNextAsync(transaction.Transaction, Subscription, handler, Token)
+                    .ProcessAsync(
+                        transaction.Transaction,
+                        Subscription,
+                        handler,
+                        batchSize: 1,
+                        Token
+                    )
             );
 
             // The driver still holds the committed transaction and throws when it cannot roll it

@@ -120,7 +120,7 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres)
             (await proof.ReadAsync(started.OrderId, Token)).Status
         );
         Assert.Equal(
-            InboxProcessingResult.Processed,
+            new InboxProcessingResult(1, 0),
             await proof.ProcessAsync<InventoryDbContext>(Token)
         );
         Assert.Equal(2, (await proof.StockAsync(first, Token)).Reserved);
@@ -133,7 +133,7 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres)
             await proof.DispatchAsync<InventoryDbContext>(Token)
         );
         Assert.Equal(
-            InboxProcessingResult.Processed,
+            new InboxProcessingResult(1, 0),
             await proof.ProcessAsync<SalesDbContext>(Token)
         );
         Assert.Equal(
@@ -165,7 +165,7 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres)
             )
         );
         Assert.Equal(
-            InboxProcessingResult.Processed,
+            new InboxProcessingResult(1, 0),
             await proof.ProcessAsync<InventoryDbContext>(Token)
         );
         var originalOutcome = await proof.PendingAsync<InventoryDbContext>(Token);
@@ -174,12 +174,12 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres)
             await proof.DispatchAsync<InventoryDbContext>(Token)
         );
         Assert.Equal(
-            InboxProcessingResult.Processed,
+            new InboxProcessingResult(1, 0),
             await proof.ProcessAsync<SalesDbContext>(Token)
         );
         await intake.ReceiveAsync(delivery with { MessageId = Guid.NewGuid() }, command, Token);
         Assert.Equal(
-            InboxProcessingResult.Processed,
+            new InboxProcessingResult(1, 0),
             await proof.ProcessAsync<InventoryDbContext>(Token)
         );
         var repeatedOutcome = await proof.PendingAsync<InventoryDbContext>(Token);
@@ -194,7 +194,7 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres)
                 Token
             );
         Assert.Equal(
-            InboxProcessingResult.Processed,
+            new InboxProcessingResult(1, 0),
             await proof.ProcessAsync<SalesDbContext>(Token)
         );
         Assert.Equal(2, (await proof.ReadAsync(started.OrderId, Token)).Version);

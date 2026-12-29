@@ -130,7 +130,7 @@ public sealed class WorkflowTests(PostgreSqlFixture postgres, RabbitMqFixture ra
         Assert.Null(await channel.BasicGetAsync(deadLetters, autoAck: true, Token));
 
         Assert.Equal(
-            InboxProcessingResult.Processed,
+            new InboxProcessingResult(1, 0),
             await proof.Workflow.ProcessAsync<SalesDbContext>(
                 StockReservationReplyAdmission.Subscription,
                 Token
