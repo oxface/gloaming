@@ -27,7 +27,7 @@ internal static class TenantRlsMetadata
     {
         if (
             string.IsNullOrEmpty(role)
-            || !PostgresIdentifier.Fits(role)
+            || !PostgresIdentifier.IsValid(role)
             || !(char.IsAsciiLetterLower(role[0]) || role[0] == '_')
             || role.Any(character =>
                 !(

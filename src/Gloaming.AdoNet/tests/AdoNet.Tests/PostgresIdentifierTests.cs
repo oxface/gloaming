@@ -12,15 +12,13 @@ public sealed class PostgresIdentifierTests
     {
         PostgresIdentifier.Require(Letters + "é", "schema");
 
-        Assert.True(PostgresIdentifier.Fits(Letters + "é"));
+        Assert.True(PostgresIdentifier.IsValid(Letters + "é"));
     }
 
     [Fact]
     public void Name_OfOneByteMoreInAsManyCharacters_IsRefused()
     {
         AssertRefused(Letters + "€");
-
-        Assert.False(PostgresIdentifier.Fits(Letters + "€"));
     }
 
     [Theory]
@@ -30,10 +28,13 @@ public sealed class PostgresIdentifierTests
     public void Name_ThatIsBlankOrHasANul_IsRefused(string name) => AssertRefused(name);
 
     [Fact]
-    public void Name_ThatIsNull_IsRefusedAsNull() =>
+    public void Name_ThatIsNull_IsRefusedAsNull()
+    {
         Assert.Throws<ArgumentNullException>("schema", () =>
             PostgresIdentifier.Require(null!, "schema")
         );
+        Assert.Throws<ArgumentNullException>("identifier", () => PostgresIdentifier.IsValid(null!));
+    }
 
     [Fact]
     public void ParamName_ThatIsNull_IsRefusedAsNull() =>
@@ -41,8 +42,11 @@ public sealed class PostgresIdentifierTests
             PostgresIdentifier.Require("name", null!)
         );
 
-    private static void AssertRefused(string name) =>
+    private static void AssertRefused(string name)
+    {
+        Assert.False(PostgresIdentifier.IsValid(name));
         Assert.Throws<ArgumentException>("schema", () =>
             PostgresIdentifier.Require(name, "schema")
         );
+    }
 }

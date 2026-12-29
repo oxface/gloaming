@@ -39,13 +39,14 @@ internal static class RlsCommands
         return identifiers.QuoteIdentifier(identifier);
     }
 
-    // PostgreSQL silently truncates a longer identifier, so two long names could name one table.
-    // It applies to the names a model declares; a name read from the catalog already exists.
+    // PostgreSQL silently truncates a longer identifier, so two long names could name one table,
+    // and refuses a statement that holds a NUL with an error that names neither the name nor its
+    // entity. It applies to the names a model declares; a name read from the catalog already exists.
     internal static void Identifier(string identifier, string use, string paramName)
     {
-        if (!PostgresIdentifier.Fits(identifier))
+        if (!PostgresIdentifier.IsValid(identifier))
             throw new ArgumentException(
-                $"Use PostgreSQL identifiers of at most {PostgresIdentifier.MaxBytes} UTF-8 bytes. The {use} is '{identifier}'.",
+                $"Use nonblank PostgreSQL identifiers of at most {PostgresIdentifier.MaxBytes} UTF-8 bytes with no NUL character. The {use} is '{identifier}'.",
                 paramName
             );
     }
