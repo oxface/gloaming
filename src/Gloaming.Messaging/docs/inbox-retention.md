@@ -36,25 +36,26 @@ job per export for that reason.
 
 ## What it deletes
 
-- Receipts of the exact subscription and producer that were processed before the cutoff, the oldest first,
-  at most `batchSize` (1 through 1000). Processed includes a request that your business refused.
-- **A cutoff in the future isn't refused.** It deletes every processed receipt of the lane, batch by batch.
+- A batch takes at most `batchSize` (1 through 1000) receipts of the exact subscription and producer that were
+  processed before the cutoff, the oldest first. PostgreSQL and SQL Server skip receipts that they can't lock,
+  [as described below](#running-it), so an older one can stay while newer ones go. Processed includes a
+  request that your business refused.
+- **A cutoff in the future isn't refused.** It makes every receipt already processed in the lane eligible for
+  deletion.
 - Waiting and dead-lettered deliveries stay, however old they are, and so does one in work or redriven. So
   does one processed exactly at the cutoff. Business rows and outbox messages aren't touched.
 
 ## Running it
 
-- The result is the number of deleted rows, which takes effect when you commit. Zero doesn't prove that
-  nothing is left: on PostgreSQL, a call that waited for another cleaner can delete fewer rows than it
-  chose, or none.
-- On PostgreSQL, concurrent calls can also deadlock, for example when their batch sizes or cutoffs differ:
-  PostgreSQL then fails one of them, and you roll it back and repeat it.
-- It can wait for locks of other transactions, and holds its own until your transaction ends. Keep the
-  transaction short and for this alone. How it locks is stated per database ([SQL
-  Server](../Gloaming.Messaging.SqlServer/README.md#intake-and-retention),
-  [SQLite](../Gloaming.Messaging.Sqlite/README.md#pauses-for-other-writers)).
-- An error or a cancellation throws, and nothing is retried. After a lost commit response, just run the job
-  again: it deletes what is left.
+- The result counts the rows deleted in your transaction. Commit each batch. On PostgreSQL and SQL Server, a
+  batch can skip locked receipts and return fewer than `batchSize`, even zero, while eligible receipts remain.
+  Repeat while the batch is full. After a short batch, try again on the next scheduled run.
+- Keep the transaction short and use it for this batch alone. It holds its locks until it ends. See what can
+  make it wait on [PostgreSQL](../Gloaming.Messaging.Postgres/README.md#inbox-retention), [SQL
+  Server](../Gloaming.Messaging.SqlServer/README.md#intake-and-retention) and
+  [SQLite](../Gloaming.Messaging.Sqlite/README.md#pauses-for-other-writers).
+- An error or a cancellation throws, and nothing is retried. After a lost commit response, run the job again
+  with the same cutoff.
 - On PostgreSQL, deleted rows cost scan time until vacuum removes them.
 
 ## Authority
@@ -62,9 +63,14 @@ job per export for that reason.
 Authorize the subscription and producer in your own code. EF query filters don't apply; grants and row
 security do, where the database has them.
 
-On PostgreSQL the login needs `USAGE` on the schema, `DELETE` on the table, and `SELECT` on
-`subscription_key`, `producer_key`, `message_id`, `processed_at` and `dead_lettered_at`. Use a
-login of its own: intake, processing and redrive need no `DELETE`. That grant covers the whole table, so the
-login could delete waiting deliveries with SQL of its own; row security can prevent that. Enabling it
-affects every role that uses the table, so review what it does to intake, processing and redrive first. Run
-it on the same Gloaming release as [the others that use the inbox](inbox-recovery.md#schema-and-grants).
+On PostgreSQL the login needs `USAGE` on the schema, `DELETE` on the table, `SELECT` on `subscription_key`,
+`producer_key`, `message_id`, `processed_at` and `dead_lettered_at`, and `UPDATE` on one column, such as
+`last_redriven_at`, to lock rows. Use a login of its own: intake, processing and redrive need no `DELETE`.
+That grant covers the whole table, so the login could delete waiting deliveries with SQL of its own; row
+security can prevent that. Give the login [policies for `SELECT`, `UPDATE` and
+`DELETE`](../Gloaming.Messaging.Postgres/README.md#inbox-retention) that admit the same processed receipts,
+with `WITH CHECK (false)` on the one for `UPDATE`, and make sure that no other policy permits the change. A
+receipt that the login can lock but not delete can fill a batch on every run. Without one of the three the
+call deletes nothing and returns zero. Enabling row security affects every role that uses the table, so review
+what it does to intake, processing and redrive first. Run retention on the same Gloaming release as [the
+others that use the inbox](inbox-recovery.md#schema-and-grants).

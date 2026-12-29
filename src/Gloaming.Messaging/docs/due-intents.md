@@ -148,15 +148,18 @@ do
 } while (deleted == 500);
 ```
 
-- It deletes up to `batchSize` (1 through 1000) occurrences of the exact scope that were released or
-  suppressed before `closedBefore`, the earliest first. A pending occurrence is never deleted, however
-  overdue.
-- **A cutoff in the future isn't refused.** It deletes every closed occurrence of the scope, batch by batch.
+- A batch takes at most `batchSize` (1 through 1000) occurrences of the exact scope that were released or
+  suppressed before `closedBefore`, the earliest closed first. PostgreSQL skips those that it can't lock. A
+  pending occurrence is never deleted, however overdue.
+- **A cutoff in the future isn't refused.** It makes every closed occurrence of the scope eligible for
+  deletion.
 - The cutoff is compared with the time of the release or suppression, on the database's clock, and not with
   the due instant.
-- On PostgreSQL, concurrent calls can wait for each other and delete fewer, so a short batch doesn't prove
-  that none is left. They can also deadlock, for example when their batch sizes or cutoffs differ:
-  PostgreSQL then fails one of them, and you roll it back and repeat it.
+- The result counts the rows deleted in your transaction. On PostgreSQL a batch can skip locked occurrences
+  and return fewer than `batchSize`, even zero, while eligible ones remain. Commit each batch and repeat while
+  the batch is full. After a short batch, try again on the next scheduled run. See what can make it wait on
+  [PostgreSQL](../Gloaming.Messaging.Postgres/README.md#due-intent-retention) and
+  [SQLite](../Gloaming.Messaging.Sqlite/README.md#pauses-for-other-writers).
 
 With the row goes its protection. The key and the message ID can be staged again, so choose a cutoff older
 than any retry of the transaction that staged it. `SuppressAsync` returns `Missing`.
@@ -167,7 +170,14 @@ than any retry of the transaction that staged it. `SuppressAsync` returns `Missi
 | Login | Grants, besides `USAGE` on the schema |
 | --- | --- |
 | Stages, suppresses and releases | `SELECT`, `INSERT` and `UPDATE` on the due-intent table, and `INSERT` on the outbox |
-| Deletes | `DELETE` on the due-intent table, and `SELECT` on its `scope_key`, `schedule_id`, `occurrence_id` and `closed_at` |
+| Deletes | `DELETE` on the due-intent table, `SELECT` on its `scope_key`, `schedule_id`, `occurrence_id` and `closed_at`, and `UPDATE` on one column, such as `closed_at`, to lock rows |
 
 A scope isolates no tenant. To restrict which occurrences a login reaches, deploy row-level security
-policies; PostgreSQL applies them before the batch limit, so hidden occurrences take no place in a batch.
+policies. PostgreSQL applies those for `SELECT` and `UPDATE` before the batch limit, so occurrences that they
+hide take no place in a batch.
+
+Give a login that deletes [policies for `SELECT`, `UPDATE` and
+`DELETE`](../Gloaming.Messaging.Postgres/README.md#due-intent-retention) that admit the same closed
+occurrences: one that it can lock but not delete can fill a batch on every run. Use `WITH CHECK (false)` on
+the policy for `UPDATE`, and make sure that no other policy permits the change. Without one of the three the
+call deletes nothing and returns zero.
