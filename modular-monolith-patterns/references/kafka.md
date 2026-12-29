@@ -135,6 +135,9 @@ If intake fails, stop that consumer attempt or deliberately seek/retry the same 
 reading further. Do not catch a failure, continue and later commit a higher position in that
 partition. Kafka commits a next position; it does not acknowledge arbitrary independent records.
 The sample supplies no parallel-intake watermark, batch acknowledgement or partition scheduler.
+A receiver that reads in groups can
+[store several records in one intake transaction](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/docs/inbox.md#store-several-deliveries-in-one-transaction),
+with the rules there for the positions and for a refused record.
 
 A crash after committed intake but before the position commit redelivers the record, given a
 committed position or a replaying reset policy; the inbox reports it as already received and
