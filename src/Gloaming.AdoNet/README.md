@@ -148,8 +148,8 @@ operation.
 
 `PostgresIdentifier.Require` and `SqlServerIdentifier.Require` throw `ArgumentException` for a name that is
 blank, contains NUL or is too long: 63 UTF-8 bytes on PostgreSQL, which cuts a longer name without an error,
-and 128 UTF-16 code units on SQL Server, which refuses it in every statement. `PostgresIdentifier.Fits` tells the
-length alone. Quote the name with your driver's rule.
+and 128 UTF-16 code units on SQL Server, which refuses it in every statement. `PostgresIdentifier.IsValid` tells
+whether `Require` accepts a name, for a refusal with your own message. Quote the name with your driver's rule.
 
 A migration finds a key, check or index by its name, so an EF mapping of a table must give the name that the
 table's DDL text gives:

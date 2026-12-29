@@ -334,9 +334,9 @@ selects no tables. Running it again leaves the same policies.
   before you run it again, because it can be an unrelated database error.
 - **An ambient `System.Transactions` transaction is refused** with `InvalidOperationException` before any SQL,
   because the policies would not roll back with it.
-- **A schema, table or policy column with a name of more than 63 UTF-8 bytes is refused** with
-  `ArgumentException` before any SQL, also by the script and the verification, because PostgreSQL would cut
-  the name.
+- **A schema, table or policy column whose name is blank, contains NUL or is longer than 63 UTF-8 bytes is
+  refused** with `ArgumentException` before any SQL, also by the script and the verification. PostgreSQL would
+  cut a longer name, and refuses a statement that holds a NUL.
 - **The timeout** is the connection string's `Command Timeout`, not EF's. EF's command logging and interceptors
   don't see the statement.
 
@@ -533,9 +533,10 @@ Until that is solved, the call fails for this store key, and so does the form wi
 can't change the context, call `VerifyAsync`, and verify the module's tables with the methods of their storage
 packages.
 
-As `VerifyAsync` does, the call also refuses a context that selects no tables, and a name of more than 63
-UTF-8 bytes. A model that differs between tenants, through an `IModelCacheKeyFactory`, is checked only as it is
-without a tenant. Call `VerifyAsync` with a context of each tenant.
+As `VerifyAsync` does, the call also refuses a context that selects no tables, and a schema, table or policy
+column name that is blank, contains NUL or is longer than 63 UTF-8 bytes. A model that differs between
+tenants, through an `IModelCacheKeyFactory`, is checked only as it is without a tenant. Call `VerifyAsync`
+with a context of each tenant.
 
 ## Tenantless lanes
 

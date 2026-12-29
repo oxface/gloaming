@@ -43,7 +43,7 @@ public static class TenantRls
     /// transaction.</param>
     /// <returns>A task that completes when the policies are applied.</returns>
     /// <exception cref="ArgumentException">A selected table's schema, name or policy column is
-    /// longer than 63 UTF-8 bytes.</exception>
+    /// blank, contains NUL or is longer than 63 UTF-8 bytes.</exception>
     /// <exception cref="PostgresException">PostgreSQL refused a statement, for example because a
     /// table, column or exempt role doesn't exist or the login doesn't own a table.</exception>
     /// <exception cref="InvalidOperationException">The model selects a table without declaring the
@@ -159,7 +159,7 @@ public static class TenantRls
     /// used.</param>
     /// <returns>The statements for every selected table, or an empty string.</returns>
     /// <exception cref="ArgumentException">A selected table's schema, name or policy column is
-    /// longer than 63 UTF-8 bytes.</exception>
+    /// blank, contains NUL or is longer than 63 UTF-8 bytes.</exception>
     /// <exception cref="InvalidOperationException">The model selects a table without declaring the
     /// setting with <see cref="TenantRlsModelBuilderExtensions.HasRlsSetting"/>, or with a policy
     /// column or mapping that row security doesn't support.</exception>
@@ -225,7 +225,7 @@ public static class TenantRls
     /// <returns>The verified tables, with restrictive policies and exempt roles reported for
     /// review.</returns>
     /// <exception cref="ArgumentException">A selected table's schema, name or policy column is
-    /// longer than 63 UTF-8 bytes.</exception>
+    /// blank, contains NUL or is longer than 63 UTF-8 bytes.</exception>
     /// <exception cref="InvalidOperationException">The context selects no tables or has a selection
     /// that <see cref="CreateApplySql"/> refuses; the connection is not open, has a transaction or
     /// is not an Npgsql connection; an ambient <c>System.Transactions</c> transaction is current;
