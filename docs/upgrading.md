@@ -6,8 +6,7 @@ sections after them say what to change from 0.3.0 to 0.4.0.
 ## Steps for every upgrade
 
 Read the changelog's breaking changes for every version between your current one and the selected
-one. They describe each change but not always what you do about it; these steps catch what a
-reading can miss:
+one, with the sections that they link to. These steps catch what a reading can miss:
 
 1. **Retarget first** if the selected release targets a newer .NET than the application: the SDK in
    `global.json` and every `TargetFramework`. Then move the release-train packages that the selected
@@ -80,8 +79,14 @@ Namespaces follow the package IDs. An ID that isn't listed here stays, with its 
 
 - Raising only the version of an ID that has other content now is not enough: it restores, and the
   0.3.0 calls don't compile.
-- A project that used `Npgsql.EntityFrameworkCore.PostgreSQL` or `Gloaming.EntityFrameworkCore` only
-  because another Gloaming package brought it may have to reference it directly now.
+- A project that used `Npgsql.EntityFrameworkCore.PostgreSQL`, `Gloaming.EntityFrameworkCore` or
+  `Gloaming.Messaging.EntityFrameworkCore` only because another Gloaming package brought it may have to
+  reference it directly now. The last one has `EfInboxHandler`, `AddEfOutboxConnectionSource` and
+  `AddEfInboxTransactionSource`.
+- Check the breaking changes of .NET 11, EF Core 11 and Npgsql 11 too. Some changes show up only at run
+  time. If you reference Microsoft Agent Framework or `Microsoft.Extensions.AI.Evaluation` directly,
+  check your versions against the [dependency baseline](compatibility.md#dependency-baseline) at the
+  release tag.
 - New in 0.4.0 and needed by no upgrade: the SQL Server and SQLite packages, `Gloaming.Messaging.Kafka`
   and `Gloaming.StorageVerification`. `Gloaming.Json` and the `Gloaming.AdoNet` packages come with the
   packages that need them.
@@ -96,8 +101,9 @@ argument, has to change.
 These compile as before and behave differently:
 
 - **A second registration throws.** Registering the same Messaging role, workflow, command receipt
-  store, event store, rebuilder, HTTP tenant or actor resolver, or row security twice throws
-  `InvalidOperationException`. 0.3.0 ignored or replaced one of the two.
+  store, event store, rebuilder or row security twice throws `InvalidOperationException`. So does a
+  Gloaming registration that adds an HTTP tenant or actor resolver when an unkeyed resolver of that
+  interface is already registered. 0.3.0 ignored or replaced one of the two.
 - **A cancellation has your token in three cases.** After you cancelled, these throw
   `OperationCanceledException` with your token and the original exception inside, where 0.3.0 let
   the original through:
@@ -152,7 +158,8 @@ A `catch` of the old type still compiles and no longer matches, so search for th
 | A reply or signal names a workflow that isn't stored | `InvalidDataException` | `InvalidOperationException` |
 | The snapshot that an agent session refers to is missing | `KeyNotFoundException` | `InvalidOperationException` |
 | A stream isn't at your `expectedVersion`, or `InlineStateReader` finds a state row ahead of the header | `DbUpdateConcurrencyException` | `StreamVersionMismatchException`, an `InvalidOperationException`. A race lost at the save [stays a `DbUpdateException`](#event-sourcing) |
-| An upcasting step of `JsonEventCodec` throws | The step's own exception | `EventDecodingException` with `InvalidPayload` |
+| An upcasting step of `JsonEventCodec` throws `KeyNotFoundException`, `FormatException` or `InvalidOperationException` other than `ObjectDisposedException` | The step's own exception | `EventDecodingException` with `InvalidPayload` |
+| `CreateStream` or a mapping's `ToRow` returns null, a header with an incomplete key, or an event row with a blank or too long name, a schema version below 1, no payload or the wrong stream key | `ArgumentException` or a class derived from it | `InvalidOperationException` |
 | A stored event row, header or time doesn't fit the others | `ArgumentException` in some cases | `InvalidDataException` or `EventHistoryException` |
 | Your own `IEventHistoryReader` returns an incomplete history or a wrong order to `RebuildAsync` | `InvalidDataException` | `EventHistoryException` |
 | A message, contribution, transcript entry or agent checkpoint that you pass holds invalid UTF-8 | `InvalidOperationException` | `JsonException` |
@@ -200,6 +207,9 @@ services.AddAuditSaveGuard<OrdersDbContext>();
 services.AddPartitionedRecordsSaveGuard<OrdersDbContext>(db => db.RequiredOrganizationKey);
 ```
 
+Call `AddPartitionedRecordsSaveGuard` once for each context: a second call throws. Registering the same
+save capability class again with another lifetime throws too.
+
 What the compiler doesn't tell you:
 
 - **Your own checks in the override now run before the guards,** not between them.
@@ -240,6 +250,12 @@ snapshot, without an operation.
 | `EnableTenantRowSecurity`, `DisableTenantRowSecurity` in a migration | Remove the calls, also from migrations that were applied; `TenantRls.ApplyAsync` deploys the policies |
 | `EstablishTenantDatabaseContextAsync` | Remove it where row security covers the context: beginning the transaction sets the tenant. Elsewhere run `SELECT pg_catalog.set_config(setting, tenant, true)` with parameters on your own transaction |
 
+- **Give each context type its own model.** In 0.3.0, with `UseModel` or a shared model cache key, an
+  unrelated context type could read the tenant of the context that built the ownership filter. A query
+  through that filter can now throw `InvalidOperationException` or `InvalidCastException`, depending on
+  which type queried first
+  ([the rule](../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore/README.md#one-model-for-one-context-type)).
+
 **Database.** Policies no longer come from migrations. After every migration, deploy the policies on
 the login that owns the tables, then verify them on the login that the application runs with. Build
 the options by hand, without `UseRls`: a context from the container fails with
@@ -269,10 +285,13 @@ await TenantRls.VerifyAsync(migrations, runtime, cancellationToken);
 | --- | --- |
 | `UseTenantSubdomainHosts(baseDomain)` returned nothing | It returns the options |
 | `TenantContextMiddleware` | It isn't public: add it with `UseHttpTenantContext()` |
-| The holder and the resolver registered by hand | `AddHttpTenantContext()`, `AddHttpTenantContext<TResolver>()` or one of the presets; without HTTP, `AddTenantContext()` |
+| The holder and the resolver registered by hand | Use `AddHttpTenantContext<TResolver>()`, `AddRouteTenancy<TResolver>(…)` or `AddSubdomainTenancy<TResolver>(…)` in place of both. To register a scoped `IHttpTenantContextResolver` yourself, call `AddHttpTenantContext()` and register the resolver once. Without HTTP use `AddTenantContext()` |
 
 - **Pipeline order is checked.** `UseRouting()`, `UseExceptionHandler()` or
   `UseStatusCodePagesWithReExecute()` after `UseHttpTenantContext()` fails the requests that it routes.
+- **Subdomain candidates are lower-case ASCII.** 0.3.0 preserved the case of accepted labels and could
+  reject an internationalized host. Compare the candidate with stored labels in lower case, using the
+  `xn--` form for internationalized labels.
 - **An endpoint with `ShortCircuit()` or from `MapShortCircuit()` needs `AllowTenantless()`,** unless
   your default requirement is `TenantlessAllowed`.
 - **An error page that runs the pipeline again keeps the first tenant,** and the resolver isn't called
@@ -289,6 +308,9 @@ await TenantRls.VerifyAsync(migrations, runtime, cancellationToken);
 | `AddHttpActorContext<TResolver>(innerEvaluatorFactory)` | `AddHttpActorContext<TResolver>()`, then register [your own evaluator](../src/Gloaming.ActorIdentity/Gloaming.ActorIdentity.AspNetCore/README.md#your-own-policy-evaluator) in an `ActorContextPolicyEvaluator` |
 | `ActorContextMiddleware` | It isn't public: add it with `UseHttpActorContext()` |
 
+Remove any separate unkeyed registration of `IHttpActorContextResolver` before calling
+`AddHttpActorContext<TResolver>()`.
+
 A missing resolver now fails the first request that needs it, not every request.
 
 ### Auditing
@@ -302,6 +324,9 @@ A missing resolver now fails the first request that needs it, not every request.
   `ArgumentException` for others.
 - Details over 1 MiB throw `JsonException` when you stage the entry;
   `new EfAudit<TContext>(db, maxDetailsBytes)` sets another budget.
+- **The guard no longer checks the contents of an added audit against the staged entry.** A change before
+  the save is stored, and the guard also accepts a row you add yourself without staging it. Use `Stage`
+  for every entry and keep the staged row unchanged until the save.
 
 ### Agents and conversations
 
@@ -328,6 +353,9 @@ services.AddDbContextFactory<DocumentsDbContext>(
   and the transcript still does.
 - **A write throws while an event reaction of the operation is pending.** Save your context first.
 - **A turn's own exception wins** over one from cancelling or disposing the run.
+- **Cancellation during disposal can replace a successful result.** If you cancel while the run is being
+  disposed, `StartAsync` or `ResumeAsync` can throw `OperationCanceledException` after the turn has done
+  its work. Check the outcome before repeating it.
 - **Catch `OperationCanceledException` for a cancelled turn with checkpoints or history write.**
   When an executor, a tool, the checkpoint store or your `IChatReducer` ends with a cancellation of
   another token or a failure of the database after you cancelled, that is inside the exception that
@@ -352,11 +380,14 @@ policies that name a column.
 
 | 0.3.0 | 0.4.0 |
 | --- | --- |
-| `new EvaluationTarget<TInput, TOutput>(…, execute)` | A class that implements `IEvaluationTarget<TInput, TOutput>`. `Metadata` is not null |
-| `new EvaluationCheck<TInput, TOutput>(metricNames, evaluate, …)` | A class that implements `IEvaluationCheck<TInput, TOutput>`. `MetricNames` is renamed `EvaluationMetricNames` |
+| `new EvaluationTarget<TInput, TOutput>(id, version, kind, execute, metadata)` | Implement `IEvaluationTarget<TInput, TOutput>`. Move the delegate to `ExecuteAsync` and return an empty dictionary for `Metadata` when you have none |
+| `new EvaluationCheck<TInput, TOutput>(id, version, metricNames, evaluate, isJudge)` | Implement `IEvaluationCheck<TInput, TOutput>`. Move the delegate to `EvaluateAsync`, rename `MetricNames` to `EvaluationMetricNames` and return `false` for `IsJudge` if you omitted it |
 | `RunAsync(suite, targets, options, token)` | `RunAsync(suite, targets, options, cancellationToken: token)` |
 
 `EvaluationCase.Tags` is empty instead of null when you pass none.
+
+`EvaluationRunOptions` is a record now. Where two different instances must count as different keys, use
+reference equality.
 
 Catch `OperationCanceledException`, not `TaskCanceledException`, for a call of a client from
 `WrapChatClient` that you cancel. When your client reports the token that the wrapper made for it,
@@ -408,7 +439,12 @@ exception of your client still reaches you as it is.
   `ComplexProperty`, then [regenerate the
   streams](../src/Gloaming.EventSourcing/docs/maintenance.md#regenerate-one-stream), whose stored state
   can be old. `ToRow` leaves the row's navigations empty and sets a reference's foreign key property.
-- **A clock behind the stream no longer throws.** The append records the header's `UpdatedAt`.
+- **A clock behind the stream no longer throws.** The append records the header's `UpdatedAt`, so read the
+  time of an append from `EventAppendResult.RecordedAt`, not from your clock.
+- **A new stream needs a clock at 1970-01-01 UTC or later,** because event IDs carry the time. With an
+  earlier one the append throws `InvalidOperationException`, so start a test clock at 1970 or later.
+- **To raise the event payload limit,** set `EventSourcingStorageOptions.MaxPayloadBytes`.
+- **A regeneration that returns `Conflict` no longer carries the exception that caused it.**
 - **Catch `OperationCanceledException` for a cancelled load or rebuild.** When your
   `LoadAggregateAsync` or your `IEventHistoryReader` ends with a cancellation of another token or a
   failure of the database after you cancelled, that is the inner exception. 0.3.0 threw it as it
@@ -439,6 +475,12 @@ The feed types are in `Gloaming.EventSourcing`, `PostgresEventFeed` is in
 
 - **An event holds only the columns that you declare,** in one form on every database. 0.3.0 copied the
   whole row, so declare each column that a projection reads.
+- **Declare one to 32 columns,** including the keys and version. Check projections that read timestamps as
+  text. A `Timestamp` column is written in UTC with six fractional digits.
+- **`FeedLimits` now accepts byte limits above 16 MiB.** Set `maxPayloadBytes` high enough for the
+  largest captured envelope, including its other columns and PostgreSQL's JSON formatting. If the
+  first event exceeds that limit, the read still throws `FeedEventTooLargeException` without
+  advancing the cursor.
 - **A turn no longer checks the rows that it wrote.** Projection logins need no `SELECT` on them.
 - **The feed's own commands take the connection string's `Command Timeout`,** not EF's.
 - **Catch `OperationCanceledException`, not `PostgresException` or `NpgsqlException`,** for a read, a turn or
@@ -505,7 +547,7 @@ var inbox = new StorageTable("orders", "inbox_messages");
 | `inbox.ReceiveAsync(subscription, message, token)` | `inbox.ReceiveAsync(transaction, subscription, message, token)` |
 | `dispatcher.DispatchNextAsync(token)` | `dispatcher.DispatchAsync(connection, 1, token)`, with `connection = await db.OpenDispatchConnectionAsync(token)` |
 | `OutboxDispatchResult`, an enum | A record of counts. For `NoWork` test `Claimed: 0`, for `Published` `Published: 1`, and for `ClaimLost` `ClaimsLost: 1`. `FailuresRecorded: 1` is a failed publication, which 0.3.0 threw |
-| `processor.ProcessNextAsync(subscription, token)` | `processor.ProcessAsync(transaction, subscription, handler, 1, token)`, which you commit whenever it returns, also after a recorded failure |
+| `processor.ProcessNextAsync(subscription, token)` | `processor.ProcessAsync(transaction, subscription, handler, 1, token)` |
 | `InboxProcessingResult`, an enum | A record of counts. For `NoWork` test `Outcomes: 0`, and for `Processed` `Processed: 1`. `FailuresRecorded: 1` is a failed delivery, which 0.3.0 threw |
 | `IInboxHandler<TContext>.HandleAsync(message, token)` that saved the context | Derive from `EfInboxHandler<TContext>` and override `HandleAsync(message, transaction, token)`. The base class saves, and from its second call on clears the change tracker first, so use a fresh scope for each step |
 | `IInboxHandler<TContext>` without EF | `HandleAsync(delivery, token)`, with `delivery.Message` and `delivery.Transaction` |
@@ -529,6 +571,9 @@ unless you set them. `AddInboxHandler`, `AddInboxFailurePolicy` and `AddOutboxFa
 
 What the compiler doesn't tell you:
 
+- **Dispatch needs an open connection with no transaction.** The dispatcher begins and commits its own
+  transactions. For a PostgreSQL inbox step, begin a `ReadCommitted` transaction yourself. Commit it
+  whenever `ProcessAsync` returns, even with recorded failures, and roll it back if the call throws.
 - **Configuration that you bind to `OutboxDispatchOptions` no longer sets the routes.** A `RouteKeys` key is
   ignored, and the dispatcher then claims every route. Read the keys yourself and pass them to
   `new OutboxRoutes.Only(keys)`.
@@ -597,6 +642,10 @@ What the compiler doesn't tell you:
 | Metric tag `operation` | `messaging.operation.name` |
 | Metric tag `result` | `gloaming.messaging.result` |
 
+Log categories follow the new namespaces: `Gloaming.Messaging.EntityFrameworkCore.Hosting.…` is
+`Gloaming.Messaging.Hosting.…`, and `Gloaming.Messaging.EntityFrameworkCore.Postgres.…` is
+`Gloaming.Messaging.Postgres.…`. Update log filters and alerts that name one.
+
 ### Messaging: due intents, contribution sets and recurrence
 
 The contracts are in `Gloaming.Messaging`, the stores in `Gloaming.Messaging.Postgres`. Every operation
@@ -613,6 +662,7 @@ takes the transaction first and writes at once, as for the [outbox](#messaging-o
 | `new PostgresContributionSets<TContext>(db)` | `new PostgresContributionSets<TContext>(sets, contributions, outboxStore, dueIntentStore)` |
 | `AddPostgresContributions<TContext>()` | `AddPostgresContributionSets<TContext>(sets, contributions)` |
 | `sets.Register(key, definition)` | `await sets.RegisterAsync(transaction, key, definition, token)` |
+| `ContributionSetDefinition.Expected` is a `ReadOnlyCollection<string>` | It is an `IReadOnlyList<string>` |
 | `new PostgresRecurringIntents<TContext>(db)` | `new PostgresRecurringIntents<TContext>(recurring, dueIntentStore)` |
 | `AddPostgresRecurrence<TContext>()`, resolved as `PostgresRecurringIntents<TContext>` | `AddPostgresRecurrence<TContext>(recurring)`, resolved as `IRecurringIntents<TContext>` |
 | `RecurrenceDefinition.Every(version, anchor, interval, missed)` | `new IntervalRecurrenceCalendar(version, anchor, interval)`, and `missed` as an argument of its own |
@@ -705,14 +755,11 @@ scaffolds a `DropTable` for each. Put the text of `PostgresMessagingSchema.Creat
 - **An inbox intake login with column grants needs more columns.** Without `SELECT` on `failure_count`,
   `failures_since_redrive`, `trace_parent` and `trace_state`, the first repeated delivery fails with
   42501 ([all grants](../src/Gloaming.Messaging/docs/inbox-recovery.md#schema-and-grants)).
-- **An outbox retention login needs `UPDATE` on one column,** such as `last_redriven_at`, and under row security
-  also a policy for `UPDATE` that admits the dispatched messages. Without the grant every call fails with
-  42501. Without the policy it deletes nothing and returns zero
-  ([all grants](../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md#outbox-retention)).
-- **An inbox retention login needs `UPDATE` on one column,** such as `last_redriven_at`, and under row security
-  also a policy for `UPDATE` that admits the processed receipts. Without the grant every call fails with
-  42501. Without the policy it deletes nothing and returns zero
-  ([all grants](../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md#inbox-retention)).
+- **A login that runs outbox or inbox retention needs `UPDATE` on one column** of that table, such as
+  `last_redriven_at`, and under row security also a policy for `UPDATE` that admits the completed rows. Without
+  the grant every call fails with 42501. Without the policy it deletes nothing and returns zero (all grants:
+  [outbox](../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md#outbox-retention),
+  [inbox](../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md#inbox-retention)).
 - A table name longer than 63 UTF-8 bytes throws `ArgumentException`.
 
 ### Messaging: RabbitMQ

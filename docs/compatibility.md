@@ -31,7 +31,7 @@ consumers compose their own native graphs.
 
 The 0.x line is under active development: minor releases may change public interfaces or
 supported native dependencies. Patch releases are intended for compatible repairs. Review the
-[changelog](../CHANGELOG.md) for every upgrade: its breaking changes describe each change. Then
+[changelog](../CHANGELOG.md) for every upgrade: its breaking changes name what changed. Then
 follow [Upgrading](upgrading.md). Pin exact package versions and retain dependency locks.
 Published versions claim no compatibility with unpublished development snapshots. CLR
 AssemblyVersion remains 1.0.0.0 for the reasons below; it does not promise product maturity.
