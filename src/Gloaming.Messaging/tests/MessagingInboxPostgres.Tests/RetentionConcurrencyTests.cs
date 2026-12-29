@@ -132,58 +132,70 @@ public sealed class RetentionConcurrencyTests(PostgreSqlFixture postgres)
         Assert.Equal(deleteCommits, retained.ProcessedAt is null);
     }
 
-    [Fact(Timeout = 60_000)]
-    public async Task InboxRetention_CompetingForOneBatch_WaitsWhilePendingDeliveriesAreProcessed()
+    // Two open batches with different sizes and cutoffs, of which each has room for receipts that the
+    // other holds. The IDs are in the reverse order of the times, by which a batch takes the oldest.
+    [Fact]
+    public async Task InboxRetention_BesideAnotherCleanerOfTheLane_DeletesTheOldestThatAreFree()
     {
-        var token = TestContext.Current.CancellationToken;
         string connection = await DatabaseAsync(postgres);
-        await using var provider = Provider(connection);
-        for (int i = 0; i < 3; i++)
-            await ReceiveAsync(provider, Message());
+        await ReceiveProcessedAsync(connection, 5);
 
-        await SqlAsync(connection, "UPDATE receiver.inbox SET processed_at = '2020-01-01Z'");
-        var pending = Message();
-        await ReceiveAsync(provider, pending);
-        await using var gate = await HoldSqlAsync(
-            connection,
-            """
-            SELECT pg_advisory_lock(282002);
-            CREATE FUNCTION receiver.hold_delete() RETURNS trigger LANGUAGE plpgsql AS $$
-            BEGIN
-                IF current_setting('application_name') = 'cleaner-first' THEN
-                    PERFORM pg_advisory_xact_lock(282002);
-                END IF;
-                RETURN OLD;
-            END; $$;
-            CREATE TRIGGER hold_delete BEFORE DELETE ON receiver.inbox FOR EACH ROW EXECUTE FUNCTION receiver.hold_delete();
-            """
-        );
-        await using var first = Context(Named(connection, "cleaner-first"));
-        await using var second = Context(Named(connection, "cleaner-second"));
-        var firstCall = first.DeleteProcessedAsync("render", "exports", Cutoff, 1, token);
-        await PostgreSqlSessions.WaitForBlockedAsync(
-            connection,
-            applicationName: "cleaner-first",
-            waitEvent: "advisory",
-            cancellationToken: Token
-        );
-        var secondCall = second.DeleteProcessedAsync("render", "exports", Cutoff, 1, token);
-        await PostgreSqlSessions.WaitForBlockedAsync(
-            connection,
-            applicationName: "cleaner-second",
-            cancellationToken: Token
-        );
+        await using var first = await CleanerAsync(connection);
+        await using var second = await CleanerAsync(connection);
+        Assert.Equal(2, await DeleteOnAsync(first, Cutoff, 2));
+        // The second batch has room for receipt 1, which is exactly at its cutoff.
+        var earlier = new DateTimeOffset(2019, 12, 31, 23, 59, 0, TimeSpan.Zero);
+        Assert.Equal(2, await DeleteOnAsync(second, earlier, 3));
+        Assert.Equal(1, await DeleteOnAsync(first, Cutoff, 10));
+        await first.Transaction.RollbackAsync(Token);
+        await second.Transaction.CommitAsync(Token);
+
+        Assert.Equal([Id(1), Id(4), Id(5)], await StoredIdsAsync(connection));
+    }
+
+    // A deletion waits for every lock on a row, also for the weakest, which a foreign key to the
+    // table takes. So the read asks for the strongest, and passes a receipt that it can't have.
+    [Fact]
+    public async Task InboxRetention_BesideAReaderThatHoldsAReceipt_PassesItWithoutWaiting()
+    {
+        string connection = await DatabaseAsync(postgres);
+        await ReceiveProcessedAsync(connection, 3);
+
+        await using var reader = await CleanerAsync(connection);
+        await using (
+            var hold = new NpgsqlCommand(
+                $"SELECT FROM receiver.inbox WHERE message_id = '{Id(3)}' FOR KEY SHARE",
+                reader.Connection,
+                reader.Transaction
+            )
+        )
+            await hold.ExecuteNonQueryAsync(Token);
+
+        await using var retention = await CleanerAsync(connection);
+        Assert.Equal(2, await DeleteOnAsync(retention, Cutoff, 2));
+        await retention.Transaction.CommitAsync(Token);
+
+        Assert.Equal([Id(3)], await StoredIdsAsync(connection));
+    }
+
+    // The batch has room for the delivery that waits, and must leave it to a processor.
+    [Fact]
+    public async Task Processing_BesideAnOpenRetentionBatch_StillGetsTheWaitingDelivery()
+    {
+        string connection = await DatabaseAsync(postgres);
+        await ReceiveProcessedAsync(connection, 2);
+        await using var provider = Provider(connection);
+        var waiting = Message();
+        await ReceiveAsync(provider, waiting);
+
+        await using var retention = await CleanerAsync(connection);
+        Assert.Equal(2, await DeleteOnAsync(retention, Cutoff, 10));
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
-        await ReleaseSqlAsync(gate, 282002);
-        Assert.Equal(1, await firstCall);
-        Assert.Equal(0, await secondCall);
+        await retention.Transaction.CommitAsync(Token);
+
+        Assert.Equal([waiting.MessageId], await StoredIdsAsync(connection));
         await using var fresh = Context(connection);
-        Assert.Equal(2, await fresh.DeleteProcessedAsync("render", "exports", Cutoff, 10, token));
-        Assert.Equal(
-            pending.MessageId,
-            (await fresh.Set<InboxRow>().AsNoTracking().SingleAsync(token)).MessageId
-        );
-        Assert.Single(await fresh.Set<HandledItem>().ToArrayAsync(token));
+        Assert.Single(await fresh.Set<HandledItem>().ToArrayAsync(Token));
     }
 
     [Theory(Timeout = 60_000)]
@@ -325,6 +337,64 @@ public sealed class RetentionConcurrencyTests(PostgreSqlFixture postgres)
         Assert.Equal(1, row.RedriveCount);
     }
 
+    // Receipts numbered from 1, each processed a minute before the one with the number below it.
+    private static async Task ReceiveProcessedAsync(string connection, int count)
+    {
+        await using var provider = Provider(connection);
+        for (int number = 1; number <= count; number++)
+        {
+            await ReceiveAsync(provider, Message(Id(number)));
+            await SqlAsync(
+                connection,
+                $"UPDATE receiver.inbox SET processed_at = timestamptz '2020-01-01Z' - interval '{number} minutes' WHERE message_id = '{Id(number)}'"
+            );
+        }
+    }
+
+    // A session with an open transaction. A wait for a lock fails by itself (55P03), so that a slow
+    // run is not taken for a blocked one.
+    private static async Task<Cleaner> CleanerAsync(string connection)
+    {
+        var session = new NpgsqlConnection(connection);
+        await session.OpenAsync(Token);
+        var transaction = await session.BeginTransactionAsync(Token);
+        await using var limit = new NpgsqlCommand(
+            "SET LOCAL lock_timeout = '5s'",
+            session,
+            transaction
+        );
+        await limit.ExecuteNonQueryAsync(Token);
+        return new(session, transaction);
+    }
+
+    private static Task<int> DeleteOnAsync(
+        Cleaner cleaner,
+        DateTimeOffset processedBefore,
+        int batchSize
+    ) =>
+        PostgresInboxRetention.DeleteProcessedBatchAsync(
+            cleaner.Transaction,
+            Inbox,
+            "render",
+            "exports",
+            processedBefore,
+            batchSize,
+            Token
+        );
+
+    private static async Task<Guid[]> StoredIdsAsync(string connection)
+    {
+        await using var database = Context(connection);
+        return await database
+            .Set<InboxRow>()
+            .OrderBy(row => row.MessageId)
+            .Select(row => row.MessageId)
+            .ToArrayAsync(Token);
+    }
+
+    // PostgreSQL orders these IDs as their numbers.
+    private static Guid Id(int number) => new(number, 0, 0, new byte[8]);
+
     private static string Named(string connection, string name) =>
         new NpgsqlConnectionStringBuilder(connection) { ApplicationName = name }.ConnectionString;
 
@@ -358,4 +428,14 @@ public sealed class RetentionConcurrencyTests(PostgreSqlFixture postgres)
                 .Database.SqlQueryRaw<DateTime>("SELECT clock_timestamp() AS \"Value\"")
                 .SingleAsync(Token)
         );
+
+    private sealed record Cleaner(NpgsqlConnection Connection, NpgsqlTransaction Transaction)
+        : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            await Transaction.DisposeAsync();
+            await Connection.DisposeAsync();
+        }
+    }
 }

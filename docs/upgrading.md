@@ -699,6 +699,10 @@ scaffolds a `DropTable` for each. Put the text of `PostgresMessagingSchema.Creat
   also a policy for `UPDATE` that admits the dispatched messages. Without the grant every call fails with
   42501. Without the policy it deletes nothing and returns zero
   ([all grants](../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md#outbox-retention)).
+- **An inbox retention login needs `UPDATE` on one column,** such as `last_redriven_at`, and under row security
+  also a policy for `UPDATE` that admits the processed receipts. Without the grant every call fails with
+  42501. Without the policy it deletes nothing and returns zero
+  ([all grants](../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md#inbox-retention)).
 - A table name longer than 63 UTF-8 bytes throws `ArgumentException`.
 
 ### Messaging: RabbitMQ

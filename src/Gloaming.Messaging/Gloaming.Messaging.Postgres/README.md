@@ -331,6 +331,36 @@ ends. The handler, like an outbox publisher, receives the payload as JSONB rende
 the whitespace that rendering adds
 ([payload size across a hop](../Gloaming.Messaging/README.md#payload-size-across-a-hop)).
 
+## Inbox retention
+
+[Retention](../docs/inbox-retention.md) deletes one batch in a single statement. It locks the batch with
+`FOR UPDATE SKIP LOCKED` before it deletes, and passes a receipt that another transaction holds, such as
+another cleaner. So it waits for no receipt and is never one side of a deadlock over them. It still waits for
+a lock on the whole table.
+
+The result counts the receipts deleted in this transaction. A batch can return fewer than
+`batchSize`, even zero, while eligible receipts remain. It skips each receipt that is locked
+when it reaches it. Commit each batch and repeat while the batch is full. After a short batch,
+try again on the next scheduled run.
+
+An open batch holds processed receipts only, so processing and redrive don't wait for it. The intake of a
+delivery whose receipt the batch deletes waits until the batch ends. Once the batch commits, the delivery is
+queued again.
+
+The login needs these grants:
+
+- `USAGE` on the schema and `DELETE` on the table;
+- `SELECT` on `subscription_key`, `producer_key`, `message_id`, `processed_at` and `dead_lettered_at`;
+- `UPDATE` on one column. PostgreSQL lets a login lock a row only when it may update one, and
+  retention changes none. Grant `UPDATE (last_redriven_at)`: no processor or handler reads that column, and
+  the table's check refuses a change of it on a delivery that was never redriven.
+
+Under row security, give the login policies for `SELECT`, `UPDATE` and `DELETE` that admit the same
+processed receipts. Otherwise a receipt the login can lock but cannot delete can fill a batch
+on every run. Without a policy that admits rows for `UPDATE`, the call deletes nothing and
+returns zero. Use `WITH CHECK (false)` on the `UPDATE` policy so the login can lock those rows
+but cannot change them, unless another policy allows the change.
+
 ## Due intents, contribution sets and recurrence
 
 Release is one statement: a `FOR UPDATE SKIP LOCKED` read of the pending index, the `UPDATE`
@@ -340,6 +370,36 @@ table. The payload stays JSONB throughout.
 Suppression, adding a contribution, timing out a set, and planning or stopping a recurring generation lock
 their rows with `FOR UPDATE` and wait for a holder; cancelling the token ends the wait. Staging and
 registration are plain inserts.
+
+## Due-intent retention
+
+[Retention](../docs/due-intents.md#retention) deletes one batch in a single statement. It locks the batch
+with `FOR UPDATE SKIP LOCKED` before it deletes, and passes an occurrence that another transaction holds, such
+as another cleaner. So it waits for no occurrence and is never one side of a deadlock over them. It still waits
+for a lock on the whole table.
+
+The result counts the occurrences deleted in this transaction. A batch can return fewer than `batchSize`, even
+zero, while eligible occurrences remain. It skips each occurrence that is locked when it reaches it. Commit each
+batch and repeat while the batch is full. After a short batch, try again on the next scheduled run.
+
+An open batch holds only released and suppressed occurrences, so it leaves pending occurrences free
+for release. Suppressing a visible occurrence that the batch holds or staging its key or message ID
+again waits until the batch ends. Once the batch commits, suppression returns `Missing`, and the key
+and message ID can be staged again.
+
+The login needs these grants:
+
+- `USAGE` on the schema and `DELETE` on the table;
+- `SELECT` on `scope_key`, `schedule_id`, `occurrence_id` and `closed_at`;
+- `UPDATE` on one column. PostgreSQL lets a login lock a row only when it may update one, and retention
+  changes none. Grant `UPDATE (closed_at)`: only retention reads that column, and the table's check refuses a
+  closing time on a pending occurrence.
+
+Under row security, give the login policies for `SELECT`, `UPDATE` and `DELETE` that admit the same released
+and suppressed occurrences. Otherwise an occurrence the login can lock but cannot delete can fill a batch on
+every run. Without a policy that admits rows for `UPDATE`, the call deletes nothing and returns zero. Use
+`WITH CHECK (false)` on the `UPDATE` policy so the login can lock those rows but cannot change them, unless
+another policy allows the change.
 
 ## Workflows
 

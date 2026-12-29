@@ -89,7 +89,8 @@ public sealed class PostgresSchedulingTests(PostgreSqlFixture postgres)
     }
 
     // Retention selects from the scope's released and suppressed occurrences in closing order and
-    // stops at the batch, so selecting a batch reads neither the pending backlog nor newer history.
+    // stops at the batch, so selecting a batch neither reads nor locks the pending backlog or newer
+    // history.
     [Theory]
     [InlineData(5000, 50)]
     [InlineData(50, 5000)]
@@ -136,8 +137,10 @@ public sealed class PostgresSchedulingTests(PostgreSqlFixture postgres)
             Token
         );
 
-        int limit = Array.FindIndex(plan, node => node.Type == "Limit");
-        var selected = plan[limit + 1];
+        int locking = Array.FindIndex(plan, node => node.Type == "LockRows");
+        Assert.InRange(locking, 0, plan.Length - 2);
+        var selected = plan[locking + 1];
+        Assert.Equal(10, plan[locking].Rows);
         Assert.EndsWith(
             "(scope_key, closed_at, schedule_id, occurrence_id) WHERE (closed_at IS NOT NULL)",
             selected.IndexDefinition,
@@ -184,6 +187,80 @@ public sealed class PostgresSchedulingTests(PostgreSqlFixture postgres)
         Assert.Equal(
             [hidden.MessageId],
             await Intents.ReleaseAsync(remaining, Scope, Due.AddHours(1), 100, Token)
+        );
+    }
+
+    // PostgreSQL lets a login lock a row only when it may update a column, and the policy for updates
+    // admits the row. Only retention reads closed_at. The policy's check refuses the update that the
+    // grant allows.
+    [Fact]
+    public async Task DueIntentRetentionRole_WithTheDocumentedGrants_DeletesOnlyAdmittedOccurrencesAndIsDeniedPayloadAndUpdates()
+    {
+        await using var database = await CreateAsync();
+        var (hidden, deleted, pending) = (
+            Message("hidden"),
+            Message("admitted"),
+            Message("admitted")
+        );
+        await using (var transaction = await database.BeginTransactionAsync(Token))
+        {
+            await Intents.StageAsync(transaction, Key(), Due, hidden, Token);
+            await Intents.StageAsync(transaction, Key(), Due, deleted, Token);
+            Assert.Equal(2, (await Intents.ReleaseAsync(transaction, Scope, Due, 2, Token)).Count);
+            await Intents.StageAsync(transaction, Key(), Due, pending, Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        await ExecuteAsync(
+            database,
+            "UPDATE billing.due_intents SET closed_at = '2020-01-01Z' WHERE closed_at IS NOT NULL"
+        );
+        await using var session = await OpenAsNewRoleAsync(
+            database,
+            """
+            ALTER TABLE billing.due_intents ENABLE ROW LEVEL SECURITY;
+            CREATE POLICY retention_select ON billing.due_intents FOR SELECT
+                USING (tenant_key = 'admitted' AND closed_at IS NOT NULL);
+            CREATE POLICY retention_lock ON billing.due_intents FOR UPDATE
+                USING (tenant_key = 'admitted' AND closed_at IS NOT NULL) WITH CHECK (false);
+            CREATE POLICY retention_delete ON billing.due_intents FOR DELETE
+                USING (tenant_key = 'admitted' AND closed_at IS NOT NULL);
+            """,
+            """
+            SELECT (scope_key, schedule_id, occurrence_id, closed_at), UPDATE (closed_at), DELETE
+                ON billing.due_intents
+            """
+        );
+        foreach (
+            string forbidden in new[]
+            {
+                "SELECT payload FROM billing.due_intents",
+                "UPDATE billing.due_intents SET state = 2",
+                "UPDATE billing.due_intents SET closed_at = '2021-01-01Z'",
+            }
+        )
+            Assert.Equal(
+                PostgresErrorCodes.InsufficientPrivilege,
+                (
+                    await Assert.ThrowsAsync<PostgresException>(() =>
+                        ExecuteAsync(session, forbidden)
+                    )
+                ).SqlState
+            );
+
+        await using (var transaction = await session.BeginTransactionAsync(Token))
+        {
+            Assert.Equal(1, await DeleteClosedAsync(transaction, Due, 10));
+            await transaction.CommitAsync(Token);
+        }
+
+        await using var stored = new NpgsqlCommand(
+            "SELECT array_agg(message_id) FROM billing.due_intents",
+            database
+        );
+        Assert.Equal(
+            new[] { hidden.MessageId, pending.MessageId }.Order(),
+            ((Guid[])(await stored.ExecuteScalarAsync(Token))!).Order()
         );
     }
 
@@ -312,10 +389,11 @@ public sealed class PostgresSchedulingTests(PostgreSqlFixture postgres)
     }
 
     // Applies row security, which the owner's session bypasses, and opens a session as a new role
-    // that holds every table privilege.
+    // with the grants. By default they are all that the stores need.
     private static async Task<NpgsqlConnection> OpenAsNewRoleAsync(
         NpgsqlConnection database,
-        string rowSecurity
+        string rowSecurity,
+        string grants = "SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA billing"
     )
     {
         string role = "restricted_" + Guid.NewGuid().ToString("N");
@@ -324,7 +402,7 @@ public sealed class PostgresSchedulingTests(PostgreSqlFixture postgres)
             $"""
             CREATE ROLE "{role}" LOGIN PASSWORD 'restricted-proof';
             GRANT USAGE ON SCHEMA billing TO "{role}";
-            GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA billing TO "{role}";
+            GRANT {grants} TO "{role}";
             {rowSecurity}
             """
         );
