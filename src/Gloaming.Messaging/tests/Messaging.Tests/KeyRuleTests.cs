@@ -3,8 +3,8 @@ using Gloaming.Messaging.StorageAuthoring;
 
 namespace Gloaming.Messaging.Tests;
 
-// The one key and failure-code rule. The shared ArgumentBehaviour proves that every store applies it
-// before it uses the transaction.
+// The key rule and the failure-code rule. The shared ArgumentBehaviour proves that every store
+// applies them before it uses the transaction.
 public sealed class KeyRuleTests
 {
     // Cases are named so the theory data itself stays well-formed text.
@@ -58,6 +58,46 @@ public sealed class KeyRuleTests
                 )
                 .ParamName
         );
+    }
+
+    // Code points, so the theory data stays printable: the lowest after NUL, a tab, a line feed and
+    // the highest below the space.
+    [Theory]
+    [InlineData(0x01)]
+    [InlineData(0x09)]
+    [InlineData(0x0A)]
+    [InlineData(0x1F)]
+    public void Key_WithACharacterBelowTheSpace_IsRejectedAtEveryPosition(int codePoint)
+    {
+        char refused = (char)codePoint;
+
+        foreach (var key in new[] { $"{refused}orders", $"ord{refused}ers", $"orders{refused}" })
+            Assert.Throws<ArgumentException>("routeKey", () =>
+                MessagingStorageRules.AdmitKey(key, "routeKey")
+            );
+    }
+
+    // Control characters above the space sort like any other character, so a key may hold them.
+    [Theory]
+    [InlineData(0x7F)]
+    [InlineData(0x9F)]
+    public void Key_WithAControlCharacterAboveTheSpace_IsAdmittedAtEveryPosition(int codePoint)
+    {
+        char admitted = (char)codePoint;
+
+        foreach (var key in new[] { $"{admitted}orders", $"ord{admitted}ers", $"orders{admitted}" })
+            MessagingStorageRules.AdmitKey(key, "routeKey");
+    }
+
+    [Fact]
+    public void RouteKey_WithATab_IsRejectedByTheEnvelopeWhileItsOtherTextKeepsOne()
+    {
+        var payload = JsonSerializer.SerializeToElement(new { amount = 7 });
+
+        Assert.Throws<ArgumentException>("routeKey", () =>
+            new OutgoingMessage(Guid.NewGuid(), "billing\t", "billing.invoiced", 1, payload)
+        );
+        _ = new OutgoingMessage(Guid.NewGuid(), "billing", "billing\tinvoiced", 1, payload, "a\tb");
     }
 
     [Theory]

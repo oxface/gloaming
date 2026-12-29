@@ -26,7 +26,7 @@ public sealed class WorkflowBuilder<TStart, TState>
     /// <summary>Sets the stored workflow type, the definition version and the serializer
     /// options.</summary>
     /// <param name="workflowType">The stored workflow type: at most 256 UTF-16 code units, without a
-    /// trailing space.</param>
+    /// character below U+0020 or a trailing space.</param>
     /// <param name="definitionVersion">The stored definition version, greater than zero.</param>
     /// <param name="serializerOptions">The options for input, state and payloads.</param>
     /// <exception cref="ArgumentException"><paramref name="workflowType"/> is one that

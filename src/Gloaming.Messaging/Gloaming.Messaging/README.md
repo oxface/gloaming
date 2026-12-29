@@ -215,7 +215,7 @@ The same rules apply on every database, before any SQL:
 
 | What | Rule | A refusal throws |
 | --- | --- | --- |
-| A route, subscription, producer or scope key (`MessagingStorageRules.AdmitKey`) | Not blank, at most 256 UTF-16 code units, no NUL, no unpaired surrogate, no trailing space. SQL Server's `=` ignores trailing spaces, so this keeps a key the same everywhere. | `ArgumentException` |
+| A route, subscription, producer or scope key (`MessagingStorageRules.AdmitKey`) | Not blank, at most 256 UTF-16 code units, no unpaired surrogate, no character below U+0020 (NUL, tab and line breaks among them), no trailing space. SQL Server compares text of different length as if spaces followed the shorter one. The last two rules keep two keys from being equal there, and make ordinal order the order of its keys. | `ArgumentException` |
 | `StorageTable(schema, name)`, which names one Messaging table | Neither name blank or containing NUL. Each database package quotes the names as given and can refuse more. | `ArgumentException` |
 | `OutboxDispatchOptions` | A positive lease of at most 30 days (`MessagingStorageRules.MaxLeaseDuration`) and a nonnegative retry delay. | `ArgumentOutOfRangeException` |
 | `new OutboxRoutes.Only(keys)`, a dispatcher's route selection | At least one key, each valid. The keys are copied, so changing your collection later has no effect. | `ArgumentException` |
@@ -244,7 +244,8 @@ Gloaming.Json](../../Gloaming.Json/README.md#admission-rule) to the payload, wha
 options allow, and throws `JsonException` for a value outside it. The producer key, route key, message name,
 tenant key and correlation and causation IDs pass [text
 admission](../../Gloaming.Json/README.md#text-admission): at most 256 UTF-16 code units, no NUL and no
-unpaired surrogate. The route and producer keys also refuse a trailing space.
+unpaired surrogate. The route and producer keys also refuse a trailing space and a character below
+U+0020.
 
 The size is the store's check, not the envelope's. Every outbox, inbox, due-intent and contribution store
 refuses, with `JsonException` and before any SQL, a payload longer than its budget, 1 MiB unless you set

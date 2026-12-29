@@ -42,6 +42,9 @@ public sealed class StoreArgumentTests
         await Assert.ThrowsAsync<ArgumentException>("scopeKey", () =>
             intents.SuppressPendingAsync(Transaction, "billing ", id, 1, Token)
         );
+        await Assert.ThrowsAsync<ArgumentException>("scopeKey", () =>
+            intents.ReleaseAsync(Transaction, "billing\t", Due, 1, Token)
+        );
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>("scheduleId", () =>
             intents.SuppressPendingAsync(Transaction, "billing", Guid.Empty, 1, Token)
         );

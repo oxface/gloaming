@@ -11,12 +11,12 @@ public sealed class IncomingMessage
     /// <remarks>
     /// The text values pass <see cref="TextAdmission"/>: at most 256 UTF-16 code units, no NUL and
     /// no unpaired surrogate. The producer key also passes
-    /// <see cref="MessagingStorageRules.AdmitKey"/>, which refuses a trailing space. The payload
-    /// passes <see cref="JsonAdmission.Admit(JsonElement, string)"/>; the store that writes it
-    /// checks its size. A <paramref name="traceParent"/> that is not in the 55-character lowercase
-    /// W3C form is omitted, and so is a <paramref name="traceState"/> without a kept parent or with
-    /// more than 512 characters or characters other than printable ASCII and tab: trace context
-    /// never rejects business work.
+    /// <see cref="MessagingStorageRules.AdmitKey"/>, which refuses a trailing space and a character
+    /// below U+0020. The payload passes <see cref="JsonAdmission.Admit(JsonElement, string)"/>; the
+    /// store that writes it checks its size. A <paramref name="traceParent"/> that is not in the
+    /// 55-character lowercase W3C form is omitted, and so is a <paramref name="traceState"/>
+    /// without a kept parent or with more than 512 characters or characters other than printable
+    /// ASCII and tab: trace context never rejects business work.
     /// </remarks>
     /// <param name="messageId">The ID of the delivery, the same on every retry.</param>
     /// <param name="producerKey">The producer's key, assigned by the receiving adapter that trusts

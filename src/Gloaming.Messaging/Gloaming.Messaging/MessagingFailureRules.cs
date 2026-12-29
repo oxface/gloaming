@@ -25,9 +25,8 @@ public static class MessagingFailureRules
     /// <see cref="ArgumentException.ParamName"/>.</param>
     /// <remarks>
     /// A code is nonblank text of at most <see cref="MaxCodeLength"/> UTF-16 code units that
-    /// follows the text rule of <see cref="MessagingStorageRules.AdmitKey"/>: no NUL, no unpaired
-    /// surrogate and no trailing space. Such a code reads back and filters the same on every
-    /// database.
+    /// <see cref="TextAdmission"/> admits (no NUL and no unpaired surrogate) and that, like a key,
+    /// doesn't end in a space. Such a code reads back and filters the same on every database.
     /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="code"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="code"/> is blank, longer than

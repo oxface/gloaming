@@ -254,10 +254,10 @@ Each method also records its tables under `TStore`, so that
 [one call](../../Gloaming.StorageVerification/README.md#verify-everything-that-is-registered)
 verifies the storage of everything registered.
 
-Keys, route names and failure codes follow the
-[shared key rule](../Gloaming.Messaging/README.md#shared-storage-rules), which refuses an unpaired UTF-16
-surrogate before any SQL. Microsoft.Data.Sqlite would store it as U+FFFD, which would make two different
-keys equal.
+Keys and route names follow the [shared key rule](../Gloaming.Messaging/README.md#shared-storage-rules), and
+failure codes the [failure-code rule](../Gloaming.Messaging/README.md#failure-codes). Both refuse an unpaired
+UTF-16 surrogate before any SQL. Microsoft.Data.Sqlite would store it as U+FFFD, which would make two
+different keys equal.
 
 ## Outbox dispatch
 

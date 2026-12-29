@@ -66,19 +66,29 @@ public static class MessagingStorageRules
     /// <see cref="ArgumentException.ParamName"/>.</param>
     /// <remarks>
     /// A key is nonblank text that <see cref="TextAdmission"/> admits (at most 256 UTF-16 code
-    /// units, no NUL and no unpaired surrogate) and that doesn't end in a space. SQL Server's
-    /// <c>=</c> ignores trailing spaces under every collation, so <c>orders</c> and
-    /// <c>orders </c> would otherwise name one lane there and two elsewhere. Every store applies
-    /// this rule to every key it is given, and the envelopes apply it to their route and producer
-    /// keys, so one key means the same lane on every database.
+    /// units, no NUL and no unpaired surrogate), that holds no character below U+0020, such as a
+    /// tab or a line break, and that doesn't end in a space. The last two rules exist because SQL
+    /// Server compares text of different length as if spaces followed the shorter one. So
+    /// <c>orders</c> and <c>orders </c> would name one lane there and two elsewhere. And a key that
+    /// continues another with a character below U+0020 would sort before it there, but after it in
+    /// ordinal order. With both rules, ordinal order is the order in which SQL Server keeps the
+    /// keys. Every store applies this rule to every key it is given, and the envelopes apply it to
+    /// their route and producer keys, so one key means the same lane on every database.
     /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="key"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="key"/> is blank, longer than 256
-    /// UTF-16 code units, contains NUL or an unpaired surrogate, or ends in a space.</exception>
+    /// UTF-16 code units, contains a character below U+0020 or an unpaired surrogate, or ends in a
+    /// space.</exception>
     public static void AdmitKey([NotNull] string? key, string paramName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key, paramName);
         TextAdmission.Admit(key, paramName);
+        if (key.AsSpan().ContainsAnyInRange('\0', '\u001f'))
+            throw new ArgumentException(
+                "Keys cannot contain a character below U+0020, such as a tab or a line break.",
+                paramName
+            );
+
         RefuseTrailingSpace(key, paramName);
     }
 
