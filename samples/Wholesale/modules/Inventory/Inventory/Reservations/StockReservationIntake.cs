@@ -1,9 +1,7 @@
 using System.Text.Json;
 using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 

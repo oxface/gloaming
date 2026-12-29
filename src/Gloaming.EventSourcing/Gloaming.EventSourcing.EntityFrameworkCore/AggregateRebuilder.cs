@@ -2,7 +2,6 @@ using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Gloaming.Events.History;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.EventSourcing.EntityFrameworkCore;
 

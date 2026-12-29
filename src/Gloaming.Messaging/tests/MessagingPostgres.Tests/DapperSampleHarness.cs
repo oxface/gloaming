@@ -1,5 +1,4 @@
 using System.Data.Common;
-using Gloaming.Messaging.StorageBehaviour;
 using Gloaming.Samples.Messaging.Dapper;
 using Gloaming.Tests.Infrastructure;
 

@@ -1,5 +1,4 @@
 using Gloaming.Tests.Infrastructure;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.EventReactions.Sqlite.Tests;

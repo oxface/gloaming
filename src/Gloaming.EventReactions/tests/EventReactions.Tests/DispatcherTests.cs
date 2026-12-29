@@ -1,5 +1,3 @@
-using Gloaming.EventReactions;
-
 namespace Gloaming.EventReactions.Tests;
 
 public sealed class DispatcherTests

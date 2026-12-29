@@ -2,7 +2,6 @@ using System.Data.Common;
 using Gloaming.Agents.Behaviour;
 using Gloaming.Samples.AgentPersistenceDemo;
 using Gloaming.Tests.Infrastructure;
-using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Agents.Sqlite.Tests;
 

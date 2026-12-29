@@ -1,6 +1,5 @@
 using System.Data.Common;
 using Gloaming.EventSourcing.FeedBehaviour;
-using Gloaming.EventSourcing.FeedProof;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;

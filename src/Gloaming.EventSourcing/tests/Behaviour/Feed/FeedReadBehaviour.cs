@@ -1,9 +1,7 @@
 using System.Data.Common;
 using System.Text;
 using System.Text.Json;
-using Gloaming.EventSourcing.FeedProof;
 using Microsoft.EntityFrameworkCore;
-using static Gloaming.EventSourcing.FeedProof.FeedConsumer;
 
 namespace Gloaming.EventSourcing.FeedBehaviour;
 

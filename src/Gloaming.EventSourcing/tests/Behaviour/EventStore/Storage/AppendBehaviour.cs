@@ -1,10 +1,8 @@
 using System.Text.Json;
-using Gloaming.EventSourcing;
 using Gloaming.EventSourcing.CounterStorage;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using StoredEventRecord = Gloaming.EventSourcing.CounterStorage.StoredEventRecord;
 
 namespace Gloaming.EventSourcing.EventStoreBehaviour.Storage;
 

@@ -1,8 +1,6 @@
 using System.Text;
-using Gloaming.Messaging.RabbitMQ;
 using Gloaming.Tests.Infrastructure;
 using RabbitMQ.Client;
-using RabbitMQ.Client.Events;
 using RabbitMQ.Client.Exceptions;
 
 namespace Gloaming.Messaging.RabbitMQ.IntegrationTests;

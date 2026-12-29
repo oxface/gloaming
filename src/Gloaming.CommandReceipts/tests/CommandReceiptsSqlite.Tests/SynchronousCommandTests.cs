@@ -1,4 +1,3 @@
-using Gloaming.CommandReceipts.Sqlite;
 using Microsoft.Data.Sqlite;
 
 namespace Gloaming.CommandReceipts.Sqlite.Tests;

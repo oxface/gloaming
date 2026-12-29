@@ -1,10 +1,8 @@
 using System.Data;
 using System.Data.Common;
 using System.Text.Json;
-using Gloaming.Messaging.StorageBehaviour;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
-using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace Gloaming.Messaging.Postgres.Tests;

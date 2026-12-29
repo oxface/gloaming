@@ -4,7 +4,6 @@ using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.StockPositions;
 using Gloaming.Samples.Wholesale.Tests.Scenarios.EventPersistence;
 using Gloaming.Tests.Infrastructure;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using static Gloaming.Samples.Wholesale.Tests.EventPersistence.StockPositionProof;
 

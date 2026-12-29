@@ -3,7 +3,6 @@ using System.Text.Json;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using static Gloaming.EventSourcing.EventStoreBehaviour.RebuildConsumer;
 
 namespace Gloaming.EventSourcing.EventStoreBehaviour;

@@ -7,14 +7,11 @@ using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Samples.Messaging.Rendering;
 using Gloaming.Samples.Messaging.ServiceDefaults;
 using Gloaming.Samples.Messaging.Worker;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
-using OpenTelemetry.Trace;
 
 var builder = Host.CreateApplicationBuilder(args);
 string role = builder.Configuration["role"]

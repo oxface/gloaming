@@ -1,6 +1,5 @@
 using System.Text;
 using System.Text.Json;
-using Gloaming.EventSourcing.FeedProof;
 using static Gloaming.EventSourcing.FeedProof.FeedConsumer;
 
 namespace Gloaming.EventSourcing.FeedBehaviour;

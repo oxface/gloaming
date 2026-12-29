@@ -1,4 +1,3 @@
-using Gloaming.Evaluations;
 using Gloaming.Samples.WorkflowEvaluationDemo;
 
 // Explicit consumer registry and selection, without library-owned CLI/host discovery.

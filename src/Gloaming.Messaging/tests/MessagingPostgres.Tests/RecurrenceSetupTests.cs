@@ -1,7 +1,6 @@
 using System.Data;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Postgres.Tests;
 

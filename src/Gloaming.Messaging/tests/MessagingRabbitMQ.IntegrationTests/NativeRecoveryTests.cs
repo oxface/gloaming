@@ -1,5 +1,4 @@
 using System.Text;
-using Gloaming.Messaging.RabbitMQ;
 using Microsoft.Extensions.Logging;
 using RabbitMQ.Client;
 

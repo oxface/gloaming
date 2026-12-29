@@ -1,6 +1,5 @@
 using Gloaming.StorageVerification;
 using Gloaming.StorageVerification.StorageAuthoring;
-using Gloaming.Tenancy;
 using Gloaming.Tenancy.EntityFrameworkCore.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;

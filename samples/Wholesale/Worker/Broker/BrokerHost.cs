@@ -11,8 +11,6 @@ using Gloaming.Tenancy;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Npgsql;
-using OpenTelemetry.Metrics;
-using OpenTelemetry.Trace;
 
 namespace Gloaming.Samples.Wholesale.Worker.Broker;
 

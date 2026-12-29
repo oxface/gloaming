@@ -1,6 +1,5 @@
 using Confluent.Kafka;
 using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Kafka;
 using Gloaming.Samples.Messaging.Rendering;
 using Microsoft.EntityFrameworkCore.Storage;

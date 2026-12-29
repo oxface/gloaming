@@ -2,7 +2,6 @@ using System.Data.Common;
 using Gloaming.Messaging.WorkflowBehaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Messaging.Sqlite.Tests;

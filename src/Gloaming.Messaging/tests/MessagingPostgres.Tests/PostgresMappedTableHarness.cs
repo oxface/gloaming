@@ -1,7 +1,6 @@
 using System.Data.Common;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.MappingBehaviour;
-using Gloaming.Messaging.Postgres;
 using Gloaming.Tests.Infrastructure;
 
 namespace Gloaming.Messaging.Postgres.Tests;

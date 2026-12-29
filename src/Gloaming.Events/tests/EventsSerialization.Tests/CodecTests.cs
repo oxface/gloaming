@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Gloaming.Events.Serialization;
 
 namespace Gloaming.Events.Serialization.Tests;
 

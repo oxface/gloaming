@@ -1,5 +1,4 @@
 using Gloaming.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Gloaming.Tenancy.EntityFrameworkCore.Postgres;

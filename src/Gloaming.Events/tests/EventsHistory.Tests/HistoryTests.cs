@@ -1,5 +1,3 @@
-using Gloaming.Events.History;
-
 namespace Gloaming.Events.History.Tests;
 
 public sealed class HistoryTests

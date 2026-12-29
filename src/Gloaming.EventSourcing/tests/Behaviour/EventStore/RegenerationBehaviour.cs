@@ -1,6 +1,5 @@
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using static Gloaming.EventSourcing.EventStoreBehaviour.RebuildConsumer;
 

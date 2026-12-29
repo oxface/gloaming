@@ -1,10 +1,7 @@
 using System.Net;
-using System.Net.Http.Json;
 using Gloaming.Samples.Wholesale.Api;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Tests.Infrastructure;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.Tests.Api;
 

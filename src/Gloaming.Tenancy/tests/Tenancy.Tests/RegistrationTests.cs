@@ -1,4 +1,3 @@
-using Gloaming.Tenancy;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Tenancy.Tests;

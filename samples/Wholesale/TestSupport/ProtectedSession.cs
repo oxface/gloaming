@@ -1,5 +1,3 @@
-using System.Net.Http.Json;
-
 namespace Gloaming.Samples.Wholesale.TestSupport;
 
 // A signed-in caller with the antiforgery pair that every write needs.

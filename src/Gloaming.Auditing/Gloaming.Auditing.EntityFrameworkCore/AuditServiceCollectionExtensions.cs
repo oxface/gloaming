@@ -1,5 +1,4 @@
 using Gloaming.EntityFrameworkCore;
-using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 

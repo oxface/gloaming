@@ -1,5 +1,3 @@
-using Gloaming.ActorIdentity;
-
 namespace Gloaming.ActorIdentity.Tests;
 
 public sealed class IdentityAndContextTests

@@ -1,4 +1,3 @@
-using Gloaming.Samples.Wholesale.Worker.Broker;
 using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;

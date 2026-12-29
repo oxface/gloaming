@@ -1,6 +1,4 @@
 using System.Text.Json;
-using Gloaming.EventSourcing.CounterStorage;
-using Gloaming.EventSourcing.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.EventSourcing.EventStoreBehaviour.Storage;

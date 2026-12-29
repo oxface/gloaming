@@ -1,8 +1,5 @@
 using System.Text.Json;
-using Gloaming.Messaging;
 using Gloaming.Messaging.TestSupport;
-using Gloaming.Samples.Messaging.Rendering;
-using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;

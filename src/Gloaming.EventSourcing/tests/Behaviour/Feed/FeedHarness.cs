@@ -3,7 +3,6 @@ using System.Globalization;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.EventSourcing.FeedProof;
 using Gloaming.Tests.Infrastructure;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using static Gloaming.EventSourcing.FeedProof.FeedConsumer;

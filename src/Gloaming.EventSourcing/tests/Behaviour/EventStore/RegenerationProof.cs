@@ -5,7 +5,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
-using static Gloaming.EventSourcing.EventStoreBehaviour.RebuildConsumer;
 using IsolationLevel = System.Data.IsolationLevel;
 
 namespace Gloaming.EventSourcing.EventStoreBehaviour;

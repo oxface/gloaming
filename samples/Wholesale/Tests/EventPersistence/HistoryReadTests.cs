@@ -1,6 +1,5 @@
 using Gloaming.Events.History;
 using Gloaming.Samples.Wholesale.Inventory;
-using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Inventory.StockPositions;
 using Gloaming.Samples.Wholesale.Tests.Scenarios.EventPersistence;
 using Gloaming.Tenancy;
