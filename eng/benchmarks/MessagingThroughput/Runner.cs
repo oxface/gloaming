@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace MessagingThroughput;
 
 // Runs each cell three times unless told otherwise. A run whose two probes differ by more than the
-// factor is repeated once. Every run is appended to the results file; a cell that is complete in
+// factor is repeated once, unless the caller allows one attempt. Every run is appended to the results file; a cell that is complete in
 // the file is not run again.
 internal sealed class Runner(string file)
 {
@@ -21,7 +21,8 @@ internal sealed class Runner(string file)
         string cell,
         string metric,
         Func<Task<Dictionary<string, object>>> run,
-        int runs = 3
+        int runs = 3,
+        int attempts = 2
     )
     {
         if (_done.Contains(cell))
@@ -31,7 +32,7 @@ internal sealed class Runner(string file)
         }
 
         for (int number = 1; number <= runs; number++)
-        for (int attempt = 1; attempt <= 2; attempt++)
+        for (int attempt = 1; attempt <= attempts; attempt++)
         {
             Dictionary<string, object> result;
             try
@@ -58,7 +59,7 @@ internal sealed class Runner(string file)
 
             bool steady = result.GetValueOrDefault("steadyDisk") as bool? ?? true;
             // The first attempt of a repeated run stays in the file, marked as replaced.
-            bool replaced = !steady && attempt == 1;
+            bool replaced = !steady && attempt < attempts;
             result["cell"] = cell;
             result["run"] = number;
             result["replaced"] = replaced;

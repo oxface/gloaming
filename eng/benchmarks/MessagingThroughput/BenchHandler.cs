@@ -2,8 +2,7 @@ using Gloaming.Messaging;
 
 namespace MessagingThroughput;
 
-internal sealed class BenchHandler(HandlerWork work, StepState state, InboxTimes times)
-    : IInboxHandler<Store>
+internal sealed class BenchHandler(HandlerWork work, InboxTimes times) : IInboxHandler<Store>
 {
     public async Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken)
     {
@@ -20,6 +19,6 @@ internal sealed class BenchHandler(HandlerWork work, StepState state, InboxTimes
             await command.ExecuteNonQueryAsync(cancellationToken);
         }
 
-        state.Handled = delivery.Message.MessageId;
+        times.Handled.GetOrAdd(delivery.Transaction, _ => []).Add(delivery.Message.MessageId);
     }
 }

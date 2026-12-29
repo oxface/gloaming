@@ -5,7 +5,7 @@ using IsolationLevel = System.Data.IsolationLevel;
 
 namespace MessagingThroughput;
 
-internal sealed class PlainTransactionSource(Db db, StepState state, InboxTimes times)
+internal sealed class PlainTransactionSource(Db db, InboxTimes times)
     : IInboxTransactionSource<Store>,
         IInboxTransaction
 {
@@ -28,13 +28,18 @@ internal sealed class PlainTransactionSource(Db db, StepState state, InboxTimes 
     public async Task CommitAsync()
     {
         await _transaction!.CommitAsync(CancellationToken.None);
-        if (state.Handled is not { } id)
+        if (!times.Handled.TryRemove(_transaction, out var handled))
             return;
 
-        times.Completed.Enqueue((id, Stopwatch.GetTimestamp()));
-        if (!times.Committed.TryAdd(id, 0))
-            Interlocked.Increment(ref times.CommittedTwice);
-        Interlocked.Increment(ref times.Processed);
+        long at = Stopwatch.GetTimestamp();
+        foreach (var id in handled)
+        {
+            times.Completed.Enqueue((id, at));
+            if (!times.Committed.TryAdd(id, 0))
+                Interlocked.Increment(ref times.CommittedTwice);
+        }
+
+        Interlocked.Add(ref times.Processed, handled.Count);
     }
 
     private bool _disposed;
@@ -46,7 +51,11 @@ internal sealed class PlainTransactionSource(Db db, StepState state, InboxTimes 
 
         _disposed = true;
         if (_transaction is not null)
+        {
+            times.Handled.TryRemove(_transaction, out _);
             await _transaction.DisposeAsync();
+        }
+
         if (_connection is not null)
             await _connection.DisposeAsync();
     }
