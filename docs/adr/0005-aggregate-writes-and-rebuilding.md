@@ -13,12 +13,12 @@ one bounded operation with a definite outcome.
 
 ## Decision
 
-### An aggregate core without dependencies
+### An aggregate core without a database driver
 
-`Gloaming.EventSourcing` depends on no other package. It holds the write contract of an aggregate, an
-optional base class, and the contracts of the store and the rebuilder, whose signatures name no storage
-type. Application code that loads, decides and appends therefore depends on the
-[core](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing/README.md) only. Domain operations,
+`Gloaming.EventSourcing` references only `Gloaming.AdoNet`, for the committed event feed. It holds the
+write contract of an aggregate, an optional base class, and the contracts of the store and the rebuilder,
+whose signatures name no storage type. Application code that loads, decides and appends needs to reference
+only the [core](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing/README.md). Domain operations,
 evolution and the check of a new state stay with the consumer. Loading creates no pending events and asks
 no current business rule, so an event that was accepted once still loads after a rule changes.
 

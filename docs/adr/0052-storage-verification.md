@@ -55,9 +55,8 @@ is recorded under one key or under all.
 
 `Gloaming.StorageVerification` holds the call, the comparison and the message, and one package for each
 database reads its catalog. They exist because the storage packages of Messaging and CommandReceipts need the
-same comparison and share no other Gloaming package, and
-[0049](0049-package-boundaries-without-friend-access.md) allows no copy of it. They reference no other
-family, no EF and no driver.
+same comparison, and [0049](0049-package-boundaries-without-friend-access.md) allows no copy of it. They
+reference `Gloaming.AdoNet`, no other family, no EF and no driver.
 
 What a package records is an `IStorageVerification`. It is an interface and not the base class of the
 table comparison, because row security is not a table. It is public because packages grant each other

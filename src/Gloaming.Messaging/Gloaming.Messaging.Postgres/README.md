@@ -166,8 +166,10 @@ but as a `PostgresException` when the statement ended with another error first: 
 the cancellation, or of a session that was ended. This package's operations throw
 `OperationCanceledException` with your token in both cases and keep Npgsql's exception as the inner one.
 They can't tell whether your cancellation caused that error, so read the inner exception, and don't take
-the cancellation to mean that nothing happened. PostgreSQL aborts the transaction of such a statement: roll
-it back. Statements of your own report as Npgsql does; for those of a handler, see
+the cancellation to mean that nothing happened. When PostgreSQL cancels a running statement, it aborts
+your transaction. Roll it back. On an open connection, `CommitAsync(CancellationToken.None)` on a
+transaction that is still aborted returns without an error and stores nothing, because PostgreSQL rolls
+it back. Statements of your own report as Npgsql does. For those of a handler, see
 [what a failure records](../docs/inbox-recovery.md#what-commits-after-a-failure).
 
 ## Without EF
