@@ -5,12 +5,24 @@
     <Nullable>enable</Nullable>
     <AnalysisLevel>latest-recommended</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <!-- IDE0005, an unused using line, is reported only where this file is generated. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <!-- A ProjectReference to a missing project is otherwise only a warning. -->
     <MSBuildWarningsAsErrors>$(MSBuildWarningsAsErrors);MSB9008</MSBuildWarningsAsErrors>
     <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
     <!-- Projects under this file pack only when src/Directory.Build.props opts them in. -->
     <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <!-- A project's name makes it a shipped package; src/Directory.Build.props sets how one packs. -->
+  <PropertyGroup>
+    <IsGloamingPackage
+      Condition="$([System.String]::Copy('$(MSBuildProjectName)').StartsWith('Gloaming.'))"
+      >true</IsGloamingPackage>
+  </PropertyGroup>
+  <!-- Only a shipped package owes XML documentation on its public members (CS1591). -->
+  <PropertyGroup Condition="'$(IsGloamingPackage)' != 'true'">
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
   <!-- A project's name makes it a test project and selects its suite
        (tests/STRATEGY.md#suite-suffixes). -->
