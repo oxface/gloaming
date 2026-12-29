@@ -236,11 +236,18 @@ that a physical connection whose reset fails is discarded.
 
 ## Same-tenant adoption
 
-Two protected contexts can write in one transaction when they share a connection, a setting and an operation
-scope: one begins the transaction, and the other joins it with EF's `UseTransaction`. It is meant for two
-contexts of one module. The joining context is accepted only in a transaction that a protected context of the
-same operation began for the same tenant, and only that owner ends it. Build the joining context's options
-with `UseRls`; without it none of these checks run.
+Two protected contexts can write in one transaction when they share a connection, a setting and a tenant: one
+begins the transaction, and the other joins it with EF's `UseTransaction`. It is meant for contexts of one
+module, in one operation scope or in several, such as one for each message of a batch.
+
+- **Accepted:** a transaction that a protected context of the same application service provider began, in any
+  scope, that is still open, and whose setting name and tenant are those of the joining context's scope.
+- **Refused** with `InvalidOperationException`, before the context can run a command: a scope with another tenant,
+  no tenant or a tenantless context, a transaction that has ended or that no protected context began, one of
+  another service provider, and one whose setting was changed before the join. The transaction stays open for its owner.
+
+The tenant is set once, when the transaction begins. A join sets nothing, so all contexts of one transaction work
+for one tenant. Only the owner ends it. Options that you build by hand need `UseRls`; without it none of these checks run.
 
 **Follow [the guide](../docs/row-security-second-context.md#same-tenant-adoption) before you share a
 transaction.** It has the registration, the recipe, everything that is refused, and the endings that Gloaming

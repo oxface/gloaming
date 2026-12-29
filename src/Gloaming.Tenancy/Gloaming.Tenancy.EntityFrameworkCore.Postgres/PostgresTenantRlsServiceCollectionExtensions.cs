@@ -51,7 +51,7 @@ public static class PostgresTenantRlsServiceCollectionExtensions
             );
 
         services.AddScoped(provider => new PostgresTenantInterceptor<TContext>(provider, scope));
-        services.TryAddScoped<RlsTransactionLifetimes>();
+        services.TryAddSingleton<RlsTransactionLifetimes>();
         services.AddKeyedSingleton<IStorageVerification>(typeof(TContext), static (provider, _) =>
             new TenantRlsVerification<TContext>(provider.GetRequiredService<IServiceScopeFactory>())
         );

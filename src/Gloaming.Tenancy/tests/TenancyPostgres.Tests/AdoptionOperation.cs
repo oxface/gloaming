@@ -7,10 +7,12 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Gloaming.Tenancy.Postgres.Tests;
 
 // One operation scope holding the owning notes context, as registered by an application, and
-// building adopting contexts on its connection with the documented options recipe.
+// building adopting contexts on its connection with the documented options recipe. Another gives a
+// further scope of the same application; two operations that a test constructs are two applications.
 internal sealed class AdoptionOperation : IAsyncDisposable
 {
     private readonly ServiceProvider _provider;
+    private readonly bool _ownsProvider;
     private readonly AsyncServiceScope _scope;
     internal ConsumerDatabase Notes { get; }
 
@@ -19,6 +21,27 @@ internal sealed class AdoptionOperation : IAsyncDisposable
         string partition,
         RlsScope scope = RlsScope.Transaction
     )
+        : this(CreateProvider(proof.Runtime, scope), ownsProvider: true, partition) { }
+
+    // A null partition leaves the tenant context unset, and "tenantless" designates it so.
+    private AdoptionOperation(ServiceProvider provider, bool ownsProvider, string? partition)
+    {
+        _provider = provider;
+        _ownsProvider = ownsProvider;
+        _scope = _provider.CreateAsyncScope();
+        var accessor = _scope.ServiceProvider.GetRequiredService<TenantContextAccessor>();
+        if (partition == "tenantless")
+            accessor.Initialize(TenantContext.Tenantless());
+        else if (partition is not null)
+            accessor.Initialize(TenantContext.ForTenant(new(partition)));
+
+        Notes = _scope.ServiceProvider.GetRequiredService<ConsumerDatabase>();
+    }
+
+    internal AdoptionOperation Another(string? partition) =>
+        new(_provider, ownsProvider: false, partition);
+
+    private static ServiceProvider CreateProvider(string runtime, RlsScope scope)
     {
         var services = new ServiceCollection();
         services.AddScoped<TenantContextAccessor>();
@@ -31,15 +54,8 @@ internal sealed class AdoptionOperation : IAsyncDisposable
         services.AddTenantOwnershipSaveGuard<JournalDatabase>();
         services.AddPostgresTenantRls<LedgerDatabase>();
         services.AddPostgresTenantRls<PlainDatabase>();
-        services.AddDbContext<ConsumerDatabase>(options => options.UseNpgsql(proof.Runtime));
-        _provider = services.BuildServiceProvider(
-            new ServiceProviderOptions { ValidateScopes = true }
-        );
-        _scope = _provider.CreateAsyncScope();
-        _scope
-            .ServiceProvider.GetRequiredService<TenantContextAccessor>()
-            .Initialize(TenantContext.ForTenant(new(partition)));
-        Notes = _scope.ServiceProvider.GetRequiredService<ConsumerDatabase>();
+        services.AddDbContext<ConsumerDatabase>(options => options.UseNpgsql(runtime));
+        return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
 
     // The adopting-context recipe: native options on the shared connection, then UseRls with the
@@ -55,6 +71,7 @@ internal sealed class AdoptionOperation : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _scope.DisposeAsync();
-        await _provider.DisposeAsync();
+        if (_ownsProvider)
+            await _provider.DisposeAsync();
     }
 }

@@ -53,16 +53,39 @@ await transaction.CommitAsync(cancellationToken); // Both writes commit or roll 
 **Always call `UseRls`.** Options with only `UseNpgsql(connection)` have neither the adoption check nor the
 check of each command, and are not supported.
 
+### Join from another scope
+
+One transaction can hold several units of work that each have an operation scope of their own, such as the messages
+of a batch. A context of each scope joins the owner's transaction in turn. Set the tenant in the new scope before
+the join, after your own admission. Then put the scope's registered context on the owner's connection:
+
+```csharp
+await using var scope = scopes.CreateAsyncScope();
+scope.ServiceProvider.GetRequiredService<ITenantContextInitializer>()
+    .Initialize(TenantContext.ForTenant(tenant));
+var unit = scope.ServiceProvider.GetRequiredService<NotesContext>();
+unit.Database.SetDbConnection(notes.Database.GetDbConnection());
+await unit.Database.UseTransactionAsync(transaction.GetDbTransaction(), cancellationToken);
+```
+
+The join compares the tenant of the new scope with the tenant that the transaction began with, and refuses
+another one. It never changes the setting, so all units of one transaction work for one tenant. Disposing the
+scope leaves the connection and the transaction to their owner.
+
 ### What is accepted
 
-Gloaming records each transaction that a protected context begins in the operation. `UseTransaction` on a
-protected context accepts only such a transaction, while it is open, for the same setting name and tenant. It
-then reads the setting on the transaction, and the value must still equal the tenant exactly. These are refused
-with `InvalidOperationException`, and the transaction is left as it was:
+Gloaming records each transaction that a protected context begins, once for the application's service provider.
+`UseTransaction` on a protected context accepts only such a transaction, from any scope of that provider, while
+the context that began it still has it open, for the same setting name and tenant. It then reads the setting on
+the transaction, and the value must still equal the tenant exactly. These are refused with
+`InvalidOperationException`, and the transaction is left as it was:
 
+- a transaction of another tenant than the joining context's scope, and any transaction when that scope has no
+  tenant or is tenantless;
 - a transaction whose setting was cleared, or set to another tenant;
 - a context with another setting name;
-- a transaction that you or an unprotected context began, or that began in another operation scope;
+- a transaction that you or an unprotected context began, or that a context of another service provider began,
+  such as another host in the same process;
 - one that you began yourself on a connection from
   [connection scope](../Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#opt-in-connection-scope). It
   carries the tenant, but Gloaming didn't see it begin;
@@ -92,8 +115,13 @@ original is inside: read it before you try again, because it can be an unrelated
   without `UseRls` or without a selected table is not detected, and is not supported.
 - **A context that selects no table is not checked at all.** When it joins the owner's transaction, its SQL,
   savepoints, commit and rollback run there unchecked.
-- **All contexts share one operation scope and its tenant.** There is no count of participants and no coordinated
-  commit.
+- **All contexts work for one tenant,** also when each has a scope of its own. There is no count of participants and
+  no coordinated commit.
+- **Don't change the setting in a unit of work.** Gloaming reads it when a context joins. A change after that is not
+  detected, and it applies to the owner and to every context that has joined, until the transaction ends or rolls back
+  to an earlier savepoint.
+- **One context at a time uses the connection.** Neither EF nor Npgsql supports commands of two contexts on it at the
+  same time. Await a unit's work before the next one joins and before the owner ends the transaction.
 - **Connection scope doesn't extend to the adopting context,** which gets the connection open. If EF later reopens
   the connection for it, after the owner closed it, that is an ordinary open, and the adopted transaction is gone.
 - **One connection to one database.** Adoption across connections isn't supported.

@@ -10,8 +10,8 @@ using Npgsql;
 namespace Gloaming.Tenancy.Postgres.Tests;
 
 // Adoption: a selected context joins, through UseTransaction, the open transaction that another
-// selected context in the same operation scope began on the shared connection, and only for that
-// owner's observed lifetime.
+// selected context began on the shared connection, and only for that owner's observed lifetime.
+// Here both are of one operation scope; AdoptionAcrossScopesTests has the scopes of one application.
 public sealed class AdoptionTests(PostgreSqlFixture postgres)
 {
     private const string SettingSql = """
@@ -161,7 +161,6 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
     // raw: the caller began it on the connection, so no owner initialized it;
     // session: like raw, but on a connection-scope session that already carries the tenant;
     // unselected: a context without an RLS selection began it, so no setup ran;
-    // foreign: a selected owner began it in another operation scope, for another tenant;
     // setting: the adopting context uses a different setting name;
     // empty, tenant: the owner's transaction setting was cleared, or set to another tenant;
     // ambient: a System.Transactions scope is active.
@@ -170,8 +169,6 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
     [InlineData("raw", false)]
     [InlineData("session", true)]
     [InlineData("unselected", true)]
-    [InlineData("foreign", true)]
-    [InlineData("foreign", false)]
     [InlineData("setting", true)]
     [InlineData("empty", true)]
     [InlineData("empty", false)]
@@ -186,12 +183,9 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
         await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
         await using var owner = new AdoptionOperation(
             proof,
-            mode == "foreign" ? ProofDatabase.Beta : ProofDatabase.Alpha,
+            ProofDatabase.Alpha,
             mode == "session" ? RlsScope.TransactionOrConnection : RlsScope.Transaction
         );
-        await using var foreign =
-            mode == "foreign" ? new AdoptionOperation(proof, ProofDatabase.Alpha) : null;
-        var operation = foreign ?? owner;
 
         await owner.Notes.Database.OpenConnectionAsync(Token);
         var connection = (NpgsqlConnection)owner.Notes.Database.GetDbConnection();
@@ -220,8 +214,8 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
 
         DbContext adopting = mode switch
         {
-            "setting" => operation.Adopting<LedgerDatabase>(connection),
-            _ => operation.Adopting<JournalDatabase>(connection),
+            "setting" => owner.Adopting<LedgerDatabase>(connection),
+            _ => owner.Adopting<JournalDatabase>(connection),
         };
         await using (adopting)
         {
