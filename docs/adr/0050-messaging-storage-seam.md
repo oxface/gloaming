@@ -56,15 +56,22 @@ disposes the connection. The storage READMEs list each operation, what it takes 
 [SQLite](../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md#transactions)), and
 [0051](0051-persistence-model.md#operations-that-own-a-transaction) lists every operation that owns one.
 
-**The processing step runs in the caller's transaction** because an EF handler can then use its context as it
-is. A storage package that began the transaction with ADO.NET would force the handler to adopt it with
-`UseTransaction`. A context protected by row security accepts only a transaction that a protected context of
-the application began through EF, so there the adoption would be refused.
+**The processing step runs in the caller's transaction** so that an EF handler can use the
+context that began it. With a batch size above 1 the hosted worker resolves the handler in
+a separate scope for each delivery. For an EF handler the adapter's implementation of
+`IInboxTransactionJoin<TStore>` joins that scope's context to the step's transaction through
+EF's `UseTransactionAsync`.
+
+The EF adapter's source begins the transaction through the step's context. Under
+[row security](0041-postgres-tenant-row-security-scope.md#same-setting-same-tenant-adoption)
+a protected context of the same application must have begun it through EF. The transaction
+must still be open and carry the joining context's tenant under the same setting name.
+A transaction begun directly with ADO.NET would be refused.
 
 The two therefore answer differently. The dispatcher commits, so its results are durable outcomes. The step's
-results become durable only with the caller's commit. For both, an exception means that the caller doesn't
-know the outcome. The dispatcher's exception names the messages concerned and counts the outcomes that are
-confirmed.
+results become durable only with the caller's commit. An exception leaves the caller without a result. When a
+completion or failure record is unconfirmed, the dispatcher's `OutboxOutcomeNotConfirmedException` names the
+messages concerned and counts the confirmed outcomes.
 
 **The dispatcher's transactions skip EF's transaction interceptors**, because it begins them with ADO.NET,
 even on a connection that an EF context opened. EF's connection interceptors do run, at the open. This is
@@ -157,11 +164,13 @@ EF's SQLite provider can't order by a `DateTimeOffset`. A consumer may map its o
 consults them.
 
 **Hosting is EF-free.** A worker resolves its role and a source that the consumer registers: an
-`IOutboxConnectionSource<TStore>` yields an open connection, and an `IInboxTransactionSource<TStore>` begins
-a transaction. The worker, not a consumer callback, sequences begin, step, commit and dispose, and runs
-neither the step nor the commit twice. The commit goes through the source's object, so with a context EF's
-interceptors still run. The source interfaces live in `Gloaming.Messaging`, so that the EF adapter
-implements them without referencing Hosting.
+`IOutboxConnectionSource<TStore>` yields an open connection, and an `IInboxTransactionSource<TStore>`
+begins a transaction. With a batch size above 1 the inbox worker also awaits an
+`IInboxTransactionJoin<TStore>` in each delivery's scope, if one is registered. The worker, not a
+consumer callback, sequences begin, step, commit and dispose, and runs neither the step nor the commit
+twice. The commit goes through the source's object, so with a context EF's interceptors still run. The
+source and join interfaces live in `Gloaming.Messaging`, so that the EF adapter implements them without
+referencing Hosting.
 
 ### Packages: one storage package per database, one thin EF adapter
 
@@ -169,8 +178,8 @@ implements them without referencing Hosting.
   the stores, the DDL text of their tables and its verification. None references EF. The SQL Server and
   SQLite packages use the base ADO.NET types, so the caller's connection supplies the driver.
 - **One EF adapter for all databases**, `Gloaming.Messaging.EntityFrameworkCore`: the dispatch connection
-  from a context, a base class for inbox handlers and the two sources for the workers. It references no
-  database package.
+  from a context, a base class for inbox handlers, the two sources for the workers and the join that
+  lets a delivery's context work in the step's transaction. It references no database package.
 - **`Gloaming.Messaging.Hosting`** with the workers and **`Gloaming.Messaging.Cronos`** with the cron
   calendar, so that nothing else brings a host or Cronos.
 - **One optional mapping package per database**, `Gloaming.Messaging.EntityFrameworkCore.Postgres`,
