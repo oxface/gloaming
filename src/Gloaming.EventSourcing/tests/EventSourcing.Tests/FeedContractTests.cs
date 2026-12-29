@@ -128,6 +128,18 @@ public sealed class FeedContractTests
         );
     }
 
+    // What a package's schema script asks, to check that these columns of the table hold no null.
+    [Fact]
+    public void RequiresValue_OfEachDeclaredColumn_IsTrueForTheKeysAndTheVersionAlone()
+    {
+        var source = Source(streamKeys: ["tenant", "stream"], eventKeys: ["id"]);
+
+        Assert.Equal(
+            ["tenant", "id", "stream", "version"],
+            Declared.Select(column => column.Name).Where(source.RequiresValue)
+        );
+    }
+
     [Fact]
     public void SourceColumns_EmptyDuplicatedOver32OrOfAnUnknownType_AreRejected()
     {
