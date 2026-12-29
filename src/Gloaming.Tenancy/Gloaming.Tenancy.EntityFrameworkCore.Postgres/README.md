@@ -22,7 +22,7 @@ dotnet add package Gloaming.Tenancy.EntityFrameworkCore.Postgres
 
 It brings [`Gloaming.Tenancy`](../Gloaming.Tenancy/README.md), the
 [EF ownership filter and save guard](../Gloaming.Tenancy.EntityFrameworkCore/README.md),
-[`Gloaming.AdoNet`](../../Gloaming.AdoNet/README.md),
+[`Gloaming.AdoNet` and `Gloaming.AdoNet.Postgres`](../../Gloaming.AdoNet/README.md),
 [`Gloaming.StorageVerification`](../../Gloaming.StorageVerification/README.md) and Npgsql with its EF
 provider.
 

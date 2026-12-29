@@ -14,8 +14,8 @@ internal sealed class SqlServerMappedTableHarness(SqlServerFixture sqlServer)
 
     public override string CreateSchemaSql => "CREATE SCHEMA app";
 
-    // A name of 128 characters is cut in the names of the key and the check, in one of the two
-    // between the two code units of a character.
+    // A name of 128 UTF-16 code units is cut in the names of the key and the check, in one of the
+    // two between the two code units of a character.
     public override IReadOnlyList<string> TableNames =>
         [
             "Results [in] progress",
@@ -24,7 +24,7 @@ internal sealed class SqlServerMappedTableHarness(SqlServerFixture sqlServer)
             new('a', 128),
         ];
 
-    // SQL Server refuses a name of 129 characters.
+    // SQL Server refuses a name of 129 UTF-16 code units.
     public override IReadOnlyList<string> NamesOverTheLimit => [new('a', 129)];
 
     public override ModelBuilder Map(ModelBuilder model, string schema, string table) =>

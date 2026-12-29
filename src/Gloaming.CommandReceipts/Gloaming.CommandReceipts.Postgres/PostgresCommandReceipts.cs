@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text;
+using Gloaming.AdoNet.Postgres.StorageAuthoring;
 using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.StorageVerification.StorageAuthoring;
 using Npgsql;
@@ -17,7 +18,6 @@ namespace Gloaming.CommandReceipts.Postgres;
 /// </remarks>
 public sealed class PostgresCommandReceipts : CommandReceiptStore
 {
-    private const int MaxIdentifierBytes = 63;
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private readonly string _schema;
     private readonly string _table;
@@ -142,25 +142,10 @@ public sealed class PostgresCommandReceipts : CommandReceiptStore
     // The base is constructed with the quoted name, so the names are validated here.
     private static string Quote(string schema, string table)
     {
-        ValidateIdentifier(schema, nameof(schema));
-        ValidateIdentifier(table, nameof(table));
+        PostgresIdentifier.Require(schema, nameof(schema));
+        PostgresIdentifier.Require(table, nameof(table));
 
         using var identifiers = new NpgsqlCommandBuilder();
         return identifiers.QuoteIdentifier(schema) + "." + identifiers.QuoteIdentifier(table);
-    }
-
-    private static void ValidateIdentifier(string identifier, string paramName)
-    {
-        ArgumentNullException.ThrowIfNull(identifier, paramName);
-
-        if (
-            string.IsNullOrWhiteSpace(identifier)
-            || identifier.Contains('\0', StringComparison.Ordinal)
-            || Encoding.UTF8.GetByteCount(identifier) > MaxIdentifierBytes
-        )
-            throw new ArgumentException(
-                "Use a nonblank PostgreSQL identifier of at most 63 UTF-8 bytes with no NUL character.",
-                paramName
-            );
     }
 }

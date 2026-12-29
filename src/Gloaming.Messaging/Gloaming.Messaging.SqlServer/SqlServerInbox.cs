@@ -28,7 +28,7 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
     /// <see cref="SqlServerMessagingSchema.CreateInboxTableSql"/>.</param>
     /// <param name="maxPayloadBytes">The most UTF-8 bytes of JSON text a payload can have;
     /// intake refuses a larger one.</param>
-    /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
+    /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPayloadBytes"/> is not
     /// positive.</exception>
     public SqlServerInbox(StorageTable table, int maxPayloadBytes = JsonAdmission.DefaultMaxBytes)

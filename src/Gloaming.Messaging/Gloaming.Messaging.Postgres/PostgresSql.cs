@@ -1,6 +1,6 @@
 using System.Data;
 using System.Data.Common;
-using System.Text;
+using Gloaming.AdoNet.Postgres.StorageAuthoring;
 using Gloaming.Messaging.StorageAuthoring;
 using Npgsql;
 
@@ -10,16 +10,12 @@ namespace Gloaming.Messaging.Postgres;
 // set CommandTimeout, so each inherits the connection string's Command Timeout.
 internal static class PostgresSql
 {
-    // The length in bytes of PostgreSQL's longest identifier; it truncates a longer one, which would
-    // silently alias two configured tables.
-    private const int MaxIdentifierBytes = 63;
-
     // NpgsqlCommandBuilder always quotes.
     internal static string Quote(StorageTable table)
     {
         ArgumentNullException.ThrowIfNull(table);
-        Identifier(table.Schema, nameof(table));
-        Identifier(table.Name, nameof(table));
+        PostgresIdentifier.Require(table.Schema, nameof(table));
+        PostgresIdentifier.Require(table.Name, nameof(table));
 
         using var builder = new NpgsqlCommandBuilder();
         return builder.QuoteIdentifier(table.Schema) + "." + builder.QuoteIdentifier(table.Name);
@@ -40,15 +36,6 @@ internal static class PostgresSql
             );
 
         return (quotedSets, quotedContributions);
-    }
-
-    private static void Identifier(string identifier, string paramName)
-    {
-        if (Encoding.UTF8.GetByteCount(identifier) > MaxIdentifierBytes)
-            throw new ArgumentException(
-                $"Use PostgreSQL identifiers of at most {MaxIdentifierBytes} UTF-8 bytes.",
-                paramName
-            );
     }
 
     // SqlClient and Microsoft.Data.Sqlite clear the connection of an ended transaction. Npgsql

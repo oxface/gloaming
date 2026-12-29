@@ -26,7 +26,7 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
 
     /// <summary>Binds the operations to one outbox table without opening a connection.</summary>
     /// <param name="table">The outbox table.</param>
-    /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
+    /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units.</exception>
     public SqlServerOutboxDeadLetters(StorageTable table)
     {
         _table = SqlServerSql.Quote(table);

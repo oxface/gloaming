@@ -1,4 +1,4 @@
-using System.Text;
+using Gloaming.AdoNet.Postgres.StorageAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
@@ -46,8 +46,8 @@ public static class PostgresCommandReceiptsModelBuilderExtensions
     )
     {
         ArgumentNullException.ThrowIfNull(model);
-        ValidateIdentifier(schema, nameof(schema));
-        ValidateIdentifier(table, nameof(table));
+        PostgresIdentifier.Require(schema, nameof(schema));
+        PostgresIdentifier.Require(table, nameof(table));
 
         var row = model.SharedTypeEntity<Dictionary<string, object>>(
             $"Gloaming.CommandReceipt:{schema}.{table}"
@@ -84,20 +84,4 @@ public static class PostgresCommandReceiptsModelBuilderExtensions
             .HasColumnType(type)
             .HasConversion((ValueConverter?)null)
             .UseCollation(null);
-
-    // The store's rule: PostgreSQL would cut a longer name.
-    private static void ValidateIdentifier(string identifier, string paramName)
-    {
-        ArgumentNullException.ThrowIfNull(identifier, paramName);
-
-        if (
-            string.IsNullOrWhiteSpace(identifier)
-            || identifier.Contains('\0', StringComparison.Ordinal)
-            || Encoding.UTF8.GetByteCount(identifier) > PostgresDefaultName.MaxIdentifierBytes
-        )
-            throw new ArgumentException(
-                "Use a nonblank PostgreSQL identifier of at most 63 UTF-8 bytes with no NUL character.",
-                paramName
-            );
-    }
 }

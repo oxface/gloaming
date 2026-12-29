@@ -16,8 +16,9 @@ way for an application without EF.
 dotnet add package Gloaming.Messaging.EntityFrameworkCore.Postgres
 ```
 
-It brings `Gloaming.Messaging` and EF Core Relational. Your context supplies the Npgsql provider, and the
-stores do not reference this package. The table of recurring generations needs PostgreSQL 16 or later.
+It brings `Gloaming.Messaging`, `Gloaming.AdoNet.Postgres` and EF Core Relational. Your context supplies the
+Npgsql provider, and the stores do not reference this package. The table of recurring generations needs
+PostgreSQL 16 or later.
 
 ## Example
 

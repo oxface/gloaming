@@ -1,5 +1,5 @@
 using System.Runtime.CompilerServices;
-using System.Text;
+using Gloaming.AdoNet.Postgres.StorageAuthoring;
 using Gloaming.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -10,9 +10,6 @@ namespace Gloaming.Tenancy.EntityFrameworkCore.Postgres;
 // the cached reading of a completed model.
 internal static class TenantRlsMetadata
 {
-    // The length in bytes of PostgreSQL's longest identifier; it truncates a longer one.
-    internal const int MaxIdentifierBytes = 63;
-
     internal const string CapabilityKey = "postgres-tenant-rls";
     internal const string SettingAnnotation = "Gloaming:PostgresTenantRlsSetting";
     internal const string SelectedAnnotation = "Gloaming:PostgresTenantRls";
@@ -30,7 +27,7 @@ internal static class TenantRlsMetadata
     {
         if (
             string.IsNullOrEmpty(role)
-            || Encoding.UTF8.GetByteCount(role) > MaxIdentifierBytes
+            || !PostgresIdentifier.Fits(role)
             || !(char.IsAsciiLetterLower(role[0]) || role[0] == '_')
             || role.Any(character =>
                 !(

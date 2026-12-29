@@ -1,3 +1,4 @@
+using Gloaming.AdoNet.SqlServer.StorageAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
@@ -18,8 +19,8 @@ internal sealed class MappedTable
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(table);
-        Identifier(table.Schema, nameof(table));
-        Identifier(table.Name, nameof(table));
+        SqlServerIdentifier.Require(table.Schema, nameof(table));
+        SqlServerIdentifier.Require(table.Name, nameof(table));
         // Such a table is temporary: a migration would report success and leave no table.
         if (table.Name.StartsWith('#'))
             throw new ArgumentException(
@@ -86,14 +87,4 @@ internal sealed class MappedTable
 
     internal void UniqueClusteredIndex(string name, string[] properties) =>
         _row.HasIndex(properties).HasDatabaseName(name).IsUnique().IsClustered();
-
-    // SQL Server would refuse a longer name, and so do the stores.
-    private static void Identifier(string identifier, string paramName)
-    {
-        if (identifier.Length > SqlServerConstraintName.MaxIdentifierLength)
-            throw new ArgumentException(
-                "Use SQL Server identifiers of at most 128 characters.",
-                paramName
-            );
-    }
 }

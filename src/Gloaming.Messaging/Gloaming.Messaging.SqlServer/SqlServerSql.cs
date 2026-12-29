@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using System.Text.Json;
+using Gloaming.AdoNet.SqlServer.StorageAuthoring;
 using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Json;
 using Gloaming.Messaging.StorageAuthoring;
@@ -40,8 +41,8 @@ internal static class SqlServerSql
     internal static string Quote(StorageTable table)
     {
         ArgumentNullException.ThrowIfNull(table);
-        Identifier(table.Schema, nameof(table));
-        Identifier(table.Name, nameof(table));
+        SqlServerIdentifier.Require(table.Schema, nameof(table));
+        SqlServerIdentifier.Require(table.Name, nameof(table));
 
         return Bracket(table.Schema) + "." + Bracket(table.Name);
     }
@@ -57,15 +58,6 @@ internal static class SqlServerSql
 
     private static string Bracket(string identifier) =>
         "[" + identifier.Replace("]", "]]", StringComparison.Ordinal) + "]";
-
-    private static void Identifier(string identifier, string paramName)
-    {
-        if (identifier.Length > SqlServerConstraintName.MaxIdentifierLength)
-            throw new ArgumentException(
-                "Use SQL Server identifiers of at most 128 characters.",
-                paramName
-            );
-    }
 
     // SqlClient clears the connection of an ended transaction.
     internal static DbCommand Command(DbTransaction transaction, string sql)

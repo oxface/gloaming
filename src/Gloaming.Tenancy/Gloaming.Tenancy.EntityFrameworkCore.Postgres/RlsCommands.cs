@@ -1,5 +1,5 @@
 using System.Data.Common;
-using System.Text;
+using Gloaming.AdoNet.Postgres.StorageAuthoring;
 using Npgsql;
 
 namespace Gloaming.Tenancy.EntityFrameworkCore.Postgres;
@@ -43,9 +43,9 @@ internal static class RlsCommands
     // It applies to the names a model declares; a name read from the catalog already exists.
     internal static void Identifier(string identifier, string use, string paramName)
     {
-        if (Encoding.UTF8.GetByteCount(identifier) > TenantRlsMetadata.MaxIdentifierBytes)
+        if (!PostgresIdentifier.Fits(identifier))
             throw new ArgumentException(
-                $"Use PostgreSQL identifiers of at most {TenantRlsMetadata.MaxIdentifierBytes} UTF-8 bytes. The {use} is '{identifier}'.",
+                $"Use PostgreSQL identifiers of at most {PostgresIdentifier.MaxBytes} UTF-8 bytes. The {use} is '{identifier}'.",
                 paramName
             );
     }

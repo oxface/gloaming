@@ -2,6 +2,7 @@ using System.Data;
 using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text;
+using Gloaming.AdoNet.SqlServer.StorageAuthoring;
 using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.StorageVerification.StorageAuthoring;
 
@@ -24,8 +25,8 @@ public sealed class SqlServerCommandReceipts : CommandReceiptStore
 
     /// <summary>Binds the store to one table.</summary>
     /// <remarks>
-    /// Each name must be nonblank, contain no NUL and have at most 128 characters, SQL Server's
-    /// identifier limit.
+    /// Each name must be nonblank, contain no NUL and have at most 128 UTF-16 code units, SQL
+    /// Server's identifier limit.
     /// </remarks>
     /// <param name="schema">The table's schema.</param>
     /// <param name="table">The table's name.</param>
@@ -160,27 +161,12 @@ public sealed class SqlServerCommandReceipts : CommandReceiptStore
     // The base is constructed with the quoted name, so the names are validated here.
     private static string Quote(string schema, string table)
     {
-        ValidateIdentifier(schema, nameof(schema));
-        ValidateIdentifier(table, nameof(table));
+        SqlServerIdentifier.Require(schema, nameof(schema));
+        SqlServerIdentifier.Require(table, nameof(table));
 
         return Quote(schema) + "." + Quote(table);
     }
 
     internal static string Quote(string identifier) =>
         "[" + identifier.Replace("]", "]]", StringComparison.Ordinal) + "]";
-
-    private static void ValidateIdentifier(string identifier, string paramName)
-    {
-        ArgumentNullException.ThrowIfNull(identifier, paramName);
-
-        if (
-            string.IsNullOrWhiteSpace(identifier)
-            || identifier.Contains('\0', StringComparison.Ordinal)
-            || identifier.Length > SqlServerConstraintName.MaxIdentifierLength
-        )
-            throw new ArgumentException(
-                "Use a nonblank SQL Server identifier of at most 128 characters with no NUL character.",
-                paramName
-            );
-    }
 }

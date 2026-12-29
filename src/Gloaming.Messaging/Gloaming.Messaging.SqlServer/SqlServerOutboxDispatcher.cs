@@ -43,8 +43,8 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     /// <param name="logger">Records each failure returned as a result, while its activity is
     /// current, or null. A thrown failure is left to the caller to log.</param>
     /// <param name="timeProvider">Times the publication deadline; the system provider when null.</param>
-    /// <exception cref="ArgumentException">A table name is longer than 128 characters, or the options
-    /// name more than 2,082 routes.</exception>
+    /// <exception cref="ArgumentException">A table name is longer than 128 UTF-16 code units, or
+    /// the options name more than 2,082 routes.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or is longer than
     /// <see cref="MessagingStorageRules.MaxLeaseDuration"/>, or the retry delay is
     /// negative.</exception>

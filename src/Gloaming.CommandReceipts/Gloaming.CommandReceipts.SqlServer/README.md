@@ -15,8 +15,8 @@ database.
 dotnet add package Gloaming.CommandReceipts.SqlServer
 ```
 
-It brings `Gloaming.CommandReceipts` and `Gloaming.StorageVerification.SqlServer`, and not EF Core. It
-uses the base ADO.NET types and the driver of your connection, so your project references
+It brings `Gloaming.CommandReceipts`, `Gloaming.AdoNet.SqlServer` and `Gloaming.StorageVerification.SqlServer`,
+and not EF Core. It uses the base ADO.NET types and the driver of your connection, so your project references
 `Microsoft.Data.SqlClient` itself.
 
 ## Example
@@ -46,7 +46,7 @@ services.AddSqlServerCommandReceipts<OrdersDbContext>("orders", "command_results
 ## The table
 
 The schema and table names are quoted with brackets. Each must be nonblank, contain no NUL and
-have at most 128 characters; the constructor rejects any other name with an `ArgumentException`
+have at most 128 UTF-16 code units; the constructor rejects any other name with an `ArgumentException`
 for that parameter. The DDL creates the table in an existing schema:
 
 ```sql
@@ -63,7 +63,7 @@ CREATE TABLE [orders].[command_results] (
 ```
 
 The key and the check have names that hold the table's, so a later migration can drop one by name.
-SQL Server allows a constraint name once per schema and at most 128 characters, so a long table name
+SQL Server allows a constraint name once per schema and at most 128 UTF-16 code units, so a long table name
 is cut in them, and a `]` of the table's name is a `)` in them. Compare the names of two tables in one
 schema with every `]` read as `)`, as the database compares names. If they are then equal, or share
 their first 110 UTF-16 code units, the second `CREATE TABLE` fails with error 2714. If the cut splits a

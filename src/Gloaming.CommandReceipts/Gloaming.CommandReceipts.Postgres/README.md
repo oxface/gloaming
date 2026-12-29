@@ -14,8 +14,8 @@ must not run it twice. [When a receipt fits](../README.md#when-to-use-it) is the
 dotnet add package Gloaming.CommandReceipts.Postgres
 ```
 
-It brings `Gloaming.CommandReceipts`, `Gloaming.StorageVerification.Postgres` and Npgsql, and not EF
-Core.
+It brings `Gloaming.CommandReceipts`, `Gloaming.AdoNet.Postgres`, `Gloaming.StorageVerification.Postgres` and
+Npgsql, and not EF Core.
 
 ## Example
 

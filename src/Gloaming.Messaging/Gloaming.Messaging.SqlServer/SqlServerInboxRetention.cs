@@ -37,7 +37,7 @@ public static class SqlServerInboxRetention
     /// completed.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The batch size is out of range.</exception>
     /// <exception cref="ArgumentException">A name in <paramref name="table"/> is longer than 128
-    /// characters, or a key is one that <see cref="MessagingStorageRules.AdmitKey"/>
+    /// UTF-16 code units, or a key is one that <see cref="MessagingStorageRules.AdmitKey"/>
     /// refuses.</exception>
     /// <exception cref="InvalidOperationException">The transaction has ended or is not
     /// ReadCommitted, or an ambient transaction is current.</exception>

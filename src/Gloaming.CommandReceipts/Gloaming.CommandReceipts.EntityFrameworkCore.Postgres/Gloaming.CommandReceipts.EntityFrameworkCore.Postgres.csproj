@@ -4,6 +4,7 @@
     <PackageTags>command-receipts;idempotency;postgresql;efcore;migrations</PackageTags>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../Gloaming.AdoNet/Gloaming.AdoNet.Postgres/Gloaming.AdoNet.Postgres.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
   </ItemGroup>
 </Project>

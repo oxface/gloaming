@@ -16,8 +16,9 @@ way for an application without EF.
 dotnet add package Gloaming.Messaging.EntityFrameworkCore.SqlServer
 ```
 
-It brings `Gloaming.Messaging` and EF Core's SQL Server provider, because only the provider can describe
-a clustered index, a nonclustered key and included columns. The stores do not reference this package.
+It brings `Gloaming.Messaging`, `Gloaming.AdoNet.SqlServer` and EF Core's SQL Server provider, because only the
+provider can describe a clustered index, a nonclustered key and included columns. The stores do not
+reference this package.
 
 ## Example
 

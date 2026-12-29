@@ -15,8 +15,8 @@ with its business writes.
 dotnet add package Gloaming.Messaging.Postgres
 ```
 
-It brings `Gloaming.Messaging`, `Gloaming.StorageVerification.Postgres` and Npgsql, and no EF Core,
-transport or workers. The server is PostgreSQL 16 or later: the DDL of the
+It brings `Gloaming.Messaging`, `Gloaming.AdoNet.Postgres`, `Gloaming.StorageVerification.Postgres` and Npgsql,
+and no EF Core, transport or workers. The server is PostgreSQL 16 or later: the DDL of the
 [recurring generations](#tables) table uses the
 [`IS JSON`](https://www.postgresql.org/docs/16/functions-json.html#FUNCTIONS-SQLJSON-MISC) predicate.
 

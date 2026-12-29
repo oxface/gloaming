@@ -34,7 +34,8 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
     /// rebuilt bypasses it.</param>
     /// <param name="logger">Records each failure returned as a result, while its activity is
     /// current, or null. A thrown failure is left to the caller to log.</param>
-    /// <exception cref="ArgumentException">A table name is longer than 128 characters.</exception>
+    /// <exception cref="ArgumentException">A table name is longer than 128 UTF-16 code
+    /// units.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="retryDelay"/> is negative.</exception>
     public SqlServerInboxProcessor(
         StorageTable table,

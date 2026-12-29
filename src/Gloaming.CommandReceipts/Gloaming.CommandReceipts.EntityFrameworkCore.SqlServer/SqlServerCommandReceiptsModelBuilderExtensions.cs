@@ -1,3 +1,4 @@
+using Gloaming.AdoNet.SqlServer.StorageAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
@@ -39,7 +40,7 @@ public static class SqlServerCommandReceiptsModelBuilderExtensions
     /// <paramref name="model"/>, <paramref name="schema"/> or <paramref name="table"/> is null.
     /// </exception>
     /// <exception cref="ArgumentException">A name is blank, contains NUL or is longer than 128
-    /// characters, or the table's name starts with <c>#</c>.</exception>
+    /// UTF-16 code units, or the table's name starts with <c>#</c>.</exception>
     public static ModelBuilder ConfigureSqlServerCommandReceiptTable(
         this ModelBuilder model,
         string schema,
@@ -47,8 +48,8 @@ public static class SqlServerCommandReceiptsModelBuilderExtensions
     )
     {
         ArgumentNullException.ThrowIfNull(model);
-        ValidateIdentifier(schema, nameof(schema));
-        ValidateIdentifier(table, nameof(table));
+        SqlServerIdentifier.Require(schema, nameof(schema));
+        SqlServerIdentifier.Require(table, nameof(table));
         // Such a table is temporary: a migration would report success and leave no table.
         if (table.StartsWith('#'))
             throw new ArgumentException(
@@ -90,20 +91,4 @@ public static class SqlServerCommandReceiptsModelBuilderExtensions
             .HasColumnType(type)
             .HasConversion((ValueConverter?)null)
             .UseCollation(null);
-
-    // The store's rule.
-    private static void ValidateIdentifier(string identifier, string paramName)
-    {
-        ArgumentNullException.ThrowIfNull(identifier, paramName);
-
-        if (
-            string.IsNullOrWhiteSpace(identifier)
-            || identifier.Contains('\0', StringComparison.Ordinal)
-            || identifier.Length > SqlServerConstraintName.MaxIdentifierLength
-        )
-            throw new ArgumentException(
-                "Use a nonblank SQL Server identifier of at most 128 characters with no NUL character.",
-                paramName
-            );
-    }
 }

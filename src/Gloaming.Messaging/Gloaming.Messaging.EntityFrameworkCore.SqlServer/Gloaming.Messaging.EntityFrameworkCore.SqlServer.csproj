@@ -7,6 +7,7 @@
        columns. -->
   <ItemGroup>
     <ProjectReference Include="../Gloaming.Messaging/Gloaming.Messaging.csproj" />
+    <ProjectReference Include="../../Gloaming.AdoNet/Gloaming.AdoNet.SqlServer/Gloaming.AdoNet.SqlServer.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
   </ItemGroup>
 </Project>
