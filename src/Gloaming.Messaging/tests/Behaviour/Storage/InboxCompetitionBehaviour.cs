@@ -1,3 +1,5 @@
+using System.Data.SqlTypes;
+
 namespace Gloaming.Messaging.StorageBehaviour;
 
 // What inbox operations do to each other while their transactions are open: a step skips a held
@@ -308,5 +310,64 @@ public abstract class InboxCompetitionBehaviour<TStore> : StorageSuite<TStore>
         );
         await second.CommitAsync();
         Assert.Equal(1L, await CountAsync(harness, harness.InboxTable));
+    }
+
+    // Two receivers hold the same deliveries, as after a rebalance, in opposite orders. An intake
+    // waits for an open one of the same identity, so they deadlock unless both sort. The delivery
+    // stored between the two keeps their key ranges apart where an intake locks one.
+    [Fact]
+    public async Task Intakes_OfTheSameDeliveriesInKeyOrder_StoreEachDeliveryOnce()
+    {
+        await using var harness = await HarnessAsync();
+        await using (var bound = await harness.BeginAsync())
+        {
+            await ReceiveOnAsync(bound, Incoming("orders-2"));
+            await bound.CommitAsync();
+        }
+
+        IncomingMessage[] held = [Incoming("orders"), Incoming("payments")];
+        var forward = InKeyOrder(held);
+        var backward = InKeyOrder(held.Reverse());
+        await using var first = await harness.BeginAsync();
+        await using var second = await harness.BeginAsync();
+        Assert.Equal(InboxReceiveResult.Queued, await ReceiveOnAsync(first, forward[0]));
+        var waiting = ReceiveOnAsync(second, backward[0]);
+        await Task.WhenAny(waiting, harness.WaitForBlockedSessionAsync());
+
+        var results = await Task.WhenAll(FinishFirstAsync(), FinishSecondAsync())
+            .WaitAsync(TimeSpan.FromSeconds(30), Token);
+
+        Assert.Equal([InboxReceiveResult.Queued], results[0]);
+        Assert.Equal(
+            [InboxReceiveResult.AlreadyReceived, InboxReceiveResult.AlreadyReceived],
+            results[1]
+        );
+        Assert.Equal(3L, await CountAsync(harness, harness.InboxTable));
+
+        async Task<InboxReceiveResult[]> FinishFirstAsync()
+        {
+            var result = await ReceiveOnAsync(first, forward[1]);
+            await first.CommitAsync();
+            return [result];
+        }
+
+        async Task<InboxReceiveResult[]> FinishSecondAsync()
+        {
+            InboxReceiveResult[] each = [await waiting, await ReceiveOnAsync(second, backward[1])];
+            await second.CommitAsync();
+            return each;
+        }
+
+        Task<InboxReceiveResult> ReceiveOnAsync(
+            StorageTransaction transaction,
+            IncomingMessage message
+        ) => harness.Inbox.ReceiveAsync(transaction.Transaction, Subscription, message, Token);
+
+        static IncomingMessage[] InKeyOrder(IEnumerable<IncomingMessage> deliveries) =>
+            [
+                .. deliveries
+                    .OrderBy(each => each.ProducerKey, StringComparer.Ordinal)
+                    .ThenBy(each => new SqlGuid(each.MessageId)),
+            ];
     }
 }
