@@ -14,8 +14,8 @@ Messaging's API or tables can leave it in need of repair.
   publishes no port, so the program must run on the Docker host.
 - A quiet machine. Client, databases and broker share its processors and its disk, and every durable
   commit waits for that disk.
-- Free disk space. Each run of a gated plan fails when the disk of the working directory has less
-  than 16 GB free.
+- Free disk space. Each run of `brief`, `intake` and the gated plans fails when the disk of the
+  working directory has less than 16 GB free.
 
 The processor time of the database and the broker is read from their cgroups, at the paths of
 Docker's systemd driver. Elsewhere it reads as zero and counts as other load.
@@ -51,11 +51,13 @@ docker compose down --volumes
 
 | Plan | What it measures |
 | --- | --- |
-| `smoke` | Enqueue, the whole path, a drain, a batch claim and processing, briefly and without the gate. It shows that the program works; its rates say nothing |
+| `smoke` | Enqueue, the whole path without and with batches, a drain, a batch claim and processing, briefly and without the gate. It shows that the program works; its rates say nothing |
 | `short` | One run for each case without the gate: a commit probe, the whole path with one and with four workers of each kind, on PostgreSQL a batch claim of 1, 10 and 100, and the commit probe again |
+| `brief` | One run for each case at a batch size of 1, 10 and 100 of the hosted outbox worker: the whole path with one and with four workers of each kind, and one dispatcher on a filled outbox, with Kafka and with a publisher that does nothing |
+| `intake` | One run for each case of the whole path with a dispatcher batch of 10 and up to 1, 10 and 100 records in one intake transaction, with one and with four workers of each kind. `intake:N` selects a positive number of workers of each kind. For example, `intake:4` runs only the cases with four |
 | `pipeline` | The whole path: a business transaction with its enqueue, dispatch to the broker, inbox intake and a handler that writes one row. The offered rate rises until the path no longer sustains it |
 | `enqueue` | The business transaction with its enqueue |
-| `dispatch` | The hosted dispatchers on a filled outbox: with Kafka, with a publisher that does nothing, with the EF Core connection source and on a table with a history. `dispatch:10` gives each worker a batch size of 10 and names it in every case |
+| `dispatch` | The hosted dispatchers drain a filled outbox with Kafka, with a publisher that does nothing, with the EF Core connection source and on a table with a history. `dispatch:N` selects a batch size from 1 through 1000. For example, `dispatch:10` names that size in every case. Size 1 uses the default cell names |
 | `steady` | Enqueue and dispatch at an offered rate, with latency, backlog and retention beside it |
 | `inbox` | Intake and processing from a full topic, and intake alone |
 | `process` | Processing alone, on a filled inbox |
@@ -65,9 +67,20 @@ docker compose down --volumes
 | `baseline` | A trivial query and a one-row commit |
 | `broker` | Single records awaited from Kafka |
 
-The hosted workers and the storage are the shipped ones, also in `dispatch:10`. The batch claim of
+The hosted workers and the storage are the shipped ones, also with a batch size. The batch claim of
 `batch` and `short` is not: it is SQL of this program, for the comparison with a claim of one
 message. One lease covers the whole batch, and it has no failure accounting.
+
+The receiver is this program's own in every plan. It has the shape of the [Delivery
+sample](../../../src/Gloaming.Messaging/samples/Delivery/README.md#kafka-adapters): it stores one
+record in one transaction and then commits the record's position.
+
+In `intake` and `smoke` it also takes several records in one transaction: those that are already
+there, up to the given number, without waiting for more. Then it commits the last position of each
+partition. This is there to be measured and is not a recommendation. On SQL Server, several intake
+loops that take more than one record per transaction can deadlock, and [the package's
+README](../../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md#deadlocks-to-expect)
+advises one intake per transaction. The receiver stores the same records again after a deadlock.
 
 ## The commit probe
 
@@ -77,6 +90,9 @@ their probes agree.
 
 - `short` probes before its first case and after its last one. When the two differ much, repeat the
   whole pass.
+- `brief` and `intake` probe for three seconds before and after each run. They repeat a run once
+  whose two probes differ by more than a factor of 1.5, but don't wait for a quiet disk. `brief`
+  also probes before its first case and after its last one.
 - The other plans, except `smoke`, `probe` and `broker`, are gated: they probe before and after each
   run. A run starts when the probe is within 1.5 times the best value seen on that database, or
   after thirty minutes. A run whose two probes differ by more than a factor of 1.5 is repeated once.
@@ -84,11 +100,11 @@ their probes agree.
 
 ## Results
 
-Each run is one JSON line in `out/<database>.jsonl`, which Git ignores. A finished cell is skipped,
-so an interrupted plan can be started again. `pipeline` is different, because each step depends on
-the one before it: delete its lines from the file before you start it again. To measure a finished
-cell again, delete its lines or the whole folder. `out/<database>.best` holds the best probe; delete
-it on another machine or disk.
+`smoke` replaces `out/smoke.jsonl` each time. Other plans write one JSON line per run in
+`out/<database>.jsonl`, which Git ignores. A finished cell is skipped, so an interrupted plan can be
+started again. `pipeline` is different, because each step depends on the one before it: delete its
+lines from the file before you start it again. To measure a finished cell again, delete its lines or
+the whole folder. `out/<database>.best` holds the best probe; delete it on another machine or disk.
 
 Print a results file as a Markdown table, optionally with the cells that start with a text and with
 other fields:
@@ -98,12 +114,42 @@ dotnet run -c Release -- report out/pg.jsonl short
 dotnet run -c Release -- report out/pg.jsonl "batch=" rate,walBytesPerMsg
 ```
 
+For the whole path these fields show which stage is the slowest and how full the batches are:
+
+```bash
+dotnet run -c Release -- report out/pg.jsonl intake rate,meanInOutbox,meanInBroker,meanInInbox,meanBatch,meanIntakeBatch
+```
+
+For the whole path, `rate` counts committed handler steps per second after warm-up and before
+the final drain. `enqueuedRate`, `dispatchedRate` and `receivedRate` count committed enqueues,
+publisher acceptances and newly stored messages over the same interval. In `brief` and `intake`
+eight producers run for five seconds of warm-up and twenty seconds of measurement. Each pauses
+when it sees 500 outstanding messages. Concurrent enqueues can push the count above 500.
+
+Every half second the program samples differences between these counts. `meanInOutbox`,
+`meanInBroker` and `meanInInbox` estimate the average backlog between successive stages.
+Retries and concurrent counter updates can affect the estimates.
+
+Over the entire run, including warm-up and drain, `meanBatch` averages the nonempty claims
+reported by the dispatcher. A worker configured for one message uses a separate operation
+and reports no batch histogram. `meanIntakeBatch` averages the records per committed intake,
+including repeats. `positionMs` averages the time of a successful position commit.
+`redelivered` counts records the inbox already held. `intakeDeadlocks` counts transactions
+retried after a deadlock.
+
 A value is the median of the runs, with their range when they differ. `rate` is messages a second,
 times are in milliseconds and `cpu…` is the average number of processors in use. The flags of a
 cell mean:
 
-- `LOST`, `DUPLICATES`, `REPEATED`, `MISMATCH`: what the publisher or the handler accepted differs
-  from what the table or the broker holds. Read the run's line before you trust its rate.
+- `LOST` signals missing work. In the whole path the program checks the outbox count, looks
+  for each marked message in the topic and checks each record below its partition's committed
+  position against the inbox.
+- `DUPLICATES` counts repeated publisher acceptances or handler commits for the same message ID.
+- `REPEATED` counts outbox rows claimed more than once. A retry can succeed without a duplicate.
+- `MISMATCH` signals inconsistent counts or unexpected message identities. Read the run's
+  line before trusting its rate. When a drain reaches its deadline, a cancelled publication
+  can still reach the broker and leave its outbox row leased. A surplus above `leftLeased`
+  needs another explanation. A surplus at or below it can still include an extra copy.
 - `EXHAUSTED`: retention ran out of old rows during the run, so part of it measured no deletes.
 - `FAILED`, `intakeFailures`, `log`: a run or an intake loop threw, or a worker logged a warning or
   an error. The line holds the text.
@@ -111,3 +157,11 @@ cell mean:
 
 `sustained`, in a run's line, says whether an offered rate was kept, and `undrained` counts what a
 run left unfinished.
+
+A timed dispatch drain counts publisher acceptances per second after two seconds of warm-up.
+The warm-up and the deadline count from before the host starts, so the startup is part of the
+warm-up. The drain ends at the deadline or when the program confirms that no row awaits dispatch.
+`drained` means it confirmed this by the deadline. If the drain finishes during warm-up, the rate
+covers the entire drain, the startup of the host included. Compare early drains only with results
+that also stop the clock on exhaustion. A rate averaged over the full time limit is incomparable
+when the backlog runs out early.

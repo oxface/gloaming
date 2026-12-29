@@ -1,9 +1,10 @@
 using System.Globalization;
+using Gloaming.Messaging;
 using MessagingThroughput;
 using static MessagingThroughput.Scenarios;
 
 // pg|pgstat|mssql plan...               runs plans against that database; dispatch:N drains in
-//                                        batches of N
+//                                        batches of N, intake:N uses N workers of each kind
 // report out/pg.jsonl [prefix] [fields]  prints a results file as a Markdown table
 if (args is ["report", var file, .. var filter])
 {
@@ -16,6 +17,38 @@ if (args is not [("pg" or "pgstat" or "mssql") and var which, _, ..])
     Console.WriteLine("usage: pg|pgstat|mssql plan...  or  report file.jsonl [prefix] [fields]");
     Environment.ExitCode = 2;
     return;
+}
+
+// The dispatch plan takes the workers' batch size after a colon, as in dispatch:100, and the intake
+// plan the number of workers of each kind, as in intake:4. A wrong option ends the program before it
+// touches the database.
+const int MaxBatch = MessagingStorageRules.MaxDispatchBatchSize;
+var plans = new List<(string Argument, string Plan, int? Option)>();
+foreach (string argument in args.Skip(1))
+{
+    var parts = argument.Split(':');
+    if (parts.Length == 1)
+    {
+        plans.Add((argument, argument, null));
+        continue;
+    }
+
+    if (
+        parts is not [("dispatch" or "intake"), var number]
+        || !int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out int value)
+        || value < 1
+        || (parts[0] == "dispatch" && value > MaxBatch)
+    )
+    {
+        Console.Error.WriteLine(
+            $"Invalid plan '{argument}'. Use dispatch:1 through dispatch:{MaxBatch}, "
+                + "or intake:N with a positive number of workers."
+        );
+        Environment.ExitCode = 2;
+        return;
+    }
+
+    plans.Add((argument, parts[0], value));
 }
 
 bool postgres = which != "mssql";
@@ -89,12 +122,26 @@ async Task<string> Inbox(int n)
     return $"tpl_inbox_{n}";
 }
 
-foreach (string argument in args.Skip(1))
+// A commit probe as a cell of its own.
+async Task<Dictionary<string, object>> CommitProbeAsync(Gate gate) =>
+    new() { ["medianMs"] = await gate.ProbeAsync(), ["loadStart"] = Sys.Load() };
+
+// Runs the cells of a plan with a short probe before and after each run, without waiting for a quiet
+// disk.
+async Task BrieflyAsync(Func<Task> cells)
 {
-    // The dispatch plan takes the workers' batch size after a colon, as in dispatch:100.
-    var (plan, batchSize) = argument.Split(':') is ["dispatch", var size]
-        ? ("dispatch", int.Parse(size, CultureInfo.InvariantCulture))
-        : (argument, 1);
+    var gate = Gate.Current!;
+    double seconds = gate.Seconds,
+        limit = gate.LimitMinutes;
+    gate.Seconds = 3;
+    gate.LimitMinutes = 0;
+    await cells();
+    gate.Seconds = seconds;
+    gate.LimitMinutes = limit;
+}
+
+foreach (var (argument, plan, option) in plans)
+{
     Console.WriteLine($"{DateTime.Now:HH:mm:ss} === {which} {argument}");
     switch (plan)
     {
@@ -116,6 +163,9 @@ foreach (string argument in args.Skip(1))
             await Once("drain ef", () =>
                 DrainAsync(db, pending, 1_000, 0, 2, Pub.KafkaNoLinger, 1, ef: true)
             );
+            await Once("pipeline batch", () =>
+                PipelineAsync(db, 0, 4, seconds: 2, warm: 1, batchSize: 100, intakeBatch: 100)
+            );
             await Once("batch", () => BatchAsync(db, pending, 1_000, 4, 100, 1, broker: true));
             string full = await Inbox(1_000);
             await Once("process", () => ProcessAsync(db, full, 4, WorkKind.OneRow, seconds: 1));
@@ -132,10 +182,12 @@ foreach (string argument in args.Skip(1))
         {
             var probe = Gate.Current!;
             Gate.Current = null;
-            async Task<Dictionary<string, object>> Commit() =>
-                new() { ["medianMs"] = await probe.ProbeAsync(), ["loadStart"] = Sys.Load() };
-
-            await runner.CellAsync("short probe before", "medianMs", Commit, 1);
+            await runner.CellAsync(
+                "short probe before",
+                "medianMs",
+                () => CommitProbeAsync(probe),
+                1
+            );
             foreach (int each in new[] { 1, 4 })
                 await runner.CellAsync(
                     $"short pipeline each={each}",
@@ -156,8 +208,78 @@ foreach (string argument in args.Skip(1))
                     );
             }
 
-            await runner.CellAsync("short probe after", "medianMs", Commit, 1);
+            await runner.CellAsync(
+                "short probe after",
+                "medianMs",
+                () => CommitProbeAsync(probe),
+                1
+            );
             Gate.Current = probe;
+            break;
+        }
+
+        // The batch sizes of the hosted outbox worker: one run for each case, and a longer probe
+        // before the first and after the last.
+        case "brief":
+        {
+            const int backlog = 200_000;
+            int[] workers = [1, 4],
+                batches = [1, 10, 100];
+            Pub[] publishers = [Pub.KafkaNoLinger, Pub.Noop];
+            var gate = Gate.Current!;
+            await runner.CellAsync(
+                "brief probe before",
+                "medianMs",
+                () => CommitProbeAsync(gate),
+                1
+            );
+            string pending = await Pending(backlog);
+            await BrieflyAsync(async () =>
+            {
+                foreach (int each in workers)
+                foreach (int batch in batches)
+                    await runner.CellAsync(
+                        $"brief pipeline each={each} batch={batch}",
+                        "rate",
+                        () => PipelineAsync(db, 0, each, 20, 5, batch),
+                        1
+                    );
+
+                foreach (var pub in publishers)
+                foreach (int batch in batches)
+                    await runner.CellAsync(
+                        $"brief drain {(pub == Pub.Noop ? "noop" : "kafka0")} workers=1 batch={batch}",
+                        "rate",
+                        () => DrainAsync(db, pending, backlog, 0, 1, pub, 15, batchSize: batch),
+                        1
+                    );
+            });
+            await runner.CellAsync(
+                "brief probe after",
+                "medianMs",
+                () => CommitProbeAsync(gate),
+                1
+            );
+            break;
+        }
+
+        // The whole path with up to so many records in one intake transaction: one run for each
+        // case.
+        case "intake":
+        {
+            int[] workers = option is { } only ? [only] : [1, 4],
+                batches = [1, 10, 100];
+            await BrieflyAsync(async () =>
+            {
+                foreach (int each in workers)
+                foreach (int records in batches)
+                    await runner.CellAsync(
+                        $"intake pipeline each={each} batch=10 intake={records}",
+                        "rate",
+                        () => PipelineAsync(db, 0, each, 20, 5, 10, records),
+                        1
+                    );
+            });
             break;
         }
 
@@ -256,6 +378,7 @@ foreach (string argument in args.Skip(1))
 
         case "dispatch":
         {
+            int batchSize = option ?? 1;
             string pending = await Pending(400_000);
             // A cell of another batch size than 1 names it, so that the sizes keep their own results.
             string batched = batchSize == 1 ? "" : $" batch={batchSize}";
