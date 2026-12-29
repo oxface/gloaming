@@ -1,4 +1,3 @@
-using System.Text;
 using Gloaming.Tenancy.EntityFrameworkCore;
 using Gloaming.Tenancy.EntityFrameworkCore.Postgres;
 using Microsoft.EntityFrameworkCore;
@@ -308,7 +307,7 @@ public sealed class DeclarationTests
         Assert.Contains($"TO \"{role}\"", script, StringComparison.Ordinal);
     }
 
-    public static TheoryData<string, string, string> OverlongModelNames =>
+    public static TheoryData<string, string, string> UnusableModelNames =>
         new()
         {
             { new string('s', 64), "notes", "owner" },
@@ -316,26 +315,33 @@ public sealed class DeclarationTests
             { "app", "notes", new string('c', 64) },
             // 32 characters, but 64 UTF-8 bytes.
             { "app", new string('é', 32), "owner" },
+            { "a\0pp", "notes", "owner" },
+            { "app", "no\0tes", "owner" },
+            { "app", "notes", "own\0er" },
+            { " ", "notes", "owner" },
+            { "app", " ", "owner" },
+            { "app", "notes", " " },
         };
 
     [Theory]
-    [MemberData(nameof(OverlongModelNames))]
-    public async Task ModelName_Over63Utf8Bytes_IsRefusedBeforeUsingTheConnection(
+    [MemberData(nameof(UnusableModelNames))]
+    public async Task ModelName_BlankWithANulOrOver63Utf8Bytes_IsRefusedBeforeUsingTheConnection(
         string schema,
         string table,
         string column
     )
     {
         using var context = new NamedPolicyContext(schema, table, column, "lane");
-        string tooLong = new[] { schema, table, column }.Single(name =>
-            Encoding.UTF8.GetByteCount(name) > 63
+        string unusable = new[] { schema, table, column }.Single(name =>
+            name is not ("app" or "notes" or "owner")
         );
 
         var refusal = Assert.Throws<ArgumentException>("context", () =>
             TenantRls.CreateApplySql(context)
         );
-        // The consumer acts on the name: a model selects many tables.
-        Assert.Contains(tooLong, refusal.Message, StringComparison.Ordinal);
+        // The consumer acts on the entity and the name: a model selects many tables.
+        Assert.Contains(nameof(PolicyRow), refusal.Message, StringComparison.Ordinal);
+        Assert.Contains($"'{unusable}'", refusal.Message, StringComparison.Ordinal);
         // Closed: a verification that used it first would fail for that reason instead.
         await using var closed = new NpgsqlConnection();
         await Assert.ThrowsAsync<ArgumentException>("context", () =>

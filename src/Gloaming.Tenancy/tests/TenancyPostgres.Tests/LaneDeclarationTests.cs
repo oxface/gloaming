@@ -18,6 +18,7 @@ public sealed class LaneDeclarationTests
             "lane-role",
             "1lane",
             "lane role",
+            "la\0ne",
             "\"lane\"",
             "public",
             "none",
