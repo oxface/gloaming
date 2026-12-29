@@ -1,3 +1,4 @@
+using System.Data.SqlTypes;
 using Gloaming.Messaging.StorageBehaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Data.SqlClient;
@@ -288,6 +289,180 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
                 transaction.Transaction,
                 Subscription,
                 Incoming(producer),
+                Token
+            );
+    }
+
+    // Several intakes in one transaction don't deadlock when every transaction makes them in the
+    // order of the inbox's primary key: a transaction that waits for a key range holds none behind
+    // it. Each session receives its deliveries in the crossing order, rotated by one gap, so the
+    // sessions deadlock when they keep that order. In the .NET order of the message IDs one of them
+    // still crosses the others.
+    [Fact]
+    public async Task Intakes_OfDistinctIdentitiesInKeyOrder_CommitInEverySession()
+    {
+        await StoreGapBoundsAsync();
+
+        var outcomes = await ReceiveEachInOneTransactionAsync([
+            .. Enumerable.Range(0, Gaps.Length).Select(session => CrossingDeliveries(session)),
+        ]);
+
+        Assert.All(outcomes.SelectMany(results => results), result =>
+            Assert.Equal(InboxReceiveResult.Queued, result)
+        );
+        Assert.Equal(Gaps.Length * (Gaps.Length + 1), await CountAsync("billing.inbox"));
+    }
+
+    // The order that a receiver sorts by is the one that the server keeps every admitted key in:
+    // ordinal text, and SqlGuid for the message ID, which compares other bytes first than Guid
+    // does.
+    [Fact]
+    public async Task KeyOrder_OfStoredDeliveries_IsOrdinalTextThenSqlGuid()
+    {
+        string[] keys =
+        [
+            "orders",
+            "Orders",
+            "orders east",
+            "orders!",
+            "orders-2",
+            "órders",
+            "\uFF21",
+            "\U0001F600",
+        ];
+        var deliveries = (
+            from subscription in keys
+            from producer in keys
+            from _ in Enumerable.Range(0, 4)
+            select (Subscription: subscription, Message: Incoming(producer))
+        ).ToArray();
+        await using (var transaction = await Harness.BeginAsync())
+        {
+            foreach (var (subscription, message) in deliveries)
+                await Harness.Inbox.ReceiveAsync(
+                    transaction.Transaction,
+                    subscription,
+                    message,
+                    Token
+                );
+
+            await transaction.CommitAsync();
+        }
+
+        var stored = new List<(string, string, Guid)>();
+        await using var command = Harness.Reads.CreateCommand();
+        command.CommandText =
+            "SELECT subscription_key, producer_key, message_id FROM billing.inbox ORDER BY subscription_key, producer_key, message_id";
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        while (await reader.ReadAsync(Token))
+            stored.Add((reader.GetString(0), reader.GetString(1), reader.GetGuid(2)));
+
+        Assert.Equal(
+            InKeyOrder(deliveries)
+                .Select(each =>
+                    (each.Subscription, each.Message.ProducerKey, each.Message.MessageId)
+                ),
+            stored
+        );
+    }
+
+    // The key ranges of the crossing deliveries, as the subscription and producer of each, in key
+    // order. Two ranges differ in the message ID alone.
+    private static readonly (string Subscription, string Producer)[] Gaps =
+    [
+        (Subscription, "orders"),
+        (Subscription, "orders"),
+        (Subscription, "payments"),
+        ("exports", "orders"),
+    ];
+
+    // A message ID whose place among the others SQL Server decides by the last group, and .NET by
+    // the first.
+    private static (string Subscription, IncomingMessage Message) InGap(
+        int gap,
+        int last,
+        int first = 0
+    ) =>
+        (
+            Gaps[gap].Subscription,
+            Incoming(
+                Gaps[gap].Producer,
+                new Guid($"{first:D8}-0000-0000-0000-{(gap + 1) * 100 + last:D12}")
+            )
+        );
+
+    // One delivery for each key range, in the order in which a session holds them. Each session
+    // begins one range further on.
+    private static (string Subscription, IncomingMessage Message)[] CrossingDeliveries(
+        int session
+    ) =>
+        [
+            .. Enumerable
+                .Range(0, Gaps.Length)
+                .Select(step => InGap((session + step) % Gaps.Length, last: session, first: step)),
+        ];
+
+    private static IEnumerable<(string Subscription, IncomingMessage Message)> InKeyOrder(
+        IEnumerable<(string Subscription, IncomingMessage Message)> deliveries
+    ) =>
+        deliveries
+            .OrderBy(each => each.Subscription, StringComparer.Ordinal)
+            .ThenBy(each => each.Message.ProducerKey, StringComparer.Ordinal)
+            .ThenBy(each => new SqlGuid(each.Message.MessageId));
+
+    // A committed delivery closes each key range, so an intake locks only the range it stores into.
+    private async Task StoreGapBoundsAsync()
+    {
+        await using var transaction = await Harness.BeginAsync();
+        for (int gap = 0; gap < Gaps.Length; gap++)
+        {
+            var (subscription, message) = InGap(gap, last: 99);
+            await Harness.Inbox.ReceiveAsync(transaction.Transaction, subscription, message, Token);
+        }
+
+        await transaction.CommitAsync();
+    }
+
+    // Each session stores its deliveries in key order in one transaction, which it then commits. No
+    // session makes its second intake before all have made their first one or one of them waits for
+    // another, so the transactions are open together.
+    private async Task<InboxReceiveResult[][]> ReceiveEachInOneTransactionAsync(
+        (string Subscription, IncomingMessage Message)[][] sessions
+    )
+    {
+        var transactions = new List<StorageTransaction>();
+        foreach (var _ in sessions)
+            transactions.Add(await Harness.BeginAsync());
+
+        var ordered = sessions.Select(session => InKeyOrder(session).ToArray()).ToArray();
+        var first = ordered
+            .Select((deliveries, session) => ReceiveOnAsync(session, deliveries[0]))
+            .ToArray();
+        await Task.WhenAny(Task.WhenAll(first), Harness.WaitForBlockedSessionAsync());
+
+        return await Task.WhenAll(
+                ordered.Select(
+                    async (deliveries, session) =>
+                    {
+                        var results = new List<InboxReceiveResult> { await first[session] };
+                        foreach (var delivery in deliveries.Skip(1))
+                            results.Add(await ReceiveOnAsync(session, delivery));
+
+                        await transactions[session].CommitAsync();
+                        return results.ToArray();
+                    }
+                )
+            )
+            .WaitAsync(TimeSpan.FromSeconds(30), Token);
+
+        Task<InboxReceiveResult> ReceiveOnAsync(
+            int session,
+            (string Subscription, IncomingMessage Message) delivery
+        ) =>
+            Harness.Inbox.ReceiveAsync(
+                transactions[session].Transaction,
+                delivery.Subscription,
+                delivery.Message,
                 Token
             );
     }

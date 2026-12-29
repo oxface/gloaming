@@ -128,9 +128,9 @@ public abstract class SqlServerProof(SqlServerFixture sqlServer) : IAsyncLifetim
     protected static OutgoingMessage Message() =>
         new(Guid.NewGuid(), Route, Route, 1, JsonSerializer.SerializeToElement(new { amount = 7 }));
 
-    protected static IncomingMessage Incoming(string producer = "orders") =>
+    protected static IncomingMessage Incoming(string producer = "orders", Guid? id = null) =>
         new(
-            Guid.NewGuid(),
+            id ?? Guid.NewGuid(),
             producer,
             "orders.placed",
             1,
