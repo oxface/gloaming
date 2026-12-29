@@ -94,7 +94,7 @@ topic or an endpoint, and a dispatcher can be limited to selected routes.
 _Avoid_: Queue name, subscription
 
 **Claim**:
-A dispatcher's committed selection of one outbox message, or of a batch, for one attempt to publish each. It
+A dispatcher's committed selection of one or more outbox messages for one attempt to publish each. It
 writes a lease.
 _Avoid_: Lock
 

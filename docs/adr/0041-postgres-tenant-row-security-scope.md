@@ -51,8 +51,10 @@ disagree within an operation. Rejected alternatives:
 Contexts share one atomic write through EF's own `UseTransaction`, and only for a transaction whose whole
 lifetime Gloaming observed through a protected owner
 ([contract](../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#same-tenant-adoption)).
-Only the owner ends it. If the adopter could, the owner's EF transaction would still point at a native
-object that Npgsql reuses for the next transaction. Rejected alternatives:
+The owner may be a context of another operation scope: the record of begun transactions belongs to the
+application's service provider, and a join compares the tenant of its own scope with the tenant that the
+transaction began with. Only the owner ends it. If the adopter could, the owner's EF transaction would still
+point at a native object that Npgsql reuses for the next transaction. Rejected alternatives:
 
 - Accepting any transaction whose setting equals the tenant: this admits reused native objects and
   transactions whose beginning Gloaming never saw.
@@ -60,8 +62,11 @@ object that Npgsql reuses for the next transaction. Rejected alternatives:
   lifetime either.
 - An opt-in flag for adoption: it could only turn a successful check into a refusal, so it adds no
   isolation.
-- Refusing every non-owner's commit through a process-wide record of owners: it closes one of several
-  routes to the same state and would be the package's only process-wide record of consumer transactions.
+- Refusing every non-owner's commit through a record of owners: it closes one of several routes to the same
+  state, and would judge contexts that never asked for row security. The record that adoption reads is
+  accepted because it is asked only about a protected context's own transaction or join, belongs to one
+  service provider and not to the process, keeps no context alive, and can only refuse a join, never admit
+  another tenant.
 - State shared by the participants, such as a count or a coordinated commit: the owner already decides the
   outcome.
 

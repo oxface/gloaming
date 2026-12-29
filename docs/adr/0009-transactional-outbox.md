@@ -28,10 +28,11 @@ consumer's code.
 
 ### Claim, publish, complete
 
-A dispatch claims one message, or a batch of up to 1,000 (`MessagingStorageRules.MaxDispatchBatchSize`), and
-commits the claim with a lease, calls the publisher outside any transaction, and records the outcome in
-another short transaction. The
-[outbox guide](../../src/Gloaming.Messaging/docs/outbox.md#dispatch) describes the steps and results.
+A dispatch claims up to as many messages as the caller asks for, from one through 1,000
+(`MessagingStorageRules.MaxDispatchBatchSize`), and commits the claim with a lease, calls the publisher once
+for each message outside any transaction, and then records the outcomes in short transactions, the completions
+apart from the failures. One message at a time is the size 1 of the same operation. The [outbox
+guide](../../src/Gloaming.Messaging/docs/outbox.md#dispatch) describes the steps and results.
 
 **The lease token is the fence, and expiry only permits a successor.** Every claim writes a new token, so a
 matching token proves that nobody has claimed the row since. A slow publisher can therefore record its
@@ -57,7 +58,7 @@ transport that takes time to confirm each message, a batch waits about as long a
 it records outcomes, the completions commit together, and the failures after them in a transaction of their
 own, so a failure that can't be recorded undoes no completion. At the deadline or a cancellation the
 dispatcher records what it knows before it waits for the calls that still run. Overlapping calls need a
-publisher that allows them, which the library can't check, so a batch is the caller's choice.
+publisher that allows them, which the library can't check, so a size above one is the caller's choice.
 
 **Batches must not deadlock over the messages that they share**, because the database would end one of them,
 and its messages would be published again. On PostgreSQL a batch records its completions and its failures in the
@@ -72,18 +73,19 @@ and a dead letter; without a policy a failed publication is retried without end.
 publisher doesn't prove that the transport refused the message.
 
 **A result means that the outcome is known, and an exception means that it isn't.** A recorded failure and a
-lost claim are results. A failure or a completion that could not be confirmed is an exception that carries
-the message ID and the original errors. Nothing repeats such a write or compensates it, because it may have
-committed.
+lost claim are results. A failure or a completion that could not be confirmed is in an exception that carries
+the message IDs and the original errors. Nothing repeats such a write or compensates it, because it may have
+committed. A claim whose commit could not be confirmed is an exception too: nothing was published, and a claim
+that was written expires with its lease.
 
-**A batch reports its messages apart.** Its result counts them by outcome. When a write could not be
+**A dispatch reports its messages apart.** Its result counts them by outcome. When a write could not be
 confirmed, one exception names each message concerned with its errors and counts the outcomes that are
 confirmed.
 
 **An exception of the host's logger or of a telemetry listener is thrown after the outcomes are recorded**,
 the first one of several, and never in place of the exception for an unconfirmed write. A listener that throws
-as a publication starts keeps the message from the publisher, and one that throws as a batch starts keeps all
-of its messages. Their claims expire.
+as a publication starts keeps the message from the publisher, and with a size above one, a listener that
+throws as the batch's span starts keeps all of its messages from the publisher. Their claims expire.
 
 **The claim commits before the envelope is rebuilt.** A row that no longer forms an envelope then fails under
 its own fence instead of rolling back at the head of the queue. It is dead-lettered at once, without
@@ -96,9 +98,9 @@ more certain. The cost is that a completion that stays broken
 without using up a failure budget, as a supervisor that restarts the host would. An exception of the host's
 logger doesn't stop the worker either.
 
-The worker dispatches one message at a time unless it is given a batch size. After a batch that published
-nothing and recorded a failure it waits too, so that it doesn't record failures across the whole backlog while
-a transport is down.
+The worker dispatches one message at a time unless it is given a batch size. With a size above one it also
+waits after a batch that published nothing and recorded a failure, so that it doesn't record failures across
+the whole backlog while a transport is down.
 
 ### Dead letters and operator redrive
 

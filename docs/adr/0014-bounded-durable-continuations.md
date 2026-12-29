@@ -11,9 +11,9 @@ one workflow at the same time.
 
 ## Decision
 
-A workflow stores its state and the stable name of the typed method that continues it. A reply or a
-signal runs only that method. Gloaming replays no entry point, interprets no graph and generates no
-handler. Branching and compensation are ordinary C# methods of the consumer. A pause for input waits for
+A workflow stores its state and the stable name of the typed handler that continues it. A reply or a
+signal runs only that handler. Gloaming replays no entry point, interprets no graph and generates no
+handler. Branching and compensation are ordinary C# code of the consumer. A pause for input waits for
 a typed signal, which can stand for an operator's retry; it doesn't mean that the business operation
 failed.
 
@@ -23,7 +23,7 @@ turn, and each database's Messaging package their storage, without EF
 requests and replies. The table is the module's own, created by the consumer's migration. An ID is unique
 within its workflow type across tenants, and a tenant key is part of every lookup.
 
-A turn runs on the caller's transaction. It locks the workflow's row, runs the method, writes the row and
+A turn runs on the caller's transaction. It locks the workflow's row, runs the handler, writes the row and
 then enqueues the returned request through the module's `IOutbox`, each at once with SQL. One commit or
 rollback therefore decides the row and the request together, and a turn needs no `SaveChanges`.
 
@@ -35,7 +35,7 @@ turn itself, or finds no workflow if the start was rolled back.
 **PostgreSQL needs a lock of its own for a start**, because its locking read can't see a row that another
 transaction has inserted and not committed. A start takes an advisory lock inside its insert, and a reply or
 signal takes the same lock only when its read finds no row, and then reads again. Taking it before every
-read was rejected: the second of two equal starts would wait before its method runs, and every turn would
+read was rejected: the second of two equal starts would wait before its handler runs, and every turn would
 pay for a lock that only a missing row needs. SQL Server's locking read and SQLite's write lock wait for the
 uncommitted start by themselves. The lock's key comes from PostgreSQL's own text hash and not from the
 SHA-256 frame of the [command receipts](0023-logical-command-receipts.md), because sharing that frame would
@@ -70,7 +70,7 @@ workflow.
 - A turn on PostgreSQL and SQL Server requires `ReadCommitted`, because it decides on what the transaction
   it waited for has committed.
 - A waiting operation holds its connection. The connection's command timeout and the database's own lock
-  timeout bound the wait. Two equal starts can both run the start method; only the stored one's request is
+  timeout bound the wait. Two equal starts can both run the start handler; only the stored one's request is
   sent.
 - A transaction that has started a workflow can
   [deadlock](../../src/Gloaming.Messaging/docs/workflows.md#guaranteed-protocol-and-integration-obligations)
