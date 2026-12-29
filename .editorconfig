@@ -27,6 +27,8 @@ dotnet_diagnostic.IDE0330.severity = warning
 # A blank line follows a block. IDE2003 is experimental: a new SDK can change or silently drop it.
 dotnet_style_allow_statement_immediately_after_block_experimental = false
 dotnet_diagnostic.IDE2003.severity = warning
+# No using line that nothing uses. IDE0005 needs the documentation file (Directory.Build.props).
+dotnet_diagnostic.IDE0005.severity = warning
 # CA1852 is in the recommended set already, but skips an assembly with InternalsVisibleTo
 # unless told otherwise.
 dotnet_code_quality.CA1852.ignore_internalsvisibleto = true

@@ -1,10 +1,5 @@
 <Project>
   <Import Project="../Directory.Build.props" />
-  <PropertyGroup>
-    <IsGloamingPackage
-      Condition="$([System.String]::Copy('$(MSBuildProjectName)').StartsWith('Gloaming.'))"
-      >true</IsGloamingPackage>
-  </PropertyGroup>
   <Import Project="Version.props" Condition="'$(IsGloamingPackage)' == 'true'" />
   <PropertyGroup Condition="'$(IsGloamingPackage)' == 'true'">
     <IsPackable>true</IsPackable>
@@ -25,7 +20,6 @@
     <!-- A shipped package answers for the packages it declares; its consumer's restore decides the
          transitive ones. Tests and samples keep the default mode, which audits the whole graph. -->
     <NuGetAuditMode>direct</NuGetAuditMode>
-    <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <!-- Packaged README links resolve against this version's release tag. -->
     <GloamingReadmeRef Condition="'$(GloamingReadmeRef)' == ''"
