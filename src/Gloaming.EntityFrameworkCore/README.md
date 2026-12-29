@@ -270,11 +270,15 @@ A capability whose work must commit or roll back with the caller's transaction a
 after the ADO.NET transaction was committed, rolled back or disposed underneath it, or its
 connection closed; `FindOpen` then returns null, as it does when the context has no transaction. It
 runs no statement and accepts every isolation level. Throw `InvalidOperationException` when it
-returns null. A read that may run without a transaction throws only when `CurrentTransaction` is not
-null as well: that transaction has ended, and the caller believes the read is in it. To check that a
-transaction kept from an earlier step is still the caller's, compare the two references.
+returns null. To check that a transaction kept from an earlier step is still the caller's, compare
+the two references.
 
-It cannot see everything. Three endings still count as open:
+Work that may run without a transaction, such as a read, calls
+`CallerTransaction.RequireOpenOrNone(context, "A history read")` instead. It throws
+`InvalidOperationException` only when `CurrentTransaction` is not null and has ended: the caller
+believes that the work is in it. The text is the subject of the message's sentence.
+
+Neither can see everything. Three endings still count as open:
 
 - On Npgsql, the transaction ended and another began on the connection: Npgsql reuses the object.
 - On Npgsql with pooling, the transaction was disposed and its connection closed, and another

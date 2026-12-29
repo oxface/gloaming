@@ -95,18 +95,6 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
             ? Query.Where(x => x.SessionId == sessionId && x.CheckpointId == key.CheckpointId)
             : throw new KeyNotFoundException("The checkpoint is unavailable in this session.");
 
-    // A call may run without a transaction, but not outside the one the caller believes it is in.
-    private void RequireOpenTransactionOrNone(string operation)
-    {
-        if (
-            _database.Database.CurrentTransaction is not null
-            && CallerTransaction.FindOpen(_database) is null
-        )
-            throw new InvalidOperationException(
-                $"{operation} require the caller's transaction to be open, or none."
-            );
-    }
-
     /// <inheritdoc />
     /// <exception cref="ArgumentException">
     /// <paramref name="sessionId"/> is null, blank or longer than 200 characters, or
@@ -128,7 +116,7 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         if (withParent is not null && withParent.SessionId != sessionId)
             throw new ArgumentException("Parent belongs to another session.", nameof(withParent));
 
-        RequireOpenTransactionOrNone("Checkpoint reads");
+        CallerTransaction.RequireOpenOrNone(_database, "A checkpoint read");
 
         var ids = await CallerCancellation.AwaitAndTranslateAsync(
             Query
@@ -179,7 +167,7 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         if (value.ValueKind == JsonValueKind.Undefined)
             throw new ArgumentException("A defined checkpoint payload is required.", nameof(value));
 
-        RequireOpenTransactionOrNone("Checkpoint writes");
+        CallerTransaction.RequireOpenOrNone(_database, "A checkpoint write");
 
         // The parser that produced the value does not validate UTF-8 inside strings or names. This
         // check comes first, so invalid UTF-8 is refused as such whatever the payload's size.
@@ -283,7 +271,7 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         PartitionedRecords.RequireKey(sessionId, nameof(sessionId));
         ArgumentNullException.ThrowIfNull(key);
 
-        RequireOpenTransactionOrNone("Checkpoint reads");
+        CallerTransaction.RequireOpenOrNone(_database, "A checkpoint read");
 
         var payload = await CallerCancellation.AwaitAndTranslateAsync(
             Selected(sessionId, key)

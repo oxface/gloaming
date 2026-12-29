@@ -80,14 +80,11 @@ public static class TenantRls
                 "Applying tenant row security requires a context without an ambient transaction: the policies would not roll back with it."
             );
 
+        CallerTransaction.RequireOpenOrNone(context, "Applying tenant row security");
+
         var database = context.Database;
         if (database.CurrentTransaction is { } current)
         {
-            if (CallerTransaction.FindOpen(context) is null)
-                throw new InvalidOperationException(
-                    "Applying tenant row security requires the caller's transaction to be open, or none."
-                );
-
             await ApplyAsync(database, current, sql, cancellationToken);
             return;
         }

@@ -5,8 +5,8 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 
-/// <summary>Finds the caller's open transaction on a context, for work that must commit or roll
-/// back with it.</summary>
+/// <summary>Checks the caller's transaction on a context, for work that must commit or roll back
+/// with it, or read inside it.</summary>
 /// <remarks>
 /// EF keeps <see cref="DatabaseFacade.CurrentTransaction"/> after the ADO.NET transaction was
 /// committed, rolled back or disposed underneath it, or its connection closed. A capability that
@@ -54,5 +54,30 @@ public static class CallerTransaction
         {
             return null;
         }
+    }
+
+    /// <summary>Throws when the context's current transaction has ended, for work that may run
+    /// without a transaction, such as a read.</summary>
+    /// <remarks>
+    /// Work that runs in no transaction is accepted, and so is work in an open one. An ended
+    /// transaction that EF still holds is refused, because the caller believes that the work is in
+    /// it. An ending that <see cref="FindOpen"/> cannot see is not seen here either. The check runs
+    /// no statement and requires no isolation level.
+    /// </remarks>
+    /// <param name="database">The caller's context.</param>
+    /// <param name="operation">What needs the check, as the subject of the message's sentence, such
+    /// as <c>A history read</c>.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="InvalidOperationException">The context's current transaction has
+    /// ended.</exception>
+    public static void RequireOpenOrNone(DbContext database, string operation)
+    {
+        ArgumentNullException.ThrowIfNull(database);
+        ArgumentNullException.ThrowIfNull(operation);
+
+        if (database.Database.CurrentTransaction is not null && FindOpen(database) is null)
+            throw new InvalidOperationException(
+                $"{operation} requires the caller's transaction to be open, or none."
+            );
     }
 }

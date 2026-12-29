@@ -126,7 +126,7 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
         CancellationToken cancellationToken = default
     )
     {
-        RequireOpenTransactionOrNone("History reads");
+        CallerTransaction.RequireOpenOrNone(_database, "A history read");
 
         return await ReadAsync(Restore(context.Session), cancellationToken);
     }
@@ -161,7 +161,7 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     )
     {
         // Refuse before the read and the consumer's reducer, which can call a model.
-        RequireOpenTransactionOrNone("History writes");
+        CallerTransaction.RequireOpenOrNone(_database, "A history write");
 
         var current = Restore(context.Session);
         var messages = await ReadAsync(current, cancellationToken);
@@ -228,18 +228,6 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
         List<ChatMessage> messages,
         CancellationToken cancellationToken
     ) => (await reducer.ReduceAsync(messages, cancellationToken)).ToList();
-
-    // A call may run without a transaction, but not outside the one the caller believes it is in.
-    private void RequireOpenTransactionOrNone(string operation)
-    {
-        if (
-            _database.Database.CurrentTransaction is not null
-            && CallerTransaction.FindOpen(_database) is null
-        )
-            throw new InvalidOperationException(
-                $"{operation} require the caller's transaction to be open, or none."
-            );
-    }
 
     // The session's state is restored from serialized sessions that the caller supplies.
     private HistoryState Restore(AgentSession? session)

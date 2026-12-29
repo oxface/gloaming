@@ -93,14 +93,7 @@ public abstract class EventHistoryReader<TEvent, TStreamRecord, TStoredEventReco
         if (targetVersion < 1 || targetVersion > observedStream.Version)
             throw new ArgumentOutOfRangeException(nameof(throughVersion));
 
-        // A read may run without a transaction, but not outside the one the caller believes it is in.
-        if (
-            _database.Database.CurrentTransaction is not null
-            && CallerTransaction.FindOpen(_database) is null
-        )
-            throw new InvalidOperationException(
-                "An event history read requires the caller's transaction to be open, or none."
-            );
+        CallerTransaction.RequireOpenOrNone(_database, "An event history read");
 
         var prefix = CapturedPrefix.Capture(observedStream, targetVersion);
         var rows = await CallerCancellation.AwaitAndTranslateAsync(
