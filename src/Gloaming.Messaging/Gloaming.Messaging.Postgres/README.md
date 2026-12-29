@@ -482,3 +482,53 @@ the delivery, because its row is hidden until the tenant is set.
 A processor that serves several tenants therefore loops over the tenants it admits. For each one it
 runs steps until one returns no outcomes, each in a new scope with that tenant initialized and in its own
 transaction.
+
+### Process several deliveries under row security
+
+**A step has one tenant, whatever its size.** The hosted worker with [a batch size above
+1](../Gloaming.Messaging.Hosting/README.md#process-several-deliveries-in-one-step) gives each delivery a
+scope of its own, and the tenant has to be initialized there too, before the delivery's context joins the
+step's transaction. Write a source and a join for that. `TenantTurns` is your own singleton, safe for
+concurrent calls when several workers share it, that names the tenant of the next step, one after another of
+those you admit:
+
+```csharp
+public sealed class TenantStepSource(
+    RenderDbContext database, ITenantContextInitializer tenancy, TenantTurns turns)
+    : IInboxTransactionSource<RenderDbContext>
+{
+    public Task<IInboxTransaction> BeginAsync(CancellationToken cancellationToken)
+    {
+        tenancy.Initialize(TenantContext.ForTenant(turns.Next()));
+        return new EfInboxTransactionSource<RenderDbContext>(database).BeginAsync(cancellationToken);
+    }
+}
+
+public sealed class TenantDeliveryJoin(RenderDbContext database, ITenantContextInitializer tenancy)
+    : IInboxTransactionJoin<RenderDbContext>
+{
+    public Task JoinAsync(InboxDelivery delivery, CancellationToken cancellationToken)
+    {
+        tenancy.Initialize(TenantContext.ForTenant(Admit(delivery.Message))); // your own admission
+        return new EfInboxTransactionJoin<RenderDbContext>(database).JoinAsync(delivery, cancellationToken);
+    }
+}
+```
+
+```csharp
+services.AddTenantContext();
+services.AddPostgresTenantRls<RenderDbContext>();
+services.AddScoped<IInboxTransactionSource<RenderDbContext>, TenantStepSource>();
+services.AddScoped<IInboxTransactionJoin<RenderDbContext>, TenantDeliveryJoin>();
+services.AddInboxWorker<RenderDbContext>("rendering.jobs", polling, batchSize: 10);
+```
+
+- **`UseRls` refuses a delivery whose tenant isn't the step's,** as it can be when the inbox table has no
+  policy. The join throws, the whole step rolls back, and no delivery is charged. The worker logs the refusal
+  and meets the delivery again, so correct the table's policy or your admission.
+- **With a batch size of 1 the worker calls no join.** The handler then runs in the step's scope, under the
+  tenant that the source chose, and nothing compares it with the message's. The policy on the inbox table keeps
+  other tenants' deliveries from the step. Without that policy, compare the two in the handler.
+- **The handler initializes no tenant,** because its scope has one. It can still initialize the actor.
+- **A tenant without deliveries costs an `IdleDelay`** before the worker asks for the next one. Let
+  `TenantTurns` name the tenants that have work, or run a worker for each.

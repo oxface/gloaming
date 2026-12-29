@@ -171,6 +171,32 @@ public sealed class RegistrationTests
         Assert.Equal(typeof(IHostedService), Assert.Single(services).ServiceType);
     }
 
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(-1, false)]
+    [InlineData(101, false)]
+    [InlineData(1, true)]
+    [InlineData(100, true)]
+    public void InboxBatchSize_OnRegistration_IsAdmittedOnlyFromOneThroughOneHundred(
+        int batchSize,
+        bool admitted
+    )
+    {
+        var services = new ServiceCollection();
+
+        if (!admitted)
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(nameof(batchSize), () =>
+                services.AddInboxWorker<Billing>(Subscription, new(), batchSize)
+            );
+            Assert.Empty(services);
+            return;
+        }
+
+        services.AddInboxWorker<Billing>(Subscription, new(), batchSize);
+        Assert.Equal(typeof(IHostedService), Assert.Single(services).ServiceType);
+    }
+
     // The processor would refuse the same key on every attempt.
     [Fact]
     public void SubscriptionKey_OutsideTheKeyRule_IsRejectedForAWorkerAndAHandler()

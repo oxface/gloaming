@@ -56,7 +56,7 @@ startup, where a missing one fails the host's start:
 | Registration | Resolves for the store |
 | --- | --- |
 | `AddOutboxWorker<TStore>(options, batchSize)` | `IOutboxDispatcher<TStore>` and `IOutboxConnectionSource<TStore>` |
-| `AddInboxWorker<TStore>(subscriptionKey, options)` | `IInboxProcessor<TStore>`, the subscription's keyed `IInboxHandler<TStore>` and `IInboxTransactionSource<TStore>` |
+| `AddInboxWorker<TStore>(subscriptionKey, options, batchSize)` | `IInboxProcessor<TStore>`, the subscription's keyed `IInboxHandler<TStore>` and `IInboxTransactionSource<TStore>`. With a batch size above 1 [each delivery's scope](#process-several-deliveries-in-one-step) resolves the handler, and the store's `IInboxTransactionJoin<TStore>` if there is one |
 
 The storage package registers the dispatcher and the processor, and
 [`AddInboxHandler`](../Gloaming.Messaging/README.md#registration) the handler. The two sources are yours, or
@@ -86,7 +86,8 @@ Development, and otherwise keeps one instance for its whole life. A test clock r
 workers from polling until the test advances it.
 
 The workers apply no migration and establish no tenant or user. Where a store needs such a context, its
-source establishes it before the first statement.
+source establishes it before the first statement, and its join does so for [each delivery's
+scope](#process-several-deliveries-in-one-step).
 
 ### The batch size
 
@@ -116,14 +117,56 @@ shares an EF context between calls, such as one over a scoped `DbContext`, stays
   The pause also holds back a healthy route whose messages wait behind a batch's worth of failing ones, so
   give each route [a dispatcher of its own](../docs/outbox.md#dispatch-some-routes) when one can fail alone.
 
+### Process several deliveries in one step
+
+`AddInboxWorker` takes a batch size from 1, the default, through 100. Another value throws
+`ArgumentOutOfRangeException` at registration.
+
+```csharp
+services.AddInboxWorker<OrdersDbContext>("orders.replies", polling, batchSize: 10);
+```
+
+Each attempt then processes up to that many deliveries in one transaction. The inbox guide says [what that
+shares, what it costs and which size to start
+with](../docs/inbox.md#process-several-deliveries-in-one-transaction). With a size of 1 the handler comes from
+the attempt's scope. With a larger one:
+
+- **Each delivery has a scope and a handler of its own.** The worker creates the scope, lets it join the
+  step's transaction, resolves the handler, calls it and disposes the scope before the next delivery. So a
+  handler can initialize a tenant or an actor for its delivery, and nothing that it keeps reaches another one.
+- **A scoped EF context has to join the transaction,** because the step began it in another scope. The worker
+  awaits the store's `IInboxTransactionJoin<TStore>` in each delivery's scope before it resolves the handler.
+  `AddEfInboxTransactionSource` registers the [join of the EF
+  adapter](../Gloaming.Messaging.EntityFrameworkCore/README.md#joining-the-steps-transaction), also beside a
+  source of your own. Without a join an EF handler refuses every delivery, and each refusal is charged. A
+  handler that writes only on `InboxDelivery.Transaction` needs none.
+- **The EF adapter's join refuses a pooled context,** so the host doesn't start. Register the context with
+  `AddDbContext` in this host, or stay at 1.
+- **A scope that can't be set up is charged to no delivery.** When the join throws or the handler can't be
+  resolved, the worker rolls the step back and logs the exception once, with the delivery's identity. No failure
+  policy ends that: the delivery stays first in the queue, and the worker doesn't reach those behind it until the
+  cause is gone. Refuse a message in the handler, not in a join of your own.
+- **After a step that threw, the worker takes one delivery at a time.** It waits `FailureDelay` first, and
+  returns to its batch size after as many steps with an outcome as that size. One delivery that makes its step
+  throw each time then no longer takes the outcomes of those before it along. Another step that throws starts
+  the count again. The delivery itself stays first in the queue. While it makes every step throw, the worker
+  doesn't reach those behind it, [as with a size of
+  1](../docs/inbox-recovery.md#supervision-when-accounting-is-unconfirmed), so alert on the log entry.
+- **A step that processed nothing and recorded a failure is followed by a pause** of `FailureDelay`. While
+  something is down that every handler needs, a worker that went straight on would record failures across the
+  backlog a batch at a time.
+
+An exception from the disposal of a delivery's scope changes no outcome, because the handler has ended by
+then. The worker logs it, commits the step and waits `FailureDelay`.
+
 ## Execution and failure contract
 
 | An attempt | The next attempt starts |
 | --- | --- |
 | found nothing to do | after `IdleDelay` |
-| asked for more than one message, published nothing and recorded a failure | after `FailureDelay` |
+| published or processed nothing and recorded a failure, with a batch size above 1 | after `FailureDelay` |
 | returned anything else, with a batch size of 1 a recorded failure too | at once |
-| threw, or its services could not be resolved or its scope disposed | after `FailureDelay` |
+| threw, or its services could not be resolved, or its scope or the scope of a delivery could not be disposed | after `FailureDelay` |
 
 Both delays are positive and at most `int.MaxValue` milliseconds; another value throws
 `ArgumentOutOfRangeException` at registration. They only pace the worker. When a failed message is tried
@@ -131,12 +174,12 @@ again is stored with the message.
 
 ### A zero retry delay runs without pause
 
-After a recorded failure the worker doesn't wait, because the message carries its own retry delay. Only with
-a [batch size](#the-batch-size) above 1 it pauses after a batch that published nothing. With a delay of
-zero, from a failure policy or from the retry delay that applies without one, the message is eligible again
-at once: it runs again, with one error log entry per attempt, until a policy dead-letters it. Without a
-policy it never stops. Where a worker runs, use a positive delay, or a policy that dead-letters after a
-bounded number of failures.
+After a recorded failure the worker doesn't wait, because the message carries its own retry delay. Only a
+worker with a batch size above 1 pauses, after an attempt that [published](#the-batch-size) or
+[processed](#process-several-deliveries-in-one-step) nothing. With a delay of zero, from a failure policy or
+from the retry delay that applies without one, the message is eligible again at once: it runs again, with one
+error log entry per attempt, until a policy dead-letters it. Without a policy it never stops. Where a worker
+runs, use a positive delay, or a policy that dead-letters after a bounded number of failures.
 
 ### A failed attempt doesn't stop the host
 
@@ -145,14 +188,15 @@ scope, without a limit on consecutive failures. So a database outage doesn't sto
 workers, and nothing but the log tells you: alert on it.
 
 Neither does an exception of your logger. The worker gives it to the logger once, as an error, and goes on
-after `FailureDelay`, whatever the logger does with it. It does so for each of the two entries that an
-attempt can have, so a logger that throws at one still gets the other.
+after `FailureDelay`, whatever the logger does with it. It does so for each entry that an attempt can
+have, so a logger that throws at one still gets the others.
 
 | What an attempt throws | Level | What it leaves |
 | --- | --- | --- |
 | `OutboxOutcomeNotConfirmedException` | Critical | The outcome of a publication could not be confirmed as stored. The message keeps its lease until it expires and can then be published again, unless the write had committed after all. One entry covers the unconfirmed completions and one the unconfirmed failure records. Each names its message as `MessageId`, or several with `MessageCount` and `MessageIds`. |
 | `OutboxClaimNotConfirmedException` | Error | The commit of a claim could not be confirmed. Nothing was published. A claim that was written expires with its lease, and the message is then claimed again. The entry names the message as `MessageId`, or several with `MessageCount` and `MessageIds`. |
 | `InboxFailureAccountingException` | Critical | The failure could not be recorded. The worker's transaction rolls back, so the delivery is not charged and its handler can run again. |
+| What the join or the resolution of the handler throws for a delivery, with a batch size above 1 | Error | Nothing was recorded for the delivery, and it holds back those behind it. The entry names it with `SubscriptionKey`, `ProducerKey` and `MessageId`, and carries the exception. |
 | Anything else, a failed connection or commit included | Error | A failed commit can still have stored the outcome, and a dispatcher can throw an exception of your logger or of a telemetry listener after it has stored it. Read the table again before you repair anything, and don't write failure columns yourself. |
 
 None of them says that a receiver rejected the message. See [outbox](../docs/outbox-recovery.md) and
@@ -187,9 +231,10 @@ another process.
 After the stop, an `OperationCanceledException` of the attempt ends the worker without a log entry.
 For any other exception it depends on who threw it:
 
-- **Your connection or transaction source.** An exception with a `DbException` in its chain counts
-  as the cancelled connect, because a driver can report it so, and is not logged. An outage of the
-  database at that moment is then not logged either. Any other exception of the source is logged.
+- **Your connection or transaction source, or your join.** An exception with a `DbException` in its
+  chain counts as the cancelled call, because a driver can report it so, and is not logged. An outage of
+  the database at that moment is then not logged either. Any other exception of the source or join is
+  logged.
 - **The dispatcher or the processing step.** Gloaming's own turn the cancelled statements and the
   cancelled publisher or handler into an `OperationCanceledException` themselves. Whatever else they
   throw is logged at the level in the table above, also with a `DbException` in it: a claim, an

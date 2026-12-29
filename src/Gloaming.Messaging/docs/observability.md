@@ -76,7 +76,7 @@ never. The same holds for a processing step that asks for more than one delivery
 | `messaging.batch.message_count` | On the batch span alone: the messages that the dispatch claimed or the processing step locked |
 
 The batch span has no result, because each message has one. Its status is Error when a dispatch throws
-`OutboxOutcomeNotConfirmedException` or a processing step throws anything but your cancellation, and
+`OutboxOutcomeNotConfirmedException` or a processing step throws anything but a cancellation of its token, and
 otherwise unset.
 
 | Result | Meaning | Span status |
@@ -85,7 +85,7 @@ otherwise unset.
 | `processed` | The completion is written in your transaction, **which may still fail to commit** | Ok |
 | `failed` | The attempt failed, whether or not that could be recorded; also when the transport accepted the message and recording the completion failed, or when a telemetry listener that threw as the attempt started kept the message from the publisher or handler | Error |
 | `claim_lost` | The transport accepted the message, but another dispatcher had claimed it | Error |
-| `cancelled` | You cancelled | Unset |
+| `cancelled` | You cancelled, or the hosted worker could not [set up the delivery's scope](../Gloaming.Messaging.Hosting/README.md#process-several-deliveries-in-one-step) and logged why | Unset |
 
 A failed publication counts as `failed` also when its claim was lost. No payload or credential becomes an
 attribute. A stored row that no longer forms an envelope gives a failed attempt with only the message ID: no
@@ -111,6 +111,10 @@ A dispatcher or processor doesn't log what it throws. The [hosted
 workers](../Gloaming.Messaging.Hosting/README.md) do that, outside the span, and a loop of your own [must do
 it itself](../Gloaming.Messaging/README.md#logging-a-thrown-failure). A publisher's or handler's exception can
 hold sensitive text, so filter your logs accordingly.
+
+When the inbox worker can't set up a delivery's scope, its error entry names the delivery with
+`SubscriptionKey`, `ProducerKey` and `MessageId` and carries the exception. The delivery's attempt is
+`cancelled`.
 
 ## Metrics
 

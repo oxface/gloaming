@@ -30,10 +30,12 @@ public static class EfMessagingServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>Registers <see cref="EfInboxTransactionSource{TContext}"/> as the context's scoped inbox transaction source.</summary>
+    /// <summary>Registers <see cref="EfInboxTransactionSource{TContext}"/> as the context's scoped inbox
+    /// transaction source, and <see cref="EfInboxTransactionJoin{TContext}"/> as its join.</summary>
     /// <remarks>
-    /// A second call for the same context changes nothing. An inbox transaction source registered
-    /// earlier for the context stays, and the EF source is not added. Registers no context,
+    /// The Hosting worker uses the join only with a batch size above 1, where each delivery has a scope
+    /// of its own. A second call for the same context changes nothing. A source or a join registered
+    /// earlier for the context stays, and the EF one is not added in its place. Registers no context,
     /// processor, handler or worker.
     /// </remarks>
     /// <typeparam name="TContext">The scoped context, which is also the store key.</typeparam>
@@ -50,6 +52,7 @@ public static class EfMessagingServiceCollectionExtensions
             IInboxTransactionSource<TContext>,
             EfInboxTransactionSource<TContext>
         >();
+        services.TryAddScoped<IInboxTransactionJoin<TContext>, EfInboxTransactionJoin<TContext>>();
         return services;
     }
 }

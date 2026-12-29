@@ -216,6 +216,10 @@ public sealed class InboxTransactionSourceTests(SqliteFixture sqlite)
 public sealed class EfInboxHandlerTests(SqliteFixture sqlite)
     : EfInboxHandlerBehaviour(new SqliteWorkflowHarness(sqlite));
 
+// The hosted worker over a batch, whose deliveries each have a context of their own.
+public sealed class EfInboxWorkerTests(SqliteFixture sqlite)
+    : EfInboxWorkerBehaviour(new SqliteWorkflowHarness(sqlite));
+
 public sealed class EfSchedulingTests(SqliteFixture sqlite)
     : EfSchedulingBehaviour(new SqliteDatabase(sqlite), Outbox, Due, Recurring)
 {

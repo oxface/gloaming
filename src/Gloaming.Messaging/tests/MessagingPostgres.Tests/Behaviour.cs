@@ -435,6 +435,10 @@ public sealed class OpenCancellationTests(PostgreSqlFixture postgres)
 public sealed class EfInboxHandlerTests(PostgreSqlFixture postgres)
     : EfInboxHandlerBehaviour(new PostgresWorkflowHarness(postgres));
 
+// The hosted worker over a batch, whose deliveries each have a context of their own.
+public sealed class EfInboxWorkerTests(PostgreSqlFixture postgres)
+    : EfInboxWorkerBehaviour(new PostgresWorkflowHarness(postgres));
+
 public sealed class EfSchedulingTests(PostgreSqlFixture postgres)
     : EfSchedulingBehaviour(new PostgreSqlDatabase(postgres), Outbox, Due, Recurring)
 {

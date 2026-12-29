@@ -446,6 +446,10 @@ public sealed class MappedTableTests(SqlServerFixture sqlServer)
 public sealed class EfInboxHandlerTests(SqlServerFixture sqlServer)
     : EfInboxHandlerBehaviour(new SqlServerWorkflowHarness(sqlServer));
 
+// The hosted worker over a batch, whose deliveries each have a context of their own.
+public sealed class EfInboxWorkerTests(SqlServerFixture sqlServer)
+    : EfInboxWorkerBehaviour(new SqlServerWorkflowHarness(sqlServer));
+
 // The shared workflow classes. SqlServerWorkflowCompetitionTests and
 // SqlServerWorkflowUnreadableRowTests have cases of their own and are in their own files.
 public sealed class SqlServerWorkflowTurnTests(SqlServerFixture sqlServer)

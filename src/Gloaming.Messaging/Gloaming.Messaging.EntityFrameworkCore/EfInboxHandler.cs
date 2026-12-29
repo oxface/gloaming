@@ -9,9 +9,9 @@ namespace Gloaming.Messaging.EntityFrameworkCore;
 /// <summary>An inbox handler whose local effects are tracked changes on the processing context.</summary>
 /// <remarks>
 /// Begin the processing step's transaction through this context, for example with
-/// <see cref="EfInboxTransactionSource{TContext}"/>; the delivery's transaction must be
-/// the context's own, so no adoption with <c>UseTransaction</c> is needed and EF's interceptors keep
-/// running. The base class checks this before it calls
+/// <see cref="EfInboxTransactionSource{TContext}"/>, or let this context join it, as
+/// <see cref="EfInboxTransactionJoin{TContext}"/> does for the hosted worker. The delivery's
+/// transaction must be the context's current one. The base class checks this before it calls
 /// <see cref="HandleAsync(IncomingMessage, DbTransaction, CancellationToken)"/> and again after it
 /// returns, and then saves the context in that transaction.
 /// <para>
@@ -83,7 +83,7 @@ public abstract class EfInboxHandler<TContext> : IInboxHandler<TContext>
     {
         if (!ReferenceEquals(CallerTransaction.FindOpen(Database)?.GetDbTransaction(), transaction))
             throw new InvalidOperationException(
-                "Process the delivery in a transaction begun through the handler's context, and keep that transaction open."
+                "Process the delivery in a transaction that the handler's context began or joined, and keep that transaction open."
             );
     }
 
