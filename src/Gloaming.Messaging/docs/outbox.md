@@ -55,7 +55,7 @@ transactions on it. It never opens or closes the connection. Each call handles a
 | `Published` | The publisher returned, and the completion is committed. |
 | `FailureRecorded` | The publication failed, or the stored row no longer forms an envelope, and the failure is committed. |
 | `ClaimLost` | The row no longer carried this claim's token, normally because another dispatcher claimed it. This attempt recorded nothing, whether the publication succeeded or failed. |
-| An exception | No outcome is confirmed ([what to do](outbox-recovery.md#accounting-and-completion-faults-supervision)). |
+| An exception | The call confirms no outcome ([what to do](outbox-recovery.md#accounting-and-completion-faults-supervision)). One can be recorded all the same, as when [your logger throws](outbox-recovery.md#what-is-counted). |
 
 Nothing retries inside a call. Call again in a loop of your own, or use the [hosted
 worker](../Gloaming.Messaging.Hosting/README.md), which dispatches one message at a time unless you give it a
@@ -67,6 +67,9 @@ The publisher's token is cancelled after three quarters of `LeaseDuration`, coun
 so that the outcome can be recorded before another dispatcher may claim the message. An
 `OperationCanceledException` that the publisher throws then is recorded as a failure with a
 `TimeoutException`; another exception is recorded as it is.
+
+`LeaseDuration` is at most 30 days, `MessagingStorageRules.MaxLeaseDuration`. A longer one throws
+`ArgumentOutOfRangeException` when the dispatcher is registered or constructed.
 
 A publisher that ignores its token isn't stopped. When it outlasts the lease and another dispatcher claims
 the message, the message can be published twice and the first result is `ClaimLost`. Give the transport a

@@ -33,8 +33,10 @@ that enqueued the same ID itself causes it.
 
 **Instants are whole microseconds in UTC**, and a finer one is refused rather than rounded.
 
-**On PostgreSQL, suppression, release and retention need `ReadCommitted`**, because they decide on what a
-transaction that they waited for has committed. Staging is a plain insert and accepts any level.
+**On PostgreSQL, suppression, release and retention need `ReadCommitted`.** Suppression waits for a holder
+and decides on what it committed. Release and retention skip occurrences that another transaction holds, and
+at a stricter level they would fail on one that was changed after the transaction's snapshot. Staging is a
+plain insert and accepts any level.
 
 **Retention compares the time of closing and not the due instant**, because an occurrence that was released
 late could otherwise be deleted at once. Until the consumer deletes closed rows, their keys and message IDs

@@ -82,13 +82,18 @@ What becomes of an attempt:
 | You cancel, and the publisher throws an `OperationCanceledException`, or an exception that is or contains a `DbException` | Nothing; the call throws `OperationCanceledException` | The message is claimed again after the lease expires |
 | You cancel, and the publisher returns | The completion; the result is `Published` | Nothing more to do |
 | You cancel, and the publisher throws another exception | A failure, as the policy decides; the result is `FailureRecorded` | A retry after the delay, or a dead letter |
+| A telemetry listener throws as the publication starts | Nothing; the publisher isn't called, and the call throws the listener's exception | The message is claimed again after the lease expires |
+| Your logger or a telemetry listener throws later, or for a row that doesn't form an envelope | The outcome, as in the other rows. The call then throws that exception, the first one of several, unless the outcome is [unconfirmed](#accounting-and-completion-faults-supervision) | As the recorded outcome says |
 | The process dies | Every committed write remains | A leased row becomes eligible again at expiry |
 
 In [a batch](outbox.md#dispatch-a-batch) the same holds for each message, and the counts of
-`OutboxBatchResult` take the place of the result. When you cancel a batch, the outcomes that are known are
-recorded. Cancellation that prevents or interrupts a publication gives
-`OperationCanceledException` unless a write is unconfirmed. When every message has a known
-outcome, the call returns the counts.
+`OutboxBatchResult` take the place of the result. A telemetry listener that throws as the batch's own span
+starts, or as its size is measured, keeps all its messages from the publisher: nothing is recorded, also for a
+row that doesn't form an envelope, and the claims expire with their lease. When you cancel a batch, the
+outcomes that are known are recorded. Cancellation that prevents or interrupts a publication gives
+`OperationCanceledException` unless a write is unconfirmed, or your logger or a telemetry listener
+threw. When every message has a known outcome, cancellation alone doesn't keep the call from
+returning the counts.
 
 A claim that fails on the database is not a failure of the message and isn't counted as one. When its commit
 isn't confirmed, the call throws `OutboxClaimNotConfirmedException`: nothing was published and nothing needs
@@ -109,7 +114,7 @@ rule](../../Gloaming.EntityFrameworkCore/README.md#the-callers-cancellation-for-
 real database error of the publisher isn't recorded then. Any other exception is recorded as a failure, also
 the `InvalidOperationException` that SqlClient can, rarely, throw for a cancelled command. Once the
 publisher has returned or thrown, your token no longer applies: completion and the recording of a failure
-run to their end, each statement within its command timeout.
+run to their end, each command within its command timeout.
 
 ## Accounting and completion faults, supervision
 

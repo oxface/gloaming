@@ -78,7 +78,7 @@ A batch's span has no result, because each message has one. Its status is Error 
 | --- | --- | --- |
 | `published` | The transport accepted the message, and the completion is committed | Ok |
 | `processed` | The completion is written in your transaction, **which may still fail to commit** | Ok |
-| `failed` | The attempt failed, whether or not that could be recorded; also when the transport accepted the message and recording the completion failed | Error |
+| `failed` | The attempt failed, whether or not that could be recorded; also when the transport accepted the message and recording the completion failed, or when a telemetry listener that threw as the attempt started kept the message from the publisher or handler | Error |
 | `claim_lost` | The transport accepted the message, but another dispatcher had claimed it | Error |
 | `cancelled` | You cancelled | Unset |
 
