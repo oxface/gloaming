@@ -15,8 +15,8 @@ public sealed class LaneDispatchTests(PostgreSqlFixture postgres)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     // Nothing checks the login at runtime, so a relay bound to a login without the exempt role
-    // idles: tenant row security hides every row and each call returns NoWork. The deployment
-    // check is what catches it.
+    // idles: tenant row security hides every row and the result of each dispatch counts no claimed
+    // message. The deployment check is what catches it.
     [Fact]
     public async Task RuntimeLogin_BoundToALane_FailsLaneVerificationAndItsDispatcherFindsNoWork()
     {
