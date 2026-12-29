@@ -18,9 +18,10 @@ public static class PostgresTenantRlsDbContextOptionsBuilderExtensions
     /// built on another context's connection. Use scoped, unpooled options with the operation's
     /// provider. A repeated call has no further effect.</para>
     /// <para>A context whose model selects tables with <c>HasRls</c> or <c>HasRlsPolicy</c> may
-    /// adopt, through <c>UseTransaction</c>, the open transaction that another such context in the
-    /// same operation scope began and initialized for this context's setting and the operation
-    /// tenant, while the transaction's setting still equals that tenant. The adopting context is
+    /// adopt, through <c>UseTransaction</c>, the open transaction that another such context began
+    /// and initialized for this context's setting and the operation tenant, while the transaction's
+    /// setting still equals that tenant. The other context may belong to another scope of the same
+    /// application service provider, and not to another provider. The adopting context is
     /// bound to that one owner lifetime: it can't commit or roll back the transaction, and after
     /// the owner commits, rolls back or disposes it, the adopting context's commands and savepoints
     /// are rejected, even if the transaction object is reused. Transactions that no such owner

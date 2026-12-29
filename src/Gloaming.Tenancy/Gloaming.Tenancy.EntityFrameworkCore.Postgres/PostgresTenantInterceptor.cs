@@ -30,6 +30,12 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     // lifetime it joined. Replaced only by a later successful adoption.
     private readonly ConditionalWeakTable<DbContext, Adoption> _adopted = new();
 
+    // The lifetime that each context of this scope began last, because RlsTransactionLifetimes holds
+    // it weakly. The key is the owner's EF connection, so the lifetime goes with the context. The
+    // native object as the key would keep the context for as long as the physical connection.
+    private readonly ConditionalWeakTable<IRelationalConnection, RlsTransactionLifetime> _began =
+        new();
+
     // The last connection string that passed RequireResetOnClose in this operation scope.
     private string? _resetOnClose;
 
@@ -466,20 +472,22 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     private RlsTransactionLifetimes Lifetimes =>
         provider.GetRequiredService<RlsTransactionLifetimes>();
 
-    private void Began(TransactionEndEventData eventData, DbTransaction native, string setting) =>
-        Lifetimes.Began(
-            new(
-                native,
-                eventData.TransactionId,
-                eventData.Context!.GetService<IRelationalConnection>(),
-                setting,
-                Tenant
-            )
+    private void Began(TransactionEndEventData eventData, DbTransaction native, string setting)
+    {
+        var lifetime = new RlsTransactionLifetime(
+            native,
+            eventData.TransactionId,
+            eventData.Context!.GetService<IRelationalConnection>(),
+            setting,
+            Tenant
         );
+        _began.AddOrUpdate(lifetime.Owner, lifetime);
+        Lifetimes.Began(lifetime);
+    }
 
-    // Adoption needs an open lifetime that a context of this operation scope began and initialized
-    // for this setting and tenant. A transaction that no such owner began, including one begun on
-    // an initialized session, has no lifetime and is rejected.
+    // Adoption needs an open lifetime that a context of this application, in this scope or another,
+    // began and initialized for this setting and this scope's tenant. A transaction that no such
+    // owner began, including one begun on an initialized session, has no lifetime and is rejected.
     private RlsTransactionLifetime Adoptable(
         DbContext? context,
         DbConnection connection,
@@ -489,7 +497,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     {
         if (Lifetimes.Find(transaction) is not { } lifetime || !IsJoinable(lifetime, setting))
             throw new InvalidOperationException(
-                "Adopt only an open RLS transaction that a selected context in this operation scope began for this context's setting and the operation tenant."
+                "Adopt only an open RLS transaction that a selected context of this application began for this context's setting and the operation tenant."
             );
 
         RequireTransaction(context, connection, transaction);
