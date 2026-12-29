@@ -61,14 +61,7 @@ public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
         if (!EventStreamValidation.IsExistingStream(observedStream))
             throw new InvalidDataException("A valid existing stream record is required.");
 
-        // A read may run without a transaction, but not outside the one the caller believes it is in.
-        if (
-            _database.Database.CurrentTransaction is not null
-            && CallerTransaction.FindOpen(_database) is null
-        )
-            throw new InvalidOperationException(
-                "An inline state read requires the caller's transaction to be open, or none."
-            );
+        CallerTransaction.RequireOpenOrNone(_database, "An inline state read");
 
         var row = await FindAsync(observedStream, cancellationToken);
         if (row is null)

@@ -109,14 +109,7 @@ public sealed class EfConversationTranscript<TContext>
         if (maxCount is < 1 or > MaxPageSize)
             throw new ArgumentOutOfRangeException(nameof(maxCount));
 
-        // A read may run without a transaction, but not outside the one the caller believes it is in.
-        if (
-            _database.Database.CurrentTransaction is not null
-            && CallerTransaction.FindOpen(_database) is null
-        )
-            throw new InvalidOperationException(
-                "Transcript reads require the caller's transaction to be open, or none."
-            );
+        CallerTransaction.RequireOpenOrNone(_database, "A transcript read");
 
         return await CallerCancellation.AwaitAndTranslateAsync(
             Query
