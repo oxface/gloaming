@@ -132,6 +132,46 @@ public abstract class InboxCompetitionBehaviour<TStore> : StorageSuite<TStore>
         Assert.Equal(2L, await CountAsync(harness, harness.InvoiceTable));
     }
 
+    // Each open transaction holds what it took, so the next one passes those deliveries without
+    // waiting and takes the following ones, and the last finds fewer than it asked for.
+    [Fact]
+    public async Task LockStep_BesideOpenBatches_TakesTheNextDeliveriesOfTheQueue()
+    {
+        await using var harness = await HarnessAsync();
+        var start = (await harness.DatabaseNowAsync()).AddMinutes(-10);
+        List<Guid> queue = [];
+        for (int index = 0; index < 5; index++)
+        {
+            var message = Incoming();
+            await ReceiveCommittedAsync(harness, message);
+            await harness.SetAsync(
+                harness.InboxTable,
+                message.MessageId,
+                "available_at = @at",
+                start.AddMinutes(index)
+            );
+            queue.Add(message.MessageId);
+        }
+
+        await using var first = await harness.BeginAsync();
+        await using var second = await harness.BeginAsync();
+        await using var third = await harness.BeginAsync();
+        Assert.Equal(queue[..2], await LockAsync(first));
+        Assert.Equal(queue[2..4], await LockAsync(second));
+        Assert.Equal(queue[4..], await LockAsync(third));
+
+        Task<IReadOnlyList<Guid>> LockAsync(StorageTransaction transaction) =>
+            InboxLockStep
+                .LockAsync(
+                    harness.Processor(),
+                    transaction.Transaction,
+                    Subscription,
+                    batchSize: 2,
+                    Token
+                )
+                .WaitAsync(TimeSpan.FromSeconds(10), Token);
+    }
+
     // Operations that must not wait for a running handler: a redelivery of the held message, intake
     // of another identity, another step, an operator's redrive and retention. Intake can lock the
     // key range up to the next identity, so the held identity's only neighbours are "order", which

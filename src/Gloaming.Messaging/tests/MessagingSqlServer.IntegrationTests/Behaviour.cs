@@ -72,6 +72,17 @@ public sealed class SqlClientOutboxFailureTests(SqlServerFixture sqlServer)
         );
 }
 
+public sealed class SqlClientInboxLockTests(SqlServerFixture sqlServer)
+    : InboxLockBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
+            sqlServer,
+            readCommittedSnapshot: true,
+            Token
+        );
+}
+
 public sealed class SqlClientInboxFailureTests(SqlServerFixture sqlServer)
     : InboxFailureBehaviour<BillingStore>
 {

@@ -161,27 +161,30 @@ public sealed class StepCancellationTests
     {
         protected override void RequireLocking(DbTransaction transaction) { }
 
-        protected override Task<RetainedIncoming?> LockNextAsync(
+        protected override Task<IReadOnlyList<RetainedIncoming>> LockAsync(
             DbTransaction transaction,
             string subscriptionKey,
+            int batchSize,
             CancellationToken cancellationToken
         ) =>
-            steps.RunAsync<RetainedIncoming?>(
+            steps.RunAsync<IReadOnlyList<RetainedIncoming>>(
                 "lock",
-                new(
-                    "billing",
-                    Guid.NewGuid(),
-                    0,
-                    0,
-                    "placed",
-                    1,
-                    "{}",
-                    null,
-                    null,
-                    null,
-                    null,
-                    null
-                )
+                [
+                    new(
+                        "billing",
+                        Guid.NewGuid(),
+                        0,
+                        0,
+                        "placed",
+                        1,
+                        "{}",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null
+                    ),
+                ]
             );
 
         protected override Task<bool> CompleteAsync(
