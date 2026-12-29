@@ -1,13 +1,40 @@
+using System.Text;
 using System.Text.Json;
 
 namespace Gloaming.Messaging.TransportAuthoring;
 
-/// <summary>Reads a delivery's body into an incoming message, for a transport's envelope
-/// mapping.</summary>
+/// <summary>Reads a delivery into an incoming message, for a transport's envelope mapping.</summary>
 /// <remarks>A mapping that reads through it refuses a body or a text value with the same reason on
 /// every transport.</remarks>
 public static class IncomingEnvelope
 {
+    private static readonly UTF8Encoding StrictUtf8 = new(false, throwOnInvalidBytes: true);
+
+    /// <summary>Decodes the text of a header's value, and refuses bytes that are not UTF-8.</summary>
+    /// <remarks>
+    /// A mapping decodes through it each header value that it judges or passes to
+    /// <see cref="Read"/>, because replacing invalid bytes could turn one value into another, such
+    /// as one tenant key into another. Trace context is diagnostic and never refuses a delivery, so
+    /// it is not decoded through this method.
+    /// </remarks>
+    /// <param name="value">The value's bytes.</param>
+    /// <param name="reason">The reason that a refusal reports, which names the part of the envelope
+    /// that the header holds.</param>
+    /// <returns>The text.</returns>
+    /// <exception cref="MessageEnvelopeException">The bytes are not UTF-8; the inner exception can
+    /// quote a fragment of them.</exception>
+    public static string DecodeText(ReadOnlySpan<byte> value, MessageEnvelopeFailure reason)
+    {
+        try
+        {
+            return StrictUtf8.GetString(value);
+        }
+        catch (DecoderFallbackException failure)
+        {
+            throw new MessageEnvelopeException(reason, failure);
+        }
+    }
+
     /// <summary>Parses a delivery's body and returns the message with the values that the mapping
     /// read from the delivery's headers.</summary>
     /// <remarks>
