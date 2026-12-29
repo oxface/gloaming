@@ -77,10 +77,11 @@ record in one transaction and then commits the record's position.
 
 In `intake` and `smoke` it also takes several records in one transaction: those that are already
 there, up to the given number, without waiting for more. Then it commits the last position of each
-partition. This is there to be measured and is not a recommendation. On SQL Server, several intake
-loops that take more than one record per transaction can deadlock, and [the package's
+partition. This is there to be measured and is not a recommendation. The program doesn't sort the
+records. On SQL Server, several intake loops that take more than one record per transaction can then
+deadlock, and [the package's
 README](../../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md#deadlocks-to-expect)
-advises one intake per transaction. The receiver stores the same records again after a deadlock.
+asks for the order of the inbox's key. The receiver stores the same records again after a deadlock.
 
 ## The commit probe
 

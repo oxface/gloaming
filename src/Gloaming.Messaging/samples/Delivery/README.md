@@ -104,7 +104,9 @@ worker roles above don't use them: they run RabbitMQ.
 - The publisher returns only when the broker reports the record as persisted. Its `CreateProducer` asks for
   the acknowledgement of every in-sync replica and sends each record without waiting for a batch.
 - The receiver takes one record at a time and commits its inbox intake, then its position. A record that
-  fails, also one that can never be accepted, stops the loop before any later record.
+  fails, also one that can never be accepted, stops the loop before any later record. A receiver that
+  reads in groups can
+  [store several records in one transaction](../../docs/inbox.md#store-several-deliveries-in-one-transaction).
 - [`KafkaIntakeWorker`](Worker/KafkaIntakeWorker.cs) runs the loop on a thread of its own. A failed record
   faults the worker, which stops the host.
 - `CreateConsumer` throws `ArgumentException` unless you choose `AutoOffsetReset`. A failed record is
