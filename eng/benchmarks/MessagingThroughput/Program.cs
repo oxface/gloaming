@@ -4,7 +4,8 @@ using MessagingThroughput;
 using static MessagingThroughput.Scenarios;
 
 // pg|pgstat|mssql plan...               runs plans against that database; dispatch:N drains in
-//                                        batches of N, intake:N uses N workers of each kind
+//                                        batches of N, intake:N and steps:N use N workers of
+//                                        each kind
 // report out/pg.jsonl [prefix] [fields]  prints a results file as a Markdown table
 if (args is ["report", var file, .. var filter])
 {
@@ -20,8 +21,8 @@ if (args is not [("pg" or "pgstat" or "mssql") and var which, _, ..])
 }
 
 // The dispatch plan takes the workers' batch size after a colon, as in dispatch:100, and the intake
-// plan the number of workers of each kind, as in intake:4. A wrong option ends the program before it
-// touches the database.
+// and steps plans the number of workers of each kind, as in intake:4. A wrong option ends the
+// program before it touches the database.
 const int MaxBatch = MessagingStorageRules.MaxDispatchBatchSize;
 var plans = new List<(string Argument, string Plan, int? Option)>();
 foreach (string argument in args.Skip(1))
@@ -34,7 +35,7 @@ foreach (string argument in args.Skip(1))
     }
 
     if (
-        parts is not [("dispatch" or "intake"), var number]
+        parts is not [("dispatch" or "intake" or "steps"), var number]
         || !int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out int value)
         || value < 1
         || (parts[0] == "dispatch" && value > MaxBatch)
@@ -42,7 +43,7 @@ foreach (string argument in args.Skip(1))
     {
         Console.Error.WriteLine(
             $"Invalid plan '{argument}'. Use dispatch:1 through dispatch:{MaxBatch}, "
-                + "or intake:N with a positive number of workers."
+                + "or intake:N or steps:N with a positive number of workers."
         );
         Environment.ExitCode = 2;
         return;
@@ -128,12 +129,13 @@ async Task<Dictionary<string, object>> CommitProbeAsync(Gate gate) =>
 
 // Runs the cells of a plan with a short probe before and after each run, without waiting for a quiet
 // disk.
-async Task BrieflyAsync(Func<Task> cells)
+const int BriefProbeSeconds = 3;
+async Task BrieflyAsync(Func<Task> cells, int probeSeconds = BriefProbeSeconds)
 {
     var gate = Gate.Current!;
     double seconds = gate.Seconds,
         limit = gate.LimitMinutes;
-    gate.Seconds = 3;
+    gate.Seconds = probeSeconds;
     gate.LimitMinutes = 0;
     await cells();
     gate.Seconds = seconds;
@@ -169,6 +171,25 @@ foreach (var (argument, plan, option) in plans)
             await Once("batch", () => BatchAsync(db, pending, 1_000, 4, 100, 1, broker: true));
             string full = await Inbox(1_000);
             await Once("process", () => ProcessAsync(db, full, 4, WorkKind.OneRow, seconds: 1));
+            // Enough deliveries that some are left after the warm-up.
+            string many = await Inbox(20_000);
+            await Once("steps alone", () =>
+                ProcessAsync(db, many, 4, WorkKind.OneRow, seconds: 1, step: 10, mustNotEmpty: true)
+            );
+            await Once("steps pipeline", () =>
+                PipelineAsync(
+                    db,
+                    0,
+                    4,
+                    seconds: 2,
+                    warm: 1,
+                    batchSize: 10,
+                    intakeBatch: 100,
+                    step: 10,
+                    sortedIntake: true,
+                    inboxLatency: true
+                )
+            );
             Gate.Current = gate;
             break;
         }
@@ -280,6 +301,89 @@ foreach (var (argument, plan, option) in plans)
                         1
                     );
             });
+            break;
+        }
+
+        // The batch size of the hosted inbox worker: processing alone and the whole path.
+        // One attempt per cell. Include the drain allowance in the plan.
+        case "steps":
+        {
+            const int backlog = 200_000,
+                aloneSeconds = 8,
+                pathWarm = 4,
+                pathSeconds = 12,
+                probeSeconds = 1,
+                drainSeconds = 6;
+            int[] workers = option is { } only ? [only] : [1, 4],
+                steps = [1, 10, 50];
+            double probes = 2 * probeSeconds + Gate.SettleSeconds,
+                planned =
+                    workers.Length
+                    * steps.Length
+                    * (
+                        ProcessWarmSeconds
+                        + aloneSeconds
+                        + probes
+                        + PipelineStartSeconds
+                        + pathWarm
+                        + pathSeconds
+                        + probes
+                        + drainSeconds
+                    );
+            Console.WriteLine(
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{2 * workers.Length * steps.Length} cases, {planned:0.#} s planned including drain waits, plus setup, shutdown and verification"
+                )
+            );
+            string full = await Inbox(backlog);
+            await BrieflyAsync(
+                async () =>
+                {
+                    foreach (int each in workers)
+                    foreach (int step in steps)
+                        await runner.CellAsync(
+                            $"steps alone processors={each} step={step}",
+                            "rate",
+                            () =>
+                                ProcessAsync(
+                                    db,
+                                    full,
+                                    each,
+                                    WorkKind.OneRow,
+                                    aloneSeconds,
+                                    step: step,
+                                    mustNotEmpty: true
+                                ),
+                            runs: 1,
+                            attempts: 1
+                        );
+
+                    foreach (int each in workers)
+                    foreach (int step in steps)
+                        await runner.CellAsync(
+                            $"steps pipeline each={each} batch=10 intake=100 step={step}",
+                            "rate",
+                            () =>
+                                PipelineAsync(
+                                    db,
+                                    0,
+                                    each,
+                                    pathSeconds,
+                                    pathWarm,
+                                    batchSize: 10,
+                                    intakeBatch: 100,
+                                    step: step,
+                                    sortedIntake: true,
+                                    inboxLatency: true,
+                                    drainSeconds: drainSeconds
+                                ),
+                            runs: 1,
+                            attempts: 1
+                        );
+                },
+                probeSeconds
+            );
             break;
         }
 

@@ -29,7 +29,6 @@ internal static class Probe
         db.AddDispatcher<Store, NoopPublisher>(services);
         db.AddInboxProcessor(services);
         services.AddInboxHandler<Store, BenchHandler>(Db.Subscription);
-        services.AddScoped<StepState>();
         services.AddScoped<IOutboxConnectionSource<Store>, PlainConnectionSource>();
         services.AddScoped<IInboxTransactionSource<Store>, PlainTransactionSource>();
         await using var provider = services.BuildServiceProvider();

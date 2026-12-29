@@ -10,6 +10,9 @@ internal sealed class Gate(Db db, string bestFile)
 {
     public static Gate? Current;
     public const double Factor = 1.5;
+
+    // What the program waits after a run before it probes again.
+    public const double SettleSeconds = 2;
     public double Seconds = 10,
         LimitMinutes = 30;
     private double Best =>
@@ -62,7 +65,7 @@ internal sealed class Gate(Db db, string bestFile)
     public async Task CloseAsync(Dictionary<string, object> result)
     {
         // The run's own dirty pages and commits are written before the second probe.
-        await Task.Delay(2000);
+        await Task.Delay(TimeSpan.FromSeconds(SettleSeconds));
         double before = (double)result["probeBefore"],
             after = await ProbeAsync();
         result["probeAfter"] = after;

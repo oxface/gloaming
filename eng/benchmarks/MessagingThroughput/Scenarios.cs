@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Data;
 using System.Data.Common;
+using System.Data.SqlTypes;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -18,6 +19,10 @@ using Result = Dictionary<string, object>;
 internal static class Scenarios
 {
     private const string Work = "work";
+
+    // What a run of processing alone and a run of the whole path take before their warm-up counts.
+    public const double ProcessWarmSeconds = 2;
+    public const double PipelineStartSeconds = 2.5;
 
     // Waits for the task, but no longer than the limit.
     private static async Task WithinAsync(Task task, TimeSpan limit)
@@ -584,7 +589,8 @@ internal static class Scenarios
     // own, one transaction for each intake, and then the record's position. commitEvery above 1
     // commits positions less often. A batch above 1 is this program's own, not the sample's: it takes
     // the records that are already there, up to that number, in one transaction, and then commits the
-    // last position of each partition. It never waits to fill the batch.
+    // last position of each partition. It never waits to fill the batch. Sorted, it stores them in
+    // the order of the inbox's key, as the package's inbox guide says for several in one transaction.
     private static Thread[] StartIntake(
         Db db,
         string topic,
@@ -593,6 +599,7 @@ internal static class Scenarios
         Intake intake,
         InboxTimes times,
         int batch,
+        bool sorted,
         CancellationToken token
     )
     {
@@ -628,6 +635,9 @@ internal static class Scenarios
                             .ToArray();
                         foreach (var message in messages)
                             times.Delivered.TryAdd(message.MessageId, at);
+                        // One subscription and one producer, so the message ID orders the key.
+                        if (sorted)
+                            messages = [.. messages.OrderBy(m => new SqlGuid(m.MessageId))];
 
                         var (queued, repeats) = ReceiveAsync(db, inbox, messages, intake, token)
                             .GetAwaiter()
@@ -768,6 +778,7 @@ internal static class Scenarios
                 intake,
                 times,
                 1,
+                sorted: false,
                 stop.Token
             );
             var feeding = Task.CompletedTask;
@@ -887,32 +898,59 @@ internal static class Scenarios
         WorkKind kind,
         int seconds = 15,
         bool sizes = false,
-        Func<Task>? beside = null
+        Func<Task>? beside = null,
+        int step = 1,
+        bool mustNotEmpty = false
     )
     {
         await db.CloneAsync(template, Work);
         Result? before = sizes ? await db.SizesAsync("inbox") : null;
         var times = new InboxTimes();
         var log = new LogCollector();
-        using IHost host = Hosts.Processors(db, new HandlerWork(kind), processors, log, times);
+        using var batches = new BatchSizes();
+        using IHost host = Hosts.Processors(
+            db,
+            new HandlerWork(kind),
+            processors,
+            log,
+            times,
+            step
+        );
         var result = await MeasureAsync(db, async result =>
         {
             await host.StartAsync();
-            await Task.Delay(2000);
-            int processed = times.Processed;
+            await Task.Delay(TimeSpan.FromSeconds(ProcessWarmSeconds));
+            int processed = Volatile.Read(ref times.Processed);
             long from = Stopwatch.GetTimestamp();
             await Task.Delay(seconds * 1000);
-            result["rate"] = Math.Round(
-                (times.Processed - processed) / Stopwatch.GetElapsedTime(from).TotalSeconds,
-                1
-            );
+            int counted = Volatile.Read(ref times.Processed) - processed;
+            result["rate"] = Math.Round(counted / Stopwatch.GetElapsedTime(from).TotalSeconds, 1);
+            if (mustNotEmpty && counted == 0)
+            {
+                result["EMPTY"] = "no delivery processed during measurement";
+                result["processedAtWarmup"] = processed;
+                result["attemptsAtEnd"] = Interlocked.Read(ref times.Attempts);
+                result["handlerCallsAtEnd"] = Volatile.Read(ref times.HandlerCalls);
+            }
+
             if (beside is not null)
                 await beside();
             await host.StopAsync();
             return times.Processed;
         });
         result["processors"] = processors;
-        result["attemptsNoWork"] = times.Attempts - times.HandlerCalls;
+        // One attempt for each delivery is what the count compares against, so a step of several has
+        // none.
+        result["attemptsNoWork"] = step > 1 ? -1 : times.Attempts - times.HandlerCalls;
+        if (step > 1)
+            result["step"] = step;
+        batches.AddTo(result);
+        if (
+            mustNotEmpty
+            && await db.ScalarAsync("SELECT COUNT(*) FROM bench.inbox WHERE processed_at IS NULL")
+                == 0
+        )
+            result["EXHAUSTED"] = "all rows in the filled inbox were processed by shutdown";
         await VerifyInboxAsync(db, result, times, -1);
         Logged(result, log);
         if (sizes)
@@ -1096,7 +1134,11 @@ internal static class Scenarios
         int seconds,
         int warm = 6,
         int batchSize = 1,
-        int intakeBatch = 1
+        int intakeBatch = 1,
+        int step = 1,
+        bool sortedIntake = false,
+        bool inboxLatency = false,
+        int drainSeconds = 12
     )
     {
         await db.CreateAsync(Work);
@@ -1125,7 +1167,8 @@ internal static class Scenarios
             new HandlerWork(WorkKind.OneRow),
             each,
             log,
-            times
+            times,
+            step
         );
         var committed = new ConcurrentDictionary<Guid, long>(8, capacity);
         int offered = 0;
@@ -1134,8 +1177,18 @@ internal static class Scenarios
             using var stop = new CancellationTokenSource();
             await dispatch.StartAsync();
             await process.StartAsync();
-            var threads = StartIntake(db, topic, each, 1, intake, times, intakeBatch, stop.Token);
-            await Task.Delay(2500);
+            var threads = StartIntake(
+                db,
+                topic,
+                each,
+                1,
+                intake,
+                times,
+                intakeBatch,
+                sortedIntake,
+                stop.Token
+            );
+            await Task.Delay(TimeSpan.FromSeconds(PipelineStartSeconds));
             long start = Stopwatch.GetTimestamp();
             double Now() => Stopwatch.GetElapsedTime(start).TotalSeconds;
             int tasks = unthrottled ? 8 : 16;
@@ -1224,8 +1277,18 @@ internal static class Scenarios
             result["offeredRate"] = rate;
             result["enqueuedRate"] = Math.Round((offered - o) / elapsed, 1);
             result["dispatchedRate"] = Math.Round((sink.Count - s) / elapsed, 1);
-            result["receivedRate"] = Math.Round((intake.Queued - r) / elapsed, 1);
-            result["rate"] = Math.Round((times.Processed - d) / elapsed, 1);
+            int received = Volatile.Read(ref intake.Queued) - r;
+            int processedInWindow = Volatile.Read(ref times.Processed) - d;
+            result["receivedRate"] = Math.Round(received / elapsed, 1);
+            result["rate"] = Math.Round(processedInWindow / elapsed, 1);
+            if (inboxLatency && (received == 0 || processedInWindow == 0))
+            {
+                result["EMPTY"] =
+                    $"received {received}, processed {processedInWindow} during measurement";
+                result["receivedAtWarmup"] = r;
+                result["processedAtWarmup"] = d;
+            }
+
             sampling.Cancel();
             if ((await waits).Take(12).ToDictionary() is { Count: > 0 } states)
                 result["connectionStates"] = states;
@@ -1247,7 +1310,7 @@ internal static class Scenarios
                 && (times.Processed - d) / elapsed >= rate * 0.97
                 && last < rate * 0.5 + 20;
             await Task.WhenAll(producers);
-            long drain = Stopwatch.GetTimestamp() + 12 * Stopwatch.Frequency;
+            long drain = Stopwatch.GetTimestamp() + drainSeconds * Stopwatch.Frequency;
             while (times.Processed < offered && Stopwatch.GetTimestamp() < drain)
                 await Task.Delay(50);
             await dispatch.StopAsync();
@@ -1271,6 +1334,17 @@ internal static class Scenarios
                 "endToEnd",
                 inWindow.Where(p => done.ContainsKey(p.Key)).Select(p => Ms(p.Value, done[p.Key]))
             );
+            // From the receiver having the record to the commit that processed it.
+            if (inboxLatency)
+                Stat.Add(
+                    result,
+                    "latency",
+                    times
+                        .Delivered.Where(p =>
+                            p.Value >= from && p.Value <= to && done.ContainsKey(p.Key)
+                        )
+                        .Select(p => Ms(p.Value, done[p.Key]))
+                );
             return times.Processed;
         });
         result["each"] = each;
@@ -1284,7 +1358,9 @@ internal static class Scenarios
         if (batchSize > 1)
             result["batch"] = batchSize;
         batches.AddTo(result);
-        result["processNoWork"] = times.Attempts - times.HandlerCalls;
+        result["processNoWork"] = step > 1 ? -1 : times.Attempts - times.HandlerCalls;
+        if (step > 1)
+            result["step"] = step;
         result["enqueued"] = offered;
         long stored = await db.ScalarAsync("SELECT COUNT(*) FROM bench.outbox");
         var effects = (await db.RowsAsync("SELECT id FROM bench.effects"))

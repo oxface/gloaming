@@ -55,7 +55,8 @@ internal static class Hosts
         HandlerWork work,
         int workers,
         LogCollector log,
-        InboxTimes times
+        InboxTimes times,
+        int batchSize = 1
     )
     {
         var builder = new HostApplicationBuilder(
@@ -68,10 +69,13 @@ internal static class Hosts
         builder.Services.AddSingleton(times);
         db.AddInboxProcessor(builder.Services);
         builder.Services.AddInboxHandler<Store, BenchHandler>(Db.Subscription);
-        builder.Services.AddScoped<StepState>();
         builder.Services.AddScoped<IInboxTransactionSource<Store>, PlainTransactionSource>();
         for (int i = 0; i < workers; i++)
-            builder.Services.AddInboxWorker<Store>(Db.Subscription, new WorkerPollingOptions());
+            builder.Services.AddInboxWorker<Store>(
+                Db.Subscription,
+                new WorkerPollingOptions(),
+                batchSize
+            );
         return builder.Build();
     }
 }
