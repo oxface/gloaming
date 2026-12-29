@@ -41,12 +41,12 @@ operation. The list is complete, and a new owner is a decision that changes it:
 
 | Operation | Connection | Transaction |
 | --- | --- | --- |
-| Outbox dispatch, `DispatchNextAsync` and `DispatchBatchAsync` ([0050](0050-messaging-storage-seam.md#transactions-and-connections-come-from-the-caller)) | An open one that the caller passes, without a transaction | Commits short ones: the claim and, for a claimed message, its outcome. A batch has one claim, and commits its completions and its failures apart. |
+| Outbox dispatch, `DispatchAsync` ([0050](0050-messaging-storage-seam.md#transactions-and-connections-come-from-the-caller)) | An open one that the caller passes, without a transaction | Commits short ones: one claim and, for the claimed messages, the completions and the failures apart. |
 | The inbox worker of `Gloaming.Messaging.Hosting` | From the transaction source that the consumer registers | One for each attempt, begun and committed through that source. |
 | The EF projection runner, `ProjectNextAsync` and `ActivateAsync` ([0028](0028-committed-feed-and-projection-generations.md)) | Of the context in a fresh scope | One for each call. It commits only an applied turn or a completed activation. |
 | Aggregate regeneration, `RegenerateAsync` ([0005](0005-aggregate-writes-and-rebuilding.md#regeneration-execution)) | Of the context in a fresh scope | One for each attempt. It commits only a completed rebuild. |
 | Row security deployment, `TenantRls.ApplyAsync` ([0041](0041-postgres-tenant-row-security-scope.md#policy-deployment-from-the-model)) | Of the context that the caller passes | The context's current one, which the caller commits, or else one of its own. |
-| Row security verification, `TenantRls.VerifyAsync` ([0041](0041-postgres-tenant-row-security-scope.md#policy-only-tables-and-a-deployed-policy-verifier)) | One it opens and closes as the runtime login | At most two, always rolled back. |
+| Row security verification, `TenantRls.VerifyAsync` and `VerifyLaneAsync` ([0041](0041-postgres-tenant-row-security-scope.md#policy-only-tables-and-a-deployed-policy-verifier)) | An open one of the login to verify that the caller passes, without a transaction | At most two, and one for a lane, always rolled back. |
 | Storage verification, `VerifyGloamingStorageAsync` and the storage packages' own methods for one table ([0052](0052-storage-verification.md)) | An open one that the caller passes | One for each comparison of a table and at most two for each context's row security, always rolled back. |
 
 The projection runner, regeneration and the EF adapter's inbox transaction source require the context's

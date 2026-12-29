@@ -19,8 +19,9 @@ its primary key no longer refuses a second receipt for one key.
 
 A verification creates a temporary table from the DDL text of the running version, reads that table
 and the live one from the database's catalog, compares them and rolls back. The same server describes both
-tables, so a verification needs no second description that could differ from the text. A table that a
-migration created from an optional EF mapping is compared in the same way.
+tables, so a verification needs no second description that could differ from the text. Two column names are
+the same when the database holds them equal, also inside a check or an index filter, because the stores then
+find the column. A table that a migration created from an optional EF mapping is compared in the same way.
 
 The comparison looks in one direction, from the text to the live table, because the application may add
 what it likes as long as the stores' inserts still work. The

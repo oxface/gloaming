@@ -56,15 +56,15 @@ disposes the connection. The storage READMEs list each operation, what it takes 
 [SQLite](../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md#transactions)), and
 [0051](0051-persistence-model.md#operations-that-own-a-transaction) lists every operation that owns one.
 
-**The processing step runs in the caller's transaction** because an EF handler can then use its context as
-it is. A storage package that began the transaction with ADO.NET would force the handler to adopt it with
-`UseTransaction`. A context protected by row security accepts only a transaction that a protected context
-of the same operation began through EF, so there the adoption would be refused.
+**The processing step runs in the caller's transaction** because an EF handler can then use its context as it
+is. A storage package that began the transaction with ADO.NET would force the handler to adopt it with
+`UseTransaction`. A context protected by row security accepts only a transaction that a protected context of
+the application began through EF, so there the adoption would be refused.
 
-The two therefore answer differently. The dispatcher commits, so its results are durable outcomes. The
-step's results become durable only with the caller's commit. For both, an exception means that the caller
-doesn't know the outcome. The exception for an unconfirmed batch names the messages concerned and counts the
-outcomes that are confirmed.
+The two therefore answer differently. The dispatcher commits, so its results are durable outcomes. The step's
+results become durable only with the caller's commit. For both, an exception means that the caller doesn't
+know the outcome. The dispatcher's exception names the messages concerned and counts the outcomes that are
+confirmed.
 
 **The dispatcher's transactions skip EF's transaction interceptors**, because it begins them with ADO.NET,
 even on a connection that an EF context opened. EF's connection interceptors do run, at the open. This is
@@ -92,20 +92,20 @@ implements or registers one, and there is no cross-database SQL-dialect layer. A
 on every database lives once, in the lowest neutral package, as an abstract base class whose protected
 steps Gloaming's database packages implement.
 
-In `Gloaming.Messaging` these are the bases of the outbox dispatcher, the inbox processor, due intents,
-contribution sets, recurrence and workflows; in `Gloaming.CommandReceipts` it is the base of the receipt
-stores. A base holds the control flow, the failure decisions, the instrumentation and the exceptions, and
-each step is one database's statements, such as claiming one row. The consumer constructs and registers the
+In `Gloaming.Messaging.StorageAuthoring` these are the bases of the outbox dispatcher, the inbox processor,
+due intents, contribution sets, recurrence and workflows; in `Gloaming.CommandReceipts` it is the base of the
+receipt stores. A base holds the control flow, the failure decisions, the instrumentation and the exceptions,
+and each step is one database's statements, such as the claim. The consumer constructs and registers the
 sealed class of its database and never sees a step. Enqueue, intake, retention, diagnostics and DDL are one
 statement each or use a mechanism that differs per database, so each database package keeps its own. The
-dead-letter readers and the registration methods stay per database too: what they share is statement text,
-not a sequence of steps.
+dead-letter readers and the registration methods stay per database too: what they share is statement text, not
+a sequence of steps.
 
-For the outbox, each database package implements the claim and the completion of one message and of a batch,
-and the record of one failure. The batch has steps of its own because the safe statement differs. PostgreSQL
-and SQLite claim and complete a batch with one statement each. SQL Server uses one command for each: the claim
-locks the messages in one statement and leases them in the next, and the completion updates one message after
-another ([0009](0009-transactional-outbox.md#claim-publish-complete)).
+For the outbox, each database package implements one claim and one completion, each for up to as many messages
+as the dispatch asks for, and the record of one failure. They differ by database because the safe statement
+differs. PostgreSQL and SQLite claim and complete with one statement each. SQL Server uses one command for
+each: the claim locks the messages in one statement and leases them in the next, and the completion updates
+one message after another ([0009](0009-transactional-outbox.md#claim-publish-complete)).
 
 The role interfaces, such as `IOutboxDispatcher<TStore>`, are no provider interface. They are operations
 that the consumer, a Hosting worker or another store calls whole.
@@ -145,7 +145,8 @@ Command receipts use `typeof(TStore)` as the service key for `CommandReceiptStor
 registration without making the store type generic.
 
 `Gloaming.Messaging` holds the [role contracts](../../src/Gloaming.Messaging/Gloaming.Messaging/README.md#role-contracts)
-with their EF-free types, `StorageTable`, the bases with the records that their steps exchange, the
+with their EF-free types, `StorageTable`, in its `StorageAuthoring` namespace the bases with the records
+that their steps exchange, the
 [rules that every store applies](../../src/Gloaming.Messaging/Gloaming.Messaging/README.md#shared-storage-rules),
 and the registration of handlers and failure policies. A module that owns a handler or a policy therefore
 references no worker package.
@@ -194,7 +195,7 @@ workers and crashes, and the refusal of a transaction that has ended.
 A driver can't always tell that one has. Npgsql can hand out the same transaction object for the next
 transaction on the connection, and Microsoft.Data.Sqlite doesn't learn of a `COMMIT` that is sent as SQL
 text. The processing step therefore releases its savepoint after the completion, and a workflow's turn on
-PostgreSQL sets one just before the workflow's method. Both fail when consumer code ended the transaction
+PostgreSQL sets one just before the workflow's handler. Both fail when consumer code ended the transaction
 and took the savepoint with it. SqlClient notices only a transaction begun through its API, so the SQL
 Server dispatcher asks the server whether the connection has one.
 
@@ -208,7 +209,9 @@ the library conventions, the command receipts, the event feeds and row security 
   doesn't reach them.
 - **Driver types stay out** where the base types are enough, so that a package needs no driver reference.
   This is why the SQL Server and SQLite packages quote identifiers with a function of their own. Row security
-  is a PostgreSQL mechanism, so it uses Npgsql's types.
+  names an Npgsql type only for what the base types can't do: quote an identifier without a connection, read
+  `No Reset On Close` from a connection string, and tell whether a connection or a transaction is Npgsql's
+  own.
 - **Error codes are read only where nothing else can tell.** `DbException.SqlState` identifies a unique
   violation only on Npgsql, so intake and a workflow's start avoid raising one instead of recognizing it. The
   one code that a store reads is PostgreSQL's for a missing savepoint, after consumer code ran.
@@ -250,7 +253,9 @@ another database than PostgreSQL. [0023](0023-logical-command-receipts.md) owns 
   every row that a claim reads, and `READPAST` then hides that work from the other workers. A claim and a
   processing step therefore read the pending index without keeping locks and lock only the rows they take.
   They fail or slow down when [an index they use](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md#keep-these-indexes)
-  is missing or has other keys.
+  is missing or has other keys. Retention finds its batch only through the index of the finished rows, and
+  inbox retention also seeks each receipt in the primary key, so that neither locks a pending row. A call
+  fails while an index that it reads is missing.
 - **A SQL Server processing step locks through the clustered index** and not through the primary key,
   because it holds its lock while the handler runs, and intake, which locks key ranges of the primary key,
   would wait for it. That index is unique on the arrival time and the receipt ID, which adds the receipt ID
@@ -264,5 +269,6 @@ another database than PostgreSQL. [0023](0023-logical-command-receipts.md) owns 
   Waiting in a fixed order was rejected: it is safe only while every statement that locks several rows keeps
   to that order. The cost is that a short batch doesn't prove that nothing is left, and that on PostgreSQL the
   login needs `UPDATE` on one column, because PostgreSQL lets a login lock a row only when it may update one.
-- SQL Server's `=` ignores trailing spaces, so the shared key rule refuses a key that ends in one on every
-  database.
+- SQL Server compares text of different length as if spaces followed the shorter one. So the shared key rule
+  refuses, on every database, a key that ends in a space, which would equal the key without it, and one that
+  holds a character below U+0020, which could be ordered before the key that it continues.

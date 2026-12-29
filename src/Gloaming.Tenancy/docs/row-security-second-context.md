@@ -255,10 +255,10 @@ mistake, under which the context's queries would no longer be limited to one ten
 
 ### Limits of lanes
 
-- **Nothing checks the lane's login at run time,** so verify again after you change it. A login without the role
-  gets PostgreSQL's permission errors, or, if it has grants of its own, reads no rows and has its inserts refused. An
-  outbox relay then returns `NoWork` on every call. A login that became a superuser or got `BYPASSRLS` skips row
-  security on every table.
+- **Nothing checks the lane's login at run time,** so verify again after you change it. A login
+  without the role gets PostgreSQL's permission errors, or, if it has grants of its own, reads no
+  rows and has its inserts refused. An outbox relay then claims nothing on every call. A login that
+  became a superuser or got `BYPASSRLS` skips row security on every table.
 - **`VerifyLaneAsync` checks one session.** A `SET ROLE` that the lane's code sends later is not detected.
 - **Lane code is privileged.** Nothing checks the owner of a row that it writes, so it must set the owner itself. It is
   the only place where a row can move to another tenant.

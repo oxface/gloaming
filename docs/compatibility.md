@@ -72,25 +72,24 @@ formats are compatible.
 
 ## Database support
 
-The provider-neutral EF packages reference EF Core (Relational, except
-`Gloaming.EntityFrameworkCore`) and no database provider. Each one has a single behaviour suite,
-written once as abstract xUnit classes in a project under the family's `tests/Behaviour` and derived
-by one suite per database: the family's PostgreSQL suite,
-`<Family>Sqlite.Tests` and `<Family>SqlServer.IntegrationTests`. EventReactions, which runs no SQL, has
-only the SQLite suite, which holds its tests itself. Each derived suite supplies a provider harness from
-[`TestSupport.EntityFrameworkCore`](../tests/Support/EntityFrameworkCore/). The table
+The provider-neutral EF packages reference EF Core Relational and no database provider. Each one has
+a single behaviour suite, written once as abstract xUnit classes in a project under the family's
+`tests/Behaviour` and derived by one suite per database: the family's PostgreSQL suite,
+`<Family>Sqlite.Tests` and `<Family>SqlServer.IntegrationTests`. EventReactions, which runs no SQL,
+has only the SQLite suite, which holds its tests itself. Each derived suite supplies a provider
+harness from [`TestSupport.EntityFrameworkCore`](../tests/Support/EntityFrameworkCore/). The table
 states what those suites prove. Where a database behaves differently, a proof of its own asserts
 that, and the difference is listed below the table.
 
 | Package | Proven on PostgreSQL, SQL Server and SQLite | Not proven on every database |
 | --- | --- | --- |
-| [`Gloaming.EntityFrameworkCore`](../src/Gloaming.EntityFrameworkCore/tests/Behaviour) | The save coordinator runs a model-selected capability before the write, and a refusing one writes nothing and leaves the transaction usable. `CallerTransaction.FindOpen` returns the context's open transaction, begun at ReadCommitted or Serializable, and null without one, after a commit through EF and, while EF still holds it as current, after a native commit, rollback or dispose or after its connection closed or reopened. | — |
+| [`Gloaming.EntityFrameworkCore`](../src/Gloaming.EntityFrameworkCore/tests/Behaviour) | The save coordinator runs a model-selected capability before the write, and a refusing one writes nothing and leaves the transaction usable. `CallerTransaction.FindOpen` returns the context's open transaction, begun at ReadCommitted or Serializable, and null without one, after a commit through EF and, while EF still holds it as current, after a native commit, rollback or dispose or after its connection closed or reopened. `CallerTransaction.JoinAsync` refuses a transaction that was natively committed, rolled back or disposed and leaves the context on its own connection. `CreateContextAsync` disposes the new context and throws when the transaction was committed or rolled back while the factory ran. | — |
 | [`Gloaming.Tenancy.EntityFrameworkCore`](../src/Gloaming.Tenancy/tests/Behaviour) | Ownership filtering of reads and protected-write validation for GUID, relational and JSON complex-value owners, saves and rollback; supported and rejected mappings under each provider's model conventions. | PostgreSQL only: column types and lengths in `information_schema`; row-level security (`.Postgres`). |
 | [`Gloaming.Auditing.EntityFrameworkCore`](../src/Gloaming.Auditing/tests/Behaviour) | Staging, explicit commit and rollback, the guard's refusal of an edited or deleted audit and of an unsaved audit outside its staging transaction, staging in a natively ended transaction, details at the admission limits and text at the length bound. | PostgreSQL only: index definition, JSONB rendering size and a retry after the server ends the session. SQL Server only: columns that round the audit's values. |
 | [`Gloaming.Agents.EntityFrameworkCore`, `Gloaming.Agents.Workflows.EntityFrameworkCore`, `Gloaming.Conversations.EntityFrameworkCore`](../src/Gloaming.Agents/tests/Behaviour) | History, checkpoint and transcript persistence, restoration, branches and isolation, byte budgets, atomic rollback, the unique sequence index, coordinated adoption, lifecycle boundaries and the refusal of a store read or write after the transaction ended underneath EF. | PostgreSQL only: append-only grants on the runtime role. PostgreSQL and SQL Server only: concurrent unlocked appends colliding on a sequence, consumer lock acquisition, and cancelling a store call while its statement waits on a lock. SQLite only: a cancelled history store that waits for the write lock ends at the command timeout, and the refusal of a restored session key that is blank or too long, which depends on nothing the database does. |
 | [`Gloaming.EventReactions.EntityFrameworkCore`](../src/Gloaming.EventReactions/tests/EventReactionsSqlite.Tests) | None: the package runs no SQL. | SQLite only: ordered capture, source selection, registration, saves with their rollback, a save that stays in the caller's uncommitted transaction, and the refusal of pending events after the transaction ended underneath EF. |
 | [`Gloaming.EventSourcing.EntityFrameworkCore`](../src/Gloaming.EventSourcing/tests/Behaviour/EventStore) | Appends and payload admission, constraint names and key queries, history reads, inline state, rebuilding and its save, and regeneration. | The committed feed is not an EF package: see **Committed feed** below. On SQLite only, because the outcome depends on nothing the database does: registration, a second storage configuration of one row type, key mappings the model rejects, a stream key with a null component, the navigations and owned types of an inline state row, and refused appends, history reads, rebuilds and regenerations. Also on SQLite only: the refusal of a load, an append, a rebuild, and a history or inline state read after the transaction ended underneath EF, and an append in a transaction begun outside the context. PostgreSQL and SQL Server prove the refusal after such an ending only for an inline state read with a cancelled token. PostgreSQL only: faults that only PL/pgSQL can raise with SQLSTATE 40001 or 40P01. PostgreSQL and SQL Server only: competing writers, conflict classification and retries, and cancelling a load, a history or inline state read or a rebuild while a statement of its waits on a lock. |
-| [`Gloaming.Messaging.EntityFrameworkCore`](../src/Gloaming.Messaging/tests/Behaviour/Storage/CallerBehaviour.cs) | What the outbox and inbox do on a context's transaction and on the connection the adapter opens, with the database's storage package: enqueue, intake, a processing step, dead letters and retention that commit or roll back with the context's transaction and its business write; dispatch, a recorded failure, and a claim that other dispatchers contest. Apart from the competing dispatchers in the next column, the other storage behaviours are proven with the plain driver only (**Messaging storage** below). | PostgreSQL and SQL Server only: [competing dispatchers and an open transaction beside a dispatch](../src/Gloaming.Messaging/tests/Behaviour/Storage/OutboxCompetitionBehaviour.cs), and the EF inbox handler base's refusal to save after its handler ended the transaction underneath EF. |
+| [`Gloaming.Messaging.EntityFrameworkCore`](../src/Gloaming.Messaging/tests/Behaviour/Storage/CallerBehaviour.cs) | What the outbox and inbox do on a context's transaction and on the connection the adapter opens, with the database's storage package: enqueue, intake, a processing step, dead letters and retention that commit or roll back with the context's transaction and its business write; dispatch, a recorded failure, and a claim that other dispatchers contest. What the EF inbox handler base saves with its delivery, and its refusal to save after its handler ended the transaction underneath EF. The other storage behaviours are proven with the plain driver only (**Messaging storage** below). | On SQLite only, because the outcome depends on nothing the database does: each context dispatches on a connection of its own, and a dispatch on a context whose connection is open is refused. On PostgreSQL and SQLite only: a failed save takes the writes of the scheduling stores back with it. On PostgreSQL and SQL Server only: a caller who cancels while the adapter opens a connection receives the cancellation. On SQL Server only: a delivery on another transaction than the context's is refused, and a handler's own save on a context without a transaction is not stored. |
 
 **Committed feed.** The feed contract is in `Gloaming.EventSourcing` and is implemented by one
 ADO.NET package per database:
@@ -101,75 +100,89 @@ proves both, with the EF projection runner. The refusal of a blank activation na
 on SQLite only, because it depends on nothing the database does. SQLite's contract is weaker: one
 position per row, version-order capture and turns that hold the single writer, as its README states.
 
-**Messaging storage.** The Messaging rows don't follow the pattern above. Outbox
-and inbox storage is one ADO.NET package per database:
+**Messaging storage.** The Messaging rows don't follow the pattern above. Outbox and inbox storage
+is one ADO.NET package per database:
 [`Gloaming.Messaging.Postgres`](../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md),
-[`Gloaming.Messaging.SqlServer`](../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md) and
-[`Gloaming.Messaging.Sqlite`](../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md). The same
-[storage behaviour suite](../src/Gloaming.Messaging/tests/Behaviour/Storage) proves each
+[`Gloaming.Messaging.SqlServer`](../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md)
+and [`Gloaming.Messaging.Sqlite`](../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md).
+The same [storage behaviour suite](../src/Gloaming.Messaging/tests/Behaviour/Storage) proves each
 one in full with the plain driver. Through an EF context on all three databases, and through the
 Dapper sample's code on PostgreSQL, only the cases about
 [what the caller brings](../src/Gloaming.Messaging/tests/Behaviour/Storage/CallerBehaviour.cs) run
 again: its transaction, its dispatch connection and its business writes. The stores take a native
-transaction or connection from every caller, so the other cases are not repeated, with one
-exception below. The proofs with competing writers, which need two open transactions, run on
-PostgreSQL and SQL Server through the plain driver, and on SQL Server again with
-`READ_COMMITTED_SNAPSHOT` off. The exception is their
-[outbox cases](../src/Gloaming.Messaging/tests/Behaviour/Storage/OutboxCompetitionBehaviour.cs),
-which run through an EF context on both servers too, so that several dispatchers work at the same
-time on connections that the EF adapter opened. On SQLite the plain driver's
-caller transactions begin deferred and EF's begin `IMMEDIATE`. Where SQL Server behaves
-differently, its README lists the [differences](../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md#differences-from-postgresql):
-intakes of distinct identities that can deadlock and handler errors that end the whole
-transaction going uncharged. Keys, failure codes and payload comparison follow one rule on all
-three databases. The [SQLite package](../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md#limits)
-states what one database writer changes. Due intents, contribution sets and recurrence exist on
-PostgreSQL and SQLite, not on SQL Server, and the storage behaviour suite proves them on both.
-Workflows have their own
-[behaviour suite](../src/Gloaming.Messaging/tests/Behaviour/Workflow) on the three storage
+transaction or connection from every caller, so the other cases are not repeated. The proofs with
+competing writers, which need two open transactions, run on PostgreSQL and SQL Server through the
+plain driver, and on SQL Server again with `READ_COMMITTED_SNAPSHOT` off. On SQLite the plain
+driver's caller transactions begin deferred and EF's begin `IMMEDIATE`. Where SQL Server behaves
+differently, its README lists the
+[differences](../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md#differences-from-postgresql):
+intakes of distinct identities that can deadlock and handler errors that end the whole transaction
+going uncharged. Keys, failure codes and payload comparison follow one rule on all three databases.
+The [SQLite package](../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md#limits) states
+what one database writer changes. Due intents, contribution sets and recurrence exist on PostgreSQL
+and SQLite, not on SQL Server, and the storage behaviour suite proves them on both. Workflows have
+their own [behaviour suite](../src/Gloaming.Messaging/tests/Behaviour/Workflow) on the three storage
 packages, whose READMEs list what differs. PostgreSQL and SQL Server alone prove the refusal of
 another isolation level and two equal starts that both found no row; SQL Server alone the deadlock
 between transactions that each start several workflows; SQLite alone a deferred transaction beside
 an open turn; PostgreSQL alone turns under tenant row security, stored rows continued by a replaced
-deployment and a turn killed before commit.
+deployment and a turn killed before commit. `Gloaming.Messaging.Postgres` and
+`Gloaming.Messaging.EntityFrameworkCore.Postgres` need PostgreSQL 16 or later, for the
+[`IS JSON`](https://www.postgresql.org/docs/16/functions-json.html#FUNCTIONS-SQLJSON-MISC) predicate
+in the check of the recurrence table. No suite runs on PostgreSQL 16, so this statement rests on
+PostgreSQL's documentation of the predicate.
 
-**Outbox batches and retention.** The storage behaviour suite proves the dispatch of a batch on all three
-databases. Each database's own suite proves how its batch statements read the table. PostgreSQL and SQL Server
-alone prove which messages those statements lock, that batches don't deadlock over the messages they share,
-and that retention passes a row that another transaction holds. SQL Server alone proves a batch at
-compatibility levels 100, 120, 130 and 160. PostgreSQL alone proves that a login with the documented grants
-and row security policies can run each retention, which [needs `UPDATE` on one
+**Outbox dispatch and retention.** The storage behaviour suite proves the dispatch of one message
+and of several at once on all three databases. Each database's own suite proves how its dispatch
+statements read the table. PostgreSQL and SQL Server alone prove which messages those statements
+lock, that dispatches don't deadlock over the messages they share, and that retention passes a row
+that another transaction holds. SQL Server alone proves a dispatch at compatibility levels 100, 120,
+130 and 160. PostgreSQL alone proves that a login with the documented grants and row security
+policies can run each retention, which [needs `UPDATE` on one
 column](../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md#outbox-retention).
 
 **Command receipts.** The receipt store is one ADO.NET package per database:
 [`Gloaming.CommandReceipts.Postgres`](../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.Postgres/README.md),
-[`Gloaming.CommandReceipts.SqlServer`](../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.SqlServer/README.md) and
+[`Gloaming.CommandReceipts.SqlServer`](../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.SqlServer/README.md)
+and
 [`Gloaming.CommandReceipts.Sqlite`](../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.Sqlite/README.md).
-One [shared receipt suite](../src/Gloaming.CommandReceipts/tests/Behaviour) proves each of them with the
-plain driver: replay and conflict, one execution under concurrent attempts, rollback, keys that differ
-only in case or Unicode form, the text rule and size budgets, the refusal of a transaction that was
-committed or runs beside an ambient one, and the registration and verification of the table. The same
-suite proves that a migration from each EF mapping package creates the table of the DDL text.
-PostgreSQL and SQL Server alone prove the refusal of another isolation level and cancelling a store
-call while its statement waits on a lock. SQL Server alone proves one lock for every spelling of a
-table's name; SQLite alone the refusals that a deferred transaction meets beside another writer, and
-that the table refuses an operation ID in another form. Receipts that commit and roll back with
-changes saved by an EF context are proven on PostgreSQL only.
+One [shared receipt suite](../src/Gloaming.CommandReceipts/tests/Behaviour) proves each of them with
+the plain driver: replay and conflict, one execution under concurrent attempts, rollback, keys that
+differ only in case or Unicode form, the text rule and size budgets, the refusal of a transaction
+that was committed or runs beside an ambient one, and the registration and verification of the
+table. The same suite proves that a migration from each EF mapping package creates the table of the
+DDL text. All three prove that a cancelled store call whose statement waits on a lock reports the
+caller's cancellation. On SQLite the statement waits until the command timeout. PostgreSQL and SQL
+Server alone prove the refusal of another isolation level, and what `AcquireAsync` throws for each
+way in which the driver reports that its lock statement was cancelled; PostgreSQL and SQLite alone
+that each statement which fails after the cancellation is reported as the cancellation. SQL Server
+alone proves one lock for every spelling of a table's name; SQLite alone the refusals that a
+deferred transaction meets beside another writer, and that the table refuses an operation ID in
+another form. Receipts that commit and roll back with changes saved by an EF context are proven on
+PostgreSQL only.
 
-**Storage verification.** [`Gloaming.StorageVerification`](../src/Gloaming.StorageVerification/README.md)
-has one package per database that compares a live table with the DDL text. The suites of the families
-that ship the tables prove the comparison. The Messaging storage suite does so in full on PostgreSQL,
-SQL Server and SQLite, with [shared classes](../src/Gloaming.Messaging/tests/Behaviour/Storage/TableVerificationSuite.cs)
-that break each column, key, check and index of every Messaging table that the database's package has;
-SQL Server has none for due intents, contribution sets and recurrence. The receipt suite proves on all
-three that the receipt table is compared too. Both prove that a registration records its tables for the
-one call, and the
-[storage composition suite](../tests/StorageComposition.Tests/RegisteredStorageTests.cs)
-proves that call over an outbox and receipts together. PostgreSQL alone proves the
+**Storage verification.**
+[`Gloaming.StorageVerification`](../src/Gloaming.StorageVerification/README.md) has one package per
+database that compares a live table with the DDL text. The suites of the families that ship the
+tables prove the comparison. The Messaging storage suite does so in full on PostgreSQL, SQL Server
+and SQLite, with
+[shared classes](../src/Gloaming.Messaging/tests/Behaviour/Storage/TableVerificationSuite.cs) that
+break each column, key, check and index of every Messaging table that the database's package has;
+SQL Server has none for due intents, contribution sets and recurrence. The receipt suite proves on
+all three that the receipt table is compared too. Both prove on all three that a registration
+records its tables for the one call, whatever else is registered under the same key. The storage
+composition suite proves that call over two families:
+[an outbox and receipts](../tests/StorageComposition.Tests/RegisteredStorageTests.cs) on SQLite, and
+[an outbox and tenant row security](../tests/StorageComposition.Tests/RowSecurityStorageTests.cs) on
+PostgreSQL. PostgreSQL alone proves the
 [registration of tenant row security](../src/Gloaming.Tenancy/tests/TenancyPostgres.Tests/RegisteredRowSecurityTests.cs),
-which no other database has. PostgreSQL and SQL Server alone prove what a login without the needed right
-gets, and cancelling a comparison that waits on a lock; SQLite alone that a file opened read-only is
-enough. The other cases of how the one call
+which no other database has. All three prove cancelling a comparison that waits on a lock; on SQLite
+outside WAL mode the wait is not interrupted and ends at the command timeout. PostgreSQL and SQL
+Server alone prove what a login without the needed right gets; SQLite alone that a file opened
+read-only is enough. Driver calls that end otherwise after the cancellation are proven without a
+server: the begin and the read of a table's description for the shared steps and SQLite's own, and
+each statement that the SQL Server verification sends before that read. The other cases of how the
+one call
 [orders and combines several verifications](../src/Gloaming.StorageVerification/tests/StorageVerificationSqlite.Tests),
 such as two tables with one name, are proven on SQLite only, because they depend on nothing the
 database does.
@@ -208,13 +221,14 @@ database with the same budget ([size budget](../src/Gloaming.Json/README.md#size
 **SQL Server limits:**
 
 - Text keys compare under the column collation, and `=` ignores trailing spaces under every
-  collation. With SQL Server's default case-insensitive collation, agent, checkpoint and
-  transcript scopes, text tenant owners and other text keys that differ only in case or trailing
-  spaces match each other; the suites prove this for transcript keys and for the ownership read
-  filter, whose matched row the save guard, comparing exactly, then refuses to change as
-  foreign. A case-sensitive collation on those columns
-  keeps keys that differ in case apart; keys that differ only in trailing spaces stay the
-  consumer's to reject or normalize.
+  collation. With SQL Server's default case-insensitive collation, agent, checkpoint and transcript
+  scopes, text tenant owners and other text keys that differ only in case or trailing spaces match
+  each other; the suites prove this for transcript keys and for the ownership read filter, whose
+  matched row the save guard, comparing exactly, then refuses to change as foreign. A case-sensitive
+  collation on those columns keeps keys that differ in case apart; keys that differ only in trailing
+  spaces stay the consumer's to reject or normalize. Messaging's shared key rule refuses a trailing
+  space, and a character below U+0020, because SQL Server compares text of different length as if
+  spaces followed the shorter one.
 - SqlClient leaves `DbException.SqlState` null. `EventStreamConflicts.IsStreamConflict(failure)`
   recognizes a lost concurrency-token update there, but not a lost insert, which arrives as error
   2627 or 2601. Pass an `IUniqueViolationClassifier` that checks those numbers to

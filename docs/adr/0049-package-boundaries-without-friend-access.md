@@ -70,9 +70,13 @@ A package is a core, a utility, an adapter or a vendor package. The
 
 - **Sequences of storage operations** are abstract bases in the core package of their family
   ([0050](0050-messaging-storage-seam.md#shared-sequences-and-no-provider-interface)).
-- **What EF packages of several families need** is public in `Gloaming.EntityFrameworkCore`, in the
-  namespace `Gloaming.EntityFrameworkCore.CapabilityAuthoring`: the check of the context's transaction, the
-  report of a cancelled EF call and the partition rule.
+- **What the envelope mappings of the transports share** is in `Gloaming.Messaging`, in the namespace
+  `Gloaming.Messaging.TransportAuthoring`: the check of a received envelope, the decoding of a header's text
+  and the choice of the trace context to write.
+- **What EF packages of several families need** is public in `Gloaming.EntityFrameworkCore`, in the namespace
+  `Gloaming.EntityFrameworkCore.CapabilityAuthoring`: the check of the caller's transaction and the join of
+  another context to it (`CallerTransaction`), the report of a cancelled EF call and the partition rule. For
+  that join it references EF Core Relational.
 - **The `STRICT` tables of SQLite mappings** are in `Gloaming.EntityFrameworkCore.Sqlite`.
 - **Which mappings tenant ownership supports** is a public extension on the EF model, in
   `Gloaming.Tenancy.EntityFrameworkCore`.

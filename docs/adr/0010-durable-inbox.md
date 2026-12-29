@@ -32,20 +32,26 @@ question with a longer lifetime ([0023](0023-logical-command-receipts.md)).
 
 ### Processing in the caller's transaction
 
-A step locks one delivery and holds the lock through the handler, the completion and the caller's commit.
-The handler gets the caller's transaction, so an EF handler uses the context that began it. The step's
-result is provisional until that commit. Effects outside the database belong in the outbox.
+A step locks up to its batch size of deliveries and holds the locks through all handlers, the completions and
+the caller's commit. It calls the handler for one delivery after another. The handler gets the caller's
+transaction, so an EF handler uses the context that began it. The step's result is provisional until that
+commit. Effects outside the database belong in the outbox.
 
-**The inbox needs no lease.** The database releases the lock when the connection is lost, so there is nothing
+**The deliveries of a step share one transaction, and each has a savepoint of its own.** One lock statement
+and one commit serve them all, and a failure takes back only the writes for its own delivery. When the
+transaction is lost, nothing of the step is kept, and all of its deliveries are pending again.
+
+**The inbox needs no lease.** The database releases the locks when the connection is lost, so there is nothing
 to renew and no stale token. The outbox has a lease because its publication happens outside its transaction
 ([0009](0009-transactional-outbox.md)).
 
 ### Failure accounting
 
-**A failure is recorded in the transaction that failed.** The step takes the lock before it sets a savepoint.
-When the handler fails, its SQL is rolled back to the savepoint, the lock stays, and the failure is recorded
-under it. No second accounting transaction or public claim protocol is needed. The savepoint undoes SQL and
-not tracked objects, so the caller discards the scope of a failed attempt.
+**A failure is recorded in the transaction that failed.** The step takes its locks before it sets the first
+savepoint. When the handler fails, its SQL is rolled back to the delivery's savepoint, the lock stays, and the
+failure is recorded under it. No second accounting transaction or public claim protocol is needed. The
+savepoint undoes SQL and not tracked objects, so the base class for EF handlers clears its context's change
+tracker before each further delivery, and the caller discards the scope after the step.
 
 The consumer's policy decides between a retry after a delay and a dead letter; without one a failed delivery
 is retried without end. A row that no longer forms an envelope is dead-lettered at once, without handler or
@@ -84,8 +90,8 @@ management framework. Transport and acknowledgement are the consumer's too; the 
 - While the accounting or the commit stays broken, a worker runs the same handler again after every failure
   delay, without using up the budget, and the deliveries behind it on that worker
   [wait](../../src/Gloaming.Messaging/docs/inbox-recovery.md#supervision-when-accounting-is-unconfirmed).
-- The lock covers one delivery. Two deliveries that change the same business row still need a constraint or
-  a version check of the consumer.
+- The locks cover the step's own deliveries. Two deliveries that change the same business row still need a
+  constraint or a version check of the consumer.
 - A handler is trusted code. One that ends the transaction can commit its work without the completion.
 - On SQLite a running handler [blocks every other
   writer](../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md#limits). On SQL Server the intakes
