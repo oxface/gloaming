@@ -167,7 +167,7 @@ On SQL Server the login needs `VIEW DEFINITION` on each table. Messaging's own r
 | `SqlServerOutbox.EnqueueAsync` | The caller's transaction | Any isolation level | The caller |
 | `SqlServerOutboxDispatcher.DispatchAsync` | An open connection with no transaction on it | Begins its own ReadCommitted transactions | The dispatcher, per transaction |
 | `SqlServerInbox.ReceiveAsync` | The caller's transaction | ReadCommitted | The caller |
-| `SqlServerInboxProcessor.ProcessNextAsync` | The caller's transaction | ReadCommitted | The caller |
+| `SqlServerInboxProcessor.ProcessAsync` | The caller's transaction | ReadCommitted | The caller |
 | `SqlServerWorkflow.StartAsync`, `HandleReplyAsync`, `SignalAsync` | The caller's transaction | ReadCommitted | The caller |
 | `SqlServerWorkflow.ReadAsync` | The caller's transaction | Any isolation level | The caller |
 | Dead-letter `ListAsync`, `GetAsync`, `RedriveAsync` | The caller's transaction | Any isolation level | The caller |
@@ -251,11 +251,13 @@ parameters in one request, and a claim needs six beside the one that it binds fo
 
 ### Processing steps
 
-A step reads the pending index and locks one eligible delivery in the same way, and holds it until the
-caller's transaction ends; another step skips it. With the [indexes of the DDL text](#keep-these-indexes),
-the step reads candidates one at a time in index order and keeps an update lock on one row, its
-delivery's in the clustered index. It also keeps intent locks on the table, on that row's page
-and on the pages of deliveries it skipped because another transaction held them.
+A step reads the pending index and locks up to its batch size of eligible deliveries in the same way, with
+one statement, and holds them until the caller's transaction ends; another step skips them. With the [indexes
+of the DDL text](#keep-these-indexes), the step reads candidates one at a time in index order and keeps an
+update lock on one row for each delivery that it takes, in the clustered index. It also keeps intent locks on
+the table, on the pages of those rows and on the pages of deliveries it skipped because another transaction
+held them. What the rest of this section says about the delivery that a step holds is true of each. An error
+that ends the transaction [takes all of the step's outcomes back](#differences-from-postgresql).
 
 **Beside an open step,** retention doesn't wait for the handler, because it reads only processed deliveries
 and [passes a locked one](#intake-and-retention). For the other operations the plan decides which rows they
@@ -420,8 +422,10 @@ The runtime login needs `SELECT` and `UPDATE`, and `INSERT` to start workflows.
   for example a deadlock, most errors inside a trigger, or most errors while `XACT_ABORT` is on.
   The savepoint is then gone, so a processing step cannot charge the failure: it throws
   [`InboxFailureAccountingException`](../docs/inbox-recovery.md#what-commits-after-a-failure),
-  nothing is recorded, and a later step can take the delivery again. Keep `XACT_ABORT` off
-  in inbox handlers, and bound handlers that can deadlock with your own retry policy.
+  nothing is recorded, and a later step can take the delivery again. In a step of several the exception names
+  the delivery whose handler failed, and the outcomes of the others are gone with the transaction. Use a batch
+  size of 1 after such an error, so that the others can commit. Keep `XACT_ABORT` off in inbox handlers, and
+  bound handlers that can deadlock with your own retry policy.
 - **Cancellation.** SqlClient reports a command that is cancelled while it runs as a `SqlException`, an
   `InvalidOperationException` or a cancellation without your token, depending on the moment. This
   package's operations throw `OperationCanceledException` with your token and keep SqlClient's
@@ -451,12 +455,12 @@ The runtime login needs `SELECT` and `UPDATE`, and `INSERT` to start workflows.
     one undoes the lease after the write, they publish the message once. The outcome is recorded if the row
     carries the claim's token when it is written. Otherwise the message counts in `ClaimsLost`.
   - **An inbox trigger that drops completion.** When an `INSTEAD OF` trigger skips the completion
-    update or an `AFTER` trigger clears `processed_at`, the step returns `Processed`. The delivery stays
-    pending, so a later step runs the handler again.
+    update or an `AFTER` trigger clears `processed_at`, the step still counts the delivery in `Processed`. The
+    delivery stays pending, so a later step runs the handler again.
   - **A trigger that fails.** When a trigger rejects the claim and the transaction rolls back,
     `DispatchAsync` throws SQL Server's error, and every message that it would have claimed stays free. When
     a trigger rejects inbox completion, the step tries to roll back to its savepoint and record the failure.
-    It returns `FailureRecorded` if that succeeds. If the rollback or failure accounting fails, it throws
+    It counts that in `FailuresRecorded` if it succeeds. If the rollback or failure accounting fails, it throws
     `InboxFailureAccountingException`. Roll back any open transaction in that case.
   - **A trigger that updates other rows** can hold additional locks until the transaction ends. The same
     [locking rules](#claims) apply to competing claims. Outcomes wait for such locks, and a dispatch holds

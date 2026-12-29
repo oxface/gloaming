@@ -64,7 +64,7 @@ public sealed class UnreadableIdentifierTests : IAsyncLifetime
                     new SqliteInboxProcessor<UnreadableIdentifierTests>(
                         SqliteBilling.Inbox,
                         TimeSpan.Zero
-                    ).ProcessNextAsync(transaction, "billing", new Unreached(), Token)
+                    ).ProcessAsync(transaction, "billing", new Unreached(), batchSize: 1, Token)
                 )
         ),
         ["Inbox dead letters"] = (

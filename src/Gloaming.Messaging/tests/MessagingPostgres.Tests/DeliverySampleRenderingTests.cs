@@ -42,7 +42,7 @@ public sealed class DeliverySampleRenderingTests(PostgreSqlFixture postgres)
         Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(reader, incoming));
         for (int cycle = 0; cycle < 2; cycle++)
         {
-            Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(reader));
+            Assert.Equal(new InboxProcessingResult(0, 1), await ProcessAsync(reader));
             await using var scope = reader.CreateAsyncScope();
             var letters = scope.ServiceProvider.InboxDeadLetters<RenderDbContext>();
             var stopped = await letters.GetAsync(
@@ -107,9 +107,9 @@ public sealed class DeliverySampleRenderingTests(PostgreSqlFixture postgres)
             if (runLegacyProcessor)
             {
                 if (schema == 1)
-                    Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(legacy));
+                    Assert.Equal(new InboxProcessingResult(1, 0), await ProcessAsync(legacy));
                 else
-                    Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(legacy));
+                    Assert.Equal(new InboxProcessingResult(0, 1), await ProcessAsync(legacy));
             }
 
             await using var read = RenderDbContext.Create(connection);
@@ -153,12 +153,12 @@ public sealed class DeliverySampleRenderingTests(PostgreSqlFixture postgres)
 
         Assert.Equal(
             schema == 1 && runLegacyProcessor
-                ? InboxProcessingResult.NoWork
-                : InboxProcessingResult.Processed,
+                ? new InboxProcessingResult(0, 0)
+                : new InboxProcessingResult(1, 0),
             await ProcessAsync(upgraded)
         );
         Assert.Equal(InboxReceiveResult.AlreadyReceived, await ReceiveAsync(upgraded, incoming));
-        Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(upgraded));
+        Assert.Equal(new InboxProcessingResult(0, 0), await ProcessAsync(upgraded));
         await using var fresh = RenderDbContext.Create(connection);
         await using var rows = DeliverySampleRows.Create(connection);
         var job = await fresh.Set<RenderJob>().SingleAsync(Token);
@@ -187,9 +187,9 @@ public sealed class DeliverySampleRenderingTests(PostgreSqlFixture postgres)
         var original = Incoming(id, 1, V1);
         Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(reader, original));
         Assert.Equal(InboxReceiveResult.AlreadyReceived, await ReceiveAsync(reader, original));
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(reader));
+        Assert.Equal(new InboxProcessingResult(1, 0), await ProcessAsync(reader));
         Assert.Equal(InboxReceiveResult.AlreadyReceived, await ReceiveAsync(reader, original));
-        Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(reader));
+        Assert.Equal(new InboxProcessingResult(0, 0), await ProcessAsync(reader));
         await Assert.ThrowsAsync<InboxMessageConflictException>(() =>
             ReceiveAsync(reader, Incoming(id, 2, V2))
         );
@@ -198,7 +198,7 @@ public sealed class DeliverySampleRenderingTests(PostgreSqlFixture postgres)
             InboxReceiveResult.Queued,
             await ReceiveAsync(reader, Incoming(Guid.NewGuid(), 2, V2))
         );
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(reader));
+        Assert.Equal(new InboxProcessingResult(1, 0), await ProcessAsync(reader));
         await using var read = RenderDbContext.Create(connection);
         await using var stored = DeliverySampleRows.Create(connection);
         Assert.Single(await read.Set<RenderJob>().ToArrayAsync(Token));
@@ -285,7 +285,7 @@ public sealed class DeliverySampleRenderingTests(PostgreSqlFixture postgres)
     private static async Task<InboxProcessingResult> ProcessAsync(IServiceProvider services)
     {
         await using var scope = services.CreateAsyncScope();
-        return await scope.ServiceProvider.ProcessNextAsync<RenderDbContext>(
+        return await scope.ServiceProvider.ProcessOneAsync<RenderDbContext>(
             RenderExportHandler.Subscription,
             Token
         );

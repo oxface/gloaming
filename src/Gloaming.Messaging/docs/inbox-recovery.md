@@ -39,7 +39,7 @@ codes are the sample's own.
 The step locks the delivery before it sets the savepoint. When the handler or the completion fails, it rolls
 back to the savepoint, which removes every write that the handler made on the step's transaction, saved or
 sent as SQL, new outbox messages included. A write that it committed on another connection stays. The lock
-stays. In the same transaction it then records the failure, and returns `FailureRecorded`. Your commit
+stays. In the same transaction it then records the failure, and counts it in `FailuresRecorded`. Your commit
 stores it.
 
 | Column | What it counts |
@@ -60,7 +60,7 @@ its context still tracks the changes that were rolled back.
 | The handler or the completion fails | A failure, as the policy decides | A retry after the delay, or a dead letter |
 | The stored row doesn't form an envelope | A dead letter with the code `materialization-failed`; neither handler nor policy is called | A redrive fails the same way until someone repairs the row |
 | You cancel, and the handler throws because of it | Nothing; the step throws `OperationCanceledException` | Roll back; the delivery is eligible again |
-| The handler returns although you cancelled | The completion; the result is `Processed` | Commit |
+| The handler returns although you cancelled | The completion; the step counts it in `Processed` | Commit |
 | The process dies or the connection is lost before your commit | Nothing | The database rolls back; the delivery is eligible again |
 | Recording the failure fails | Nothing; the step throws `InboxFailureAccountingException` | [Below](#supervision-when-accounting-is-unconfirmed) |
 
@@ -90,15 +90,17 @@ A plain handler that returns after a cancellation is completed. One that must no
 `InboxFailureAccountingException` says that a failure happened and could not be recorded: the rollback to
 the savepoint failed, or the policy, or the write. It carries the subscription, producer and message ID,
 `ProcessingFailure` (also the inner exception) and `AccountingFailure`. Roll the transaction back, as
-disposal does. Nothing is counted, and the handler can run again.
+disposal does. Nothing is counted, and the handler can run again. In a step of several deliveries the exception
+names the one that failed, and the rollback takes back the outcomes of the others too.
 
 The same exception comes when a stored row doesn't form an envelope and recording that failed. No handler
 ran then, `RetainedEnvelopeUnreadable` is true, and `ProcessingFailure` is the error of reading the row.
 
 A handler that ended the step's transaction causes it too, because the savepoint is gone. If the handler
-returned, `ProcessingFailure` is the driver's error about the savepoint `gloaming_inbox_work`, or an
-`InvalidOperationException`; if it threw, its own exception. What it committed stays, and on SQLite a
-`COMMIT` sent as SQL text can leave the delivery [processed all the
+returned, `ProcessingFailure` is the driver's error about the savepoint, `gloaming_inbox_work` for the first
+delivery of a step and `gloaming_inbox_work_1` and so on for those after it, or an
+`InvalidOperationException`; if it threw, its own exception. What it committed stays, and on SQLite a `COMMIT`
+sent as SQL text can leave the delivery [processed all the
 same](../Gloaming.Messaging.Sqlite/README.md#a-commit-sent-as-sql-text).
 
 The [hosted worker](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract) rolls back, logs

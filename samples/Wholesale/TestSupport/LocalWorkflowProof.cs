@@ -187,21 +187,21 @@ internal sealed class LocalWorkflowProof(ServiceProvider services, string sales,
             typeof(TContext) == typeof(SalesDbContext)
                 ? StockReservationReplyAdmission.Subscription
                 : StockReservationAdmission.Subscription;
-        return await scope.ServiceProvider.ProcessNextAsync<TContext>(subscription, token);
+        return await scope.ServiceProvider.ProcessOneAsync<TContext>(subscription, token);
     }
 
     internal async Task StepAsync(CancellationToken token)
     {
         Assert.Equal(new OutboxDispatchResult(1, 0, 0), await DispatchAsync<SalesDbContext>(token));
         Assert.Equal(
-            InboxProcessingResult.Processed,
+            new InboxProcessingResult(1, 0),
             await ProcessAsync<InventoryDbContext>(token)
         );
         Assert.Equal(
             new OutboxDispatchResult(1, 0, 0),
             await DispatchAsync<InventoryDbContext>(token)
         );
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync<SalesDbContext>(token));
+        Assert.Equal(new InboxProcessingResult(1, 0), await ProcessAsync<SalesDbContext>(token));
     }
 
     internal static ReservationDelivery Delivery(OutgoingMessage message, Guid? id = null) =>

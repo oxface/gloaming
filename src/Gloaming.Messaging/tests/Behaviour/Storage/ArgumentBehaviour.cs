@@ -54,7 +54,13 @@ public abstract class ArgumentBehaviour<TStore>(
             ("subscriptionKey", () =>
                 unopened
                     .Processor()
-                    .ProcessNextAsync(untouchable, key, new RecordingHandler<TStore>(), Token)
+                    .ProcessAsync(
+                        untouchable,
+                        key,
+                        new RecordingHandler<TStore>(),
+                        batchSize: 1,
+                        Token
+                    )
             ),
             ("subscriptionKey", () =>
                 unopened.DeleteProcessedAsync(untouchable, key, Producer, cutoff)

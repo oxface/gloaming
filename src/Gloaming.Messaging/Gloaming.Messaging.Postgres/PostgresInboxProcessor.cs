@@ -5,7 +5,8 @@ using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.Postgres;
 
-/// <summary>One PostgreSQL inbox processing step from one inbox table, in the caller's transaction.</summary>
+/// <summary>Processes the deliveries of one PostgreSQL inbox table, in the caller's
+/// transaction.</summary>
 /// <remarks>
 /// <see cref="InboxProcessor{TStore}"/> holds the step; this class issues its PostgreSQL
 /// statements. The caller begins a ReadCommitted transaction, passes it with the subscription's

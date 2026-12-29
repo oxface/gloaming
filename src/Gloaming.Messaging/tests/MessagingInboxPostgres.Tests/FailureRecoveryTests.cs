@@ -130,7 +130,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
                 )
             );
             Assert.Equal(PostgresErrorCodes.LockNotAvailable, blocked.SqlState);
-            Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(provider));
+            Assert.Equal(new InboxProcessingResult(0, 0), await ProcessAsync(provider));
             // A row that is not dead-lettered is inapplicable; no authority to interrupt its processor.
             Assert.Equal(
                 DeadLetterRedriveResult.NotApplied,
@@ -144,7 +144,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             handler.OnHandle = null;
             var unrelated = Message();
             await ReceiveAsync(provider, unrelated);
-            Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
+            Assert.Equal(new InboxProcessingResult(1, 0), await ProcessAsync(provider));
             Assert.NotNull((await ReadAsync(connection, unrelated.MessageId)).ProcessedAt);
         }
         finally
@@ -156,10 +156,10 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             await release.ExecuteNonQueryAsync(Token);
         }
 
-        Assert.Equal(InboxProcessingResult.FailureRecorded, await pending);
+        Assert.Equal(new InboxProcessingResult(0, 1), await pending);
         Assert.Equal(PostgresErrorCodes.LockNotAvailable, lockAtDecision);
         Assert.NotNull((await ReadAsync(connection, message.MessageId)).DeadLetteredAt);
-        Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(provider));
+        Assert.Equal(new InboxProcessingResult(0, 0), await ProcessAsync(provider));
     }
 
     // The error that refuses another session the delivery's row, or null when the row is free.
@@ -193,7 +193,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             new FailureScenario { Decide = _ => new FailureDecision.DeadLetter("review") }
         );
         await ReceiveAsync(provider, message);
-        Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
+        Assert.Equal(new InboxProcessingResult(0, 1), await ProcessAsync(provider));
         var stopped = await ReadAsync(connection, message.MessageId);
         await using var owner = Context(connection);
         await using var transaction = await owner.Database.BeginTransactionAsync(Token);
@@ -205,7 +205,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             count: 2,
             cancellationToken: Token
         );
-        Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(provider));
+        Assert.Equal(new InboxProcessingResult(0, 0), await ProcessAsync(provider));
         await transaction.CommitAsync(Token);
         var results = await Task.WhenAll(first, second);
         Assert.Equal(1, results.Count(result => result == DeadLetterRedriveResult.Redriven));
@@ -233,13 +233,13 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         var message = Message();
         await ReceiveAsync(provider, message);
 
-        Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
+        Assert.Equal(new InboxProcessingResult(0, 1), await ProcessAsync(provider));
         var retried = await ReadAsync(connection, message.MessageId);
         Assert.Equal(1, retried.FailureCount);
         Assert.Equal("transient", retried.LastFailureCode);
         Assert.Null(retried.DeadLetteredAt);
         // The delay has elapsed, so the next attempt selects the delivery again.
-        Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
+        Assert.Equal(new InboxProcessingResult(0, 1), await ProcessAsync(provider));
         Assert.Equal(2, (await ReadAsync(connection, message.MessageId)).FailureCount);
     }
 
@@ -330,9 +330,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             Assert.Equal(true, await kill.ExecuteScalarAsync(Token));
             handler.OnHandle = successorFails ? SaveThenFail() : null;
             Assert.Equal(
-                successorFails
-                    ? InboxProcessingResult.FailureRecorded
-                    : InboxProcessingResult.Processed,
+                successorFails ? new InboxProcessingResult(0, 1) : new InboxProcessingResult(1, 0),
                 await ProcessAsync(provider).WaitAsync(TimeSpan.FromSeconds(10), Token)
             );
             successor = await ReadAsync(connection, message.MessageId);

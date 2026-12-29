@@ -27,7 +27,7 @@ public sealed class TriggerResultTests(SqlServerFixture sqlServer) : SqlServerPr
         await CreateReturningTriggerAsync("billing.inbox", "UPDATE", 0);
 
         Assert.Equal(
-            InboxProcessingResult.Processed,
+            new InboxProcessingResult(1, 0),
             await ProcessAsync(new RecordingHandler<Billing>())
         );
         Assert.Equal(1, await CountAsync("billing.inbox", "processed_at IS NOT NULL"));
@@ -40,7 +40,7 @@ public sealed class TriggerResultTests(SqlServerFixture sqlServer) : SqlServerPr
         await CreateReturningTriggerAsync("billing.inbox", "UPDATE", 0);
 
         Assert.Equal(
-            InboxProcessingResult.FailureRecorded,
+            new InboxProcessingResult(0, 1),
             await ProcessAsync(new RecordingHandler<Billing> { Failing = true })
         );
         Assert.Equal(1, await CountAsync("billing.inbox", "failure_count = 1"));
@@ -131,7 +131,7 @@ public sealed class TriggerResultTests(SqlServerFixture sqlServer) : SqlServerPr
         await using var transaction = await Harness.BeginAsync();
         var result = await Harness
             .Processor(policy)
-            .ProcessNextAsync(transaction.Transaction, Subscription, handler, Token);
+            .ProcessAsync(transaction.Transaction, Subscription, handler, batchSize: 1, Token);
         await transaction.CommitAsync();
         return result;
     }

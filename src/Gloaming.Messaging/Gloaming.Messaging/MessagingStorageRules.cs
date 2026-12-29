@@ -6,8 +6,8 @@ namespace Gloaming.Messaging;
 
 /// <summary>
 /// The rules every outbox and inbox store applies before it touches the database: route,
-/// subscription and producer keys, dispatcher options, dispatch and retention batch sizes and one
-/// registration per service.
+/// subscription and producer keys, dispatcher options, the batch sizes of dispatch, processing and
+/// retention, and one registration per service.
 /// </summary>
 /// <remarks>
 /// <see cref="StorageAuthoring.OutboxDispatcher{TStore}"/> applies the option rules when it is
@@ -24,6 +24,11 @@ public static class MessagingStorageRules
 
     /// <summary>The most messages that one dispatch claims.</summary>
     public const int MaxDispatchBatchSize = 1000;
+
+    /// <summary>The most deliveries that one processing step locks.</summary>
+    /// <remarks>Its handlers run one after another in one transaction, which keeps every row they
+    /// lock until the commit.</remarks>
+    public const int MaxProcessingBatchSize = 100;
 
     /// <summary>The longest lease of an outbox dispatcher.</summary>
     /// <remarks>It limits <see cref="OutboxDispatchOptions.LeaseDuration"/>: a dispatcher and its
@@ -152,6 +157,19 @@ public static class MessagingStorageRules
             throw new ArgumentOutOfRangeException(
                 nameof(batchSize),
                 $"Use a batch size from 1 through {MaxDispatchBatchSize}."
+            );
+    }
+
+    /// <summary>Checks a processing step's batch size.</summary>
+    /// <param name="batchSize">The most deliveries to lock.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The size is not from 1 through
+    /// <see cref="MaxProcessingBatchSize"/>.</exception>
+    public static void AdmitProcessingBatchSize(int batchSize)
+    {
+        if (batchSize is < 1 or > MaxProcessingBatchSize)
+            throw new ArgumentOutOfRangeException(
+                nameof(batchSize),
+                $"Use a batch size from 1 through {MaxProcessingBatchSize}."
             );
     }
 

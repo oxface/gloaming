@@ -10,15 +10,10 @@ namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 public sealed class InboxTriggerTests(SqlServerFixture sqlServer) : SqlServerProof(sqlServer)
 {
     [Theory]
-    [InlineData(false, InboxProcessingResult.Processed, "processed_at IS NOT NULL")]
-    [InlineData(
-        true,
-        InboxProcessingResult.FailureRecorded,
-        "failure_count = 1 AND processed_at IS NULL"
-    )]
+    [InlineData(false, "processed_at IS NOT NULL")]
+    [InlineData(true, "failure_count = 1 AND processed_at IS NULL")]
     public async Task ProcessingStep_WithAnInsteadOfTriggerThatMakesTheUpdate_StoresItsOutcome(
         bool failing,
-        InboxProcessingResult expected,
         string stored
     )
     {
@@ -38,7 +33,7 @@ public sealed class InboxTriggerTests(SqlServerFixture sqlServer) : SqlServerPro
         );
 
         Assert.Equal(
-            expected,
+            failing ? new InboxProcessingResult(0, 1) : new InboxProcessingResult(1, 0),
             await ProcessAsync(new RecordingHandler<Billing> { Failing = failing })
         );
         Assert.Equal(1, await CountAsync("billing.inbox", "revision = 1 AND " + stored));
@@ -64,7 +59,7 @@ public sealed class InboxTriggerTests(SqlServerFixture sqlServer) : SqlServerPro
         );
         var handler = new RecordingHandler<Billing>();
 
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(handler));
+        Assert.Equal(new InboxProcessingResult(1, 0), await ProcessAsync(handler));
         Assert.Equal(message.MessageId, Assert.Single(handler.Handled).MessageId);
         Assert.Equal(1, await CountAsync("billing.inbox", "processed_at IS NOT NULL"));
         Assert.Equal(
@@ -99,7 +94,7 @@ public sealed class InboxTriggerTests(SqlServerFixture sqlServer) : SqlServerPro
         await using var transaction = await Harness.BeginAsync();
         var result = await Harness
             .Processor()
-            .ProcessNextAsync(transaction.Transaction, Subscription, handler, Token);
+            .ProcessAsync(transaction.Transaction, Subscription, handler, batchSize: 1, Token);
         await transaction.CommitAsync();
         return result;
     }

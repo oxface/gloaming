@@ -20,7 +20,7 @@ public sealed class RlsContextProcessingTests(PostgreSqlFixture postgres)
         await using var inbox = await TenantInbox.CreateAsync(postgres, Token);
 
         Assert.Equal(
-            [InboxProcessingResult.Processed, InboxProcessingResult.NoWork],
+            [new InboxProcessingResult(1, 0), new InboxProcessingResult(0, 0)],
             await inbox.ProcessUntilNoWorkAsync("alpha", Token)
         );
         Assert.Equal(
@@ -31,7 +31,7 @@ public sealed class RlsContextProcessingTests(PostgreSqlFixture postgres)
         Assert.Equal(["alpha"], await inbox.TenantsAsync("outbox", Token));
 
         Assert.Equal(
-            [InboxProcessingResult.Processed, InboxProcessingResult.NoWork],
+            [new InboxProcessingResult(1, 0), new InboxProcessingResult(0, 0)],
             await inbox.ProcessUntilNoWorkAsync("beta", Token)
         );
         Assert.Equal(
@@ -51,9 +51,9 @@ public sealed class RlsContextProcessingTests(PostgreSqlFixture postgres)
 
         Assert.Equal(
             [
-                InboxProcessingResult.FailureRecorded,
-                InboxProcessingResult.Processed,
-                InboxProcessingResult.NoWork,
+                new InboxProcessingResult(0, 1),
+                new InboxProcessingResult(1, 0),
+                new InboxProcessingResult(0, 0),
             ],
             await inbox.ProcessUntilNoWorkAsync("alpha", Token)
         );
@@ -68,11 +68,8 @@ public sealed class RlsContextProcessingTests(PostgreSqlFixture postgres)
         var failure = new IOException("handler failed after its writes");
         await using var inbox = await TenantInbox.CreateAsync(postgres, Token, failure);
 
-        Assert.Equal(
-            InboxProcessingResult.FailureRecorded,
-            await inbox.ProcessNextAsync("alpha", Token)
-        );
-        Assert.Equal(InboxProcessingResult.NoWork, await inbox.ProcessNextAsync("alpha", Token));
+        Assert.Equal(new InboxProcessingResult(0, 1), await inbox.ProcessOneAsync("alpha", Token));
+        Assert.Equal(new InboxProcessingResult(0, 0), await inbox.ProcessOneAsync("alpha", Token));
 
         Assert.Same(failure, Assert.Single(inbox.Handling.Failures));
         Assert.Equal(
@@ -89,7 +86,7 @@ public sealed class RlsContextProcessingTests(PostgreSqlFixture postgres)
         await using var inbox = await TenantInbox.CreateAsync(postgres, Token);
 
         await Assert.ThrowsAsync<TenantRequiredException>(() =>
-            inbox.ProcessNextAsync(tenant: null, Token)
+            inbox.ProcessOneAsync(tenant: null, Token)
         );
 
         Assert.Equal(

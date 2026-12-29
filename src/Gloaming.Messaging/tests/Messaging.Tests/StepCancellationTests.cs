@@ -73,10 +73,11 @@ public sealed class StepCancellationTests
     private static Task RunAsync(Steps steps, CancellationToken caller) =>
         steps.Failing is "begin" or "claim" or "publish"
             ? new Dispatcher(steps).DispatchAsync(new UnusedConnection(), 1, caller)
-            : new Processor(steps).ProcessNextAsync(
+            : new Processor(steps).ProcessAsync(
                 new Transaction(steps),
                 "orders",
                 steps,
+                batchSize: 1,
                 caller
             );
 

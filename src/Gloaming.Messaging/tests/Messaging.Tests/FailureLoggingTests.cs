@@ -66,11 +66,12 @@ public sealed class FailureLoggingTests
             );
         else
             Assert.Equal(
-                InboxProcessingResult.FailureRecorded,
-                await new Processor(storage, new Logger<Processor>(logs)).ProcessNextAsync(
+                new InboxProcessingResult(0, 1),
+                await new Processor(storage, new Logger<Processor>(logs)).ProcessAsync(
                     new Transaction(),
                     "orders",
                     storage,
+                    batchSize: 1,
                     Token
                 )
             );
@@ -325,10 +326,11 @@ public sealed class FailureLoggingTests
             CancellationToken cancellationToken
         ) => Task.FromException<OutboxDispatchResult>(failure);
 
-        public Task<InboxProcessingResult> ProcessNextAsync(
+        public Task<InboxProcessingResult> ProcessAsync(
             DbTransaction transaction,
             string subscriptionKey,
             IInboxHandler<Store> handler,
+            int batchSize,
             CancellationToken cancellationToken
         ) => Task.FromException<InboxProcessingResult>(failure);
     }

@@ -86,7 +86,7 @@ internal sealed class TenantInbox : IAsyncDisposable
     }
 
     // One processing step in a scope of its own, tenantless when tenant is null.
-    internal async Task<InboxProcessingResult> ProcessNextAsync(
+    internal async Task<InboxProcessingResult> ProcessOneAsync(
         string? tenant,
         CancellationToken token
     )
@@ -103,10 +103,11 @@ internal sealed class TenantInbox : IAsyncDisposable
             .BeginAsync(token);
         var result = await services
             .GetRequiredService<IInboxProcessor<TenantInboxDatabase>>()
-            .ProcessNextAsync(
+            .ProcessAsync(
                 transaction.Transaction,
                 "render",
                 services.GetRequiredKeyedService<IInboxHandler<TenantInboxDatabase>>("render"),
+                batchSize: 1,
                 token
             );
         await transaction.CommitAsync();
@@ -120,8 +121,8 @@ internal sealed class TenantInbox : IAsyncDisposable
     )
     {
         var results = new List<InboxProcessingResult>();
-        do results.Add(await ProcessNextAsync(tenant, token));
-        while (results[^1] != InboxProcessingResult.NoWork);
+        do results.Add(await ProcessOneAsync(tenant, token));
+        while (results[^1] != new InboxProcessingResult(0, 0));
 
         return [.. results];
     }

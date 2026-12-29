@@ -42,10 +42,11 @@ public abstract class StorageSuite<TStore>
     )
     {
         await using var transaction = await harness.BeginAsync();
-        var result = await processor.ProcessNextAsync(
+        var result = await processor.ProcessAsync(
             transaction.Transaction,
             subscription,
             handler,
+            batchSize: 1,
             token ?? Token
         );
         await transaction.CommitAsync();
@@ -82,6 +83,37 @@ public abstract class StorageSuite<TStore>
         return result;
     }
 
+    // Receives deliveries that became available one minute after another, and returns their IDs in
+    // that order. All of them are due.
+    protected static async Task<Guid[]> ReceiveInOrderAsync(
+        StorageHarness<TStore> harness,
+        int count
+    )
+    {
+        var start = (await harness.DatabaseNowAsync()).AddMinutes(-count);
+        var queue = new Guid[count];
+        for (int index = 0; index < count; index++)
+            queue[index] = await ReceiveAtAsync(harness, start.AddMinutes(index));
+
+        return queue;
+    }
+
+    protected static async Task<Guid> ReceiveAtAsync(
+        StorageHarness<TStore> harness,
+        DateTimeOffset availableAt
+    )
+    {
+        var message = Incoming();
+        await ReceiveCommittedAsync(harness, message);
+        await harness.SetAsync(
+            harness.InboxTable,
+            message.MessageId,
+            "available_at = @at",
+            availableAt
+        );
+        return message.MessageId;
+    }
+
     protected static async Task DeadLetterAsync(
         StorageHarness<TStore> harness,
         string code,
@@ -94,7 +126,7 @@ public abstract class StorageSuite<TStore>
         {
             await ReceiveCommittedAsync(harness, message);
             Assert.Equal(
-                InboxProcessingResult.FailureRecorded,
+                new InboxProcessingResult(0, 1),
                 await StepAsync(harness, processor, handler)
             );
         }

@@ -202,8 +202,8 @@ public sealed class DatabaseRoleTests(PostgreSqlFixture postgres)
                         },
                     }
                 );
-                Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
-                Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
+                Assert.Equal(new InboxProcessingResult(1, 0), await ProcessAsync(provider));
+                Assert.Equal(new InboxProcessingResult(0, 1), await ProcessAsync(provider));
                 await using var read = Context(connection);
                 var rows = await read.Set<InboxRow>().AsNoTracking().ToArrayAsync(Token);
                 Assert.NotNull(rows.Single(row => row.MessageId == handled.MessageId).ProcessedAt);

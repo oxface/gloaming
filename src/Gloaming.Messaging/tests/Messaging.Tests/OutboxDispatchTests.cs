@@ -989,7 +989,7 @@ public sealed class OutboxDispatchTests
         Assert.Equal(ActivityKind.Internal, batch.Kind);
         Assert.Equal(4, batch.GetTagItem("messaging.batch.message_count"));
         Assert.Equal("dispatch", batch.GetTagItem("messaging.operation.name"));
-        Assert.Equal([4], probe.BatchSizes);
+        Assert.Equal([("dispatch", 4)], probe.BatchSizes);
         var messages = probe
             .Spans.Where(span => span != batch)
             .ToDictionary(span => storage.Name((string)span.GetTagItem("messaging.message.id")!));
@@ -1079,7 +1079,7 @@ public sealed class OutboxDispatchTests
 
         var batch = Assert.Single(probe.Spans, span => span != message);
         Assert.Equal(1, batch.GetTagItem("messaging.batch.message_count"));
-        Assert.Equal([1], probe.BatchSizes);
+        Assert.Equal([("dispatch", 1)], probe.BatchSizes);
         Assert.Equal(caller.SpanId, batch.ParentSpanId);
         Assert.Equal(batch.SpanId, message.ParentSpanId);
         Assert.Equal([caller.SpanId, batch.SpanId, batch.SpanId], writing);

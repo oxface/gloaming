@@ -25,7 +25,7 @@ public abstract class ServerTransactionBehaviour<TStore> : TransactionBehaviour<
         await RefusedAsync(tx =>
             harness
                 .Processor()
-                .ProcessNextAsync(tx, Subscription, new RecordingHandler<TStore>(), Token)
+                .ProcessAsync(tx, Subscription, new RecordingHandler<TStore>(), batchSize: 1, Token)
         );
         await RefusedAsync(tx => harness.BacklogAsync(tx, Route));
         await RefusedAsync(tx => harness.DeleteCompletedAsync(tx, Route, cutoff));

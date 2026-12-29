@@ -63,13 +63,13 @@ public sealed class DispatchLockTests(PostgreSqlFixture postgres) : StorageSuite
         }
     }
 
-    // The inbox's lock step reads its pending index in order and stops at its size. The index
-    // orders by the first two terms of the queue, so the sort by the others works in small groups
-    // and reads a little past the last delivery. A sort of the whole backlog would read all of it.
+    // An inbox step reads its pending index in order and stops at its size. The index orders by the
+    // first two terms of the queue, so the sort by the others works in small groups and reads a
+    // little past the last delivery. A sort of the whole backlog would read all of it.
     [Theory]
     [InlineData(10)]
     [InlineData(100)]
-    public async Task InboxLockStep_OverABacklog_StopsInThePendingIndexNearItsSize(int batchSize)
+    public async Task ProcessingStep_OverABacklog_StopsInThePendingIndexNearItsSize(int batchSize)
     {
         await using var harness = await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
         await using (var fill = harness.Reads.CreateCommand())
@@ -86,16 +86,16 @@ public sealed class DispatchLockTests(PostgreSqlFixture postgres) : StorageSuite
         using var statements = new PostgresStatements(harness.Connection);
         await using (var transaction = await harness.BeginAsync())
             Assert.Equal(
-                batchSize,
-                (
-                    await InboxLockStep.LockAsync(
-                        harness.Processor(),
+                new InboxProcessingResult(batchSize, 0),
+                await harness
+                    .Processor()
+                    .ProcessAsync(
                         transaction.Transaction,
                         Subscription,
+                        new RecordingHandler<BillingStore>(),
                         batchSize,
                         Token
                     )
-                ).Count
             );
 
         var plan = await PostgresStatements.PlanAsync(

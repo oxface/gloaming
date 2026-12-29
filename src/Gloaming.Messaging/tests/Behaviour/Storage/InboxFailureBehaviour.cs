@@ -23,7 +23,7 @@ public abstract class InboxFailureBehaviour<TStore> : StorageSuite<TStore>
         };
 
         Assert.Equal(
-            InboxProcessingResult.FailureRecorded,
+            new InboxProcessingResult(0, 1),
             await StepAsync(harness, harness.Processor(), handler, cancellation.Token)
         );
 
@@ -70,13 +70,14 @@ public abstract class InboxFailureBehaviour<TStore> : StorageSuite<TStore>
         await using (var transaction = await harness.BeginAsync())
         {
             Assert.Equal(
-                InboxProcessingResult.Processed,
+                new InboxProcessingResult(1, 0),
                 await harness
                     .Processor()
-                    .ProcessNextAsync(
+                    .ProcessAsync(
                         transaction.Transaction,
                         Subscription,
                         handler,
+                        batchSize: 1,
                         cancellation.Token
                     )
             );
@@ -116,11 +117,12 @@ public abstract class InboxFailureBehaviour<TStore> : StorageSuite<TStore>
         {
             await using var transaction = await harness.BeginAsync();
             Assert.Equal(
-                InboxProcessingResult.FailureRecorded,
-                await processor.ProcessNextAsync(
+                new InboxProcessingResult(0, 1),
+                await processor.ProcessAsync(
                     transaction.Transaction,
                     subscription,
                     handler,
+                    batchSize: 1,
                     Token
                 )
             );
@@ -151,11 +153,11 @@ public abstract class InboxFailureBehaviour<TStore> : StorageSuite<TStore>
 
     // Without a delay the next step takes the delivery again; with one it is skipped until then.
     [Theory]
-    [InlineData(0, InboxProcessingResult.FailureRecorded)]
-    [InlineData(3600, InboxProcessingResult.NoWork)]
+    [InlineData(0, 1)]
+    [InlineData(3600, 0)]
     public async Task InboxRetryDelay_ZeroOrAnHour_DefersTheNextAttemptOnlyWhenPositive(
         int seconds,
-        InboxProcessingResult next
+        int failures
     )
     {
         await using var harness = await HarnessAsync();
@@ -163,11 +165,11 @@ public abstract class InboxFailureBehaviour<TStore> : StorageSuite<TStore>
         var processor = harness.Processor(retryDelay: TimeSpan.FromSeconds(seconds));
         var handler = new InvoiceHandler<TStore>(harness) { Failing = true };
 
+        Assert.Equal(new InboxProcessingResult(0, 1), await StepAsync(harness, processor, handler));
         Assert.Equal(
-            InboxProcessingResult.FailureRecorded,
+            new InboxProcessingResult(0, failures),
             await StepAsync(harness, processor, handler)
         );
-        Assert.Equal(next, await StepAsync(harness, processor, handler));
     }
 
     // A policy's own zero delay, like the configured one.
@@ -184,10 +186,7 @@ public abstract class InboxFailureBehaviour<TStore> : StorageSuite<TStore>
         );
         var handler = new RecordingHandler<TStore> { Failing = true };
 
-        Assert.Equal(
-            InboxProcessingResult.FailureRecorded,
-            await StepAsync(harness, processor, handler)
-        );
+        Assert.Equal(new InboxProcessingResult(0, 1), await StepAsync(harness, processor, handler));
         Assert.Equal(
             1L,
             await CountAsync(
@@ -196,10 +195,7 @@ public abstract class InboxFailureBehaviour<TStore> : StorageSuite<TStore>
                 "failure_count = 1 AND last_failure_code = 'billing.transient' AND dead_lettered_at IS NULL"
             )
         );
-        Assert.Equal(
-            InboxProcessingResult.FailureRecorded,
-            await StepAsync(harness, processor, handler)
-        );
+        Assert.Equal(new InboxProcessingResult(0, 1), await StepAsync(harness, processor, handler));
         Assert.Equal(1L, await CountAsync(harness, harness.InboxTable, "failure_count = 2"));
     }
 
@@ -217,11 +213,8 @@ public abstract class InboxFailureBehaviour<TStore> : StorageSuite<TStore>
         );
         var handler = new RecordingHandler<TStore> { Failing = true };
 
-        Assert.Equal(
-            InboxProcessingResult.FailureRecorded,
-            await StepAsync(harness, processor, handler)
-        );
-        Assert.Equal(InboxProcessingResult.NoWork, await StepAsync(harness, processor, handler));
+        Assert.Equal(new InboxProcessingResult(0, 1), await StepAsync(harness, processor, handler));
+        Assert.Equal(new InboxProcessingResult(0, 0), await StepAsync(harness, processor, handler));
         Assert.Equal(
             1L,
             await CountAsync(
@@ -279,7 +272,13 @@ public abstract class InboxFailureBehaviour<TStore> : StorageSuite<TStore>
             var failure = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
                 harness
                     .Processor(policy)
-                    .ProcessNextAsync(transaction.Transaction, Subscription, handler, Token)
+                    .ProcessAsync(
+                        transaction.Transaction,
+                        Subscription,
+                        handler,
+                        batchSize: 1,
+                        Token
+                    )
             );
             Assert.Equal(Subscription, failure.SubscriptionKey);
             Assert.Equal(Producer, failure.ProducerKey);

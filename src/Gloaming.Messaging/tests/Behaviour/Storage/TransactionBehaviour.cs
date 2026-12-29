@@ -61,7 +61,13 @@ public abstract class TransactionBehaviour<TStore> : StorageSuite<TStore>
             var failure = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
                 harness
                     .Processor()
-                    .ProcessNextAsync(transaction.Transaction, Subscription, handler, Token)
+                    .ProcessAsync(
+                        transaction.Transaction,
+                        Subscription,
+                        handler,
+                        batchSize: 1,
+                        Token
+                    )
             );
             Assert.Equal(message.MessageId, failure.MessageId);
             Assert.IsType<InvalidOperationException>(failure.ProcessingFailure);
@@ -112,7 +118,13 @@ public abstract class TransactionBehaviour<TStore> : StorageSuite<TStore>
             var failure = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
                 harness
                     .Processor()
-                    .ProcessNextAsync(transaction.Transaction, Subscription, handler, Token)
+                    .ProcessAsync(
+                        transaction.Transaction,
+                        Subscription,
+                        handler,
+                        batchSize: 1,
+                        Token
+                    )
             );
             Assert.Equal(message.MessageId, failure.MessageId);
         }
@@ -188,7 +200,10 @@ public abstract class TransactionBehaviour<TStore> : StorageSuite<TStore>
                     () => outbox.GetAsync(tx, Route, id, Token),
                     () => outbox.RedriveAsync(tx, Route, id, 1, Token),
                     () => harness.Inbox.ReceiveAsync(tx, Subscription, Incoming(), Token),
-                    () => harness.Processor().ProcessNextAsync(tx, Subscription, handler, Token),
+                    () =>
+                        harness
+                            .Processor()
+                            .ProcessAsync(tx, Subscription, handler, batchSize: 1, Token),
                     () => harness.DeleteProcessedAsync(tx, Subscription, Producer, cutoff),
                     () => inbox.ListAsync(tx, Subscription, Producer, new(), Token),
                     () => inbox.GetAsync(tx, Subscription, Producer, id, Token),

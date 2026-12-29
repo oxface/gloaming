@@ -84,10 +84,16 @@ public abstract class PayloadBehaviour<TStore> : StorageSuite<TStore>
         await using (var transaction = await harness.BeginAsync())
         {
             Assert.Equal(
-                InboxProcessingResult.Processed,
+                new InboxProcessingResult(1, 0),
                 await harness
                     .Processor()
-                    .ProcessNextAsync(transaction.Transaction, Subscription, handler, Token)
+                    .ProcessAsync(
+                        transaction.Transaction,
+                        Subscription,
+                        handler,
+                        batchSize: 1,
+                        Token
+                    )
             );
             await transaction.CommitAsync();
         }
@@ -233,10 +239,16 @@ public abstract class PayloadBehaviour<TStore> : StorageSuite<TStore>
         await using (var transaction = await harness.BeginAsync())
         {
             Assert.Equal(
-                InboxProcessingResult.Processed,
+                new InboxProcessingResult(1, 0),
                 await harness
                     .Processor()
-                    .ProcessNextAsync(transaction.Transaction, Subscription, handler, Token)
+                    .ProcessAsync(
+                        transaction.Transaction,
+                        Subscription,
+                        handler,
+                        batchSize: 1,
+                        Token
+                    )
             );
             await transaction.CommitAsync();
         }
@@ -297,10 +309,16 @@ public abstract class PayloadBehaviour<TStore> : StorageSuite<TStore>
         await using (var transaction = await harness.BeginAsync())
         {
             Assert.Equal(
-                InboxProcessingResult.Processed,
+                new InboxProcessingResult(1, 0),
                 await harness
                     .Processor()
-                    .ProcessNextAsync(transaction.Transaction, Subscription, handler, Token)
+                    .ProcessAsync(
+                        transaction.Transaction,
+                        Subscription,
+                        handler,
+                        batchSize: 1,
+                        Token
+                    )
             );
             await transaction.CommitAsync();
         }

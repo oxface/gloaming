@@ -10,10 +10,10 @@ namespace Gloaming.Messaging;
 /// Hosts subscribe with <see cref="ActivitySourceName"/> and <see cref="MeterName"/>, for example
 /// through OpenTelemetry's <c>AddSource</c> and <c>AddMeter</c>; Gloaming adds no exporter or SDK.
 /// <see cref="StorageAuthoring.OutboxDispatcher{TStore}"/> and
-/// <see cref="StorageAuthoring.InboxProcessor{TStore}"/> instrument each attempt. The dispatcher
-/// also instruments each call for more than one message that claimed any. Every database package
-/// emits the same span names, attributes and metrics. The source and meter carry the package
-/// version.
+/// <see cref="StorageAuthoring.InboxProcessor{TStore}"/> instrument each attempt. They also
+/// instrument each call for more than one message that claimed or locked any. Every database
+/// package emits the same span names, attributes and metrics. The source and meter carry the
+/// package version.
 /// </remarks>
 public static class MessagingInstrumentation
 {
@@ -68,7 +68,7 @@ public static class MessagingInstrumentation
     internal static readonly Histogram<int> BatchSize = Measurements.CreateHistogram(
         "gloaming.messaging.batch.size",
         "{message}",
-        "Messages claimed by one dispatch that asked for more than one.",
+        "Messages claimed by one dispatch, or locked by one processing step, that asked for more than one.",
         advice: new InstrumentAdvice<int>
         {
             HistogramBucketBoundaries = [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000],
@@ -78,15 +78,20 @@ public static class MessagingInstrumentation
     // A gloaming.messaging.outbox.dispatch_batch span of kind Internal under the current activity, the
     // parent of the spans of its messages. Records the size, whether or not the span is sampled.
     // Throws what a listener throws, after it has ended a span that had started.
-    internal static Activity? StartDispatchBatch(int claimed)
+    internal static Activity? StartDispatchBatch(int claimed) =>
+        StartBatch("gloaming.messaging.outbox.dispatch_batch", "dispatch", claimed);
+
+    // The same for the deliveries that a processing batch locked, as a
+    // gloaming.messaging.inbox.process_batch span.
+    internal static Activity? StartProcessBatch(int locked) =>
+        StartBatch("gloaming.messaging.inbox.process_batch", "process", locked);
+
+    private static Activity? StartBatch(string name, string operation, int size)
     {
-        BatchSize.Record(claimed, new KeyValuePair<string, object?>(OperationName, "dispatch"));
-        var activity = Activities.CreateActivity(
-            "gloaming.messaging.outbox.dispatch_batch",
-            ActivityKind.Internal
-        );
-        activity?.SetTag(OperationName, "dispatch");
-        activity?.SetTag("messaging.batch.message_count", claimed);
+        BatchSize.Record(size, new KeyValuePair<string, object?>(OperationName, operation));
+        var activity = Activities.CreateActivity(name, ActivityKind.Internal);
+        activity?.SetTag(OperationName, operation);
+        activity?.SetTag("messaging.batch.message_count", size);
         var diagnostics = new DiagnosticSteps();
         diagnostics.Run(() => activity?.Start());
         if (diagnostics.Faults.Count > 0)

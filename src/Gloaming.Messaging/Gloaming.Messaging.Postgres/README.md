@@ -138,7 +138,7 @@ Messaging's tables also accept a `tenant_key` tightened to `NOT NULL`. The
 | `PostgresOutbox.EnqueueAsync` | The caller's transaction | Any isolation level | The caller |
 | `PostgresOutboxDispatcher.DispatchAsync` | An open connection with no transaction on it | Begins its own ReadCommitted transactions | The dispatcher, per transaction |
 | `PostgresInbox.ReceiveAsync` | The caller's transaction | ReadCommitted | The caller |
-| `PostgresInboxProcessor.ProcessNextAsync` | The caller's transaction | ReadCommitted | The caller |
+| `PostgresInboxProcessor.ProcessAsync` | The caller's transaction | ReadCommitted | The caller |
 | `PostgresDueIntents.StageAsync`, `PostgresContributionSets.RegisterAsync` | The caller's transaction | Any isolation level | The caller |
 | `PostgresDueIntents.SuppressAsync`, `SuppressPendingAsync`, `ReleaseAsync` | The caller's transaction | ReadCommitted | The caller |
 | `PostgresContributionSets.AddAsync`, `TimeoutAsync` | The caller's transaction | ReadCommitted | The caller |
@@ -210,8 +210,8 @@ var processor = new PostgresInboxProcessor<Billing>(
     inboxTable, retryDelay: TimeSpan.FromSeconds(1));
 await using var session = await dataSource.OpenConnectionAsync(cancellationToken);
 await using var step = await session.BeginTransactionAsync(cancellationToken);
-InboxProcessingResult processed = await processor.ProcessNextAsync(
-    step, "billing", new InvoiceHandler(decodeInvoice), cancellationToken);
+InboxProcessingResult processed = await processor.ProcessAsync(
+    step, "billing", new InvoiceHandler(decodeInvoice), batchSize: 1, cancellationToken);
 await step.CommitAsync(CancellationToken.None);
 
 public sealed class InvoiceHandler(Func<IncomingMessage, (Guid Id, decimal Amount)> decode)
@@ -246,9 +246,9 @@ var processor = new PostgresInboxProcessor<RenderDbContext>(
     RenderDbContext.Inbox, retryDelay: TimeSpan.FromSeconds(1));
 await using var transaction = await renderDatabase.Database.BeginTransactionAsync(
     System.Data.IsolationLevel.ReadCommitted, cancellationToken);
-var result = await processor.ProcessNextAsync(
+var result = await processor.ProcessAsync(
     transaction.GetDbTransaction(), RenderExportHandler.Subscription,
-    new RenderExportHandler(renderDatabase), cancellationToken);
+    new RenderExportHandler(renderDatabase), batchSize: 1, cancellationToken);
 await transaction.CommitAsync(CancellationToken.None);
 ```
 
@@ -328,11 +328,16 @@ wait for each other. A receiver that stores
 [several deliveries in one transaction](../docs/inbox.md#store-several-deliveries-in-one-transaction)
 still sorts them, because receivers that hold the same deliveries in crossed orders deadlock.
 
-The processing step locks one eligible delivery with `FOR UPDATE SKIP LOCKED`, ordered by
-available time, received time and key, and holds the row lock until the caller's transaction
-ends. The handler, like an outbox publisher, receives the payload as JSONB renders it without
+The processing step locks up to its batch size of eligible deliveries with one `FOR UPDATE SKIP LOCKED`
+statement, ordered by available time, received time and key, and holds the row locks until the caller's
+transaction ends. The handler, like an outbox publisher, receives the payload as JSONB renders it without
 the whitespace that rendering adds
 ([payload size across a hop](../Gloaming.Messaging/README.md#payload-size-across-a-hop)).
+
+Each delivery has a savepoint of its own, so an SQL error in one handler, also a deadlock,
+takes back that delivery's work alone. PostgreSQL keeps up to 64 savepoints that wrote in memory for each
+transaction, and with more of them other sessions read more slowly while the step runs. `SaveChanges` sets
+a savepoint too, so with EF expect that from about 32 deliveries on. For more than one delivery, start with 10.
 
 ## Inbox retention
 
@@ -471,9 +476,9 @@ Under
 [`UseRls`](../../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md)
 the tenant is fixed before the processing step reads a delivery: the interceptor takes the scope's
 tenant when EF begins the transaction and sets it for that transaction. The step then sees one
-tenant's deliveries, and `NoWork` means that this tenant has none. The tenant can't come from the
-delivery, because its row is hidden until the tenant is set.
+tenant's deliveries, and a result without outcomes means that this tenant has none. The tenant can't come from
+the delivery, because its row is hidden until the tenant is set.
 
 A processor that serves several tenants therefore loops over the tenants it admits. For each one it
-runs steps until `NoWork`, each in a new scope with that tenant initialized and in its own
+runs steps until one returns no outcomes, each in a new scope with that tenant initialized and in its own
 transaction.

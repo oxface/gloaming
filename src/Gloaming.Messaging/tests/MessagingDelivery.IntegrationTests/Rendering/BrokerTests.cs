@@ -226,7 +226,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
             ).ReceiveAsync(redelivery, Token)
         );
         Assert.Null(await recovered.BasicGetAsync(queue, autoAck: false, Token));
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(recovery));
+        Assert.Equal(new InboxProcessingResult(1, 0), await ProcessAsync(recovery));
         await using var fresh = RenderDbContext.Create(receiver);
         await using var stored = DeliveryRows.Create(receiver);
         Assert.Single(await fresh.Set<RenderJob>().ToArrayAsync(Token));
@@ -288,7 +288,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
             provider.GetRequiredService<IServiceScopeFactory>()
         );
         Assert.Equal(InboxReceiveResult.Queued, await intake.ReceiveAsync(first, Token));
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
+        Assert.Equal(new InboxProcessingResult(1, 0), await ProcessAsync(provider));
         await SqlAsync(
             sender,
             "ALTER TABLE exports.outgoing_work DROP CONSTRAINT proof_completion; UPDATE exports.outgoing_work SET lease_until = clock_timestamp() - interval '1 second'"
@@ -304,7 +304,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
         Assert.Equal(1, secondEnvelope.SchemaVersion);
         Assert.True(JsonElement.DeepEquals(firstEnvelope.Payload, secondEnvelope.Payload));
         Assert.Equal(InboxReceiveResult.AlreadyReceived, await intake.ReceiveAsync(second, Token));
-        Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(provider));
+        Assert.Equal(new InboxProcessingResult(0, 0), await ProcessAsync(provider));
         await using var read = RenderDbContext.Create(receiver);
         await using var incoming = DeliveryRows.Create(receiver);
         Assert.Single(await read.Set<RenderJob>().ToArrayAsync(Token));
@@ -346,7 +346,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
             provider.GetRequiredService<IServiceScopeFactory>()
         ).ReceiveAsync(await DeliveryAsync(channel, queue), Token);
         Assert.Null(await channel.BasicGetAsync(queue, autoAck: false, Token));
-        Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
+        Assert.Equal(new InboxProcessingResult(0, 1), await ProcessAsync(provider));
         await using (var observer = RenderDbContext.Create(receiver))
         {
             await using var rows = DeliveryRows.Create(receiver);
@@ -377,7 +377,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
             );
         }
 
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
+        Assert.Equal(new InboxProcessingResult(1, 0), await ProcessAsync(provider));
         Assert.Null(await channel.BasicGetAsync(queue, autoAck: false, Token));
         await using var read = RenderDbContext.Create(receiver);
         Assert.Single(await read.Set<RenderJob>().ToArrayAsync(Token));

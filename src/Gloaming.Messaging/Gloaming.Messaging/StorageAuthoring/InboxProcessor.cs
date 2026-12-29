@@ -1,5 +1,7 @@
 using System.Data;
 using System.Data.Common;
+using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Gloaming.AdoNet.StorageAuthoring;
 using Microsoft.Extensions.Logging;
@@ -7,15 +9,15 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Gloaming.Messaging.StorageAuthoring;
 
-/// <summary>Processes one delivery at a time from one inbox table, in the caller's
+/// <summary>Processes the deliveries of one inbox table, one after another, in the caller's
 /// transaction.</summary>
 /// <remarks>
 /// <para>
 /// The caller begins the transaction, passes it with the subscription's handler and commits when a
-/// result returns. The step locks one delivery, sets a savepoint, calls the handler, then either
-/// marks the delivery processed and releases the savepoint (on SQL Server the release does
-/// nothing), or rolls back to the savepoint and records the failure. The object holds the retry
-/// delay and failure policy and opens no connection.
+/// result returns. The step locks its deliveries at once. For each it sets a savepoint, calls the
+/// handler, then either marks the delivery processed and releases the savepoint (on SQL Server the
+/// release does nothing), or rolls back to the savepoint and records the failure. The object holds
+/// the retry delay and failure policy and opens no connection.
 /// </para>
 /// <para>
 /// The step is the same on every database and lives here. Gloaming's database packages derive this
@@ -64,45 +66,136 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
     }
 
     /// <inheritdoc />
-    public async Task<InboxProcessingResult> ProcessNextAsync(
+    public async Task<InboxProcessingResult> ProcessAsync(
         DbTransaction transaction,
         string subscriptionKey,
         IInboxHandler<TStore> handler,
+        int batchSize,
         CancellationToken cancellationToken = default
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
         MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
         ArgumentNullException.ThrowIfNull(handler);
+        MessagingStorageRules.AdmitProcessingBatchSize(batchSize);
         RequireLocking(transaction);
 
-        // One step locks the delivery and reads its stored envelope as text. Database
-        // failures are not evidence that the envelope is invalid and are not charged.
+        // One step locks the deliveries and reads their stored envelopes as text. Database
+        // failures are not evidence that an envelope is invalid and are not charged.
         var locked = await DatabaseCancellation.AwaitAndTranslateAsync(
-            LockOneAsync(),
+            LockNextAsync(),
             cancellationToken
         );
-        return locked is [var next, ..]
-            ? await ProcessDeliveryAsync(
+        if (locked.Count == 0)
+            return new(0, 0);
+
+        // A step that asked for one delivery has the span of its attempt and needs none around it.
+        var outer = Activity.Current;
+        var activity =
+            batchSize > 1 ? MessagingInstrumentation.StartProcessBatch(locked.Count) : null;
+        try
+        {
+            return await ProcessLockedAsync(
                 transaction,
                 subscriptionKey,
                 handler,
-                next,
+                locked,
                 cancellationToken
-            )
-            : InboxProcessingResult.NoWork;
+            );
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception failure)
+        {
+            activity?.SetStatus(ActivityStatusCode.Error);
+            activity?.SetTag("error.type", failure.GetType().FullName);
+            throw;
+        }
+        finally
+        {
+            var diagnostics = new DiagnosticSteps();
+            diagnostics.Run(() => activity?.Dispose());
+            // .NET leaves the ended span current when a listener throws at the end.
+            if (activity is not null && Activity.Current == activity)
+                diagnostics.Run(() => Activity.Current = outer);
+
+            // As for one delivery, a fault changes neither the result nor the exception.
+            foreach (var fault in diagnostics.Faults)
+                diagnostics.Run(() => AttemptLog.BatchDiagnosticFailed(_logger, "process", fault));
+        }
 
         // A store and a driver can throw before they return their task.
-        async Task<IReadOnlyList<RetainedIncoming>> LockOneAsync() =>
-            await LockAsync(transaction, subscriptionKey, batchSize: 1, cancellationToken);
+        async Task<IReadOnlyList<RetainedIncoming>> LockNextAsync() =>
+            await LockAsync(transaction, subscriptionKey, batchSize, cancellationToken);
+    }
+
+    private async Task<InboxProcessingResult> ProcessLockedAsync(
+        DbTransaction transaction,
+        string subscriptionKey,
+        IInboxHandler<TStore> handler,
+        IReadOnlyList<RetainedIncoming> locked,
+        CancellationToken cancellationToken
+    )
+    {
+        int processed = 0;
+        int failuresRecorded = 0;
+        // What a listener threw before a handler, with the delivery that it kept from the handler.
+        List<(Guid MessageId, Exception Fault)> prevented = [];
+        try
+        {
+            for (int position = 0; position < locked.Count; position++)
+            {
+                // Between two handlers every outcome is complete, so the caller can commit what the
+                // step has. Without an outcome there is nothing to keep, and the attempt throws.
+                if (processed + failuresRecorded > 0 && cancellationToken.IsCancellationRequested)
+                    break;
+
+                // Savepoints of earlier deliveries can still exist: PostgreSQL and SQLite keep one
+                // after a rollback to it, and SQL Server releases none. With a name of its own, no
+                // delivery can roll back to the savepoint of an earlier one.
+                var ended = await ProcessDeliveryAsync(
+                    transaction,
+                    subscriptionKey,
+                    handler,
+                    locked[position],
+                    position == 0 ? Savepoint : $"{Savepoint}_{position}",
+                    cancellationToken
+                );
+                if (ended.Prevented is { } fault)
+                    prevented.Add((locked[position].MessageId, fault));
+                else if (ended.Processed)
+                    processed++;
+                else
+                    failuresRecorded++;
+            }
+
+            if (processed + failuresRecorded == 0 && prevented is [var first, ..])
+            {
+                prevented.RemoveAt(0);
+                ExceptionDispatchInfo.Throw(first.Fault);
+            }
+
+            return new(processed, failuresRecorded);
+        }
+        finally
+        {
+            var diagnostics = new DiagnosticSteps();
+            foreach (var (messageId, fault) in prevented)
+                diagnostics.Run(() =>
+                    AttemptLog.AttemptPrevented(_logger, "process", messageId, fault)
+                );
+        }
     }
 
     // Processes one delivery that the transaction holds, and leaves the transaction to the caller.
-    private async Task<InboxProcessingResult> ProcessDeliveryAsync(
+    private async Task<EndedAttempt> ProcessDeliveryAsync(
         DbTransaction transaction,
         string subscriptionKey,
         IInboxHandler<TStore> handler,
         RetainedIncoming locked,
+        string savepoint,
         CancellationToken cancellationToken
     )
     {
@@ -130,6 +223,7 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
                     subscriptionKey,
                     locked,
                     delivery: null,
+                    savepoint,
                     materializationFailure
                 );
                 attempt.Fail(materializationFailure);
@@ -143,7 +237,7 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
                     )
                 );
 
-                return InboxProcessingResult.FailureRecorded;
+                return new(Processed: false);
             }
 
             // The delivery lock predates this savepoint, so rollback of local effects keeps
@@ -151,7 +245,11 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
             await DatabaseCancellation.AwaitAndTranslateAsync(SaveAsync(), cancellationToken);
             attempt = MessagingInstrumentation.StartProcess(delivery);
             // A listener that threw keeps the delivery from the handler.
-            attempt.ThrowStartFault();
+            if (attempt.StartFault is { } prevented)
+            {
+                attempt.Fail(prevented);
+                return new(Processed: false, prevented);
+            }
 
             // The caller's token governs the handler. Once its outcome is known, rollback to the
             // savepoint, accounting and completion ignore it: cancelling them cannot undo the
@@ -176,7 +274,7 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
 
                 // A handler that ended this transaction and began another left no such savepoint,
                 // although Npgsql and Microsoft.Data.Sqlite can accept the completion there.
-                await transaction.ReleaseAsync(Savepoint, CancellationToken.None);
+                await transaction.ReleaseAsync(savepoint, CancellationToken.None);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -189,6 +287,7 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
                     subscriptionKey,
                     locked,
                     delivery,
+                    savepoint,
                     processingFailure
                 );
 
@@ -204,11 +303,11 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
                     )
                 );
 
-                return InboxProcessingResult.FailureRecorded;
+                return new(Processed: false);
             }
 
             attempt.Complete(MessagingCompletion.Processed);
-            return InboxProcessingResult.Processed;
+            return new(Processed: true);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -234,7 +333,7 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
         }
 
         // A driver and a handler can throw before they return their task.
-        async Task SaveAsync() => await transaction.SaveAsync(Savepoint, cancellationToken);
+        async Task SaveAsync() => await transaction.SaveAsync(savepoint, cancellationToken);
 
         async Task HandleAsync(IncomingMessage delivery) =>
             await handler.HandleAsync(new InboxDelivery(delivery, transaction), cancellationToken);
@@ -311,13 +410,14 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
         string subscriptionKey,
         RetainedIncoming locked,
         IncomingMessage? delivery,
+        string savepoint,
         Exception failure
     )
     {
         try
         {
             if (delivery is not null)
-                await transaction.RollbackAsync(Savepoint, CancellationToken.None);
+                await transaction.RollbackAsync(savepoint, CancellationToken.None);
 
             var decision = Decide(subscriptionKey, locked, delivery, failure);
             if (
@@ -367,4 +467,9 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
                 )
             );
     }
+
+    // An attempt that ended without an exception. When a listener threw before the handler, its
+    // fault is in Prevented, the handler wasn't called and nothing is recorded. When Processed is
+    // false and nothing prevented the handler, the failure is recorded.
+    private readonly record struct EndedAttempt(bool Processed, Exception? Prevented = null);
 }

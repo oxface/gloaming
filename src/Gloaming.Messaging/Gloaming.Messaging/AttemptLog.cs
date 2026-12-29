@@ -30,6 +30,30 @@ internal static partial class AttemptLog
         bool deadLettered
     );
 
+    // A telemetry listener threw before the handler of one delivery of a batch, whose other
+    // deliveries went on.
+    [LoggerMessage(
+        Level = LogLevel.Error,
+        Message = "A telemetry listener threw as the {Operation} attempt of message {MessageId} started. The attempt was not made, and nothing is recorded for the message."
+    )]
+    internal static partial void AttemptPrevented(
+        ILogger logger,
+        string operation,
+        Guid messageId,
+        Exception fault
+    );
+
+    // A telemetry listener threw as the span of a batch ended.
+    [LoggerMessage(
+        Level = LogLevel.Error,
+        Message = "A telemetry listener threw at the end of a {Operation} batch. The outcomes of its messages are unaffected."
+    )]
+    internal static partial void BatchDiagnosticFailed(
+        ILogger logger,
+        string operation,
+        Exception fault
+    );
+
     // The host's logger or a telemetry listener threw. The attempt's outcome is unaffected.
     [LoggerMessage(
         Level = LogLevel.Error,

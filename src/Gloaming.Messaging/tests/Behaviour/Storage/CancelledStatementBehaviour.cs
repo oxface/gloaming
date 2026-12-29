@@ -245,7 +245,13 @@ public abstract class CancelledStatementBehaviour<TStore>(
             ),
             "process" => storage
                 .Processor()
-                .ProcessNextAsync(transaction, Subscription, new RecordingHandler<TStore>(), token),
+                .ProcessAsync(
+                    transaction,
+                    Subscription,
+                    new RecordingHandler<TStore>(),
+                    batchSize: 1,
+                    token
+                ),
             "list inbox" => storage.InboxDeadLetters.ListAsync(
                 transaction,
                 Subscription,

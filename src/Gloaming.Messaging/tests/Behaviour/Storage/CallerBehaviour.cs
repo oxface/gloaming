@@ -308,11 +308,12 @@ public abstract class CallerBehaviour<TStore> : StorageSuite<TStore>
         await using (var transaction = await harness.BeginAsync())
         {
             Assert.Equal(
-                InboxProcessingResult.Processed,
-                await processor.ProcessNextAsync(
+                new InboxProcessingResult(1, 0),
+                await processor.ProcessAsync(
                     transaction.Transaction,
                     Subscription,
                     handler,
+                    batchSize: 1,
                     Token
                 )
             );
@@ -322,11 +323,12 @@ public abstract class CallerBehaviour<TStore> : StorageSuite<TStore>
         await using (var transaction = await harness.BeginAsync())
         {
             Assert.Equal(
-                InboxProcessingResult.NoWork,
-                await processor.ProcessNextAsync(
+                new InboxProcessingResult(0, 0),
+                await processor.ProcessAsync(
                     transaction.Transaction,
                     Subscription,
                     handler,
+                    batchSize: 1,
                     Token
                 )
             );
@@ -359,11 +361,12 @@ public abstract class CallerBehaviour<TStore> : StorageSuite<TStore>
         await using (var transaction = await harness.BeginAsync())
         {
             Assert.Equal(
-                InboxProcessingResult.FailureRecorded,
-                await processor.ProcessNextAsync(
+                new InboxProcessingResult(0, 1),
+                await processor.ProcessAsync(
                     transaction.Transaction,
                     Subscription,
                     handler,
+                    batchSize: 1,
                     Token
                 )
             );
@@ -405,11 +408,12 @@ public abstract class CallerBehaviour<TStore> : StorageSuite<TStore>
         await using (var transaction = await harness.BeginAsync())
         {
             Assert.Equal(
-                InboxProcessingResult.Processed,
-                await processor.ProcessNextAsync(
+                new InboxProcessingResult(1, 0),
+                await processor.ProcessAsync(
                     transaction.Transaction,
                     Subscription,
                     handler,
+                    batchSize: 1,
                     Token
                 )
             );
@@ -470,10 +474,11 @@ public abstract class CallerBehaviour<TStore> : StorageSuite<TStore>
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
                 harness
                     .Processor()
-                    .ProcessNextAsync(
+                    .ProcessAsync(
                         transaction.Transaction,
                         Subscription,
                         handler,
+                        batchSize: 1,
                         cancellation.Token
                     )
             );
@@ -486,7 +491,7 @@ public abstract class CallerBehaviour<TStore> : StorageSuite<TStore>
         Assert.Equal(0L, await CountAsync(harness, harness.InvoiceTable));
         handler.AfterWrite = null;
         Assert.Equal(
-            InboxProcessingResult.Processed,
+            new InboxProcessingResult(1, 0),
             await StepAsync(harness, harness.Processor(), handler)
         );
         Assert.Equal(1L, await CountAsync(harness, harness.InvoiceTable));

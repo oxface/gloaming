@@ -221,10 +221,11 @@ public abstract class CancellationBehaviour<TStore> : StorageSuite<TStore>
             "receive" => harness.Inbox.ReceiveAsync(transaction, Subscription, Incoming(), caller),
             "process" => harness
                 .Processor()
-                .ProcessNextAsync(
+                .ProcessAsync(
                     transaction,
                     Subscription,
                     new RecordingHandler<TStore>(),
+                    batchSize: 1,
                     caller
                 ),
             "retention" => harness.DeleteProcessedAsync(

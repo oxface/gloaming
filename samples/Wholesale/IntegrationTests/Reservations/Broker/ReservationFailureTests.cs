@@ -154,7 +154,7 @@ public sealed class ReservationFailureTests(PostgreSqlFixture postgres, RabbitMq
         await Wait.EventuallyAsync(
             async waiting =>
                 await proof.Workflow.ProcessAsync<TDatabase>(subscription, waiting)
-                == InboxProcessingResult.Processed,
+                == new InboxProcessingResult(1, 0),
             TimeSpan.FromSeconds(30),
             token
         );

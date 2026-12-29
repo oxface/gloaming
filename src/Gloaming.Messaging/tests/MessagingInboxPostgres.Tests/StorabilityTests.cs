@@ -43,7 +43,7 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
                 rendered[index],
                 await ScalarAsync<int>(connection, $"length((payload -> {index})::text)")
             );
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
+        Assert.Equal(new InboxProcessingResult(1, 0), await ProcessAsync(provider));
     }
 
     // Each value below is one the server or the driver itself refuses, so a retained receipt could
@@ -131,7 +131,7 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
             "f09f9880" + "61" + "f48fbfbf" + "62" + "f09f9880",
             await ScalarAsync<string>(connection, "encode(convert_to(producer_key, 'UTF8'), 'hex')")
         );
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
+        Assert.Equal(new InboxProcessingResult(1, 0), await ProcessAsync(provider));
         var processed = Assert.Single(handled);
         Assert.Equal(paired, processed.ProducerKey);
         Assert.Equal(paired, processed.TenantKey);
@@ -158,7 +158,7 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
 
         Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(provider, message));
         Assert.Equal(768, await ScalarAsync<int>(connection, "octet_length(producer_key)"));
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
+        Assert.Equal(new InboxProcessingResult(1, 0), await ProcessAsync(provider));
         var processed = Assert.Single(handled);
         Assert.Equal(widest, processed.ProducerKey);
         Assert.Equal(widest, processed.TenantKey);

@@ -124,7 +124,7 @@ public abstract class RecordedTimeBehaviour<TStore> : StorageSuite<TStore>
         await ReceiveCommittedAsync(harness, message);
 
         Assert.Equal(
-            InboxProcessingResult.FailureRecorded,
+            new InboxProcessingResult(0, 1),
             await StepAsync(
                 harness,
                 harness.Processor(retryDelay: Delay),
@@ -207,7 +207,7 @@ public abstract class RecordedTimeBehaviour<TStore> : StorageSuite<TStore>
         };
 
         Assert.Equal(
-            InboxProcessingResult.FailureRecorded,
+            new InboxProcessingResult(0, 1),
             await StepAsync(harness, harness.Processor(), handler)
         );
 

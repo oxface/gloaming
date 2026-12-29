@@ -54,14 +54,11 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
             await transaction.CommitAsync(Token);
         }
 
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
+        Assert.Equal(new InboxProcessingResult(1, 0), await ProcessAsync(provider));
         await using (var processing = provider.CreateAsyncScope())
             Assert.Equal(
-                InboxProcessingResult.Processed,
-                await processing.ServiceProvider.ProcessNextAsync<InboxOnlyConsumer>(
-                    "render",
-                    Token
-                )
+                new InboxProcessingResult(1, 0),
+                await processing.ServiceProvider.ProcessOneAsync<InboxOnlyConsumer>("render", Token)
             );
         await using var read = provider.CreateAsyncScope();
         var first = read.ServiceProvider.GetRequiredService<InboxConsumer>();

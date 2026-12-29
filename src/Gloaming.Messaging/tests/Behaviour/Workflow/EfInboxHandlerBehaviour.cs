@@ -46,8 +46,8 @@ public abstract class EfInboxHandlerBehaviour(WorkflowHarness harness) : Workflo
         await AssertFailedAttemptAsync(3);
         await RunAsync(Provider.DropCheckSql(schema, table, "reject_completion"));
 
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
-        Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(provider));
+        Assert.Equal(new InboxProcessingResult(1, 0), await ProcessAsync(provider));
+        Assert.Equal(new InboxProcessingResult(0, 0), await ProcessAsync(provider));
         await using var observer = Context(connection);
         Assert.Equal(1, await observer.Set<Note>().CountAsync(Token));
         Assert.Equal(1, await Outgoing(observer));
@@ -55,7 +55,7 @@ public abstract class EfInboxHandlerBehaviour(WorkflowHarness harness) : Workflo
 
         async Task AssertFailedAttemptAsync(int failures)
         {
-            Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
+            Assert.Equal(new InboxProcessingResult(0, 1), await ProcessAsync(provider));
             await using var read = Context(connection);
             Assert.Equal(0, await read.Set<Note>().CountAsync(Token));
             Assert.Equal(0, await Outgoing(read));
@@ -164,7 +164,7 @@ public abstract class EfInboxHandlerBehaviour(WorkflowHarness harness) : Workflo
         }
 
         script.BeforeReturning = null;
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
+        Assert.Equal(new InboxProcessingResult(1, 0), await ProcessAsync(provider));
         await using var recovered = Context(connection);
         Assert.Equal(1, await recovered.Set<Note>().CountAsync(Token));
         Assert.Equal(1, await Outgoing(recovered));
@@ -193,7 +193,7 @@ public abstract class EfInboxHandlerBehaviour(WorkflowHarness harness) : Workflo
         await ReceiveAsync(provider);
 
         Assert.Equal(
-            InboxProcessingResult.Processed,
+            new InboxProcessingResult(1, 0),
             await ProcessAsync(provider, cancellation.Token)
         );
 
@@ -202,6 +202,59 @@ public abstract class EfInboxHandlerBehaviour(WorkflowHarness harness) : Workflo
         Assert.Equal(1, await observer.Set<Note>().CountAsync(Token));
         Assert.Equal(1, await Outgoing(observer));
         Assert.Equal(1, await Incoming(observer, "processed_at IS NOT NULL"));
+    }
+
+    // One handler and one context serve the whole batch. The rollback of the first delivery takes
+    // back its rows, and what the context still tracks of them must not reach the second one: a
+    // note that wasn't saved yet would be saved with it, and a saved one would be found although it
+    // is gone.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TrackedChanges_OfAFailedDelivery_AreNotThoseOfTheNextInItsStep(bool saved)
+    {
+        var connection = await Database();
+        var tracked = new List<int>();
+        var script = new HandlerScript();
+        script.BeforeReturning = async (database, _) =>
+        {
+            tracked.Add(database.ChangeTracker.Entries().Count());
+            if (script.Calls > 1)
+                return;
+
+            if (saved)
+                await database.SaveChangesAsync(Token);
+
+            throw new IOException("The handler failed.");
+        };
+        await using var provider = Handling(connection, script);
+        await ReceiveAsync(provider);
+        await ReceiveAsync(provider);
+
+        Assert.Equal(new InboxProcessingResult(1, 1), await BatchAsync(provider));
+
+        Assert.Equal([1, 1], tracked);
+        await using var observer = Context(connection);
+        Assert.Equal(1, await observer.Set<Note>().CountAsync(Token));
+        Assert.Equal(1, await Outgoing(observer));
+    }
+
+    // What the application tracked before the first delivery is saved with it, as in a single step.
+    [Fact]
+    public async Task TrackedChanges_FromBeforeAStep_AreSavedWithItsFirstDelivery()
+    {
+        var connection = await Database();
+        await using var provider = Handling(connection, new HandlerScript());
+        await ReceiveAsync(provider);
+        await ReceiveAsync(provider);
+
+        Assert.Equal(
+            new InboxProcessingResult(2, 0),
+            await BatchAsync(provider, database => database.Add(new Note(Guid.NewGuid())))
+        );
+
+        await using var observer = Context(connection);
+        Assert.Equal(3, await observer.Set<Note>().CountAsync(Token));
     }
 
     // EF keeps the ended transaction as the context's current one.
@@ -257,10 +310,38 @@ public abstract class EfInboxHandlerBehaviour(WorkflowHarness harness) : Workflo
     )
     {
         await using var scope = provider.CreateAsyncScope();
-        return await scope.ServiceProvider.ProcessNextAsync<WorkflowDatabase>(
+        return await scope.ServiceProvider.ProcessOneAsync<WorkflowDatabase>(
             Subscription,
             token ?? Token
         );
+    }
+
+    // Both deliveries in one transaction of one scope's context, committed.
+    private static async Task<InboxProcessingResult> BatchAsync(
+        ServiceProvider provider,
+        Action<WorkflowDatabase>? before = null
+    )
+    {
+        await using var scope = provider.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<WorkflowDatabase>();
+        await using var transaction = await database.Database.BeginTransactionAsync(
+            System.Data.IsolationLevel.ReadCommitted,
+            Token
+        );
+        before?.Invoke(database);
+        var result = await scope
+            .ServiceProvider.GetRequiredService<IInboxProcessor<WorkflowDatabase>>()
+            .ProcessAsync(
+                transaction.GetDbTransaction(),
+                Subscription,
+                scope.ServiceProvider.GetRequiredKeyedService<IInboxHandler<WorkflowDatabase>>(
+                    Subscription
+                ),
+                10,
+                Token
+            );
+        await transaction.CommitAsync(Token);
+        return result;
     }
 
     private static IncomingMessage Message() =>

@@ -20,7 +20,7 @@ public sealed class RetentionConcurrencyTests(PostgreSqlFixture postgres)
         await using (var initial = Provider(connection))
         {
             await ReceiveAsync(initial, message);
-            Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(initial));
+            Assert.Equal(new InboxProcessingResult(1, 0), await ProcessAsync(initial));
         }
 
         await using var gate = new NpgsqlConnection(connection);
@@ -190,7 +190,7 @@ public sealed class RetentionConcurrencyTests(PostgreSqlFixture postgres)
 
         await using var retention = await CleanerAsync(connection);
         Assert.Equal(2, await DeleteOnAsync(retention, Cutoff, 10));
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
+        Assert.Equal(new InboxProcessingResult(1, 0), await ProcessAsync(provider));
         await retention.Transaction.CommitAsync(Token);
 
         Assert.Equal([waiting.MessageId], await StoredIdsAsync(connection));
@@ -251,9 +251,9 @@ public sealed class RetentionConcurrencyTests(PostgreSqlFixture postgres)
         );
         await ReleaseSqlAsync(gate, 282003);
         if (rejectCompletion)
-            Assert.Equal(InboxProcessingResult.FailureRecorded, await processing);
+            Assert.Equal(new InboxProcessingResult(0, 1), await processing);
         else
-            Assert.Equal(InboxProcessingResult.Processed, await processing);
+            Assert.Equal(new InboxProcessingResult(1, 0), await processing);
 
         DateTimeOffset after = await DatabaseNowAsync(maintenance);
         Assert.Equal(

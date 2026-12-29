@@ -122,7 +122,8 @@ So keep a group small and do nothing slow while the transaction is open.
 
 ## Separate local processing
 
-One step processes at most one delivery. Use a fresh scope for each, as the hosted worker does:
+One step processes up to `batchSize` deliveries, from 1 through 100, in your transaction. Use a fresh scope
+for each step, as the hosted worker does:
 
 ```csharp
 await using var scope = services.CreateAsyncScope();
@@ -132,21 +133,21 @@ var handler = scope.ServiceProvider
     .GetRequiredKeyedService<IInboxHandler<RenderDbContext>>("rendering.jobs");
 await using var transaction = await database.Database.BeginTransactionAsync(
     IsolationLevel.ReadCommitted, cancellationToken);
-InboxProcessingResult result = await processor.ProcessNextAsync(
-    transaction.GetDbTransaction(), "rendering.jobs", handler, cancellationToken);
+InboxProcessingResult result = await processor.ProcessAsync(
+    transaction.GetDbTransaction(), "rendering.jobs", handler, batchSize: 1, cancellationToken);
 await transaction.CommitAsync(CancellationToken.None);
 ```
 
-The step locks an eligible delivery, sets a savepoint and calls the handler. Then it marks the delivery as
-processed, or rolls back to the savepoint and records the failure. **Commit whenever a result returns**,
-also for a failure: without the commit neither the work nor the recorded failure is stored. When the step
-throws, roll back or dispose the transaction.
+The step locks the eligible deliveries. For one after another it sets a savepoint and calls the handler. Then
+it marks the delivery as processed, or rolls back to the savepoint and records the failure. **Commit whenever
+a result returns**, also for a failure: without the commit neither the work nor the recorded failure is
+stored. When the step throws, roll back or dispose the transaction.
 
-| Result | Meaning, once you commit |
+| `InboxProcessingResult` | The deliveries it counts, once you commit |
 | --- | --- |
-| `NoWork` | No delivery could be locked at that moment. Others can wait for a later time or be in work. |
 | `Processed` | The handler returned. Its effects, its new outbox messages and the completion commit together. |
-| `FailureRecorded` | The handler failed, or the stored row no longer forms an envelope. The handler's writes are rolled back and the failure is recorded. |
+| `FailuresRecorded` | The handler failed, or the stored row no longer forms an envelope. The handler's writes are rolled back and the failure is recorded. |
+| `Outcomes` | Both. Zero means that no delivery could be locked at that moment. Others can wait for a later time or be in work. |
 
 The delivery that has been available longest comes first, then the one received first. This is a preference,
 not an order you can rely on.
@@ -156,10 +157,38 @@ other workers go on with other deliveries of the subscription. On SQLite it is t
 database, so [every other writer waits](../Gloaming.Messaging.Sqlite/README.md#limits). Each step also holds
 a database connection. Keep handlers short.
 
+### Process several deliveries in one transaction
+
+With a size of 1, each delivery needs a lock statement and a commit of its own. A larger size shares both, and
+one commit stores all outcomes. A failure takes back its own delivery's writes alone. In return:
+
+- **All locks last until your commit,** those on the deliveries and those on every row that a handler changed.
+  So the transaction takes as long as all its handlers together. Start with 10.
+- **A step that throws takes everything back.** The outcomes that it already had are gone with your rollback,
+  and those handlers run again. On SQL Server, [some errors of a
+  handler](../Gloaming.Messaging.SqlServer/README.md#differences-from-postgresql) end the transaction and have
+  that effect; use a size of 1 when they are common.
+- **One handler instance, one scope and one transaction serve all deliveries of the step.** Keep nothing from
+  one for the next. What a handler sets for the transaction, such as `set_config(…, true)` on PostgreSQL,
+  stays set for the deliveries after it.
+- **Use a size of 1 when the handler establishes something for its scope or its transaction,** such as the
+  tenant or the actor. A scope's tenant or actor context can be initialized once, so every later delivery
+  would fail and be charged, also with the same tenant or actor. A tenant that a handler sets in the
+  transaction for row security is still set when the next handler starts. It can also hide the next delivery,
+  and the step then throws instead of recording that delivery's failure. A larger size is for a step whose
+  contexts are all initialized before its transaction begins, as the tenant is [under
+  `UseRls`](../Gloaming.Messaging.Postgres/README.md#tenancy-and-row-security).
+- **A cancellation between two handlers ends the step with the outcomes it has.** Commit them. The deliveries
+  that are left stay eligible.
+
+A delivery runs at most once in a step, also when its failure allows a retry at once. The hosted worker
+processes one delivery in each transaction.
+
 ## What a handler must do
 
 `HandleAsync` gets an `InboxDelivery` with the message and the step's transaction. It decodes the message,
-establishes the tenant if there is one, and writes on that transaction. A reply is an ordinary
+establishes the tenant and the actor if it needs them ([with a batch size of
+1](#process-several-deliveries-in-one-transaction)), and writes on that transaction. A reply is an ordinary
 [enqueue](outbox.md#enqueue) on it. Returning means processed, so a request that your business refuses is
 processed too; an exception means failed. With EF Core, derive from
 [`EfInboxHandler<TContext>`](../Gloaming.Messaging.EntityFrameworkCore/README.md#ef-inbox-handlers), which
@@ -170,13 +199,14 @@ saves the tracked changes.
   committed stays, and the delivery stays unprocessed, without a recorded failure. On SQLite, a `COMMIT`
   sent as SQL text can leave the delivery [processed all the
   same](../Gloaming.Messaging.Sqlite/README.md#a-commit-sent-as-sql-text).
+  Savepoints of your own are fine, under names that don't start with `gloaming_`.
 - **No effects outside the database.** They stay when the transaction rolls back. Enqueue a message instead.
 - **Write on this transaction only.** Another context from the same scope isn't part of it.
 - **Close every reader before you return.** On SQLite, an open reader of a writing statement such as
-  `INSERT … RETURNING` makes the step roll the handler's writes back and return `FailureRecorded`. A commit
+  `INSERT … RETURNING` makes the step roll the handler's writes back and record a failure. A commit
   while it is still open fails too, and then nothing is recorded.
-- **Protect your own rows.** The lock covers one delivery. Two deliveries that change the same business row
-  still need your constraint or version check.
+- **Protect your own rows.** The locks cover the step's own deliveries. Two deliveries that change the same
+  business row still need your constraint or version check.
 - **Honour the token.** A handler that ignores it holds the lock and delays shutdown.
 
 Rows stay until [retention](inbox-retention.md) deletes the processed ones. [Schema

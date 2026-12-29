@@ -223,10 +223,7 @@ public abstract class UnreadableRowBehaviour<TStore> : StorageSuite<TStore>
             new InboxPolicy<TStore>(_ => throw new InvalidOperationException("must not run"))
         );
 
-        Assert.Equal(
-            InboxProcessingResult.FailureRecorded,
-            await StepAsync(harness, processor, handler)
-        );
+        Assert.Equal(new InboxProcessingResult(0, 1), await StepAsync(harness, processor, handler));
         Assert.Empty(handler.Handled);
         Assert.Equal(
             1L,
@@ -240,7 +237,7 @@ public abstract class UnreadableRowBehaviour<TStore> : StorageSuite<TStore>
             retained,
             await RowAsync(harness, harness.InboxTable, unreadable.MessageId, Envelope)
         );
-        Assert.Equal(InboxProcessingResult.Processed, await StepAsync(harness, processor, handler));
+        Assert.Equal(new InboxProcessingResult(1, 0), await StepAsync(harness, processor, handler));
         Assert.Equal(later.MessageId, Assert.Single(handler.Handled).MessageId);
 
         await using (var transaction = await harness.BeginAsync())
@@ -274,7 +271,7 @@ public abstract class UnreadableRowBehaviour<TStore> : StorageSuite<TStore>
 
         // Without a policy the default would retry a handler's failure; this one still stops.
         Assert.Equal(
-            InboxProcessingResult.FailureRecorded,
+            new InboxProcessingResult(0, 1),
             await StepAsync(harness, harness.Processor(), handler)
         );
         Assert.Equal(

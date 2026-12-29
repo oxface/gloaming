@@ -15,7 +15,7 @@ public abstract class WorkflowInboxBehaviour(WorkflowHarness harness) : Workflow
         await using var provider = Services(connection, methods);
         var reply = Reply(first, true);
         await Receive(provider, reply);
-        Assert.Equal(InboxProcessingResult.Processed, await Process(provider));
+        Assert.Equal(new InboxProcessingResult(1, 0), await Process(provider));
         await using var db = Context(connection);
         var next = await Read(db, Runner(methods), first.Key);
         Assert.Equal(2, next!.Version);
@@ -46,7 +46,7 @@ public abstract class WorkflowInboxBehaviour(WorkflowHarness harness) : Workflow
                 Token
             );
 
-        Assert.Equal(InboxProcessingResult.FailureRecorded, await Process(provider));
+        Assert.Equal(new InboxProcessingResult(0, 1), await Process(provider));
         await using (var observer = Context(connection))
         {
             Assert.Equal(first, await Read(observer, Runner(methods), first.Key));
@@ -58,7 +58,7 @@ public abstract class WorkflowInboxBehaviour(WorkflowHarness harness) : Workflow
             );
         }
 
-        Assert.Equal(InboxProcessingResult.Processed, await Process(provider));
+        Assert.Equal(new InboxProcessingResult(1, 0), await Process(provider));
         await using var recovered = Context(connection);
         Assert.Equal(1, await Stored(recovered, "version = 2"));
         Assert.Equal(2, await Outgoing(recovered));
@@ -73,9 +73,9 @@ public abstract class WorkflowInboxBehaviour(WorkflowHarness harness) : Workflow
         var first = await Start(connection, methods, new(Guid.NewGuid()));
         await using var provider = Services(connection, methods);
         await Receive(provider, Reply(first, true));
-        Assert.Equal(InboxProcessingResult.Processed, await Process(provider));
+        Assert.Equal(new InboxProcessingResult(1, 0), await Process(provider));
         await Receive(provider, Reply(first, true));
-        Assert.Equal(InboxProcessingResult.Processed, await Process(provider));
+        Assert.Equal(new InboxProcessingResult(1, 0), await Process(provider));
         Assert.Equal(1, methods.Invocations.Count(name => name == "created"));
         await using var observer = Context(connection);
         Assert.Equal(2, await Incoming(observer, "processed_at IS NOT NULL"));

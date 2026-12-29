@@ -10,7 +10,7 @@ internal static class RenderingSteps
     internal static async Task<InboxProcessingResult> ProcessAsync(IServiceProvider services)
     {
         await using var scope = services.CreateAsyncScope();
-        return await scope.ServiceProvider.ProcessNextAsync<RenderDbContext>(
+        return await scope.ServiceProvider.ProcessOneAsync<RenderDbContext>(
             RenderExportHandler.Subscription,
             Token
         );

@@ -88,7 +88,7 @@ internal sealed class ReservationProof(WorkflowProof workflow) : IAsyncDisposabl
                 : await workflow.Broker.ReceiveReservationAsync(scopes, token)
         );
         Assert.Equal(
-            InboxProcessingResult.Processed,
+            new InboxProcessingResult(1, 0),
             await workflow.ProcessAsync<InventoryDbContext>(
                 StockReservationAdmission.Subscription,
                 token
@@ -129,7 +129,7 @@ internal sealed class ReservationProof(WorkflowProof workflow) : IAsyncDisposabl
             )
         );
         Assert.Equal(
-            InboxProcessingResult.Processed,
+            new InboxProcessingResult(1, 0),
             await workflow.ProcessAsync<SalesDbContext>(
                 StockReservationReplyAdmission.Subscription,
                 token

@@ -112,7 +112,7 @@ convention the EF context type or a marker class; Gloaming never resolves it.
 | `IOutbox<TStore>` | `EnqueueAsync` inserts a message. | Your transaction. | [Outbox](../docs/outbox.md#enqueue) |
 | `IOutboxDispatcher<TStore>` | `DispatchAsync` claims, publishes and completes up to as many messages as you ask for. | Your open connection, in its own short transactions. | [Outbox](../docs/outbox.md#dispatch) |
 | `IInbox<TStore>` | `ReceiveAsync` stores a delivery. | Your transaction. | [Inbox](../docs/inbox.md#intake-before-acceptance) |
-| `IInboxProcessor<TStore>` | `ProcessNextAsync` processes one delivery. | Your transaction. | [Inbox](../docs/inbox.md#separate-local-processing) |
+| `IInboxProcessor<TStore>` | `ProcessAsync` processes up to as many deliveries as you ask for. | Your transaction. | [Inbox](../docs/inbox.md#separate-local-processing) |
 | `IInboxHandler<TStore>` | `HandleAsync` applies local effects. | The step's transaction, in `InboxDelivery.Transaction`. | [Inbox](../docs/inbox.md#separate-local-processing) |
 | `IDueIntents<TStore>` | `StageAsync`, `SuppressAsync`, `SuppressPendingAsync` and `ReleaseAsync` for future messages. | Your transaction. | [Due intents](../docs/due-intents.md) |
 | `IContributionSets<TStore>` | `RegisterAsync`, `AddAsync` and `TimeoutAsync` for one set. | Your transaction. | [Contribution sets](../docs/contributions.md) |
@@ -176,8 +176,9 @@ attempt's scope with `GetRequiredKeyedService<IInboxHandler<TStore>>(subscriptio
 
 ### Logging a thrown failure
 
-`ProcessNextAsync` logs a failure it returns as `FailureRecorded`. `DispatchAsync` logs each message whose
-failure it counts in `FailuresRecorded`, or in `ClaimsLost` after a failed publication or an unreadable row.
+`ProcessAsync` logs each delivery whose failure it counts in `FailuresRecorded`. `DispatchAsync` logs each
+message whose failure it counts in `FailuresRecorded`, or in `ClaimsLost` after a failed publication or an
+unreadable row.
 They log nothing they throw: the [hosted
 workers](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract) do, and a caller with its
 own loop logs each exception itself, with the `MessageId` of `InboxFailureAccountingException`, or the
@@ -220,6 +221,7 @@ The same rules apply on every database, before any SQL:
 | `new OutboxRoutes.Only(keys)`, a dispatcher's route selection | At least one key, each valid. The keys are copied, so changing your collection later has no effect. | `ArgumentException` |
 | An inbox processor's retry delay | Not negative. | `ArgumentOutOfRangeException` |
 | The batch size of a dispatch | From 1 through 1000 messages. | `ArgumentOutOfRangeException` |
+| The batch size of a processing step | From 1 through 100 deliveries. | `ArgumentOutOfRangeException` |
 | A retention batch | From 1 through 1000 rows. | `ArgumentOutOfRangeException` |
 | A dead-letter page | From 1 through 100 items, a valid code and a continuation of the same query ([queries](../docs/outbox-recovery.md#dead-letter-queries)). | `ArgumentOutOfRangeException` for the size, otherwise `ArgumentException` |
 
@@ -279,5 +281,6 @@ read again.
 Every attempt to dispatch or process a message is counted, and has a span when a listener samples it, the
 same on each database. A host subscribes to `MessagingInstrumentation.ActivitySourceName` and
 `MessagingInstrumentation.MeterName`. A dispatch that asks for more than one message
-adds a span around its attempts and a measurement of how many it claimed.
+adds a span around its attempts and a measurement of how many it claimed. A processing step that asks for
+more than one delivery does the same with how many it locked.
 [Observability](../docs/observability.md) lists the names, tags and results.

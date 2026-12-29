@@ -49,7 +49,7 @@ public static class MessagingSteps
 
     // Runs the subscription's keyed handler in a context transaction that commits when the step
     // returns.
-    public static async Task<InboxProcessingResult> ProcessNextAsync<TContext>(
+    public static async Task<InboxProcessingResult> ProcessOneAsync<TContext>(
         this IServiceProvider services,
         string subscriptionKey,
         CancellationToken cancellationToken
@@ -63,10 +63,11 @@ public static class MessagingSteps
         ).BeginAsync(cancellationToken);
         var result = await services
             .GetRequiredService<IInboxProcessor<TContext>>()
-            .ProcessNextAsync(
+            .ProcessAsync(
                 transaction.Transaction,
                 subscriptionKey,
                 services.GetRequiredKeyedService<IInboxHandler<TContext>>(subscriptionKey),
+                batchSize: 1,
                 cancellationToken
             );
         await transaction.CommitAsync();

@@ -126,7 +126,7 @@ internal static class Probe
         });
         await Measure("receive", n, () => Receive(repeat = Incoming()));
         await Measure("receiveRepeat", n, () => Receive(repeat!));
-        async Task Step(InboxProcessingResult expected)
+        async Task Step(int processed)
         {
             await using var scope = provider.CreateAsyncScope();
             await using var tx = await scope
@@ -134,19 +134,20 @@ internal static class Probe
                 .BeginAsync(default);
             var outcome = await scope
                 .ServiceProvider.GetRequiredService<IInboxProcessor<Store>>()
-                .ProcessNextAsync(
+                .ProcessAsync(
                     tx.Transaction,
                     Db.Subscription,
                     scope.ServiceProvider.GetRequiredKeyedService<IInboxHandler<Store>>(
                         Db.Subscription
-                    )
+                    ),
+                    batchSize: 1
                 );
             await tx.CommitAsync();
-            if (outcome != expected)
+            if (outcome != new InboxProcessingResult(processed, 0))
                 throw new InvalidOperationException(outcome.ToString());
         }
 
-        await Measure("process", n, () => Step(InboxProcessingResult.Processed));
+        await Measure("process", n, () => Step(processed: 1));
         // A batch claim and completion of the harness, for the comparison.
         await Measure("batch100", 10, async () =>
         {
@@ -170,7 +171,7 @@ internal static class Probe
                 .ServiceProvider.GetRequiredService<IOutboxDispatcher<Store>>()
                 .DispatchAsync(c, 1);
         });
-        await Measure("processIdle", n, () => Step(InboxProcessingResult.NoWork));
+        await Measure("processIdle", n, () => Step(processed: 0));
         return result;
     }
 
