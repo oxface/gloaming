@@ -86,7 +86,7 @@ public static class SqlServerOutboxDiagnostics
             reader.GetInt64(3),
             reader.GetInt64(4),
             reader.GetInt64(5),
-            age < TimeSpan.Zero ? TimeSpan.Zero : age
+            age
         );
     }
 }
