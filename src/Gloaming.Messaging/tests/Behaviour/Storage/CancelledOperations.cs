@@ -5,7 +5,7 @@ namespace Gloaming.Messaging.StorageBehaviour;
 public static class CancelledOperations
 {
     public static IReadOnlyList<string> Names { get; } =
-    ["enqueue", "receive", "dispatch", "dispatch batch", "process", "retention", "list", "redrive"];
+    ["enqueue", "receive", "dispatch", "process", "retention", "list", "redrive"];
 
     public static TheoryData<string> All { get; } = [.. Names];
 }

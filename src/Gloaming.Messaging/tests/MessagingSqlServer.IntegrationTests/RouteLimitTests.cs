@@ -9,7 +9,7 @@ namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 // when the package counts another, and when the claim binds more parameters than the package counts.
 public sealed class RouteLimitTests(SqlServerFixture sqlServer)
 {
-    private const int MaxRoutes = 2082;
+    private const int MaxRoutes = 2094;
     private const string Route = "billing.invoiced";
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -23,33 +23,21 @@ public sealed class RouteLimitTests(SqlServerFixture sqlServer)
             Token
         );
         var selected = Message(Route);
-        var inABatch = Message(Route);
         await using (var transaction = await harness.BeginAsync())
         {
-            foreach (var message in new[] { Message("billing.refunded"), selected, inABatch })
+            foreach (var message in new[] { Message("billing.refunded"), selected })
                 await harness.Outbox.EnqueueAsync(transaction.Transaction, message, Token);
             await transaction.CommitAsync();
         }
-
-        await harness.SetAsync(
-            harness.OutboxTable,
-            selected.MessageId,
-            "available_at = DATEADD(hour, -1, available_at)"
-        );
 
         var publisher = new RecordingPublisher();
         var dispatcher = harness.Dispatcher(publisher, options: Selecting(MaxRoutes));
         var session = await harness.OpenAsync();
         Assert.Equal(
-            OutboxDispatchResult.Published,
-            await dispatcher.DispatchNextAsync(session, Token)
+            new OutboxDispatchResult(1, 0, 0),
+            await dispatcher.DispatchAsync(session, 1, Token)
         );
         Assert.Equal(selected.MessageId, Assert.Single(publisher.Messages).MessageId);
-        Assert.Equal(
-            new OutboxBatchResult(1, 0, 0),
-            await dispatcher.DispatchBatchAsync(session, 10, Token)
-        );
-        Assert.Equal(inABatch.MessageId, publisher.Messages.Last().MessageId);
     }
 
     // Neither call has a connection, so no statement was sent.

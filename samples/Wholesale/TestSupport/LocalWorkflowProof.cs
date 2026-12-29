@@ -176,7 +176,7 @@ internal sealed class LocalWorkflowProof(ServiceProvider services, string sales,
         where TContext : DbContext
     {
         await using var scope = services.CreateAsyncScope();
-        return await scope.ServiceProvider.DispatchNextAsync<TContext>(token);
+        return await scope.ServiceProvider.DispatchOneAsync<TContext>(token);
     }
 
     internal async Task<InboxProcessingResult> ProcessAsync<TContext>(CancellationToken token)
@@ -192,13 +192,13 @@ internal sealed class LocalWorkflowProof(ServiceProvider services, string sales,
 
     internal async Task StepAsync(CancellationToken token)
     {
-        Assert.Equal(OutboxDispatchResult.Published, await DispatchAsync<SalesDbContext>(token));
+        Assert.Equal(new OutboxDispatchResult(1, 0, 0), await DispatchAsync<SalesDbContext>(token));
         Assert.Equal(
             InboxProcessingResult.Processed,
             await ProcessAsync<InventoryDbContext>(token)
         );
         Assert.Equal(
-            OutboxDispatchResult.Published,
+            new OutboxDispatchResult(1, 0, 0),
             await DispatchAsync<InventoryDbContext>(token)
         );
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync<SalesDbContext>(token));

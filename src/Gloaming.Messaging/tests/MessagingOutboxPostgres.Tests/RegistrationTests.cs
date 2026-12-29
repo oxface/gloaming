@@ -90,8 +90,8 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
         await using (var scope = provider.CreateAsyncScope())
         {
             Assert.Equal(
-                OutboxDispatchResult.Published,
-                await scope.ServiceProvider.DispatchNextAsync<OtherModule>(Token)
+                new OutboxDispatchResult(1, 0, 0),
+                await scope.ServiceProvider.DispatchOneAsync<OtherModule>(Token)
             );
             Assert.Empty(firstPublisher.Messages);
             Assert.Equal(
@@ -99,8 +99,8 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
                 Assert.Single(secondPublisher.Messages).MessageId
             );
             Assert.Equal(
-                OutboxDispatchResult.Published,
-                await scope.ServiceProvider.DispatchNextAsync<OutboxConsumer>(Token)
+                new OutboxDispatchResult(1, 0, 0),
+                await scope.ServiceProvider.DispatchOneAsync<OutboxConsumer>(Token)
             );
             Assert.Equal(firstMessage.MessageId, Assert.Single(firstPublisher.Messages).MessageId);
         }

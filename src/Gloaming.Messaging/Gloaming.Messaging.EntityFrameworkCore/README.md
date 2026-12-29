@@ -61,8 +61,8 @@ The outbox dispatcher begins its own transactions on an open connection.
 await using var scope = provider.CreateAsyncScope();
 var database = scope.ServiceProvider.GetRequiredService<ExportDbContext>();
 var dispatcher = scope.ServiceProvider.GetRequiredService<IOutboxDispatcher<ExportDbContext>>();
-var result = await dispatcher.DispatchNextAsync(
-    await database.OpenDispatchConnectionAsync(cancellationToken), cancellationToken);
+var result = await dispatcher.DispatchAsync(
+    await database.OpenDispatchConnectionAsync(cancellationToken), batchSize: 1, cancellationToken);
 ```
 
 - It throws `InvalidOperationException` when the connection is not closed, as it is while the context has
@@ -76,12 +76,12 @@ var result = await dispatcher.DispatchNextAsync(
   ADO.NET
   ([ADR 0050](../../../docs/adr/0050-messaging-storage-seam.md#transactions-and-connections-come-from-the-caller)).
   **On a `UseRls` context under the default `RlsScope.Transaction`, no tenant setup reaches the
-  dispatcher**, so tenant policies on the outbox table hide every row and dispatch returns `NoWork`.
+  dispatcher**, so tenant policies on the outbox table hide every row and a dispatch claims nothing.
   Dispatch on a
   [tenantless lane](../../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#tenantless-lanes),
   or on a context without `UseRls` whose login the outbox policies admit to the rows it dispatches.
 
-The [outbox guide](../docs/outbox.md#dispatch) states the dispatch results.
+The [outbox guide](../docs/outbox.md#dispatch) states what the result counts.
 
 ## Hosting sources
 

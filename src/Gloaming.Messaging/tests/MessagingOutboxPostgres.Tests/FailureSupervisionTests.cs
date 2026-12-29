@@ -156,8 +156,8 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             );
             await using var successor = Context(connection);
             Assert.Equal(
-                OutboxDispatchResult.Published,
-                await Dispatcher(successor, new()).DispatchNextAsync(Token)
+                new OutboxDispatchResult(1, 0, 0),
+                await Dispatcher(successor, new()).DispatchOneAsync(Token)
             );
             Assert.Equal(
                 DeadLetterRedriveResult.NotApplied,

@@ -84,7 +84,7 @@ public sealed class ClaimLockingTests(SqlServerFixture sqlServer) : SqlServerPro
                         Route,
                     ]
             )
-            .DispatchNextAsync(claiming, Token);
+            .DispatchAsync(claiming, 1, Token);
         try
         {
             await Harness.WaitForBlockedSessionAsync(claiming.ServerProcessId);
@@ -103,9 +103,9 @@ public sealed class ClaimLockingTests(SqlServerFixture sqlServer) : SqlServerPro
 
             var second = new RecordingPublisher();
             Assert.Equal(
-                OutboxDispatchResult.Published,
+                new OutboxDispatchResult(1, 0, 0),
                 await Selecting(second, [backlogRoute])
-                    .DispatchNextAsync(await Harness.OpenAsync(), Token)
+                    .DispatchAsync(await Harness.OpenAsync(), 1, Token)
                     .WaitAsync(TimeSpan.FromSeconds(10), Token)
             );
             Assert.Equal(backlogRoute, Assert.Single(second.Messages).RouteKey);
@@ -116,7 +116,7 @@ public sealed class ClaimLockingTests(SqlServerFixture sqlServer) : SqlServerPro
         }
 
         Assert.Equal(
-            OutboxDispatchResult.Published,
+            new OutboxDispatchResult(1, 0, 0),
             await held.WaitAsync(TimeSpan.FromSeconds(10), Token)
         );
         Assert.Equal(taken.MessageId, Assert.Single(first.Messages).MessageId);
@@ -163,7 +163,7 @@ public sealed class ClaimLockingTests(SqlServerFixture sqlServer) : SqlServerPro
                 publisher,
                 [Route, .. Enumerable.Range(1, 199).Select(index => $"billing.unused.{index}")]
             )
-            .DispatchNextAsync(await Harness.OpenAsync(), Token);
+            .DispatchAsync(await Harness.OpenAsync(), 1, Token);
         await Harness.WaitForBlockedSessionAsync();
         await ExecuteAsync(
             $"UPDATE billing.[outbox]]messages] SET {change} WHERE message_id = '{changed}'",
@@ -172,7 +172,7 @@ public sealed class ClaimLockingTests(SqlServerFixture sqlServer) : SqlServerPro
         await gate.CommitAsync();
 
         Assert.Equal(
-            OutboxDispatchResult.Published,
+            new OutboxDispatchResult(1, 0, 0),
             await claiming.WaitAsync(TimeSpan.FromSeconds(10), Token)
         );
         Assert.Equal(next, Assert.Single(publisher.Messages).MessageId);

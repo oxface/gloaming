@@ -11,8 +11,9 @@ namespace Gloaming.Messaging;
 /// through OpenTelemetry's <c>AddSource</c> and <c>AddMeter</c>; Gloaming adds no exporter or SDK.
 /// <see cref="StorageAuthoring.OutboxDispatcher{TStore}"/> and
 /// <see cref="StorageAuthoring.InboxProcessor{TStore}"/> instrument each attempt. The dispatcher
-/// also instruments each nonempty batch. Every database package emits the same span names,
-/// attributes and metrics. The source and meter carry the package version.
+/// also instruments each call for more than one message that claimed any. Every database package
+/// emits the same span names, attributes and metrics. The source and meter carry the package
+/// version.
 /// </remarks>
 public static class MessagingInstrumentation
 {
@@ -67,7 +68,7 @@ public static class MessagingInstrumentation
     internal static readonly Histogram<int> BatchSize = Measurements.CreateHistogram(
         "gloaming.messaging.batch.size",
         "{message}",
-        "Messages that one batch claimed.",
+        "Messages claimed by one dispatch that asked for more than one.",
         advice: new InstrumentAdvice<int>
         {
             HistogramBucketBoundaries = [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000],

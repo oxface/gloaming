@@ -113,7 +113,7 @@ public sealed partial class StoredIdentifierTests : IAsyncLifetime
         );
         for (int turn = 0; turn < 2; turn++)
         {
-            await dispatcher.DispatchNextAsync(_session, Token);
+            await dispatcher.DispatchAsync(_session, 1, Token);
             await ExecuteAsync(
                 """UPDATE "main"."billing""outbox" SET lease_until = 0 WHERE lease_until IS NOT NULL"""
             );

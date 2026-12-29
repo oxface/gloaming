@@ -31,18 +31,18 @@ public abstract class OutboxCompetitionBehaviour<TStore> : StorageSuite<TStore>
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(Token);
         bound.CancelAfter(TimeSpan.FromSeconds(10));
         Assert.Equal(
-            OutboxDispatchResult.Published,
-            await dispatcher.DispatchNextAsync(connection, bound.Token)
+            new OutboxDispatchResult(1, 0, 0),
+            await dispatcher.DispatchAsync(connection, 1, bound.Token)
         );
         Assert.Equal(
-            OutboxDispatchResult.NoWork,
-            await dispatcher.DispatchNextAsync(connection, bound.Token)
+            new OutboxDispatchResult(0, 0, 0),
+            await dispatcher.DispatchAsync(connection, 1, bound.Token)
         );
 
         await producer.CommitAsync();
         Assert.Equal(
-            OutboxDispatchResult.Published,
-            await dispatcher.DispatchNextAsync(connection, bound.Token)
+            new OutboxDispatchResult(1, 0, 0),
+            await dispatcher.DispatchAsync(connection, 1, bound.Token)
         );
         Assert.Equal(
             [committed.MessageId, pending.MessageId],
@@ -88,15 +88,15 @@ public abstract class OutboxCompetitionBehaviour<TStore> : StorageSuite<TStore>
 
         var attempt = harness
             .Dispatcher(publisher, new OutboxPolicy<TStore>("billing.refused"))
-            .DispatchNextAsync(await harness.DispatchConnectionAsync(), Token);
+            .DispatchAsync(await harness.DispatchConnectionAsync(), 1, Token);
         await harness.WaitForBlockedSessionAsync();
         Assert.False(attempt.IsCompleted);
         await held.CommitAsync();
 
         Assert.Equal(
-            successorClaims ? OutboxDispatchResult.ClaimLost
-                : publicationFails ? OutboxDispatchResult.FailureRecorded
-                : OutboxDispatchResult.Published,
+            successorClaims ? new OutboxDispatchResult(0, 0, 1)
+                : publicationFails ? new OutboxDispatchResult(0, 1, 0)
+                : new OutboxDispatchResult(1, 0, 0),
             await attempt.WaitAsync(TimeSpan.FromSeconds(10), Token)
         );
         Assert.Equal(

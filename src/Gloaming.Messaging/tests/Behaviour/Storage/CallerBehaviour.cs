@@ -51,12 +51,12 @@ public abstract class CallerBehaviour<TStore> : StorageSuite<TStore>
         var dispatcher = harness.Dispatcher(publisher);
         var connection = await harness.DispatchConnectionAsync();
         Assert.Equal(
-            OutboxDispatchResult.Published,
-            await dispatcher.DispatchNextAsync(connection, Token)
+            new OutboxDispatchResult(1, 0, 0),
+            await dispatcher.DispatchAsync(connection, 1, Token)
         );
         Assert.Equal(
-            OutboxDispatchResult.NoWork,
-            await dispatcher.DispatchNextAsync(connection, Token)
+            new OutboxDispatchResult(0, 0, 0),
+            await dispatcher.DispatchAsync(connection, 1, Token)
         );
 
         var published = Assert.Single(publisher.Messages);
@@ -94,12 +94,12 @@ public abstract class CallerBehaviour<TStore> : StorageSuite<TStore>
         );
         var connection = await harness.DispatchConnectionAsync();
         Assert.Equal(
-            OutboxDispatchResult.FailureRecorded,
-            await dispatcher.DispatchNextAsync(connection, Token)
+            new OutboxDispatchResult(0, 1, 0),
+            await dispatcher.DispatchAsync(connection, 1, Token)
         );
         Assert.Equal(
-            OutboxDispatchResult.NoWork,
-            await dispatcher.DispatchNextAsync(connection, Token)
+            new OutboxDispatchResult(0, 0, 0),
+            await dispatcher.DispatchAsync(connection, 1, Token)
         );
 
         await using (var transaction = await harness.BeginAsync())
@@ -139,8 +139,8 @@ public abstract class CallerBehaviour<TStore> : StorageSuite<TStore>
 
         publisher.Failing = false;
         Assert.Equal(
-            OutboxDispatchResult.Published,
-            await dispatcher.DispatchNextAsync(connection, Token)
+            new OutboxDispatchResult(1, 0, 0),
+            await dispatcher.DispatchAsync(connection, 1, Token)
         );
         Assert.Equal(message.MessageId, Assert.Single(publisher.Messages).MessageId);
 
@@ -194,7 +194,7 @@ public abstract class CallerBehaviour<TStore> : StorageSuite<TStore>
         deadline.CancelAfter(timeout);
         var staleDispatch = harness
             .Dispatcher(old, new OutboxPolicy<TStore>("billing.publish-failed"))
-            .DispatchNextAsync(oldConnection, deadline.Token);
+            .DispatchAsync(oldConnection, 1, deadline.Token);
         Task<OutboxDispatchResult>? winningDispatch = null;
         try
         {
@@ -203,14 +203,14 @@ public abstract class CallerBehaviour<TStore> : StorageSuite<TStore>
                 (await old.Entered.WaitAsync(deadline.Token)).MessageId
             );
             Assert.Equal(
-                OutboxDispatchResult.NoWork,
-                await probeDispatcher.DispatchNextAsync(probeConnection, deadline.Token)
+                new OutboxDispatchResult(0, 0, 0),
+                await probeDispatcher.DispatchAsync(probeConnection, 1, deadline.Token)
             );
 
             await harness.ExpireOutboxLeaseAsync(message.MessageId);
             winningDispatch = harness
                 .Dispatcher(winner)
-                .DispatchNextAsync(newConnection, deadline.Token);
+                .DispatchAsync(newConnection, 1, deadline.Token);
             Assert.Equal(
                 message.MessageId,
                 (await winner.Entered.WaitAsync(deadline.Token)).MessageId
@@ -220,18 +220,18 @@ public abstract class CallerBehaviour<TStore> : StorageSuite<TStore>
             // the stale publisher while a new lease is active.
             var winningClaim = await ReadOutboxStateAsync(harness);
             old.Release();
-            Assert.Equal(OutboxDispatchResult.ClaimLost, await staleDispatch);
+            Assert.Equal(new OutboxDispatchResult(0, 0, 1), await staleDispatch);
             Assert.Equal(winningClaim, await ReadOutboxStateAsync(harness));
             Assert.Equal(
-                OutboxDispatchResult.NoWork,
-                await probeDispatcher.DispatchNextAsync(probeConnection, deadline.Token)
+                new OutboxDispatchResult(0, 0, 0),
+                await probeDispatcher.DispatchAsync(probeConnection, 1, deadline.Token)
             );
 
             winner.Release();
-            Assert.Equal(OutboxDispatchResult.Published, await winningDispatch);
+            Assert.Equal(new OutboxDispatchResult(1, 0, 0), await winningDispatch);
             Assert.Equal(
-                OutboxDispatchResult.NoWork,
-                await probeDispatcher.DispatchNextAsync(probeConnection, deadline.Token)
+                new OutboxDispatchResult(0, 0, 0),
+                await probeDispatcher.DispatchAsync(probeConnection, 1, deadline.Token)
             );
             Assert.Empty(probe.Messages);
             Assert.Equal(1L, await CountAsync(harness, harness.OutboxTable));

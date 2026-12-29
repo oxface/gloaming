@@ -21,10 +21,10 @@ public abstract class OutboxFailureBehaviour<TStore> : StorageSuite<TStore>
         };
 
         Assert.Equal(
-            fails ? OutboxDispatchResult.FailureRecorded : OutboxDispatchResult.Published,
+            fails ? new OutboxDispatchResult(0, 1, 0) : new OutboxDispatchResult(1, 0, 0),
             await harness
                 .Dispatcher(publisher)
-                .DispatchNextAsync(await harness.DispatchConnectionAsync(), cancellation.Token)
+                .DispatchAsync(await harness.DispatchConnectionAsync(), 1, cancellation.Token)
         );
 
         Assert.Equal(
@@ -49,17 +49,19 @@ public abstract class OutboxFailureBehaviour<TStore> : StorageSuite<TStore>
         var publisher = new RecordingPublisher();
         var dispatcher = harness.Dispatcher(publisher);
 
-        var failure = await Assert.ThrowsAsync<OutboxCompletionException>(async () =>
-            await dispatcher.DispatchNextAsync(await harness.DispatchConnectionAsync(), Token)
+        var unconfirmed = await Assert.ThrowsAsync<OutboxOutcomeNotConfirmedException>(async () =>
+            await dispatcher.DispatchAsync(await harness.DispatchConnectionAsync(), 1, Token)
         );
 
+        Assert.Empty(unconfirmed.AccountingFailures);
+        var failure = Assert.Single(unconfirmed.CompletionFailures);
         Assert.Equal(message.MessageId, failure.MessageId);
         AssertRefusedWrite(harness, failure.InnerException);
         await harness.AllowWritesAsync(harness.OutboxTable);
         await harness.ExpireOutboxLeaseAsync(message.MessageId);
         Assert.Equal(
-            OutboxDispatchResult.Published,
-            await dispatcher.DispatchNextAsync(await harness.DispatchConnectionAsync(), Token)
+            new OutboxDispatchResult(1, 0, 0),
+            await dispatcher.DispatchAsync(await harness.DispatchConnectionAsync(), 1, Token)
         );
         Assert.Equal(2, publisher.Messages.Count);
         Assert.All(publisher.Messages, accepted =>
@@ -112,8 +114,8 @@ public abstract class OutboxFailureBehaviour<TStore> : StorageSuite<TStore>
         var connection = await harness.DispatchConnectionAsync();
 
         Assert.Equal(
-            OutboxDispatchResult.FailureRecorded,
-            await dispatcher.DispatchNextAsync(connection, Token)
+            new OutboxDispatchResult(0, 1, 0),
+            await dispatcher.DispatchAsync(connection, 1, Token)
         );
         await using (var transaction = await harness.BeginAsync())
         {
@@ -138,8 +140,8 @@ public abstract class OutboxFailureBehaviour<TStore> : StorageSuite<TStore>
         }
 
         Assert.Equal(
-            OutboxDispatchResult.FailureRecorded,
-            await dispatcher.DispatchNextAsync(connection, Token)
+            new OutboxDispatchResult(0, 1, 0),
+            await dispatcher.DispatchAsync(connection, 1, Token)
         );
 
         Assert.Equal([(1L, 1L), (2L, 1L)], seen);
@@ -199,12 +201,12 @@ public abstract class OutboxFailureBehaviour<TStore> : StorageSuite<TStore>
         var connection = await harness.DispatchConnectionAsync();
 
         Assert.Equal(
-            OutboxDispatchResult.FailureRecorded,
-            await dispatcher.DispatchNextAsync(connection, Token)
+            new OutboxDispatchResult(0, 1, 0),
+            await dispatcher.DispatchAsync(connection, 1, Token)
         );
         Assert.Equal(
-            OutboxDispatchResult.NoWork,
-            await dispatcher.DispatchNextAsync(connection, Token)
+            new OutboxDispatchResult(0, 0, 0),
+            await dispatcher.DispatchAsync(connection, 1, Token)
         );
         var backlog = await ReadAsync(harness, tx => harness.BacklogAsync(tx, Route));
         Assert.Equal((1L, 0L, 1L), (backlog.Pending, backlog.Eligible, backlog.Delayed));
@@ -218,8 +220,8 @@ public abstract class OutboxFailureBehaviour<TStore> : StorageSuite<TStore>
             await harness.DatabaseNowAsync()
         );
         Assert.Equal(
-            OutboxDispatchResult.Published,
-            await dispatcher.DispatchNextAsync(connection, Token)
+            new OutboxDispatchResult(1, 0, 0),
+            await dispatcher.DispatchAsync(connection, 1, Token)
         );
     }
 
@@ -239,8 +241,8 @@ public abstract class OutboxFailureBehaviour<TStore> : StorageSuite<TStore>
         );
         var connection = await harness.DispatchConnectionAsync();
         Assert.Equal(
-            OutboxDispatchResult.FailureRecorded,
-            await dispatcher.DispatchNextAsync(connection, Token)
+            new OutboxDispatchResult(0, 1, 0),
+            await dispatcher.DispatchAsync(connection, 1, Token)
         );
         Assert.Equal(
             1L,
@@ -254,8 +256,8 @@ public abstract class OutboxFailureBehaviour<TStore> : StorageSuite<TStore>
         publisher.Failing = false;
 
         Assert.Equal(
-            OutboxDispatchResult.Published,
-            await dispatcher.DispatchNextAsync(connection, Token)
+            new OutboxDispatchResult(1, 0, 0),
+            await dispatcher.DispatchAsync(connection, 1, Token)
         );
         Assert.Equal(message.MessageId, Assert.Single(publisher.Messages).MessageId);
     }
@@ -277,8 +279,8 @@ public abstract class OutboxFailureBehaviour<TStore> : StorageSuite<TStore>
         );
 
         Assert.Equal(
-            OutboxDispatchResult.FailureRecorded,
-            await dispatcher.DispatchNextAsync(await harness.DispatchConnectionAsync(), Token)
+            new OutboxDispatchResult(0, 1, 0),
+            await dispatcher.DispatchAsync(await harness.DispatchConnectionAsync(), 1, Token)
         );
 
         Assert.Equal(
@@ -307,12 +309,12 @@ public abstract class OutboxFailureBehaviour<TStore> : StorageSuite<TStore>
         var connection = await harness.DispatchConnectionAsync();
 
         Assert.Equal(
-            OutboxDispatchResult.FailureRecorded,
-            await dispatcher.DispatchNextAsync(connection, Token)
+            new OutboxDispatchResult(0, 1, 0),
+            await dispatcher.DispatchAsync(connection, 1, Token)
         );
         Assert.Equal(
-            OutboxDispatchResult.NoWork,
-            await dispatcher.DispatchNextAsync(connection, Token)
+            new OutboxDispatchResult(0, 0, 0),
+            await dispatcher.DispatchAsync(connection, 1, Token)
         );
         Assert.Equal(
             1L,
@@ -333,11 +335,13 @@ public abstract class OutboxFailureBehaviour<TStore> : StorageSuite<TStore>
         OutboxPolicy<TStore>? failurePolicy
     )
     {
-        var failure = await Assert.ThrowsAsync<OutboxFailureAccountingException>(async () =>
+        var unconfirmed = await Assert.ThrowsAsync<OutboxOutcomeNotConfirmedException>(async () =>
             await harness
                 .Dispatcher(publisher, failurePolicy)
-                .DispatchNextAsync(await harness.DispatchConnectionAsync(), Token)
+                .DispatchAsync(await harness.DispatchConnectionAsync(), 1, Token)
         );
+        Assert.Empty(unconfirmed.CompletionFailures);
+        var failure = Assert.Single(unconfirmed.AccountingFailures);
         Assert.Equal(message.MessageId, failure.MessageId);
         Assert.Equal(
             1L,

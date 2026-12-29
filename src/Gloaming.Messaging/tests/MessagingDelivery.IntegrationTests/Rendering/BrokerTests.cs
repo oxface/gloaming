@@ -269,12 +269,13 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
         var services = new ServiceCollection();
         RenderServices.AddRendering(services, receiver);
         await using var provider = services.BuildServiceProvider();
-        OutboxCompletionException failure;
+        OutboxOutcomeNotConfirmedException unconfirmed;
         await using (var database = ExportDbContext.Create(sender))
-            failure = await Assert.ThrowsAsync<OutboxCompletionException>(() =>
-                Dispatcher(database, channel, queue).DispatchNextAsync(database, Token)
+            unconfirmed = await Assert.ThrowsAsync<OutboxOutcomeNotConfirmedException>(() =>
+                Dispatcher(database, channel, queue).DispatchOneAsync(database, Token)
             );
 
+        var failure = Assert.Single(unconfirmed.CompletionFailures);
         var completionError = Assert.IsType<PostgresException>(failure.InnerException);
         Assert.Equal(PostgresErrorCodes.CheckViolation, completionError.SqlState);
         Assert.Equal("proof_completion", completionError.ConstraintName);
@@ -294,8 +295,8 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
         );
         await using (var fresh = ExportDbContext.Create(sender))
             Assert.Equal(
-                OutboxDispatchResult.Published,
-                await Dispatcher(fresh, channel, queue).DispatchNextAsync(fresh, Token)
+                new OutboxDispatchResult(1, 0, 0),
+                await Dispatcher(fresh, channel, queue).DispatchOneAsync(fresh, Token)
             );
         var second = await DeliveryAsync(channel, queue);
         Assert.Equal(first.BasicProperties.MessageId, second.BasicProperties.MessageId);

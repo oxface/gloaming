@@ -50,8 +50,8 @@ public abstract class UnreadableRowBehaviour<TStore> : StorageSuite<TStore>
         var connection = await harness.DispatchConnectionAsync();
 
         Assert.Equal(
-            OutboxDispatchResult.FailureRecorded,
-            await dispatcher.DispatchNextAsync(connection, Token)
+            new OutboxDispatchResult(0, 1, 0),
+            await dispatcher.DispatchAsync(connection, 1, Token)
         );
         Assert.Empty(publisher.Messages);
         Assert.Equal(
@@ -67,8 +67,8 @@ public abstract class UnreadableRowBehaviour<TStore> : StorageSuite<TStore>
             await RowAsync(harness, harness.OutboxTable, unreadable.MessageId, Envelope)
         );
         Assert.Equal(
-            OutboxDispatchResult.Published,
-            await dispatcher.DispatchNextAsync(connection, Token)
+            new OutboxDispatchResult(1, 0, 0),
+            await dispatcher.DispatchAsync(connection, 1, Token)
         );
         Assert.Equal(later.MessageId, Assert.Single(publisher.Messages).MessageId);
 
@@ -99,8 +99,8 @@ public abstract class UnreadableRowBehaviour<TStore> : StorageSuite<TStore>
         }
 
         Assert.Equal(
-            OutboxDispatchResult.FailureRecorded,
-            await dispatcher.DispatchNextAsync(connection, Token)
+            new OutboxDispatchResult(0, 1, 0),
+            await dispatcher.DispatchAsync(connection, 1, Token)
         );
         Assert.Equal(
             1L,
@@ -133,10 +133,11 @@ public abstract class UnreadableRowBehaviour<TStore> : StorageSuite<TStore>
         var dispatcher = harness.Dispatcher(publisher);
         var connection = await harness.DispatchConnectionAsync();
 
-        var failure = await Assert.ThrowsAsync<OutboxFailureAccountingException>(() =>
-            dispatcher.DispatchNextAsync(connection, Token)
+        var unconfirmed = await Assert.ThrowsAsync<OutboxOutcomeNotConfirmedException>(() =>
+            dispatcher.DispatchAsync(connection, 1, Token)
         );
 
+        var failure = Assert.Single(unconfirmed.AccountingFailures);
         Assert.Equal(unreadable.MessageId, failure.MessageId);
         Assert.True(failure.RetainedEnvelopeUnreadable);
         Assert.IsAssignableFrom<System.Text.Json.JsonException>(failure.PublicationFailure);
@@ -150,8 +151,8 @@ public abstract class UnreadableRowBehaviour<TStore> : StorageSuite<TStore>
             )
         );
         Assert.Equal(
-            OutboxDispatchResult.Published,
-            await dispatcher.DispatchNextAsync(connection, Token)
+            new OutboxDispatchResult(1, 0, 0),
+            await dispatcher.DispatchAsync(connection, 1, Token)
         );
         Assert.Equal(later.MessageId, Assert.Single(publisher.Messages).MessageId);
     }

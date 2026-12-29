@@ -38,8 +38,8 @@ public sealed class SilentTableDifferenceTests(PostgreSqlFixture postgres)
         var publisher = new RecordingPublisher();
         await using var connection = await harness.DispatchConnectionAsync();
         Assert.Equal(
-            OutboxDispatchResult.Published,
-            await harness.Dispatcher(publisher).DispatchNextAsync(connection, Token)
+            new OutboxDispatchResult(1, 0, 0),
+            await harness.Dispatcher(publisher).DispatchAsync(connection, 1, Token)
         );
         Assert.Equal(message.MessageId, Assert.Single(publisher.Messages).MessageId);
 

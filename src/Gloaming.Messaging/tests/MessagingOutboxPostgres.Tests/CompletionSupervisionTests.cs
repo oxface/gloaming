@@ -168,7 +168,7 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
                 new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero },
                 failurePolicy: Stop
             )
-            .DispatchNextAsync(Token);
+            .DispatchOneAsync(Token);
         try
         {
             await PostgreSqlSessions.WaitForBlockedAsync(
@@ -182,7 +182,10 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
                     "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'blocked-completion'"
                 )
             );
-            var error = await Assert.ThrowsAsync<OutboxCompletionException>(() => attempt);
+            var unconfirmed = await Assert.ThrowsAsync<OutboxOutcomeNotConfirmedException>(() =>
+                attempt
+            );
+            var error = Assert.Single(unconfirmed.CompletionFailures);
             Assert.Equal(message.MessageId, error.MessageId);
             Assert.IsAssignableFrom<NpgsqlException>(error.InnerException);
             Assert.Equal(
@@ -207,8 +210,8 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
         publisher.OnPublish = null;
         await using var successor = Context(connection);
         Assert.Equal(
-            OutboxDispatchResult.Published,
-            await Dispatcher(successor, publisher).DispatchNextAsync(Token)
+            new OutboxDispatchResult(1, 0, 0),
+            await Dispatcher(successor, publisher).DispatchOneAsync(Token)
         );
         Assert.All(publisher.Messages, delivered =>
             Assert.Equal(message.MessageId, delivered.MessageId)

@@ -3,11 +3,11 @@ using System.Diagnostics;
 
 namespace Gloaming.Messaging.StorageBehaviour;
 
-// What a batch writes: which rows one claim takes, the row each outcome leaves, and what the two
-// transactions keep when the database refuses one of them. The sequence of a batch, with its deadline
-// and cancellation, needs no database: OutboxBatchTests proves it. Batches that compete are in
-// ConcurrentBatchBehaviour.
-public abstract class BatchDispatchBehaviour<TStore> : StorageSuite<TStore>
+// What a dispatch writes: which rows its claim takes, the row each outcome leaves, and what the two
+// transactions keep when the database refuses one of them. The sequence of a dispatch, with its
+// deadline and cancellation, needs no database: OutboxDispatchTests proves it. Dispatchers that compete
+// are in ConcurrentDispatchBehaviour.
+public abstract class DispatchOutcomeBehaviour<TStore> : StorageSuite<TStore>
 {
     private static readonly string[] Outcomes =
     [
@@ -21,51 +21,33 @@ public abstract class BatchDispatchBehaviour<TStore> : StorageSuite<TStore>
     // A fresh database with the outbox, inbox and invoices tables.
     protected abstract Task<StorageHarness<TStore>> HarnessAsync();
 
-    // The same five messages, dispatched one by one, in batches of one and in one batch.
+    // The same five messages, dispatched one by one and together.
     [Fact]
-    public async Task Batch_WithEveryOutcome_LeavesTheRowsThatSingleDispatchesLeave()
+    public async Task Dispatch_OfEveryOutcomeAtOnce_LeavesTheRowsThatDispatchesOfOneLeave()
     {
         await using var harness = await HarnessAsync();
         var connection = await harness.DispatchConnectionAsync();
 
-        var single = await RowsAfterAsync("single", async dispatcher =>
+        var oneByOne = await RowsAfterAsync("one-by-one", async dispatcher =>
         {
             List<OutboxDispatchResult> results = [];
             for (int message = 0; message < Outcomes.Length; message++)
-                results.Add(await dispatcher.DispatchNextAsync(connection, Token));
+                results.Add(await dispatcher.DispatchAsync(connection, 1, Token));
 
-            Assert.Equal(
-                [
-                    OutboxDispatchResult.Published,
-                    OutboxDispatchResult.ClaimLost,
-                    OutboxDispatchResult.FailureRecorded,
-                    OutboxDispatchResult.FailureRecorded,
-                    OutboxDispatchResult.FailureRecorded,
-                ],
-                results.Order()
-            );
+            Assert.Equal(1, results.Count(result => result == new OutboxDispatchResult(1, 0, 0)));
+            Assert.Equal(3, results.Count(result => result == new OutboxDispatchResult(0, 1, 0)));
+            Assert.Equal(1, results.Count(result => result == new OutboxDispatchResult(0, 0, 1)));
         });
-        var ofOne = await RowsAfterAsync("of-one", async dispatcher =>
-        {
-            List<OutboxBatchResult> results = [];
-            for (int message = 0; message < Outcomes.Length; message++)
-                results.Add(await dispatcher.DispatchBatchAsync(connection, 1, Token));
-
-            Assert.Equal(1, results.Count(result => result == new OutboxBatchResult(1, 0, 0)));
-            Assert.Equal(3, results.Count(result => result == new OutboxBatchResult(0, 1, 0)));
-            Assert.Equal(1, results.Count(result => result == new OutboxBatchResult(0, 0, 1)));
-        });
-        var batch = await RowsAfterAsync("batch", async dispatcher =>
+        var together = await RowsAfterAsync("together", async dispatcher =>
         {
             Assert.Equal(
-                new OutboxBatchResult(1, 3, 1),
-                await dispatcher.DispatchBatchAsync(connection, 10, Token)
+                new OutboxDispatchResult(1, 3, 1),
+                await dispatcher.DispatchAsync(connection, 10, Token)
             );
-            Assert.Equal(0, (await dispatcher.DispatchBatchAsync(connection, 10, Token)).Claimed);
+            Assert.Equal(0, (await dispatcher.DispatchAsync(connection, 10, Token)).Claimed);
         });
 
-        Assert.Equal(single, ofOne);
-        Assert.Equal(single, batch);
+        Assert.Equal(oneByOne, together);
 
         async Task<IReadOnlyDictionary<string, string>> RowsAfterAsync(
             string route,
@@ -164,7 +146,7 @@ public abstract class BatchDispatchBehaviour<TStore> : StorageSuite<TStore>
     // The size bounds the claim, which takes the oldest messages, and the publisher gets them oldest
     // first. One lease token holds them all.
     [Fact]
-    public async Task Batch_SmallerThanTheBacklog_ClaimsTheOldestAndStartsThemInOrder()
+    public async Task Dispatch_SmallerThanTheBacklog_ClaimsTheOldestAndStartsThemInOrder()
     {
         await using var harness = await HarnessAsync();
         var messages = Enumerable.Range(0, 5).Select(_ => Message()).ToArray();
@@ -194,10 +176,10 @@ public abstract class BatchDispatchBehaviour<TStore> : StorageSuite<TStore>
         };
 
         Assert.Equal(
-            new OutboxBatchResult(3, 0, 0),
+            new OutboxDispatchResult(3, 0, 0),
             await harness
                 .Dispatcher(publisher)
-                .DispatchBatchAsync(await harness.DispatchConnectionAsync(), 3, Token)
+                .DispatchAsync(await harness.DispatchConnectionAsync(), 3, Token)
         );
 
         Assert.Equal(
@@ -217,7 +199,7 @@ public abstract class BatchDispatchBehaviour<TStore> : StorageSuite<TStore>
 
     // The leases have ended before the claim commits, and a claim still takes each message once.
     [Fact]
-    public async Task Batch_WhoseLeasesEndDuringItsClaim_TakesEachMessageOnce()
+    public async Task Dispatch_WhoseLeasesEndDuringItsClaim_TakesEachMessageOnce()
     {
         await using var harness = await HarnessAsync();
         const int messages = 50;
@@ -236,8 +218,8 @@ public abstract class BatchDispatchBehaviour<TStore> : StorageSuite<TStore>
         );
 
         Assert.Equal(
-            new OutboxBatchResult(messages, 0, 0),
-            await dispatcher.DispatchBatchAsync(
+            new OutboxDispatchResult(messages, 0, 0),
+            await dispatcher.DispatchAsync(
                 await harness.DispatchConnectionAsync(),
                 2 * messages,
                 Token
@@ -258,7 +240,7 @@ public abstract class BatchDispatchBehaviour<TStore> : StorageSuite<TStore>
     // The completion is one statement for all, and the token decides for each row: the outcome of
     // the one message whose token a successor replaced is a lost claim, and the others complete.
     [Fact]
-    public async Task Batch_WithOneTokenReplaced_LosesExactlyThatClaim()
+    public async Task Dispatch_WithOneTokenReplaced_LosesExactlyThatClaim()
     {
         await using var harness = await HarnessAsync();
         var messages = Enumerable.Range(0, 10).Select(_ => Message()).ToArray();
@@ -290,10 +272,10 @@ public abstract class BatchDispatchBehaviour<TStore> : StorageSuite<TStore>
         };
 
         Assert.Equal(
-            new OutboxBatchResult(9, 0, 1),
+            new OutboxDispatchResult(9, 0, 1),
             await harness
                 .Dispatcher(publisher)
-                .DispatchBatchAsync(await harness.DispatchConnectionAsync(), 10, Token)
+                .DispatchAsync(await harness.DispatchConnectionAsync(), 10, Token)
         );
 
         foreach (var message in messages)
@@ -310,10 +292,10 @@ public abstract class BatchDispatchBehaviour<TStore> : StorageSuite<TStore>
         }
     }
 
-    // The database refuses the completion of one accepted message. No completion of the batch is
+    // The database refuses the completion of one accepted message. No completion of the dispatch is
     // kept, the failure is recorded all the same, and the accepted messages are published again.
     [Fact]
-    public async Task Batch_WhoseCompletionTheDatabaseRefuses_KeepsNoneAndPublishesTheMessagesAgain()
+    public async Task Dispatch_WhoseCompletionTheDatabaseRefuses_KeepsNoneAndPublishesTheMessagesAgain()
     {
         await using var harness = await HarnessAsync();
         var accepted = Message();
@@ -334,11 +316,11 @@ public abstract class BatchDispatchBehaviour<TStore> : StorageSuite<TStore>
         var dispatcher = harness.Dispatcher(publisher, new OutboxPolicy<TStore>("stopped"));
         var connection = await harness.DispatchConnectionAsync();
 
-        var failure = await Assert.ThrowsAsync<OutboxBatchNotConfirmedException>(() =>
-            dispatcher.DispatchBatchAsync(connection, 10, Token)
+        var failure = await Assert.ThrowsAsync<OutboxOutcomeNotConfirmedException>(() =>
+            dispatcher.DispatchAsync(connection, 10, Token)
         );
 
-        Assert.Equal(new OutboxBatchResult(0, 1, 0), failure.Confirmed);
+        Assert.Equal(new OutboxDispatchResult(0, 1, 0), failure.Confirmed);
         Assert.Equal(
             Ids(accepted, refused),
             failure.CompletionFailures.Select(message => message.MessageId).Order()
@@ -360,8 +342,8 @@ public abstract class BatchDispatchBehaviour<TStore> : StorageSuite<TStore>
         await harness.ExpireOutboxLeaseAsync(accepted.MessageId);
         await harness.ExpireOutboxLeaseAsync(refused.MessageId);
         Assert.Equal(
-            new OutboxBatchResult(2, 0, 0),
-            await dispatcher.DispatchBatchAsync(connection, 10, Token)
+            new OutboxDispatchResult(2, 0, 0),
+            await dispatcher.DispatchAsync(connection, 10, Token)
         );
         Assert.Equal(
             Ids(accepted, accepted, refused, refused),
@@ -369,10 +351,10 @@ public abstract class BatchDispatchBehaviour<TStore> : StorageSuite<TStore>
         );
     }
 
-    // The database refuses one failure record. No failure of the batch is kept, and the completion
+    // The database refuses one failure record. No failure of the dispatch is kept, and the completion
     // that committed before stays.
     [Fact]
-    public async Task Batch_WhoseFailureRecordTheDatabaseRefuses_KeepsTheCompletionAndTheClaims()
+    public async Task Dispatch_WhoseFailureRecordTheDatabaseRefuses_KeepsTheCompletionAndTheClaims()
     {
         await using var harness = await HarnessAsync();
         var accepted = Message();
@@ -394,13 +376,13 @@ public abstract class BatchDispatchBehaviour<TStore> : StorageSuite<TStore>
                     : Task.FromException(new IOException("network failed")),
         };
 
-        var failure = await Assert.ThrowsAsync<OutboxBatchNotConfirmedException>(async () =>
+        var failure = await Assert.ThrowsAsync<OutboxOutcomeNotConfirmedException>(async () =>
             await harness
                 .Dispatcher(publisher)
-                .DispatchBatchAsync(await harness.DispatchConnectionAsync(), 10, Token)
+                .DispatchAsync(await harness.DispatchConnectionAsync(), 10, Token)
         );
 
-        Assert.Equal(new OutboxBatchResult(1, 0, 0), failure.Confirmed);
+        Assert.Equal(new OutboxDispatchResult(1, 0, 0), failure.Confirmed);
         Assert.Equal(
             Ids(failing, refused),
             failure.AccountingFailures.Select(message => message.MessageId).Order()

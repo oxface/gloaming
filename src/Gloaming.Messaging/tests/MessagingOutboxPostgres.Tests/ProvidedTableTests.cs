@@ -61,12 +61,12 @@ public sealed class ProvidedTableTests(PostgreSqlFixture postgres)
 
         var publisher = new RecordingPublisher();
         Assert.Equal(
-            OutboxDispatchResult.Published,
+            new OutboxDispatchResult(1, 0, 0),
             await new PostgresOutboxDispatcher<OutboxConsumer>(
                 table,
                 publisher,
                 new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero }
-            ).DispatchNextAsync(database, Token)
+            ).DispatchAsync(database, 1, Token)
         );
         Assert.Equal(message.MessageId, Assert.Single(publisher.Messages).MessageId);
 

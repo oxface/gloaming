@@ -78,7 +78,7 @@ internal sealed class ReservationProof(WorkflowProof workflow) : IAsyncDisposabl
     internal async Task SendCommandAsync(CancellationToken token, bool release = false)
     {
         Assert.Equal(
-            OutboxDispatchResult.Published,
+            new OutboxDispatchResult(1, 0, 0),
             await workflow.DispatchAsync<SalesDbContext>(token)
         );
         var scopes = workflow.Services.GetRequiredService<IServiceScopeFactory>();
@@ -119,7 +119,7 @@ internal sealed class ReservationProof(WorkflowProof workflow) : IAsyncDisposabl
     {
         var message = await PendingReplyAsync(token);
         Assert.Equal(
-            OutboxDispatchResult.Published,
+            new OutboxDispatchResult(1, 0, 0),
             await workflow.DispatchAsync<InventoryDbContext>(token)
         );
         Assert.True(

@@ -11,7 +11,7 @@ namespace Gloaming.Messaging.Sqlite;
 /// commits and commits the outcomes.</summary>
 /// <remarks>
 /// <see cref="OutboxDispatcher{TStore}"/> holds the dispatch sequence; this class issues its
-/// SQLite statements and claims one message, or a batch, with one <c>UPDATE … RETURNING</c>. Every
+/// SQLite statements and claims with one <c>UPDATE … RETURNING</c>. Every
 /// step is a write transaction on the one database write lock, so dispatchers on one database
 /// serialize: run one per database. Construct it directly or register it with
 /// <see cref="SqliteOutboxServiceCollectionExtensions.AddSqliteOutboxDispatcher{TStore, TPublisher}"/>.
@@ -61,17 +61,7 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     ) => connection.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
 
     /// <inheritdoc />
-    protected override async Task<RetainedOutgoing?> ClaimAsync(
-        DbTransaction transaction,
-        Guid leaseToken,
-        CancellationToken cancellationToken
-    ) =>
-        await ClaimBatchAsync(transaction, leaseToken, 1, cancellationToken) is [var next]
-            ? next
-            : null;
-
-    /// <inheritdoc />
-    protected override async Task<IReadOnlyList<RetainedOutgoing>> ClaimBatchAsync(
+    protected override async Task<IReadOnlyList<RetainedOutgoing>> ClaimAsync(
         DbTransaction transaction,
         Guid leaseToken,
         int batchSize,
@@ -142,36 +132,15 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     }
 
     /// <inheritdoc />
-    protected override async Task<bool> CompleteAsync(
+    protected override async Task<IReadOnlySet<Guid>> CompleteAsync(
         DbTransaction transaction,
-        Guid messageId,
+        IReadOnlyList<Guid> messageIds,
         Guid leaseToken
     )
     {
         // The token is the fence: every claim writes a fresh one, so it still matches only if no
         // successor has claimed the row, whether or not the lease has expired. A token is set only
         // on an undispatched, non-dead-lettered row (the recovery-state check).
-        await using var command = SqliteSql.Command(
-            transaction,
-            $"""
-            UPDATE {_table}
-            SET dispatched_at = {SqliteSql.Now}, lease_token = NULL, lease_until = NULL,
-                revision = revision + 1
-            WHERE message_id = @id AND lease_token = @token
-            """
-        );
-        SqliteSql.Parameter(command, "id", messageId);
-        SqliteSql.Parameter(command, "token", leaseToken);
-        return await command.ExecuteNonQueryAsync(CancellationToken.None) == 1;
-    }
-
-    /// <inheritdoc />
-    protected override async Task<IReadOnlySet<Guid>> CompleteBatchAsync(
-        DbTransaction transaction,
-        IReadOnlyList<Guid> messageIds,
-        Guid leaseToken
-    )
-    {
         await using var command = SqliteSql.Command(
             transaction,
             $"""

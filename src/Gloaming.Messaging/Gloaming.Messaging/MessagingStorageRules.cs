@@ -22,7 +22,7 @@ public static class MessagingStorageRules
     /// <summary>The largest batch one retention call deletes.</summary>
     public const int MaxRetentionBatchSize = 1000;
 
-    /// <summary>The largest batch that one dispatch claims.</summary>
+    /// <summary>The most messages that one dispatch claims.</summary>
     public const int MaxDispatchBatchSize = 1000;
 
     /// <summary>The longest lease of an outbox dispatcher.</summary>

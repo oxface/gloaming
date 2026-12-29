@@ -110,7 +110,7 @@ convention the EF context type or a marker class; Gloaming never resolves it.
 | Role | Operation | Runs on | Contract |
 | --- | --- | --- | --- |
 | `IOutbox<TStore>` | `EnqueueAsync` inserts a message. | Your transaction. | [Outbox](../docs/outbox.md#enqueue) |
-| `IOutboxDispatcher<TStore>` | `DispatchNextAsync` claims, publishes and completes one message, `DispatchBatchAsync` several. | Your open connection, in its own short transactions. | [Outbox](../docs/outbox.md#dispatch) |
+| `IOutboxDispatcher<TStore>` | `DispatchAsync` claims, publishes and completes up to as many messages as you ask for. | Your open connection, in its own short transactions. | [Outbox](../docs/outbox.md#dispatch) |
 | `IInbox<TStore>` | `ReceiveAsync` stores a delivery. | Your transaction. | [Inbox](../docs/inbox.md#intake-before-acceptance) |
 | `IInboxProcessor<TStore>` | `ProcessNextAsync` processes one delivery. | Your transaction. | [Inbox](../docs/inbox.md#separate-local-processing) |
 | `IInboxHandler<TStore>` | `HandleAsync` applies local effects. | The step's transaction, in `InboxDelivery.Transaction`. | [Inbox](../docs/inbox.md#separate-local-processing) |
@@ -176,20 +176,19 @@ attempt's scope with `GetRequiredKeyedService<IInboxHandler<TStore>>(subscriptio
 
 ### Logging a thrown failure
 
-`DispatchNextAsync` and `ProcessNextAsync` log a failure they return as `FailureRecorded`, or as `ClaimLost`
-after a failed publication or an unreadable row. `DispatchBatchAsync` logs each such message of its batch.
+`ProcessNextAsync` logs a failure it returns as `FailureRecorded`. `DispatchAsync` logs each message whose
+failure it counts in `FailuresRecorded`, or in `ClaimsLost` after a failed publication or an unreadable row.
 They log nothing they throw: the [hosted
 workers](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract) do, and a caller with its
-own loop logs each exception itself, with the `MessageId` of `OutboxFailureAccountingException`,
-`OutboxCompletionException` or `InboxFailureAccountingException`, or the `MessageIds` of
-`OutboxClaimNotConfirmedException` joined into one text, because a structured log can write a list as the
-name of its type. `OutboxBatchNotConfirmedException` names each affected message with its
-errors. Log the exception before disposing the transaction of a processing step, whose disposal can throw and
-replace it.
+own loop logs each exception itself, with the `MessageId` of `InboxFailureAccountingException`, or the
+`MessageIds` of `OutboxClaimNotConfirmedException` joined into one text, because a structured log can write
+a list as the name of its type. The text of `OutboxOutcomeNotConfirmedException` names each affected message
+with its errors. Log the exception before disposing the transaction of a processing step, whose disposal can
+throw and replace it.
 
 One rule keeps Gloaming's own reading of a stored value out of the log: when `RetainedEnvelopeUnreadable` of
 an accounting exception is true, log the identity, the type of the inner exception and `AccountingFailure`,
-not the inner exception's text, which `ToString` includes. The text of `OutboxBatchNotConfirmedException`
+not the inner exception's text, which `ToString` includes. The text of `OutboxOutcomeNotConfirmedException`
 already leaves it out. The stored row no longer forms an envelope, and
 the parsing error can quote it. When it is false, the inner exception is what publication or processing
 threw, and can quote whatever your publisher or handler, or the database driver, put in it. So can an
@@ -220,7 +219,7 @@ The same rules apply on every database, before any SQL:
 | `OutboxDispatchOptions` | A positive lease of at most 30 days (`MessagingStorageRules.MaxLeaseDuration`) and a nonnegative retry delay. | `ArgumentOutOfRangeException` |
 | `new OutboxRoutes.Only(keys)`, a dispatcher's route selection | At least one key, each valid. The keys are copied, so changing your collection later has no effect. | `ArgumentException` |
 | An inbox processor's retry delay | Not negative. | `ArgumentOutOfRangeException` |
-| A dispatch batch | From 1 through 1000 messages. | `ArgumentOutOfRangeException` |
+| The batch size of a dispatch | From 1 through 1000 messages. | `ArgumentOutOfRangeException` |
 | A retention batch | From 1 through 1000 rows. | `ArgumentOutOfRangeException` |
 | A dead-letter page | From 1 through 100 items, a valid code and a continuation of the same query ([queries](../docs/outbox-recovery.md#dead-letter-queries)). | `ArgumentOutOfRangeException` for the size, otherwise `ArgumentException` |
 
@@ -233,9 +232,9 @@ credentials. `MessagingFailureCodes` holds the codes that Gloaming records itsel
 `publication-failed` without a policy, and `materialization-failed` for a stored row that no longer forms an
 envelope.
 
-A policy that throws, or returns null, a negative delay or an invalid code, fails the accounting: the call
-throws `OutboxFailureAccountingException` or `InboxFailureAccountingException`, with the reason in
-`AccountingFailure`. A batch throws it inside `OutboxBatchNotConfirmedException`.
+A policy that throws, or returns null, a negative delay or an invalid code, fails the accounting. The reason is
+in the `AccountingFailure` of the `InboxFailureAccountingException` that a processing step throws, or of the
+`OutboxFailureAccountingException` that a dispatch throws inside `OutboxOutcomeNotConfirmedException`.
 
 ## Payload admission
 
@@ -279,5 +278,6 @@ read again.
 
 Every attempt to dispatch or process a message is counted, and has a span when a listener samples it, the
 same on each database. A host subscribes to `MessagingInstrumentation.ActivitySourceName` and
-`MessagingInstrumentation.MeterName`. [Observability](../docs/observability.md) lists the names, tags and
-results.
+`MessagingInstrumentation.MeterName`. A dispatch that asks for more than one message
+adds a span around its attempts and a measurement of how many it claimed.
+[Observability](../docs/observability.md) lists the names, tags and results.

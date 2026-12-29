@@ -8,9 +8,9 @@ using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.Tests;
 
-// What a single dispatch and an inbox step record and report when the host's logger or a telemetry
-// listener throws; OutboxBatchTests has the same for a batch, whose attempts start here too. All are
-// the shipped sequences over storage steps without a database. A diagnostic throws before the span
+// What a dispatch of one message and an inbox step record and report when the host's logger or a
+// telemetry listener throws; OutboxDispatchTests has the same for several messages. Both are the
+// shipped sequences over storage steps without a database. A diagnostic throws before the span
 // exists, in the sampler ("start"), once the span has "started", as it becomes the "current"
 // activity, at its "stop", on the count of the attempt ("metrics"), on its "duration" or in the
 // "log".
@@ -20,11 +20,7 @@ public sealed class DiagnosticFaultTests
     private static readonly Guid MessageId = Guid.NewGuid();
 
     public static MatrixTheoryData<string, string, string> StartFaults =>
-        new(
-            ["outbox", "batch", "inbox"],
-            ["accepted", "unreadable"],
-            ["start", "started", "current"]
-        );
+        new(["outbox", "inbox"], ["accepted", "unreadable"], ["start", "started", "current"]);
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -52,10 +48,13 @@ public sealed class DiagnosticFaultTests
 
         (Guid, Exception?) reported = thrown switch
         {
-            OutboxCompletionException completion => (completion.MessageId, thrown.InnerException),
-            OutboxFailureAccountingException dispatch => (
-                dispatch.MessageId,
-                dispatch.AccountingFailure
+            OutboxOutcomeNotConfirmedException { CompletionFailures: [var completion] } => (
+                completion.MessageId,
+                completion.InnerException
+            ),
+            OutboxOutcomeNotConfirmedException { AccountingFailures: [var accounting] } => (
+                accounting.MessageId,
+                accounting.AccountingFailure
             ),
             InboxFailureAccountingException step => (step.MessageId, step.AccountingFailure),
             _ => (Guid.Empty, thrown),
@@ -201,8 +200,7 @@ public sealed class DiagnosticFaultTests
             storage.Logger.Entries.Contains((LogLevel.Error, MessageId, fault))
         );
         Assert.Equal(["failed", "failed"], probe.Metrics.Select(metric => metric.Result));
-        // The batch has a span of its own beside that of the message.
-        var spans = probe.Spans.Where(Storage.IsOfTheMessage).ToArray();
+        var spans = probe.Spans.ToArray();
         // Without a sampling decision there is no span.
         if (diagnostic == "start")
         {
@@ -217,6 +215,48 @@ public sealed class DiagnosticFaultTests
             unreadable ? "System.Text.Json.JsonReaderException" : fault.GetType().FullName,
             span.GetTagItem("error.type")
         );
+    }
+
+    // The caller's cancellation is no failed attempt, also when a listener throws it at the start.
+    [Theory]
+    [InlineData(true, "cancelled", ActivityStatusCode.Unset)]
+    [InlineData(false, "failed", ActivityStatusCode.Error)]
+    public async Task Dispatch_WhoseListenerThrowsACancellationAtTheStart_IsCancelledOnlyByTheCaller(
+        bool callerCancels,
+        string result,
+        ActivityStatusCode status
+    )
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        using var probe = new MessagingTelemetryProbe();
+        var fault = new OperationCanceledException("listener");
+        var storage = new Storage("outbox", "accepted");
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == MessagingInstrumentation.ActivitySourceName,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) =>
+                ActivitySamplingResult.AllData,
+            ActivityStarted = _ =>
+            {
+                if (callerCancels)
+                    caller.Cancel();
+
+                throw fault;
+            },
+        };
+        ActivitySource.AddActivityListener(listener);
+
+        Assert.Same(
+            fault,
+            await Assert.ThrowsAsync<OperationCanceledException>(() =>
+                storage.AttemptAsync(caller.Token)
+            )
+        );
+
+        Assert.Empty(storage.Steps);
+        var span = Assert.Single(probe.Spans);
+        Assert.Equal((result, status), (span.GetTagItem("gloaming.messaging.result"), span.Status));
+        Assert.Equal([result, result], probe.Metrics.Select(metric => metric.Result));
     }
 
     // .NET leaves a span current when a listener throws at its stop.
@@ -317,11 +357,7 @@ public sealed class DiagnosticFaultTests
         public async Task<object> AttemptAsync(CancellationToken caller) =>
             role switch
             {
-                "outbox" => await new Dispatcher(this).DispatchNextAsync(
-                    new UnusedConnection(),
-                    caller
-                ),
-                "batch" => await new Dispatcher(this).DispatchBatchAsync(
+                "outbox" => await new Dispatcher(this).DispatchAsync(
                     new UnusedConnection(),
                     1,
                     caller
@@ -466,12 +502,13 @@ public sealed class DiagnosticFaultTests
             CancellationToken cancellationToken
         ) => ValueTask.FromResult<DbTransaction>(new Transaction(storage));
 
-        protected override Task<RetainedOutgoing?> ClaimAsync(
+        protected override Task<IReadOnlyList<RetainedOutgoing>> ClaimAsync(
             DbTransaction transaction,
             Guid leaseToken,
+            int batchSize,
             CancellationToken cancellationToken
         ) =>
-            Task.FromResult<RetainedOutgoing?>(
+            Task.FromResult<IReadOnlyList<RetainedOutgoing>>([
                 new(
                     MessageId,
                     "orders",
@@ -485,24 +522,10 @@ public sealed class DiagnosticFaultTests
                     null,
                     0,
                     0
-                )
-            );
+                ),
+            ]);
 
-        protected override Task<bool> CompleteAsync(
-            DbTransaction transaction,
-            Guid messageId,
-            Guid leaseToken
-        ) => storage.RecordAsync("complete");
-
-        // The batch of these tests has one message.
-        protected override async Task<IReadOnlyList<RetainedOutgoing>> ClaimBatchAsync(
-            DbTransaction transaction,
-            Guid leaseToken,
-            int batchSize,
-            CancellationToken cancellationToken
-        ) => [(await ClaimAsync(transaction, leaseToken, cancellationToken))!];
-
-        protected override async Task<IReadOnlySet<Guid>> CompleteBatchAsync(
+        protected override async Task<IReadOnlySet<Guid>> CompleteAsync(
             DbTransaction transaction,
             IReadOnlyList<Guid> messageIds,
             Guid leaseToken

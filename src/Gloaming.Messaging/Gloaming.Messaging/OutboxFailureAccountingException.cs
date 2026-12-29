@@ -1,7 +1,10 @@
 namespace Gloaming.Messaging;
 
 /// <summary>Dispatch failed during envelope rebuild or publication and durable failure accounting was not confirmed.</summary>
-/// <remarks>After a publisher error, transport acceptance may have occurred. Accounting commit may have occurred for either failure. Inspect fresh storage.</remarks>
+/// <remarks>A dispatch reports it for each such message in
+/// <see cref="OutboxOutcomeNotConfirmedException.AccountingFailures"/>. After a publisher error,
+/// transport acceptance may have occurred. Accounting commit may have occurred for either failure.
+/// Inspect fresh storage.</remarks>
 public sealed class OutboxFailureAccountingException : Exception
 {
     /// <summary>Keeps the message's identity and both errors without its envelope.</summary>

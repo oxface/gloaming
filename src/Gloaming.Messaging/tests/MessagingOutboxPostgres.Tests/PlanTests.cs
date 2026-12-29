@@ -90,7 +90,7 @@ public sealed class PlanTests(PostgreSqlFixture postgres)
         using var statements = new PostgresStatements(connection);
         await using (var database = Context(connection))
             Assert.Equal(
-                OutboxDispatchResult.NoWork,
+                new OutboxDispatchResult(0, 0, 0),
                 await RegisteredDispatcher
                     .Create(
                         database,
@@ -104,7 +104,7 @@ public sealed class PlanTests(PostgreSqlFixture postgres)
                                 : new OutboxRoutes.Every(),
                         }
                     )
-                    .DispatchNextAsync(Token)
+                    .DispatchOneAsync(Token)
             );
 
         var parameters = new Dictionary<string, object>
@@ -132,65 +132,12 @@ public sealed class PlanTests(PostgreSqlFixture postgres)
         Assert.Contains("available_at <=", scan.IndexCondition, StringComparison.Ordinal);
     }
 
-    // The pending index has the claim's order, so a deep eligible backlog is claimed from the
-    // index's first entry without sorting the backlog.
+    // A claim stops reading the pending index, which has its order, at its size and finds each row
+    // it takes by key. It sorts only those rows, for the order of the result, and never the backlog.
+    // The completion finds its rows by key too. The payloads have a width at which looking up 1,000
+    // rows costs less than reading the table.
     [Fact]
-    public async Task Claim_OverADeepEligibleBacklog_NeedsNoSort()
-    {
-        string connection = await DatabaseAsync(postgres);
-        await SqlAsync(
-            connection,
-            """
-            INSERT INTO messages.pending (message_id, route_key, message_name, schema_version, payload, attempts, available_at, queued_at)
-            SELECT gen_random_uuid(), 'exports', 'exports.render', 2, '{}'::jsonb, 0,
-                clock_timestamp() - interval '1 hour' + (g / 10) * interval '1 millisecond',
-                clock_timestamp() - interval '2 hours' + (g % 10) * interval '1 millisecond'
-            FROM generate_series(1, 20000) AS g;
-            ANALYZE messages.pending;
-            """
-        );
-        using var statements = new PostgresStatements(connection);
-        await using (var database = Context(connection))
-            Assert.Equal(
-                OutboxDispatchResult.Published,
-                await RegisteredDispatcher
-                    .Create(
-                        database,
-                        new RecordingPublisher(),
-                        new()
-                        {
-                            LeaseDuration = TimeSpan.FromSeconds(30),
-                            RetryDelay = TimeSpan.Zero,
-                        }
-                    )
-                    .DispatchNextAsync(Token)
-            );
-
-        var plan = await PostgresStatements.PlanAsync(
-            connection,
-            statements.Sent("FOR UPDATE SKIP LOCKED"),
-            new Dictionary<string, object>
-            {
-                ["token"] = Guid.NewGuid(),
-                ["duration"] = TimeSpan.FromSeconds(30),
-            },
-            Token
-        );
-        Assert.DoesNotContain(plan, node => node.Type.Contains("Sort", StringComparison.Ordinal));
-        Assert.Contains(plan, node =>
-            node.IndexDefinition?.EndsWith(
-                "ON messages.pending USING btree (available_at, queued_at, message_id) WHERE ((dispatched_at IS NULL) AND (dead_lettered_at IS NULL))",
-                StringComparison.Ordinal
-            ) == true
-        );
-    }
-
-    // A batch claim stops reading the pending index at its size and finds each row it takes by key.
-    // It sorts only those rows, for the order of the result, and never the backlog. The completion
-    // finds its rows by key too. The payloads have a width at which looking up 1,000 rows costs
-    // less than reading the table.
-    [Fact]
-    public async Task BatchStatements_OverADeepEligibleBacklog_ReadOnlyTheRowsTheyTake()
+    public async Task DispatchStatements_OverADeepEligibleBacklog_ReadOnlyTheRowsTheyTake()
     {
         string connection = await DatabaseAsync(postgres);
         await SqlAsync(
@@ -205,7 +152,7 @@ public sealed class PlanTests(PostgreSqlFixture postgres)
             """
         );
         var options = new OutboxDispatchOptions { LeaseDuration = TimeSpan.FromSeconds(30) };
-        foreach (int size in new[] { 10, 100, 1000 })
+        foreach (int size in new[] { 1, 10, 100, 1000 })
         {
             var publisher = new RecordingPublisher();
             using var statements = new PostgresStatements(connection);
@@ -213,12 +160,12 @@ public sealed class PlanTests(PostgreSqlFixture postgres)
             {
                 await session.OpenAsync(Token);
                 Assert.Equal(
-                    new OutboxBatchResult(size, 0, 0),
+                    new OutboxDispatchResult(size, 0, 0),
                     await new PostgresOutboxDispatcher<OutboxConsumer>(
                         Table,
                         publisher,
                         options
-                    ).DispatchBatchAsync(session, size, Token)
+                    ).DispatchAsync(session, size, Token)
                 );
             }
 

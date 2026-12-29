@@ -120,7 +120,7 @@ internal static class Probe
             if (
                 await scope
                     .ServiceProvider.GetRequiredService<IOutboxDispatcher<Store>>()
-                    .DispatchNextAsync(c) != OutboxDispatchResult.Published
+                    .DispatchAsync(c, 1) != new OutboxDispatchResult(1, 0, 0)
             )
                 throw new InvalidOperationException("no work");
         });
@@ -168,7 +168,7 @@ internal static class Probe
                 .OpenAsync(default);
             await scope
                 .ServiceProvider.GetRequiredService<IOutboxDispatcher<Store>>()
-                .DispatchNextAsync(c);
+                .DispatchAsync(c, 1);
         });
         await Measure("processIdle", n, () => Step(InboxProcessingResult.NoWork));
         return result;

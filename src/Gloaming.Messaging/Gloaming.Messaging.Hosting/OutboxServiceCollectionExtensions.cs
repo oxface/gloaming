@@ -16,13 +16,12 @@ public static class OutboxServiceCollectionExtensions
     /// scoped connection. Startup fails when either is not registered. Does not register the
     /// dispatcher, connection source or transport, create tables or save producer changes.
     /// Each call adds a worker, so a second call for the same store polls beside the first.
-    /// With a <paramref name="batchSize"/> of 1 an attempt calls
-    /// <see cref="IOutboxDispatcher{TStore}.DispatchNextAsync"/>. With a larger one it calls
-    /// <see cref="IOutboxDispatcher{TStore}.DispatchBatchAsync"/>, whose publications overlap, so
-    /// the publisher must take overlapping calls on one instance
-    /// (<see cref="IMessagePublisher.PublishAsync"/>). The next attempt then follows at once while
-    /// batches claim messages, after <see cref="WorkerPollingOptions.IdleDelay"/> when a batch
-    /// claims none, and after <see cref="WorkerPollingOptions.FailureDelay"/> when a batch published
+    /// An attempt calls <see cref="IOutboxDispatcher{TStore}.DispatchAsync"/> with
+    /// <paramref name="batchSize"/>. With a size above 1 the publications overlap, so the publisher
+    /// must take overlapping calls on one instance (<see cref="IMessagePublisher.PublishAsync"/>).
+    /// The next attempt follows at once while attempts claim messages, after
+    /// <see cref="WorkerPollingOptions.IdleDelay"/> when one claims none, and after
+    /// <see cref="WorkerPollingOptions.FailureDelay"/> when one with a size above 1 published
     /// nothing and recorded at least one failure.
     /// The worker waits on the <see cref="TimeProvider"/> registered in the container, or on the
     /// system provider when none is. The worker is a singleton, so register it as a singleton too: a

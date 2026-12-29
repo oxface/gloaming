@@ -160,6 +160,7 @@ A `catch` of the old type still compiles and no longer matches, so search for th
 | An inbox intake finds no stored delivery three times | `DbUpdateConcurrencyException` | `System.Data.DBConcurrencyException` |
 | A due intent, contribution set or outgoing message reuses an ID | `DbUpdateException` from the save | The driver's exception from the call |
 | The commit of an outbox dispatcher's claim fails | The driver's exception | `OutboxClaimNotConfirmedException` with it as `InnerException` |
+| An outbox dispatcher can't confirm the record of an outcome | `OutboxCompletionException` or `OutboxFailureAccountingException` | `OutboxOutcomeNotConfirmedException`, with that exception in `CompletionFailures` or `AccountingFailures` |
 | Resolving the tenant replaced the request's principal | `HttpTenantResolutionException` | `InvalidOperationException` |
 | An agent workflow or one of its executors fails, or a checkpoint can't be stored during the turn | The original exception | `WorkflowTurnFailedException` with it as `InnerException` |
 
@@ -502,7 +503,8 @@ var inbox = new StorageTable("orders", "inbox_messages");
 | `new EfOutbox<TContext>(db)` | `new PostgresOutbox<TContext>(outbox)` |
 | `outbox.Enqueue(message)` | `await outbox.EnqueueAsync(transaction, message, token)` |
 | `inbox.ReceiveAsync(subscription, message, token)` | `inbox.ReceiveAsync(transaction, subscription, message, token)` |
-| `dispatcher.DispatchNextAsync(token)` | `dispatcher.DispatchNextAsync(connection, token)`, with `connection = await db.OpenDispatchConnectionAsync(token)` |
+| `dispatcher.DispatchNextAsync(token)` | `dispatcher.DispatchAsync(connection, 1, token)`, with `connection = await db.OpenDispatchConnectionAsync(token)` |
+| `OutboxDispatchResult`, an enum | A record of counts. For `NoWork` test `Claimed: 0`, for `Published` `Published: 1`, and for `ClaimLost` `ClaimsLost: 1`. `FailuresRecorded: 1` is a failed publication, which 0.3.0 threw |
 | `processor.ProcessNextAsync(subscription, token)` | `processor.ProcessNextAsync(transaction, subscription, handler, token)`, which you commit, also after `FailureRecorded` |
 | `IInboxHandler<TContext>.HandleAsync(message, token)` that saved the context | Derive from `EfInboxHandler<TContext>` and override `HandleAsync(message, transaction, token)`. The base class saves |
 | `IInboxHandler<TContext>` without EF | `HandleAsync(delivery, token)`, with `delivery.Message` and `delivery.Transaction` |
@@ -537,10 +539,11 @@ What the compiler doesn't tell you:
 - **EF transaction interceptors don't run for the dispatcher.** `OpenDispatchConnectionAsync` runs the
   connection interceptors. It and the EF inbox source throw when the context's connection is already
   open.
-- **A recorded failure is returned, not thrown,** as `FailureRecorded`. A loop of your own checks the
-  result, and logs what is still thrown. With a retry delay of zero the message is tried again at once.
-- **`ClaimLost` means that another dispatcher has claimed the message.** A publication that ends after
-  its lease, with no other claim, is `Published` or `FailureRecorded`.
+- **A recorded failure is returned, not thrown,** as `FailureRecorded` of a processing step and in
+  `FailuresRecorded` of a dispatch. A loop of your own checks the result, and logs what is still
+  thrown. With a retry delay of zero the message is tried again at once.
+- **`ClaimsLost` counts messages that another dispatcher has claimed.** A publication that ends after
+  its lease, with no other claim, counts in `Published` or `FailuresRecorded`.
 - **The publisher's token is cancelled after three quarters of the lease,** and that is recorded as a
   failure with a `TimeoutException`. Give a slow transport a longer lease.
 - **A lease is at most 30 days,** `MessagingStorageRules.MaxLeaseDuration`. A longer
@@ -574,7 +577,8 @@ What the compiler doesn't tell you:
   `ArgumentException`. Finish the work stored under it on 0.3.0, then rename it: the new key doesn't find the
   old rows, so a message received again under a new producer or subscription key is processed again.
 - **A failure code** still has at most 128 units, and now no trailing space or NUL either. When your
-  policy returns another one, the call throws the accounting exception
+  policy returns another one, the call throws the accounting exception, a dispatch inside
+  `OutboxOutcomeNotConfirmedException`
   ([failure codes](../src/Gloaming.Messaging/Gloaming.Messaging/README.md#failure-codes)).
 - **Commit after a redrive and after a retention batch.** 0.3.0 committed them itself.
 - **A backlog read sees the writes of its own transaction.**

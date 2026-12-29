@@ -1,22 +1,18 @@
 namespace Gloaming.Messaging;
 
-/// <summary>The outcome of one dispatch attempt.</summary>
-/// <remarks>An exception reports no outcome.</remarks>
-public enum OutboxDispatchResult
+/// <summary>How many messages of one dispatch have each durable outcome.</summary>
+/// <remarks>An exception reports no result. A message whose failure is recorded carries the delayed
+/// retry or the dead letter that was decided for it.</remarks>
+/// <param name="Published">Messages that the publisher accepted and whose completion
+/// committed.</param>
+/// <param name="FailuresRecorded">Messages whose publication or envelope rebuild failed and whose
+/// failure is committed, as a delayed retry or a dead letter.</param>
+/// <param name="ClaimsLost">Messages that no longer carried the claim's lease token when their
+/// outcome was to be recorded, so the dispatch changed nothing of theirs. Normally another claim
+/// replaced the token. The publisher may have accepted the message.</param>
+public sealed record OutboxDispatchResult(int Published, int FailuresRecorded, int ClaimsLost)
 {
-    /// <summary>No row could be claimed; delayed, leased or locked work may still exist.</summary>
-    NoWork = 1,
-
-    /// <summary>The publisher accepted the message and the outbox completion committed.</summary>
-    Published = 2,
-
-    /// <summary>The row no longer carried this claim's lease token when the outcome was to be
-    /// recorded, so this attempt changed nothing.</summary>
-    /// <remarks>Normally another claim replaced the token. The publisher may have accepted the
-    /// message.</remarks>
-    ClaimLost = 3,
-
-    /// <summary>Publication or envelope rebuild failed and the failure is committed.</summary>
-    /// <remarks>The row carries the delayed retry or dead letter that was decided for it.</remarks>
-    FailureRecorded = 4,
+    /// <summary>All messages with an outcome; 0 in a returned result means that no message could be
+    /// claimed, and delayed, leased or locked ones may still exist.</summary>
+    public int Claimed => Published + FailuresRecorded + ClaimsLost;
 }

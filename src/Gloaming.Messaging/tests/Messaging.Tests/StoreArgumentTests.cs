@@ -195,22 +195,23 @@ public sealed class StoreArgumentTests
     }
 
     private sealed class Dispatcher(OutboxDispatchOptions options)
-        : SingleDispatcher<Billing>(new Publisher(), options)
+        : OutboxDispatcher<Billing>(new Publisher(), options, null, null, null)
     {
         protected override ValueTask<DbTransaction> BeginTransactionAsync(
             DbConnection connection,
             CancellationToken cancellationToken
         ) => throw new NotSupportedException();
 
-        protected override Task<RetainedOutgoing?> ClaimAsync(
+        protected override Task<IReadOnlyList<RetainedOutgoing>> ClaimAsync(
             DbTransaction transaction,
             Guid leaseToken,
+            int batchSize,
             CancellationToken cancellationToken
         ) => throw new NotSupportedException();
 
-        protected override Task<bool> CompleteAsync(
+        protected override Task<IReadOnlySet<Guid>> CompleteAsync(
             DbTransaction transaction,
-            Guid messageId,
+            IReadOnlyList<Guid> messageIds,
             Guid leaseToken
         ) => throw new NotSupportedException();
 

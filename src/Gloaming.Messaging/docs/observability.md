@@ -52,14 +52,17 @@ has the reasons.
 | Activity | Kind | What it covers |
 | --- | --- | --- |
 | `gloaming.messaging.outbox.dispatch` | Internal | From the committed claim to the recorded outcome: the publication, and the completion or the failure |
-| `gloaming.messaging.outbox.dispatch_batch` | Internal | The same for all messages of [a batch](outbox.md#dispatch-a-batch) together |
+| `gloaming.messaging.outbox.dispatch_batch` | Internal | The same for all messages of a dispatch together, when it asks for [more than one](outbox.md#the-batch-size) |
 | `gloaming.messaging.inbox.process` | Consumer | From the selected delivery to the completion or the recorded failure. Your commit comes after it |
 
 Every attempt has its own span, under the current activity if there is one, with a link to the message's
 trace context. A sampler sees the link, and an upstream span that wasn't sampled is linked too. A call that
-finds no work, or whose database fails before a message is read, has no span. The batch span
-parents the attempts that start. Cancellation can prevent an attempt from starting. Intake has
-no span. Look at the driver's and the transport's own spans.
+finds no work, or whose database fails before a message is read, has no span. Cancellation can prevent an
+attempt from starting. Intake has no span. Look at the driver's and the transport's own spans.
+
+A dispatch has a batch span, which parents its attempts, and records a batch size when it asks for more than
+one message, whatever number it finds. So a worker has them for every dispatch that claimed something, or
+never.
 
 | Attribute | Value |
 | --- | --- |
@@ -69,10 +72,10 @@ no span. Look at the driver's and the transport's own spans.
 | `gloaming.messaging.causation_id` | The causation ID, if there is one |
 | `gloaming.messaging.result` | The result, below |
 | `error.type` | The exception's type, for a failure |
-| `messaging.batch.message_count` | On a batch's span alone: the messages that it claimed |
+| `messaging.batch.message_count` | On the batch span alone: the messages that the dispatch claimed |
 
-A batch's span has no result, because each message has one. Its status is Error when the call throws
-`OutboxBatchNotConfirmedException`, and otherwise unset.
+The batch span has no result, because each message has one. Its status is Error when the call throws
+`OutboxOutcomeNotConfirmedException`, and otherwise unset.
 
 | Result | Meaning | Span status |
 | --- | --- | --- |
@@ -108,11 +111,11 @@ hold sensitive text, so filter your logs accordingly.
 | --- | --- | --- |
 | `gloaming.messaging.attempts` | Counter, `{attempt}` | Finished attempts |
 | `gloaming.messaging.attempt.duration` | Histogram, `s` | The time of an attempt, the recording of its outcome included |
-| `gloaming.messaging.batch.size` | Histogram, `{message}` | The messages that a batch claimed |
+| `gloaming.messaging.batch.size` | Histogram, `{message}` | The messages that a dispatch of more than one claimed |
 
 The first two measure each attempt that starts. Its duration includes the wait until its own
 outcome is recorded. They carry only `messaging.operation.name` and `gloaming.messaging.result`.
-The size counts every claimed message and carries only the operation name. The metrics ignore
+The batch size counts every claimed message and carries only the operation name. The metrics ignore
 trace sampling. An attempt that a crash ended is not counted, nor is a call that found no work. The
 histograms suggest buckets from 5 milliseconds through 10 seconds and from 1 through 1,000 messages; a view in
 the host replaces them.
@@ -124,7 +127,8 @@ read](outbox-observability.md); the inbox has no such read.
 ## Read a trace
 
 A dispatch span parents the broker client's send span when the host subscribes to both.
-The driver's spans for recording outcomes belong to the batch span when dispatching a batch.
+The driver's spans for recording outcomes belong to the batch span, or to the dispatch span when the
+dispatch asks for one message.
 A dispatch span links to the producer's activity. A process span links to the context the transport
 delivers, such as the send span with RabbitMQ.Client tracing. A retry or a later
 attempt is usually a trace of its own, so follow the links instead of looking for one long trace.

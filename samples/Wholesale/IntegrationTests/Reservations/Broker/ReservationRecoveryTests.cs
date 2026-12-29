@@ -46,7 +46,7 @@ public sealed class ReservationRecoveryTests(PostgreSqlFixture postgres, RabbitM
         for (int delivery = 0; delivery < 2; delivery++)
         {
             Assert.Equal(
-                OutboxDispatchResult.Published,
+                new OutboxDispatchResult(1, 0, 0),
                 await proof.Workflow.DispatchAsync<SalesDbContext>(token)
             );
             var scopes = proof.Workflow.Services.GetRequiredService<IServiceScopeFactory>();
@@ -116,7 +116,7 @@ public sealed class ReservationRecoveryTests(PostgreSqlFixture postgres, RabbitM
                 token
             );
             Assert.Equal(
-                OutboxDispatchResult.Published,
+                new OutboxDispatchResult(1, 0, 0),
                 await proof.Workflow.DispatchAsync<SalesDbContext>(token)
             );
             Assert.True(

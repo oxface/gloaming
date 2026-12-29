@@ -35,7 +35,7 @@ public sealed class RetentionLockTests(PostgreSqlFixture postgres) : StorageSuit
                             : Task.CompletedTask,
                 }
             )
-            .DispatchBatchAsync(await harness.DispatchConnectionAsync(), 3, Token);
+            .DispatchAsync(await harness.DispatchConnectionAsync(), 3, Token);
         await harness.WaitForBlockedSessionAsync();
 
         // Dispatched in this order, which is the one that retention deletes in.
@@ -48,7 +48,7 @@ public sealed class RetentionLockTests(PostgreSqlFixture postgres) : StorageSuit
         await HoldAsync(harness, other, 4);
 
         int deleted = 0;
-        OutboxBatchResult completed;
+        OutboxDispatchResult completed;
         try
         {
             deleted = await DeleteAsync(
@@ -75,7 +75,7 @@ public sealed class RetentionLockTests(PostgreSqlFixture postgres) : StorageSuit
         }
 
         Assert.Equal(2, deleted);
-        Assert.Equal(new OutboxBatchResult(1, 0, 2), completed);
+        Assert.Equal(new OutboxDispatchResult(1, 0, 2), completed);
         Assert.Equal([Id(1), Id(4)], await harness.MessageIdsInOrderAsync(harness.OutboxTable));
     }
 
@@ -103,7 +103,7 @@ public sealed class RetentionLockTests(PostgreSqlFixture postgres) : StorageSuit
                             : HoldAsync(harness, beforeSecond, 2),
                 }
             )
-            .DispatchBatchAsync(await harness.DispatchConnectionAsync(), 2, Token);
+            .DispatchAsync(await harness.DispatchConnectionAsync(), 2, Token);
         await harness.WaitForBlockedSessionAsync();
         await harness.SetAsync(
             harness.OutboxTable,
@@ -114,7 +114,7 @@ public sealed class RetentionLockTests(PostgreSqlFixture postgres) : StorageSuit
         await successor.CommitAsync();
 
         int deleted = 0;
-        OutboxBatchResult recorded;
+        OutboxDispatchResult recorded;
         try
         {
             await WaitForBlockedByAsync(harness, beforeSecond);
@@ -134,7 +134,7 @@ public sealed class RetentionLockTests(PostgreSqlFixture postgres) : StorageSuit
         }
 
         Assert.Equal(1, deleted);
-        Assert.Equal(new OutboxBatchResult(0, 1, 1), recorded);
+        Assert.Equal(new OutboxDispatchResult(0, 1, 1), recorded);
         Assert.Equal([Id(1), Id(2)], await harness.MessageIdsInOrderAsync(harness.OutboxTable));
     }
 
@@ -288,10 +288,10 @@ public sealed class RetentionLockTests(PostgreSqlFixture postgres) : StorageSuit
 
     private static async Task DispatchAsync(NpgsqlHarness<BillingStore> harness) =>
         Assert.Equal(
-            OutboxDispatchResult.Published,
+            new OutboxDispatchResult(1, 0, 0),
             await harness
                 .Dispatcher(new RecordingPublisher())
-                .DispatchNextAsync(await harness.DispatchConnectionAsync(), Token)
+                .DispatchAsync(await harness.DispatchConnectionAsync(), 1, Token)
         );
 
     // PostgreSQL orders these IDs as their numbers.

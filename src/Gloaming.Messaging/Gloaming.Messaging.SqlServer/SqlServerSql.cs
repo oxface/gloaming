@@ -111,26 +111,14 @@ internal static class SqlServerSql
         CancellationToken cancellationToken
     )
     {
-        var count = Output(command, "rowCount", DbType.Int32);
+        var count = command.CreateParameter();
+        count.ParameterName = "rowCount";
+        count.DbType = DbType.Int32;
+        count.Direction = ParameterDirection.Output;
+        command.Parameters.Add(count);
         command.CommandText += ";\nSET @rowCount = @@ROWCOUNT;";
         await DriverCallCancellation.ExecuteNonQueryAsync(command, cancellationToken);
         return (int)count.Value!;
-    }
-
-    // A value that the command assigns. ExecuteNonQuery reads every result, so the value is there when
-    // it returns, whatever a trigger sent before it. Text is declared nvarchar(max), because a
-    // shorter declaration would cut a longer value without an error.
-    internal static DbParameter Output(DbCommand command, string name, DbType type)
-    {
-        var parameter = command.CreateParameter();
-        parameter.ParameterName = name;
-        parameter.DbType = type;
-        parameter.Direction = ParameterDirection.Output;
-        if (type == DbType.String)
-            parameter.Size = -1;
-
-        command.Parameters.Add(parameter);
-        return parameter;
     }
 
     // Null binds SQL NULL typed as text; callers pass null only for optional text values. Text is
