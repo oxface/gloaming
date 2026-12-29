@@ -19,8 +19,6 @@ public static class RabbitMqEnvelope
     private const string TraceParent = "traceparent";
     private const string TraceState = "tracestate";
 
-    private static readonly UTF8Encoding StrictUtf8 = new(false, throwOnInvalidBytes: true);
-
     /// <summary>Creates the properties that carry a message's metadata.</summary>
     /// <remarks>
     /// The properties are persistent and declare a JSON body; publish the UTF-8 text of
@@ -128,29 +126,19 @@ public static class RabbitMqEnvelope
         );
     }
 
-    // The broker returns a text header as UTF-8 bytes. Replacing invalid bytes could turn one
-    // tenant key into another, so they are refused.
+    // The broker returns a text header as UTF-8 bytes.
     private static string? Text(
         IReadOnlyBasicProperties properties,
         string name,
         MessageEnvelopeFailure reason = MessageEnvelopeFailure.InvalidText
-    )
-    {
-        try
+    ) =>
+        Header(properties, name) switch
         {
-            return Header(properties, name) switch
-            {
-                null => null,
-                byte[] bytes => StrictUtf8.GetString(bytes),
-                string text => text,
-                _ => throw new MessageEnvelopeException(reason),
-            };
-        }
-        catch (DecoderFallbackException failure)
-        {
-            throw new MessageEnvelopeException(reason, failure);
-        }
-    }
+            null => null,
+            byte[] bytes => IncomingEnvelope.DecodeText(bytes, reason),
+            string text => text,
+            _ => throw new MessageEnvelopeException(reason),
+        };
 
     // Diagnostic metadata must not reject an otherwise valid delivery.
     private static string? DiagnosticText(IReadOnlyBasicProperties properties, string name) =>

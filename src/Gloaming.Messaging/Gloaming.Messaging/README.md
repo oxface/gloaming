@@ -97,7 +97,8 @@ tenant; [inbox intake](../docs/inbox.md#intake-before-acceptance) states when it
 [RabbitMQ](../Gloaming.Messaging.RabbitMQ/README.md#envelope-mapping) and
 [Kafka](../Gloaming.Messaging.Kafka/README.md#what-is-refused) packages throw it. A mapping for another
 transport passes the body and the values it read to `IncomingEnvelope.Read`, in the
-`Gloaming.Messaging.TransportAuthoring` namespace, so that it refuses them with the same reasons. The
+`Gloaming.Messaging.TransportAuthoring` namespace, so that it refuses them with the same reasons, and
+it decodes a header's text with `IncomingEnvelope.DecodeText`. The
 exception's message carries no value of the delivery. The inner exception is the parser's own and can
 quote a fragment, so log the `Reason` where payloads are sensitive.
 

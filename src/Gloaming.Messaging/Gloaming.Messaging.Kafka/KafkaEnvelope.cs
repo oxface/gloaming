@@ -23,8 +23,6 @@ public static class KafkaEnvelope
     private const string TraceParent = "traceparent";
     private const string TraceState = "tracestate";
 
-    private static readonly UTF8Encoding StrictUtf8 = new(false, throwOnInvalidBytes: true);
-
     /// <summary>Creates the record that carries a message.</summary>
     /// <remarks>
     /// The value is the UTF-8 text of <see cref="OutgoingMessage.Payload"/>, and every header is
@@ -157,8 +155,7 @@ public static class KafkaEnvelope
         );
     }
 
-    // A null header value counts as absent. Replacing invalid bytes could turn one tenant key
-    // into another, so they are refused.
+    // A null header value counts as absent.
     private static string? Text(
         Headers headers,
         string name,
@@ -176,14 +173,9 @@ public static class KafkaEnvelope
             found = header;
         }
 
-        try
-        {
-            return found?.GetValueBytes() is { } bytes ? StrictUtf8.GetString(bytes) : null;
-        }
-        catch (DecoderFallbackException failure)
-        {
-            throw new MessageEnvelopeException(reason, failure);
-        }
+        return found?.GetValueBytes() is { } bytes
+            ? IncomingEnvelope.DecodeText(bytes, reason)
+            : null;
     }
 
     // The parent and state that were written last. A repeated parent starts another context, so it
