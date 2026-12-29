@@ -28,8 +28,9 @@ consumer's code.
 
 ### Claim, publish, complete
 
-A dispatch claims one message and commits the claim with a lease, calls the publisher outside any
-transaction, and records the outcome in another short transaction. The
+A dispatch claims one message, or a batch of up to 1,000 (`MessagingStorageRules.MaxDispatchBatchSize`), and
+commits the claim with a lease, calls the publisher outside any transaction, and records the outcome in
+another short transaction. The
 [outbox guide](../../src/Gloaming.Messaging/docs/outbox.md#dispatch) describes the steps and results.
 
 **The lease token is the fence, and expiry only permits a successor.** Every claim writes a new token, so a
@@ -42,9 +43,27 @@ that honours it is recorded as failed. Without that limit, a publisher slower th
 published again at every expiry, ahead of later work, and no policy would be asked. The last quarter leaves
 time to record the outcome before the row can be claimed again.
 
+**A lease is at most 30 days** (`MessagingStorageRules.MaxLeaseDuration`), and a dispatcher with a longer one
+is refused. The publication's deadline is a part of the lease, and a .NET timer takes no delay above about 49
+days, so without a limit a long lease could have no deadline. Setting the timer again until a later deadline
+was rejected: it needs a timer class of its own, whose callback can run while a dispatch ends.
+
 **After the publisher has returned or thrown, the caller's token no longer applies.** Cancelling the write
 can't undo the outcome and would only make it uncertain. Shutdown waits for these writes, each bounded by
 its command timeout.
+
+**The messages of a batch share one lease token and one deadline, and their publications overlap.** With a
+transport that takes time to confirm each message, a batch waits about as long as its slowest one. Each time
+it records outcomes, the completions commit together, and the failures after them in a transaction of their
+own, so a failure that can't be recorded undoes no completion. At the deadline or a cancellation the
+dispatcher records what it knows before it waits for the calls that still run. Overlapping calls need a
+publisher that allows them, which the library can't check, so a batch is the caller's choice.
+
+**Batches must not deadlock over the messages that they share**, because the database would end one of them,
+and its messages would be published again. On PostgreSQL a batch records its completions and its failures in the
+order of the message IDs. On SQL Server one command completes one message after another: a single `UPDATE` of
+all of them would keep the lock of a row that it had to wait for, also when the row turns out to be a
+successor's. [Retention](0050-messaging-storage-seam.md#consequences) waits for no message.
 
 ### Failure accounting and results
 
@@ -57,6 +76,15 @@ lost claim are results. A failure or a completion that could not be confirmed is
 the message ID and the original errors. Nothing repeats such a write or compensates it, because it may have
 committed.
 
+**A batch reports its messages apart.** Its result counts them by outcome. When a write could not be
+confirmed, one exception names each message concerned with its errors and counts the outcomes that are
+confirmed.
+
+**An exception of the host's logger or of a telemetry listener is thrown after the outcomes are recorded**,
+the first one of several, and never in place of the exception for an unconfirmed write. A listener that throws
+as a publication starts keeps the message from the publisher, and one that throws as a batch starts keeps all
+of its messages. Their claims expire.
+
 **The claim commits before the envelope is rebuilt.** A row that no longer forms an envelope then fails under
 its own fence instead of rolling back at the head of the queue. It is dead-lettered at once, without
 publisher or policy, because the same stored values fail on every claim.
@@ -65,7 +93,12 @@ publisher or policy, because the same stored values fail on every claim.
 the host would spread one database's fault to every worker of a modular host without making the outcome any
 more certain. The cost is that a completion that stays broken
 [publishes the first messages again and again](../../src/Gloaming.Messaging/docs/outbox-recovery.md#accounting-and-completion-faults-supervision),
-without using up a failure budget, as a supervisor that restarts the host would.
+without using up a failure budget, as a supervisor that restarts the host would. An exception of the host's
+logger doesn't stop the worker either.
+
+The worker dispatches one message at a time unless it is given a batch size. After a batch that published
+nothing and recorded a failure it waits too, so that it doesn't record failures across the whole backlog while
+a transport is down.
 
 ### Dead letters and operator redrive
 
@@ -80,7 +113,8 @@ Consumers own the classification of failures, the budgets, the authority of oper
 ## Consequences
 
 - Delivery is at least once under a stable message ID, and receivers deduplicate. A late publication can
-  still be accepted after a successor's dead letter or a redrive: the fence protects only the row.
+  still be accepted after a successor's dead letter or a redrive: the fence protects only the row. A crash or
+  a failed completion can repeat the publications of a whole batch.
 - A limit on failures caps recorded failures and not executions.
 - Dispatch reads and changes the messages of every tenant in the table, and column grants don't enforce the
   protocol.
@@ -89,8 +123,8 @@ Consumers own the classification of failures, the budgets, the authority of oper
 - One dispatcher per database is the supported setup
   [on SQLite](../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md#limits), and SQL Server needs
   the [published indexes](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md#keep-these-indexes).
-- The order is a preference and not FIFO. Editing a payload, replaying a completed message, renewing a
-  lease, parallel dispatch by one dispatcher and exactly-once effects are outside the decision.
+- The order is a preference and not FIFO, and the overlapping publications of a batch promise none. Editing a
+  payload, replaying a completed message, renewing a lease and exactly-once effects are outside the decision.
   [Retention](../../src/Gloaming.Messaging/docs/outbox-retention.md) of completed rows is a separate
   operation.
 

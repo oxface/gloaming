@@ -48,7 +48,7 @@ only binds it under its key and records the table for [storage verification](005
 ### Transactions and connections come from the caller
 
 An operation that fits in one transaction takes the caller's, and the caller commits. That includes the
-inbox processing step and the reads. The outbox dispatcher needs several, a claim and then its outcome, so
+inbox processing step and the reads. The outbox dispatcher needs several, a claim and then its outcomes, so
 it takes an open connection without a transaction and begins its own there. It never opens, closes or
 disposes the connection. The storage READMEs list each operation, what it takes and the isolation it needs
 ([PostgreSQL](../../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md#transactions-and-isolation),
@@ -62,8 +62,9 @@ it is. A storage package that began the transaction with ADO.NET would force the
 of the same operation began through EF, so there the adoption would be refused.
 
 The two therefore answer differently. The dispatcher commits, so its results are durable outcomes. The
-step's results become durable only with the caller's commit. For both, an exception means that no outcome
-is known.
+step's results become durable only with the caller's commit. For both, an exception means that the caller
+doesn't know the outcome. The exception for an unconfirmed batch names the messages concerned and counts the
+outcomes that are confirmed.
 
 **The dispatcher's transactions skip EF's transaction interceptors**, because it begins them with ADO.NET,
 even on a connection that an EF context opened. EF's connection interceptors do run, at the open. This is
@@ -99,6 +100,12 @@ sealed class of its database and never sees a step. Enqueue, intake, retention, 
 statement each or use a mechanism that differs per database, so each database package keeps its own. The
 dead-letter readers and the registration methods stay per database too: what they share is statement text,
 not a sequence of steps.
+
+For the outbox, each database package implements the claim and the completion of one message and of a batch,
+and the record of one failure. The batch has steps of its own because the safe statement differs. PostgreSQL
+and SQLite claim and complete a batch with one statement each. SQL Server uses one command for each: the claim
+locks the messages in one statement and leases them in the next, and the completion updates one message after
+another ([0009](0009-transactional-outbox.md#claim-publish-complete)).
 
 The role interfaces, such as `IOutboxDispatcher<TStore>`, are no provider interface. They are operations
 that the consumer, a Hosting worker or another store calls whole.
@@ -241,7 +248,7 @@ another database than PostgreSQL. [0023](0023-logical-command-receipts.md) owns 
   limits.
 - **SQL Server needs its published indexes.** With a sort or a filter above the read, `UPDLOCK` keeps
   every row that a claim reads, and `READPAST` then hides that work from the other workers. A claim and a
-  processing step therefore read the pending index without keeping locks and lock only the row they take.
+  processing step therefore read the pending index without keeping locks and lock only the rows they take.
   They fail or slow down when [an index they use](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md#keep-these-indexes)
   is missing or has other keys.
 - **A SQL Server processing step locks through the clustered index** and not through the primary key,
@@ -252,5 +259,10 @@ another database than PostgreSQL. [0023](0023-logical-command-receipts.md) owns 
   that lasts until the caller's transaction ends, so two transactions that each take several can end with
   error 1205, which the caller's retry policy handles. The alternative, a plain insert that recognizes the
   unique violation, would need a classifier of SqlClient's error numbers.
+- **Retention waits for no row on PostgreSQL and SQL Server.** It passes a row that another transaction holds
+  (`SKIP LOCKED`, `READPAST`), so with the published indexes it can't be one side of a deadlock over the rows.
+  Waiting in a fixed order was rejected: it is safe only while every statement that locks several rows keeps
+  to that order. The cost is that a short batch doesn't prove that nothing is left, and that on PostgreSQL the
+  login needs `UPDATE` on one column, because PostgreSQL lets a login lock a row only when it may update one.
 - SQL Server's `=` ignores trailing spaces, so the shared key rule refuses a key that ends in one on every
   database.

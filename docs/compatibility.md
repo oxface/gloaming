@@ -133,6 +133,14 @@ between transactions that each start several workflows; SQLite alone a deferred 
 an open turn; PostgreSQL alone turns under tenant row security, stored rows continued by a replaced
 deployment and a turn killed before commit.
 
+**Outbox batches and retention.** The storage behaviour suite proves the dispatch of a batch on all three
+databases. Each database's own suite proves how its batch statements read the table. PostgreSQL and SQL Server
+alone prove which messages those statements lock, that batches don't deadlock over the messages they share,
+and that retention passes a row that another transaction holds. SQL Server alone proves a batch at
+compatibility levels 100, 120, 130 and 160. PostgreSQL alone proves that a login with the documented grants
+and row security policies can run each retention, which [needs `UPDATE` on one
+column](../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md#outbox-retention).
+
 **Command receipts.** The receipt store is one ADO.NET package per database:
 [`Gloaming.CommandReceipts.Postgres`](../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.Postgres/README.md),
 [`Gloaming.CommandReceipts.SqlServer`](../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.SqlServer/README.md) and
