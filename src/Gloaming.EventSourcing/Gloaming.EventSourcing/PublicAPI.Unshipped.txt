@@ -137,6 +137,7 @@ static Gloaming.EventSourcing.StorageAuthoring.RetainedFeedHead.operator !=(Gloa
 static Gloaming.EventSourcing.StorageAuthoring.RetainedFeedPage.operator ==(Gloaming.EventSourcing.StorageAuthoring.RetainedFeedPage? left, Gloaming.EventSourcing.StorageAuthoring.RetainedFeedPage? right) -> bool
 static Gloaming.EventSourcing.StorageAuthoring.RetainedFeedPage.operator !=(Gloaming.EventSourcing.StorageAuthoring.RetainedFeedPage? left, Gloaming.EventSourcing.StorageAuthoring.RetainedFeedPage? right) -> bool
 const Gloaming.EventSourcing.EventFeedSource.MaxColumns = 32 -> int
+const Gloaming.EventSourcing.EventFeedSource.MaxKeyBytes = 512 -> int
 const Gloaming.EventSourcing.EventFeedSource.MaxKeyColumns = 8 -> int
 const Gloaming.EventSourcing.EventFeedSource.MaxSources = 32 -> int
 Gloaming.EventSourcing.EventFeedColumn
