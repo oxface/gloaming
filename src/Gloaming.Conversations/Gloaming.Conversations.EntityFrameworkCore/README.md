@@ -19,7 +19,6 @@ dotnet add package Gloaming.Conversations.EntityFrameworkCore
 ```
 
 It brings EF Core Relational ([version](../../../docs/compatibility.md#dependency-baseline)),
-[`Gloaming.AdoNet`](../../Gloaming.AdoNet/README.md),
 [`Gloaming.EntityFrameworkCore`](../../Gloaming.EntityFrameworkCore/README.md) and
 [`Gloaming.Json`](../../Gloaming.Json/README.md), and no database provider.
 

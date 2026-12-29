@@ -1,7 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Unicode;
-using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Gloaming.Json;
 using Microsoft.EntityFrameworkCore;
@@ -210,29 +209,17 @@ public sealed class EfConversationTranscript<TContext>
             OccurredAt = occurredAt.ToUniversalTime(),
         };
 
-        // Saving on the caller's context would also save whatever else it tracks.
-        await using var own = await DatabaseCancellation.AwaitAndTranslateAsync(
-            CreateContextAsync(),
-            cancellationToken
-        );
-        // A pooled context would carry the caller's connection to its next user.
-        if (own.ContextId.Lease != 0)
-            throw new InvalidOperationException(
-                "Give the store a context factory without pooling."
-            );
-
-        own.Database.SetDbConnection(_database.Database.GetDbConnection());
-        await CallerCancellation.AwaitAndTranslateAsync(
-            own.Database.UseTransactionAsync(transaction.GetDbTransaction(), cancellationToken),
+        // Saving on the caller's context would also save whatever else it tracks. The transaction
+        // found above is passed on, so that the append cannot be saved outside it.
+        await using var own = await CallerTransaction.CreateContextAsync(
+            _contexts,
+            transaction.GetDbTransaction(),
             cancellationToken
         );
         own.Add(entry);
         await CallerCancellation.AwaitAndTranslateAsync(SaveAsync(), cancellationToken);
 
         return entry;
-
-        async Task<TContext> CreateContextAsync() =>
-            await _contexts.CreateDbContextAsync(cancellationToken);
 
         // The save is virtual, and an override can throw before it returns its task.
         async Task<int> SaveAsync() => await own.SaveChangesAsync(cancellationToken);
