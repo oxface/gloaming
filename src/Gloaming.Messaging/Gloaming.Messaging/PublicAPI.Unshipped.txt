@@ -946,6 +946,22 @@ virtual Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>.Wai
 ~override Gloaming.Messaging.StorageAuthoring.DeadLetterPosition.ToString() -> string
 ~static Gloaming.Messaging.WorkflowSnapshot<TState>.operator !=(Gloaming.Messaging.WorkflowSnapshot<TState>? left, Gloaming.Messaging.WorkflowSnapshot<TState>? right) -> bool
 ~static Gloaming.Messaging.WorkflowSnapshot<TState>.operator ==(Gloaming.Messaging.WorkflowSnapshot<TState>? left, Gloaming.Messaging.WorkflowSnapshot<TState>? right) -> bool
+Gloaming.Messaging.TransportAuthoring.OutgoingEnvelope
+static Gloaming.Messaging.TransportAuthoring.OutgoingEnvelope.TraceContext(Gloaming.Messaging.OutgoingMessage! message, System.Diagnostics.Activity? activity) -> Gloaming.Messaging.TransportAuthoring.OutgoingTraceContext!
 Gloaming.Messaging.TransportAuthoring.IncomingEnvelope
 static Gloaming.Messaging.TransportAuthoring.IncomingEnvelope.DecodeText(System.ReadOnlySpan<byte> value, Gloaming.Messaging.MessageEnvelopeFailure reason) -> string!
 static Gloaming.Messaging.TransportAuthoring.IncomingEnvelope.Read(System.ReadOnlyMemory<byte> body, System.Guid messageId, string! producerKey, string? messageName, int schemaVersion, string? tenantKey, string? correlationId, string? causationId, string? traceParent, string? traceState) -> Gloaming.Messaging.IncomingMessage!
+Gloaming.Messaging.TransportAuthoring.OutgoingTraceContext
+Gloaming.Messaging.TransportAuthoring.OutgoingTraceContext.<Clone>$() -> Gloaming.Messaging.TransportAuthoring.OutgoingTraceContext!
+Gloaming.Messaging.TransportAuthoring.OutgoingTraceContext.Deconstruct(out string? TraceParent, out string? TraceState) -> void
+Gloaming.Messaging.TransportAuthoring.OutgoingTraceContext.Equals(Gloaming.Messaging.TransportAuthoring.OutgoingTraceContext? other) -> bool
+Gloaming.Messaging.TransportAuthoring.OutgoingTraceContext.OutgoingTraceContext(string? TraceParent, string? TraceState) -> void
+Gloaming.Messaging.TransportAuthoring.OutgoingTraceContext.TraceParent.get -> string?
+Gloaming.Messaging.TransportAuthoring.OutgoingTraceContext.TraceParent.init -> void
+Gloaming.Messaging.TransportAuthoring.OutgoingTraceContext.TraceState.get -> string?
+Gloaming.Messaging.TransportAuthoring.OutgoingTraceContext.TraceState.init -> void
+override Gloaming.Messaging.TransportAuthoring.OutgoingTraceContext.Equals(object? obj) -> bool
+override Gloaming.Messaging.TransportAuthoring.OutgoingTraceContext.GetHashCode() -> int
+override Gloaming.Messaging.TransportAuthoring.OutgoingTraceContext.ToString() -> string!
+static Gloaming.Messaging.TransportAuthoring.OutgoingTraceContext.operator !=(Gloaming.Messaging.TransportAuthoring.OutgoingTraceContext? left, Gloaming.Messaging.TransportAuthoring.OutgoingTraceContext? right) -> bool
+static Gloaming.Messaging.TransportAuthoring.OutgoingTraceContext.operator ==(Gloaming.Messaging.TransportAuthoring.OutgoingTraceContext? left, Gloaming.Messaging.TransportAuthoring.OutgoingTraceContext? right) -> bool

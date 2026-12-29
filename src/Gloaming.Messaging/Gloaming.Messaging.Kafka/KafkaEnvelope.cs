@@ -65,9 +65,9 @@ public static class KafkaEnvelope
         Add(TenantKey, message.TenantKey);
         Add(CorrelationId, message.CorrelationId);
         Add(CausationId, message.CausationId);
-        // One coherent parent and state pair: never the activity's parent with the message's state.
-        Add(TraceParent, activity is null ? message.TraceParent : activity.Id);
-        Add(TraceState, activity is null ? message.TraceState : activity.TraceStateString);
+        var trace = OutgoingEnvelope.TraceContext(message, activity);
+        Add(TraceParent, trace.TraceParent);
+        Add(TraceState, trace.TraceState);
 
         return new Message<byte[], byte[]>
         {
