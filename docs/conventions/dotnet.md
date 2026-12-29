@@ -141,8 +141,10 @@ completes synchronously, because a `ValueTask` may be awaited only once. **Check
 
 ### ConfigureAwait
 
-Don't use `ConfigureAwait`. The libraries target ASP.NET Core and generic-host applications,
-which have no synchronization context. **Check:** review; CA2007 stays off.
+Don't use `ConfigureAwait` to leave the synchronization context: the libraries target ASP.NET Core
+and generic-host applications, which have none. Its one use is
+`ConfigureAwaitOptions.SuppressThrowing`, to wait for a task without throwing its exception.
+**Check:** review; CA2007 stays off.
 
 ### Time
 

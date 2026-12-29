@@ -29,8 +29,8 @@ its own.
 ruleset. The release has [a workflow of its own](0035-release-pipeline.md).
 
 **Configuration replaces scripts.** The platform's own `dotnet test --test-modules` runs a suite, with one file
-pattern for each suffix. Marketplace actions check pull request titles and commit messages, and the
-repository's Actions setting requires pinned actions.
+pattern for each suffix, and for the Library suite one for each of its two parallel jobs. Marketplace actions
+check pull request titles and commit messages, and the repository's Actions setting requires pinned actions.
 
 ### Not used
 
