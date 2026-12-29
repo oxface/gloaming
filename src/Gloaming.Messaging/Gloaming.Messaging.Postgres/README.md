@@ -286,6 +286,35 @@ and their leases end together. Each recording step completes the accepted messag
 groups. Both lock the rows in the order of their message IDs, so batches that hold the same
 messages one after the other don't deadlock.
 
+## Outbox retention
+
+[Retention](../docs/outbox-retention.md) deletes one batch in a single statement. It locks the batch with
+`FOR UPDATE SKIP LOCKED` before it deletes, and passes a message that another transaction holds, such as
+another cleaner or a dispatcher that records its outcomes. So it waits for no message and is never one side of
+a deadlock over them. It still waits for a lock on the whole table.
+
+The result counts the messages deleted in this transaction. A batch can return fewer than `batchSize`, even
+zero, while eligible messages remain. It skips each message that is locked when it reaches it. Commit each
+batch and repeat while the batch is full. After a short batch, try again on the next scheduled run.
+
+A dispatcher can wait for an open batch when it records the outcome of a message that a successor has
+dispatched in the meantime, and the batch deletes that message. Once the batch commits, the claim counts as
+lost.
+
+The login needs these grants:
+
+- `USAGE` on the schema and `DELETE` on the table;
+- `SELECT` on `message_id`, `route_key`, `dispatched_at`, `dead_lettered_at`, `lease_token` and `lease_until`;
+- `UPDATE` on one column. PostgreSQL lets a login lock a row only when it may update one, and
+  retention changes none. Grant `UPDATE (last_redriven_at)`: no publisher sends that column, and the
+  table's check refuses it on a message that was never redriven.
+
+Under row security, give the login policies for `SELECT`, `UPDATE` and `DELETE` that admit the same dispatched
+messages. Otherwise a message the login can lock but cannot delete can fill a batch on every run. Without a
+policy that admits rows for `UPDATE`, the call deletes nothing and returns zero. Use `WITH CHECK (false)` on
+the `UPDATE` policy so the login can lock those rows but cannot change them, unless another policy allows the
+change.
+
 ## Inbox intake and processing
 
 Intake runs `INSERT … ON CONFLICT DO NOTHING`, then compares a conflicting delivery with the

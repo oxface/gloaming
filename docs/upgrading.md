@@ -695,6 +695,10 @@ scaffolds a `DropTable` for each. Put the text of `PostgresMessagingSchema.Creat
 - **An inbox intake login with column grants needs more columns.** Without `SELECT` on `failure_count`,
   `failures_since_redrive`, `trace_parent` and `trace_state`, the first repeated delivery fails with
   42501 ([all grants](../src/Gloaming.Messaging/docs/inbox-recovery.md#schema-and-grants)).
+- **An outbox retention login needs `UPDATE` on one column,** such as `last_redriven_at`, and under row security
+  also a policy for `UPDATE` that admits the dispatched messages. Without the grant every call fails with
+  42501. Without the policy it deletes nothing and returns zero
+  ([all grants](../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md#outbox-retention)).
 - **An inbox retention login needs `UPDATE` on one column,** such as `last_redriven_at`, and under row security
   also a policy for `UPDATE` that admits the processed receipts. Without the grant every call fails with
   42501. Without the policy it deletes nothing and returns zero

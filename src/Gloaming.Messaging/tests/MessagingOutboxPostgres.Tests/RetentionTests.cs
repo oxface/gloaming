@@ -48,76 +48,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
         Assert.Equal(1, await database.Set<OutboxRow>().CountAsync(Token));
     }
 
-    [Fact]
-    public async Task OutboxRetention_CompetingForOneBatch_WaitsWhilePendingMessagesAreDispatched()
-    {
-        string connection = await DatabaseAsync(postgres);
-        for (int i = 0; i < 3; i++)
-            await EnqueueAsync(connection);
-
-        await CompleteAllAsync(connection);
-        var pending = await EnqueueAsync(connection);
-        await using var barrier = new NpgsqlConnection(connection);
-        await barrier.OpenAsync(Token);
-        await using (
-            var install = new NpgsqlCommand(
-                """
-                SELECT pg_advisory_lock(281001);
-                CREATE FUNCTION messages.hold_retention() RETURNS trigger LANGUAGE plpgsql AS $$
-                BEGIN
-                    IF current_setting('application_name') = 'cleaner-one' THEN PERFORM pg_advisory_xact_lock(281001); END IF;
-                    RETURN OLD;
-                END; $$;
-                CREATE TRIGGER hold_retention BEFORE DELETE ON messages.pending FOR EACH ROW EXECUTE FUNCTION messages.hold_retention();
-                """,
-                barrier
-            )
-        )
-            await install.ExecuteNonQueryAsync(Token);
-
-        await using var first = Context(Named(connection, "cleaner-one"));
-        await using var second = Context(Named(connection, "cleaner-two"));
-        var winner = first.DeleteCompletedBatchAsync("exports", Cutoff, 2, Token);
-        Task<int>? competitor = null;
-        try
-        {
-            await PostgreSqlSessions.WaitForBlockedAsync(
-                connection,
-                applicationName: "cleaner-one",
-                waitEvent: "advisory",
-                cancellationToken: Token
-            );
-            competitor = second.DeleteCompletedBatchAsync("exports", Cutoff, 2, Token);
-            await PostgreSqlSessions.WaitForBlockedAsync(
-                connection,
-                applicationName: "cleaner-two",
-                cancellationToken: Token
-            );
-            await using var dispatch = Context(connection);
-            Assert.Equal(
-                OutboxDispatchResult.Published,
-                await Dispatcher(dispatch, new()).DispatchNextAsync(Token)
-            );
-        }
-        finally
-        {
-            await using var release = new NpgsqlCommand(
-                "SELECT pg_advisory_unlock(281001)",
-                barrier
-            );
-            await release.ExecuteNonQueryAsync(Token);
-        }
-
-        Assert.Equal(2, await winner);
-        Assert.Equal(0, await competitor!);
-        await using var fresh = Context(connection);
-        Assert.Equal(1, await fresh.DeleteCompletedBatchAsync("exports", Cutoff, 2, Token));
-        Assert.Equal(
-            pending.MessageId,
-            (await fresh.Set<OutboxRow>().SingleAsync(Token)).MessageId
-        );
-    }
-
+    // Retention passes a locked message, but waits for a lock on the table.
     [Fact]
     public async Task OutboxRetention_CancelledWhileWaiting_DeletesNothingAndCanBeRepeated()
     {
@@ -129,12 +60,12 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
         await using var locked = await blocker.BeginTransactionAsync(Token);
         await using (
             var command = new NpgsqlCommand(
-                "SELECT message_id FROM messages.pending FOR UPDATE",
+                "LOCK TABLE messages.pending IN EXCLUSIVE MODE",
                 blocker,
                 locked
             )
         )
-            await command.ExecuteScalarAsync(Token);
+            await command.ExecuteNonQueryAsync(Token);
         await using var database = Context(Named(connection, "cancel-retention"));
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var operation = database.DeleteCompletedBatchAsync(
@@ -157,8 +88,11 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
         Assert.Equal(1, await fresh.DeleteCompletedBatchAsync("exports", Cutoff, 1, Token));
     }
 
+    // PostgreSQL lets a login lock a row only when it may update a column, and the policy for
+    // updates admits the row. No publisher sends last_redriven_at. The policy's check refuses the
+    // update that the grant allows.
     [Fact]
-    public async Task OutboxRetentionRole_WithMetadataAndDeleteGrants_DeletesOnlyAdmittedRowsAndIsDeniedPayloadAndUpdate()
+    public async Task OutboxRetentionRole_WithTheDocumentedGrants_DeletesOnlyAdmittedRowsAndIsDeniedPayloadAndUpdates()
     {
         string connection = await DatabaseAsync(postgres);
         await EnqueueAsync(connection);
@@ -174,10 +108,11 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
             $"""
             CREATE ROLE "{role}" LOGIN PASSWORD 'retention-proof';
             GRANT USAGE ON SCHEMA messages TO "{role}";
-            GRANT SELECT(message_id, route_key, dispatched_at, dead_lettered_at, lease_token, lease_until), DELETE
+            GRANT SELECT(message_id, route_key, dispatched_at, dead_lettered_at, lease_token, lease_until), UPDATE(last_redriven_at), DELETE
                 ON messages.pending TO "{role}";
             ALTER TABLE messages.pending ENABLE ROW LEVEL SECURITY;
             CREATE POLICY admitted_read ON messages.pending FOR SELECT TO "{role}" USING (tenant_key = 'tenant-alpha');
+            CREATE POLICY completed_lock ON messages.pending FOR UPDATE TO "{role}" USING (tenant_key = 'tenant-alpha' AND dispatched_at IS NOT NULL) WITH CHECK (false);
             CREATE POLICY completed_delete ON messages.pending FOR DELETE TO "{role}" USING
                 (tenant_key = 'tenant-alpha' AND dispatched_at IS NOT NULL AND dead_lettered_at IS NULL AND lease_token IS NULL AND lease_until IS NULL);
             """
@@ -188,7 +123,6 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
             Password = "retention-proof",
         }.ConnectionString;
         await using var database = Context(restricted);
-        Assert.Equal(1, await database.DeleteCompletedBatchAsync("exports", Cutoff, 10, Token));
         await using var native = new NpgsqlConnection(restricted);
         await native.OpenAsync(Token);
         foreach (
@@ -196,6 +130,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
             {
                 "SELECT payload FROM messages.pending",
                 "UPDATE messages.pending SET attempts = 1",
+                "UPDATE messages.pending SET last_redriven_at = NULL",
                 "SELECT * FROM messages.business",
             }
         )
@@ -207,6 +142,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
             Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, denied.SqlState);
         }
 
+        Assert.Equal(1, await database.DeleteCompletedBatchAsync("exports", Cutoff, 10, Token));
         await using (
             var bypass = new NpgsqlCommand(
                 "DELETE FROM messages.pending WHERE dispatched_at IS NULL",
