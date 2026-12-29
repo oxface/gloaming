@@ -24,6 +24,7 @@ internal sealed class TenantInbox : IAsyncDisposable
     private TenantInbox(string admin, string runtime, Exception? failure)
     {
         _admin = admin;
+        Runtime = runtime;
         Handling = new(failure);
         var services = new ServiceCollection();
         services.AddLogging();
@@ -48,6 +49,9 @@ internal sealed class TenantInbox : IAsyncDisposable
     }
 
     internal NoteHandling Handling { get; }
+
+    // Connects with the restricted login.
+    internal string Runtime { get; }
 
     internal static async Task<TenantInbox> CreateAsync(
         PostgreSqlFixture postgres,
@@ -164,6 +168,9 @@ internal sealed class TenantInbox : IAsyncDisposable
 
     internal Task AddDeliveryAsync(string tenant, CancellationToken token) =>
         ReceiveAsync(_admin, tenant, token);
+
+    internal Task AdministerAsync(string sql, CancellationToken token) =>
+        SqlAsync(_admin, sql, token);
 
     // For each stored note, whether the delivery that wrote it is processed.
     internal async Task<bool[]> NoteDeliveriesProcessedAsync(CancellationToken token)

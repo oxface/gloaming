@@ -163,34 +163,39 @@ With a size of 1, each delivery needs a lock statement and a commit of its own. 
 one commit stores all outcomes. A failure takes back its own delivery's writes alone. In return:
 
 - **All locks last until your commit,** those on the deliveries and those on every row that a handler changed.
-  So the transaction takes as long as all its handlers together. Start with 10.
+  So the transaction takes as long as all its handlers together. Start with 10. A size above 100 is refused,
+  because of these locks and because PostgreSQL gets slower for every session of the server once a transaction
+  has more than 64 savepoints that wrote.
 - **A step that throws takes everything back.** The outcomes that it already had are gone with your rollback,
   and those handlers run again. On SQL Server, [some errors of a
   handler](../Gloaming.Messaging.SqlServer/README.md#differences-from-postgresql) end the transaction and have
   that effect; use a size of 1 when they are common.
-- **One handler instance, one scope and one transaction serve all deliveries of the step.** Keep nothing from
-  one for the next. What a handler sets for the transaction, such as `set_config(…, true)` on PostgreSQL,
-  stays set for the deliveries after it.
-- **Use a size of 1 when the handler establishes something for its scope or its transaction,** such as the
-  tenant or the actor. A scope's tenant or actor context can be initialized once, so every later delivery
-  would fail and be charged, also with the same tenant or actor. A tenant that a handler sets in the
-  transaction for row security is still set when the next handler starts. It can also hide the next delivery,
-  and the step then throws instead of recording that delivery's failure. A larger size is for a step whose
-  contexts are all initialized before its transaction begins, as the tenant is [under
+- **One transaction serves all deliveries of the step.** What a handler sets for it, such as
+  `set_config(…, true)` on PostgreSQL, stays set for the deliveries after it. A tenant that a handler sets
+  there for row security is still set when the next handler starts. It can also hide the next delivery, and the
+  step then throws instead of recording that delivery's failure. Use a size of 1 with such a handler, or fix
+  one tenant before the transaction begins, as [under
   `UseRls`](../Gloaming.Messaging.Postgres/README.md#tenancy-and-row-security).
+- **When you call `ProcessAsync` yourself, one handler and its scope serve all of them.** Keep nothing from one
+  for the next. A scope's tenant or actor context can be initialized once. A handler that does so needs a size
+  of 1 here: every later delivery would fail and be charged, also with the same tenant or actor. With a larger
+  size, initialize the contexts before the transaction begins.
+- **The hosted worker gives each delivery a scope and a handler of its own.** There a handler may initialize
+  the tenant and the actor at any size ([what the worker does for each
+  delivery](../Gloaming.Messaging.Hosting/README.md#process-several-deliveries-in-one-step)).
 - **A cancellation between two handlers ends the step with the outcomes it has.** Commit them. The deliveries
   that are left stay eligible.
 
 A delivery runs at most once in a step, also when its failure allows a retry at once. The hosted worker
-processes one delivery in each transaction.
+processes one delivery in each transaction unless you register it with a batch size.
 
 ## What a handler must do
 
 `HandleAsync` gets an `InboxDelivery` with the message and the step's transaction. It decodes the message,
-establishes the tenant and the actor if it needs them ([with a batch size of
-1](#process-several-deliveries-in-one-transaction)), and writes on that transaction. A reply is an ordinary
-[enqueue](outbox.md#enqueue) on it. Returning means processed, so a request that your business refuses is
-processed too; an exception means failed. With EF Core, derive from
+establishes the tenant and the actor if it needs them (in [a scope that serves one
+delivery](#process-several-deliveries-in-one-transaction)), and writes on that transaction. A reply is an
+ordinary [enqueue](outbox.md#enqueue) on it. Returning means processed, so a request that your business
+refuses is processed too; an exception means failed. With EF Core, derive from
 [`EfInboxHandler<TContext>`](../Gloaming.Messaging.EntityFrameworkCore/README.md#ef-inbox-handlers), which
 saves the tracked changes.
 

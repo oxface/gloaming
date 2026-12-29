@@ -423,8 +423,9 @@ The runtime login needs `SELECT` and `UPDATE`, and `INSERT` to start workflows.
   The savepoint is then gone, so a processing step cannot charge the failure: it throws
   [`InboxFailureAccountingException`](../docs/inbox-recovery.md#what-commits-after-a-failure),
   nothing is recorded, and a later step can take the delivery again. In a step of several the exception names
-  the delivery whose handler failed, and the outcomes of the others are gone with the transaction. Use a batch
-  size of 1 after such an error, so that the others can commit. Keep `XACT_ABORT` off in inbox handlers, and
+  the delivery whose handler failed, and the outcomes of the others are gone with the transaction. The hosted
+  worker takes one delivery at a time after such an error. In a loop of your own, use a batch size of 1 then,
+  so that the others can commit. Keep `XACT_ABORT` off in inbox handlers, and
   bound handlers that can deadlock with your own retry policy.
 - **Cancellation.** SqlClient reports a command that is cancelled while it runs as a `SqlException`, an
   `InvalidOperationException` or a cancellation without your token, depending on the moment. This

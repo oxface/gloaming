@@ -124,6 +124,7 @@ convention the EF context type or a marker class; Gloaming never resolves it.
 | `IOutboxDeadLetters<TStore>`, `IInboxDeadLetters<TStore>` | `ListAsync`, `GetAsync` and `RedriveAsync`. | Your transaction. | [Outbox](../docs/outbox-recovery.md#authorized-inspection-and-redrive) and [inbox](../docs/inbox-recovery.md#authorized-redrive-of-retained-work) recovery |
 | `IOutboxFailurePolicy<TStore>`, `IInboxFailurePolicy<TStore>` | `Decide` chooses a retry or a dead letter. | No transaction. | [Outbox](../docs/outbox-recovery.md#consumer-failure-policy) and [inbox](../docs/inbox-recovery.md#consumer-classification-and-stop-policy) recovery |
 | `IOutboxConnectionSource<TStore>`, `IInboxTransactionSource<TStore>` | Open what one attempt of a hosted worker runs on. | | [Hosting](../Gloaming.Messaging.Hosting/README.md#select-a-worker) |
+| `IInboxTransactionJoin<TStore>` | `JoinAsync` lets the scope of one delivery work in the step's transaction. | The step's transaction, in `InboxDelivery.Transaction`. | [Hosting](../Gloaming.Messaging.Hosting/README.md#process-several-deliveries-in-one-step) |
 
 Where the transaction is yours, you commit it. Some operations refuse an isolation level; the storage
 package lists them for [PostgreSQL](../Gloaming.Messaging.Postgres/README.md#transactions-and-isolation),
@@ -136,7 +137,7 @@ work would stay committed after the ambient transaction rolled back. Every state
 transaction's `Connection`, so a connection that wraps a driver's must be what its transactions return
 there.
 
-You implement the two sources of the hosted workers, or the [EF
+You implement the two sources of the hosted workers and the join, or the [EF
 adapter](../Gloaming.Messaging.EntityFrameworkCore/README.md#hosting-sources) does for a store with a
 context. No storage package does.
 

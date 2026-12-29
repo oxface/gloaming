@@ -162,6 +162,8 @@ Gloaming.Messaging.IInboxProcessor<TStore>.ProcessAsync(System.Data.Common.DbTra
 Gloaming.Messaging.IInboxTransaction
 Gloaming.Messaging.IInboxTransaction.CommitAsync() -> System.Threading.Tasks.Task!
 Gloaming.Messaging.IInboxTransaction.Transaction.get -> System.Data.Common.DbTransaction!
+Gloaming.Messaging.IInboxTransactionJoin<TStore>
+Gloaming.Messaging.IInboxTransactionJoin<TStore>.JoinAsync(Gloaming.Messaging.InboxDelivery! delivery, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Gloaming.Messaging.IInboxTransactionSource<TStore>
 Gloaming.Messaging.IInboxTransactionSource<TStore>.BeginAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.IInboxTransaction!>!
 Gloaming.Messaging.IMessagePublisher

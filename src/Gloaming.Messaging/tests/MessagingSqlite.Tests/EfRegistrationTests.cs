@@ -57,19 +57,27 @@ public sealed class EfRegistrationTests
     }
 
     [Fact]
-    public void InboxTransactionSource_Registered_IsTheScopedEfSourceOfTheContext()
+    public void InboxTransactionSource_Registered_IsTheScopedEfSourceOfTheContextWithItsJoin()
     {
         var services = new ServiceCollection();
 
         services.AddEfInboxTransactionSource<WorkflowDatabase>();
 
-        var registered = Assert.Single(services);
-        Assert.Equal(typeof(IInboxTransactionSource<WorkflowDatabase>), registered.ServiceType);
         Assert.Equal(
-            typeof(EfInboxTransactionSource<WorkflowDatabase>),
-            registered.ImplementationType
+            [
+                (
+                    typeof(IInboxTransactionSource<WorkflowDatabase>),
+                    typeof(EfInboxTransactionSource<WorkflowDatabase>),
+                    ServiceLifetime.Scoped
+                ),
+                (
+                    typeof(IInboxTransactionJoin<WorkflowDatabase>),
+                    typeof(EfInboxTransactionJoin<WorkflowDatabase>),
+                    ServiceLifetime.Scoped
+                ),
+            ],
+            services.Select(item => (item.ServiceType, item.ImplementationType, item.Lifetime))
         );
-        Assert.Equal(ServiceLifetime.Scoped, registered.Lifetime);
     }
 
     [Fact]
@@ -93,7 +101,8 @@ public sealed class EfRegistrationTests
     {
         var services = new ServiceCollection()
             .AddScoped<IOutboxConnectionSource<WorkflowDatabase>, OwnSource>()
-            .AddScoped<IInboxTransactionSource<WorkflowDatabase>, OwnSource>();
+            .AddScoped<IInboxTransactionSource<WorkflowDatabase>, OwnSource>()
+            .AddScoped<IInboxTransactionJoin<WorkflowDatabase>, OwnSource>();
         ServiceDescriptor[] registered = [.. services];
 
         services
@@ -118,12 +127,16 @@ public sealed class EfRegistrationTests
 
     private sealed class OwnSource
         : IOutboxConnectionSource<WorkflowDatabase>,
-            IInboxTransactionSource<WorkflowDatabase>
+            IInboxTransactionSource<WorkflowDatabase>,
+            IInboxTransactionJoin<WorkflowDatabase>
     {
         public Task<DbConnection> OpenAsync(CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public Task<IInboxTransaction> BeginAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task JoinAsync(InboxDelivery delivery, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
     }
 }
