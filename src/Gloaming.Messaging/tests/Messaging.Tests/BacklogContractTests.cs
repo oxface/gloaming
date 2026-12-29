@@ -32,4 +32,22 @@ public sealed class BacklogContractTests
             json.RootElement.EnumerateObject().Select(property => property.Name).Order()
         );
     }
+
+    [Fact]
+    public void OldestEligibleAge_OfARowQueuedAfterTheObservation_IsZero()
+    {
+        var snapshot = new OutboxBacklogSnapshot(
+            DateTimeOffset.UnixEpoch,
+            1,
+            1,
+            0,
+            0,
+            0,
+            TimeSpan.FromSeconds(-1)
+        );
+
+        Assert.Equal(TimeSpan.Zero, snapshot.OldestEligibleAge);
+        var copy = snapshot with { OldestEligibleAge = TimeSpan.FromSeconds(-2) };
+        Assert.Equal(TimeSpan.Zero, copy.OldestEligibleAge);
+    }
 }
