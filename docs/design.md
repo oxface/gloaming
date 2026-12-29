@@ -10,10 +10,12 @@ The [library design conventions](conventions/library-design.md) have the rules f
 
 ## Which family may reference which
 
-Three families are shared. They reference no other family:
+Four families are shared. They reference no other family, except that EntityFrameworkCore and
+StorageVerification use AdoNet:
 
 | Shared family | Referenced by |
 | --- | --- |
+| [AdoNet](../src/Gloaming.AdoNet/README.md) | The cores of CommandReceipts, EventSourcing and Messaging, the PostgreSQL and SQL Server stores and EF mappings of CommandReceipts and Messaging, the EF Core packages of Agents and Conversations, `Gloaming.Agents.Workflows`, `Gloaming.EntityFrameworkCore`, `Gloaming.StorageVerification` and the row security package of Tenancy, for what they share about ADO.NET calls and names |
 | [Json](../src/Gloaming.Json/README.md) | Auditing, Conversations, EventSourcing and Messaging, for the rule or the size budget of stored JSON |
 | [EntityFrameworkCore](../src/Gloaming.EntityFrameworkCore/README.md) | The EF Core packages of Agents, Auditing, Conversations, EventReactions, EventSourcing and Tenancy, and `Gloaming.Messaging.EntityFrameworkCore`; its SQLite package by the SQLite mappings of CommandReceipts and Messaging |
 | [StorageVerification](../src/Gloaming.StorageVerification/README.md) | The storage packages of CommandReceipts and Messaging, and the row security package of Tenancy |

@@ -83,7 +83,8 @@ Namespaces follow the package IDs. An ID that isn't listed here stays, with its 
 - A project that used `Npgsql.EntityFrameworkCore.PostgreSQL` or `Gloaming.EntityFrameworkCore` only
   because another Gloaming package brought it may have to reference it directly now.
 - New in 0.4.0 and needed by no upgrade: the SQL Server and SQLite packages, `Gloaming.Messaging.Kafka`
-  and `Gloaming.StorageVerification`. `Gloaming.Json` comes with the packages that need it.
+  and `Gloaming.StorageVerification`. `Gloaming.Json` and the `Gloaming.AdoNet` packages come with the
+  packages that need them.
 
 ### What reaches every family
 
