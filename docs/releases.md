@@ -127,23 +127,37 @@ conventional header of a standard type (`feat`, `fix`, `docs`, `refactor`, `perf
 `build`, `ci`, `chore`, `style` or `revert`); only the first header may carry `!`, so mark a
 later breaking entry with its own footer.
 
-Before 1.0, `!` is enough to mark a breaking commit; its footer need not list every public
-change. Each package's [public API file](conventions/dotnet.md#public-api-files) records them, so
-`git diff <previous release tag> -- '*PublicAPI.Unshipped.txt'` lists every public symbol added,
-changed or removed since that release.
+Before 1.0, `!` is enough to mark a breaking commit. Its footer need not list every public change.
+When both revisions have [public API files](conventions/dotnet.md#public-api-files), compare them
+with `git diff <previous release tag> -- '*PublicAPI.Unshipped.txt'`. For packages missing a baseline
+on either side, compare the public declarations in source too.
 
-To correct the notes of a merged PR, add a commit override to the PR body: a line
-`BEGIN_COMMIT_OVERRIDE`, the replacement conventional message, and a line `END_COMMIT_OVERRIDE`.
-The next Release Please run uses that text instead of the message of every commit the PR
-merged, so use it only for a squash-merged or single-commit PR. Only the begin marker starts an
-override: Release Please takes the text after its first occurrence anywhere in the body, code
-spans included, up to the end marker, a second begin marker or the end of the body, and uses it
-whenever it isn't blank. A body that mentions the begin marker in other prose therefore replaces
-the commit's message with whatever follows the mention, and drops the commit from the notes when
-that text is not a conventional message; never write the begin marker outside an override. The
-end marker alone changes nothing. A commit pushed to
-`main` without a PR has no body to correct. Change the notes only through commit messages and
-overrides; the release PR's `CHANGELOG.md` is regenerated on every run.
+To correct the notes of a merged PR, put a commit override in its body. For example, to hide
+a PR whose changes need no entry, use this block.
+
+```text
+BEGIN_COMMIT_OVERRIDE
+chore: omit intermediate changes
+END_COMMIT_OVERRIDE
+```
+
+The next Release Please run replaces the whole message of each commit it associates with that PR,
+including any breaking footer. Every commit that passes the path filter gets the same replacement,
+even a commit whose original type was hidden. Use a listed replacement only when exactly one commit
+passes. To hide a whole PR, use a single header of a hidden type, such as
+`chore: omit intermediate changes`, with no `!`, body or footer. Preserve any changes consumers still
+need in [upgrading](upgrading.md) or in the override of a PR with one eligible commit. When moving an
+entry, end its subject with the original PR number in parentheses, as in `(#N)`. The entry's commit
+link is still a commit of the PR that carries it. Check the generated notes before release.
+
+Never write the begin marker outside an override. Release Please reads from its first occurrence
+anywhere in the PR body, even in a code span, to the next begin marker, the end marker or the end of
+the body, whichever comes first. Blank text leaves the original messages intact. Any other text
+replaces them. Only the parts that parse as listed messages appear in the notes. The end marker alone
+changes nothing.
+
+A commit pushed to `main` without a PR has no body to correct. Change the notes only through commit
+messages and overrides. The release PR's `CHANGELOG.md` is regenerated on every run.
 
 ## Configure publishing
 
