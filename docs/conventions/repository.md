@@ -1,5 +1,7 @@
 # Repository workflow
 
+Review enforces each rule on this page unless its **Check** says otherwise.
+
 ## Reviewable changes
 
 Deliver one coherent outcome with implementation, executable consumer usage, relevant tests in the
@@ -7,12 +9,14 @@ owning suite and documentation. Keep the repository valid and the change underst
 Public library interfaces and implementations receive line-by-line maintainer review in the PR.
 Use [library design conventions](library-design.md) when changing a capability boundary.
 
-A change that touches every package (public API files, a rename, formatting) is handed over
-alone, with no other pull request ready. While several pull requests are open, the only
-documentation a code pull request edits is its package README and XML documentation; ADRs,
+A change that touches every package (public API files, a rename, formatting) is handed over alone,
+with no other pull request ready. While several pull requests are open, the only documentation a
+code pull request edits is its package README, its family's guides and XML documentation, and text
+that a check keeps equal to code, such as the example in the root README; ADRs,
 [package compatibility](../compatibility.md) and the changelog are changed by a documentation pull
 request. A pull request with a breaking change also adds its own rows to
-[upgrading](../upgrading.md).
+[upgrading](../upgrading.md). **Check:** `npm run verify` compares the example in the root README
+with its sample; review for the rest.
 
 Work on topic branches and integrate through pull requests. Preserve a user's staged review
 snapshot; for authorized PR delivery, stage only task-owned changes in the task's isolated
@@ -87,10 +91,13 @@ A published document describes what `main` does now. Only three may speak of the
 [decision records](../adr/README.md), for the context of a decision and the alternatives it rejected;
 the [changelog](../../CHANGELOG.md), with the GitHub releases; and [upgrading](../upgrading.md), for
 what changed since the previous release. How something came to be is in Git and its pull requests, so a
-document does not say what older code did, when a rule came or what a test run once measured. An
-exception that stays is named beside its rule; other code that breaks a rule is a defect. Work that is
-still to do is an issue, not a sentence about a later release. What a running system can meet, such as
-a row that an earlier version stored, is current behavior and stays.
+document does not say what older code did, when a rule came or what a test run once measured. Work
+that is still to do is an issue, not a sentence about a later release. What a running system can
+meet, such as a row that an earlier version stored, is current behavior and stays.
+
+No exception to a rule is recorded in the conventions, the test strategy or a decision record. A
+rule says what it covers and holds for all of it. Code that breaks a rule is a defect: repair the
+code, or correct the rule so that it states a principle that also holds for future code.
 
 ### Package READMEs
 

@@ -108,9 +108,9 @@ apply, and the view then needs exactly the grant that the module boundary withho
 
 ## The reporting role
 
-One read-only role may read the schemas of several modules. It is the only exception, it serves
-reports, and business code never uses it. Grant it `USAGE` on those schemas and `SELECT` on the
-tables it reports on, and nothing else.
+A module's data is reached through its Contracts, and for reports also through one read-only role,
+which may read the schemas of several modules. Business code never uses that role. Grant it `USAGE`
+on those schemas and `SELECT` on the tables it reports on, and nothing else.
 
 Under tenant row security that role sees no rows until a policy admits it. Give it a read policy on
 each table it reports on, never `BYPASSRLS`:

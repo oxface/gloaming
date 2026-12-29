@@ -90,32 +90,42 @@ local/container prerequisites.
 ## Test rules
 
 The [test strategy](STRATEGY.md) says which test to write and where it goes. These rules say how to
-write it. Cite a rule by its name. Review enforces each one unless its **Check** says otherwise. An
-exception that a rule names is no precedent for another one.
+write it. Cite a rule by its name. Review enforces each one unless its **Check** says otherwise.
+This page records no exception to a rule: code that breaks a rule is a defect, and either the code
+is repaired or the rule is corrected.
 
 ### Test support
 
 Keep a family's helpers in its `tests/TestSupport`, and no tests, so that the name has one meaning.
-The one exception is Messaging: its helpers that use Npgsql are in `tests/PostgresTestSupport`, so
-that the others bring no database driver.
-Helpers that only the shared test bodies and their deriving suites use sit beside the bodies in
-`tests/Behaviour`. Put the container fixture of a database or broker in [`tests/Support`](Support/),
-where every family can use it. The one exception is the RabbitMQ suite's `RecoveryBrokerFixture`, a
-second broker for outages, so that they don't disturb the suite's other tests.
+Helpers for one database that several suites share go in `tests/<Database>TestSupport`, such as
+Messaging's `tests/PostgresTestSupport`, so that they don't bring its driver to a suite on another
+database. Helpers that only the shared test bodies and their deriving suites use sit beside the
+bodies in `tests/Behaviour`.
+
+Put the container fixture of a database or broker in [`tests/Support`](Support/), where every family
+can use it. A test that stops or blocks a container must not disturb the suite's other tests: it
+runs alone, or it uses a second container that only such tests use. The fixture of that second
+container stays in the suite, such as the RabbitMQ suite's `RecoveryBrokerFixture`.
 
 ### Fixtures and harnesses
 
 Declare the container fixture that a suite's tests share in `AssemblyInfo.cs`, so that a reader finds
-in one place what the suite starts. Where the package under test writes through EF, take the
-databases from [`TestDatabase`](Support/EntityFrameworkCoreSqlite/TestDatabase.cs). Where it writes
-with SQL, write one harness for each database, named `<Database>Harness`. Two exceptions:
+in one place what the suite starts.
 
-- The EventSourcing feed, the CommandReceipts and Messaging mappings and the Messaging workflows add
-  their subject, as in `PostgresFeedHarness`, `PostgresMappedTableHarness` and
+Shared test bodies for a package that writes through EF take their databases from
+[`TestDatabase`](Support/EntityFrameworkCoreSqlite/TestDatabase.cs). A test for one database alone
+may also take its database straight from that database's container fixture.
+
+For a package that writes with SQL, write a harness for each database. Its name says what sets it
+apart:
+
+- `<Database>Harness` where the database alone does, such as `PostgresHarness`.
+- `<Database><Subject>Harness` for one part of the family, such as `PostgresFeedHarness` or
   `PostgresWorkflowHarness`.
-- Messaging runs its storage through several callers on each database. It names a harness for the
-  caller (`NpgsqlHarness`, `SqlClientHarness`, `EfContextHarness`, `DapperSampleHarness`), or nests a
-  `Harness` in the class that uses it (such as `PostgresScheduling.Harness`).
+- `<Caller>Harness` where a suite runs the same tests through several callers on its one database,
+  such as `NpgsqlHarness` and `EfContextHarness`.
+- `Harness` where it is nested in a class, because the class and its suite say the rest, such as
+  `PostgresScheduling.Harness`.
 
 ### Assert the type and the state
 
@@ -147,7 +157,7 @@ cases have different outcomes, the expected result states the rule they share.
 | [Storage guarantee, a theory on several databases](../src/Gloaming.CommandReceipts/tests/Behaviour/ReceiptBehaviour.cs) | `RollingBackLeavesTheKeyUnclaimed` | `Key_AfterRollback_StaysUnclaimed` |
 | [Architecture, the ordinary case](Architecture.Tests/PackageDependencyTests.cs) | `NoPackageDependsOnDapper` | `Dapper_InAnyPackage_IsNotADependency` |
 
-Test class and file names are outside this rule. **Check:**
+The rule covers the names of test methods only. **Check:**
 [`TestMethodNameTests`](Architecture.Tests/TestMethodNameTests.cs) for the three blocks and their
 PascalCase; review for what the blocks say.
 

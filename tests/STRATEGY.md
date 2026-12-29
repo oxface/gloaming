@@ -53,10 +53,10 @@ the same question. Where databases differ, the harness supplies a value or a ste
 uses, or the case belongs to that database's own suite.
 
 Write the body as an abstract `<Subject>Behaviour` class in the family's `tests/Behaviour`. In each
-database's suite, derive these classes in one file, `Behaviour.cs`, which is an exception to
-[one type per file](../docs/conventions/dotnet.md#one-type-per-file). `Behaviour.cs` holds no test.
-A derived class with tests of its own is declared in a file of its own, and may keep them in part
-files named after it.
+database's suite, derive these classes in one file, `Behaviour.cs`, as
+[the .NET conventions](../docs/conventions/dotnet.md#one-type-per-file) say. `Behaviour.cs` holds no
+test. A derived class with tests of its own is declared in a file of its own, and may keep them in
+part files named after it.
 
 ### Second runs
 

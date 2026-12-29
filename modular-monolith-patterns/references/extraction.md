@@ -26,8 +26,8 @@ data.
    *Breaks:* nothing, unless breaking a cycle turns a call into a message (step 3).
 
 2. **Close its data.** Give the module
-   [its own role](data-ownership.md#a-schema-and-a-role-per-module) and take all other access away,
-   except the reporting role's. Run like this for a while in production.
+   [its own role](data-ownership.md#a-schema-and-a-role-per-module), and leave access only to that
+   role and the reporting role. Run like this for a while in production.
    *Breaks:* every direct reader you missed, with "permission denied". A
    [view](data-ownership.md#no-views-across-modules) or a foreign key in another schema keeps
    working without an error, so only the search in step 1 finds it.

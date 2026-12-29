@@ -41,9 +41,14 @@ packages share takes one of three forms:
 3. **Merged packages,** when two packages can't change independently.
 
 Packages share no source and keep no copies, because two copies of one rule drift and a fix must find every
-copy. The exception is a helper of one short file that needs no shared concept, because it deals only with the
-database, broker or driver, such as quoting an identifier or reporting a statement that the caller cancelled
-as a cancellation. Any package that needs one may repeat it as non-public code.
+copy. What a package writes for a statement or an EF mapping of its own is no copy where it looks like another
+package's, because the two change apart: the command with its SQL text and parameters, the
+[quoting](../conventions/library-design.md#raw-sql) of a name or a text, the reading of its rows and of its
+database's error codes, the declaration of a column with its type and length, and the mapping of a check. Nor
+are the operations, their steps and the registration methods that each database package [keeps as its
+own](0050-messaging-storage-seam.md#shared-sequences-and-no-provider-interface). A rule about the data that
+such code applies has one place all the same, such as which columns of a feed's source need a value, how many
+bytes a feed's key may have, or that the age of a message is never negative.
 
 ### Package layers
 
@@ -66,12 +71,17 @@ A package is a core, a utility, an adapter or a vendor package. The
 - **Sequences of storage operations** are abstract bases in the core package of their family
   ([0050](0050-messaging-storage-seam.md#shared-sequences-and-no-provider-interface)).
 - **What EF packages of several families need** is public in `Gloaming.EntityFrameworkCore`, in the
-  namespace `Gloaming.EntityFrameworkCore.CapabilityAuthoring`: the check of the caller's transaction, the
+  namespace `Gloaming.EntityFrameworkCore.CapabilityAuthoring`: the check of the context's transaction, the
   report of a cancelled EF call and the partition rule.
-- **The `STRICT` tables of SQLite mappings** are in `Gloaming.EntityFrameworkCore.Sqlite`. That is a
-  mechanism and no such helper, so no family keeps a copy.
+- **The `STRICT` tables of SQLite mappings** are in `Gloaming.EntityFrameworkCore.Sqlite`.
 - **Which mappings tenant ownership supports** is a public extension on the EF model, in
   `Gloaming.Tenancy.EntityFrameworkCore`.
+- **What packages of several families need for ADO.NET calls and SQL names** is in the `Gloaming.AdoNet`
+  packages. `Gloaming.AdoNet` reports a cancelled call as the caller's cancellation, reads rows with the
+  disposal of their reader, and has the check of the caller's transaction (`DriverTransaction`).
+  `Gloaming.AdoNet.Postgres` and `Gloaming.AdoNet.SqlServer` have the longest identifier that a database
+  keeps (`PostgresIdentifier`, `SqlServerIdentifier`) and the names that a table's DDL text and its EF
+  mapping must give a constraint alike.
 - **The comparison of live storage** is in the `Gloaming.StorageVerification` packages
   ([0052](0052-storage-verification.md)).
 

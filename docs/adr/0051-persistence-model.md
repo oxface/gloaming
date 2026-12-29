@@ -16,11 +16,11 @@ is needed to who writes, who owns the tables and how a database is added.
 
 ### SQL leads
 
-Gloaming writes its own rows with SQL, at once, on the transaction the caller passes. An EF
-application passes its context's transaction, and a Dapper application its own. No row written with
-SQL waits for a later save. There are two variations: triggers capture the entries of the committed feed, in
-the transaction that appends the event ([0028](0028-committed-feed-and-projection-generations.md)), and a
-few operations [own their transaction](#operations-that-own-a-transaction).
+Gloaming writes its own rows with SQL, at once, on the transaction the caller passes, or on one that a
+listed operation [owns](#operations-that-own-a-transaction). An EF application passes its context's
+transaction, and a Dapper application its own. Triggers write the entries of the committed feed, in the
+transaction that appends the event ([0028](0028-committed-feed-and-projection-generations.md)). No row
+written with SQL waits for a later save.
 
 A capability writes through EF only when its rows are part of the consumer's EF model, so that the
 consumer defines, maps or queries them as entities, and EF can express every statement it needs:

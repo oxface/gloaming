@@ -10,8 +10,8 @@ The [library design conventions](conventions/library-design.md) have the rules f
 
 ## Which family may reference which
 
-Four families are shared. They reference no other family, except that EntityFrameworkCore and
-StorageVerification use AdoNet:
+Four families are shared. AdoNet and Json reference no other family; EntityFrameworkCore and
+StorageVerification reference only AdoNet:
 
 | Shared family | Referenced by |
 | --- | --- |

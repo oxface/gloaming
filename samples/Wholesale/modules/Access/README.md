@@ -29,7 +29,7 @@ Access, EF or each other.
   a later business transaction.
 - At most one membership exists per user and Organization. Its status, Active or Suspended, is
   stored as 1 or 2, and undefined values are rejected.
-- The public catalog is an explicit endpoint exception, available to anonymous callers and to
+- The public catalog is explicitly a public endpoint, available to anonymous callers and to
   authenticated non-members. Native `AllowAnonymous` only selects the authentication policy.
   An unknown and an inaccessible Organization get the same response, and an unmapped
   authenticated principal is still rejected on public endpoints.
