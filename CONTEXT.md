@@ -120,6 +120,11 @@ Storing an incoming delivery in the inbox on the caller's transaction, or recogn
 received. The receiver acknowledges the transport only after that transaction commits.
 _Avoid_: Processing, consumption
 
+**Processing step**:
+One run over a subscription's eligible deliveries in one transaction, for one delivery or up to its
+batch size. Its outcomes become durable together, with the commit.
+_Avoid_: Dispatch, consumption
+
 **Receipt generation**:
 One lifetime of an inbox receipt, the stored row of one delivery, identified by its `ReceiptId`. A repeat
 and a redrive keep it. After the row is deleted, the same message can be stored again, as another generation.
