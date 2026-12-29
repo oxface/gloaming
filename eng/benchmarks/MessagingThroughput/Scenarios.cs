@@ -7,6 +7,7 @@ using System.Text.Json;
 using Confluent.Kafka;
 using Gloaming.Messaging;
 using Gloaming.Messaging.Kafka;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Hosting;
 using IsolationLevel = System.Data.IsolationLevel;
 
@@ -163,9 +164,8 @@ internal static class Scenarios
         KafkaNoLinger = 3,
     }
 
-    // Dispatch alone: drains a restored table with the hosted workers. Without a window it runs
-    // until the table is empty and reports the tenths; with one it stops after the window and
-    // reports the rate in it.
+    // The hosted workers drain a restored outbox until the deadline or until the database
+    // confirms that no row awaits dispatch.
     public static async Task<Result> DrainAsync(
         Db db,
         string template,
@@ -173,19 +173,17 @@ internal static class Scenarios
         int alreadyDispatched,
         int workers,
         Pub pub,
-        double windowSeconds = 0,
+        double windowSeconds,
         bool ef = false,
         bool sizes = false,
         Func<Task>? beside = null,
-        double limitSeconds = 45,
         int batchSize = 1
     )
     {
         await db.CloneAsync(template, Work);
         Result? before = sizes ? await db.SizesAsync("outbox") : null;
-        var sink = new Sink(pending);
-        if (windowSeconds == 0)
-            sink.Target = pending;
+        var sink = new Sink(pending) { Target = pending };
+        using var batches = new BatchSizes();
         var log = new LogCollector();
         var attempts = new Attempts();
         IProducer<byte[], byte[]>? producer = null;
@@ -206,55 +204,41 @@ internal static class Scenarios
             const double warm = 2;
             long started = Stopwatch.GetTimestamp();
             await host.StartAsync();
-            if (windowSeconds > 0)
+
+            long from = started + (long)(warm * Stopwatch.Frequency);
+            long deadline = from + (long)(windowSeconds * Stopwatch.Frequency);
+            long now = Stopwatch.GetTimestamp();
+            if (now < deadline)
+                await WithinAsync(sink.Done.Task, Stopwatch.GetElapsedTime(now, deadline));
+
+            // A publisher can return while the worker still has completions to commit.
+            bool drained = false;
+            while (sink.Done.Task.IsCompleted && Stopwatch.GetTimestamp() < deadline)
             {
-                await WithinAsync(sink.Done.Task, TimeSpan.FromSeconds(warm + windowSeconds));
-                int now = Math.Min(sink.Count, sink.At.Length);
-                long from = started + (long)(warm * Stopwatch.Frequency),
-                    to = Stopwatch.GetTimestamp();
-                int counted = 0;
-                for (int i = 0; i < now; i++)
-                    if (sink.At[i] >= from && sink.At[i] <= to)
-                        counted++;
-                result["rate"] = Math.Round(
-                    counted / Stopwatch.GetElapsedTime(from, to).TotalSeconds,
-                    1
-                );
+                if (
+                    await db.ScalarAsync(
+                        "SELECT COUNT(*) FROM bench.outbox WHERE dispatched_at IS NULL"
+                    ) == 0
+                )
+                {
+                    drained = true;
+                    break;
+                }
+
+                await Task.Delay(10);
             }
-            else
-            {
-                // A drain that a slow disk stretches stops at the limit and reports what it
-                // reached.
-                await WithinAsync(sink.Done.Task, TimeSpan.FromSeconds(limitSeconds));
-                int n = Math.Min(sink.Count, pending);
-                bool whole = n == pending;
-                double Rate(int from, int to) =>
-                    Math.Round(
-                        (to - from)
-                            / Stopwatch.GetElapsedTime(sink.At[from], sink.At[to]).TotalSeconds,
-                        1
-                    );
-                // The array fills in publish order only to within a few entries, so the tenths are
-                // read from sorted times.
-                var times = sink.At.Take(n).Where(t => t != 0).Order().ToArray();
-                times.CopyTo(sink.At, 0);
-                n = times.Length;
-                int tenth = pending / 10;
-                result["rate"] = Rate(0, n - 1);
-                if (n > tenth)
-                    result["firstTenth"] = Rate(0, tenth);
-                if (whole)
-                    result["lastTenth"] = Rate(pending - 1 - tenth, pending - 1);
-                result["tenths"] = Enumerable
-                    .Range(0, n / tenth)
-                    .Select(t => Rate(t * tenth, Math.Min(n - 1, (t + 1) * tenth)))
-                    .ToArray();
-                result["seconds"] = Math.Round(
-                    Stopwatch.GetElapsedTime(sink.At[0], sink.At[n - 1]).TotalSeconds,
-                    1
-                );
-                result["whole"] = whole;
-            }
+
+            long end = Stopwatch.GetTimestamp();
+            long to = Math.Min(end, deadline);
+            if (to <= from)
+                from = started;
+
+            int counted = sink.At.Count(at => at >= from && at <= to);
+            result["rate"] = Math.Round(
+                counted / Stopwatch.GetElapsedTime(from, to).TotalSeconds,
+                1
+            );
+            result["drained"] = drained && end <= deadline;
 
             if (beside is not null)
                 await beside();
@@ -266,6 +250,7 @@ internal static class Scenarios
         measured["attemptsNoWork"] = ef || batchSize > 1 ? -1 : attempts.Value - sink.Count;
         if (batchSize > 1)
             measured["batch"] = batchSize;
+        batches.AddTo(measured);
         if (kafka is not null)
             measured["publishMs"] = Math.Round(
                 Stopwatch.GetElapsedTime(0, kafka.PublishTicks).TotalMilliseconds
@@ -287,6 +272,8 @@ internal static class Scenarios
             measured["brokerRecords"] = records;
             if (records < sink.Count)
                 measured["LOST"] = $"published {sink.Count}, broker has {records}";
+            if (records > sink.Count)
+                measured["MISMATCH"] = $"published {sink.Count}, broker has {records}";
             producer.Dispose();
             await Kafka.DeleteAsync(topic);
         }
@@ -583,14 +570,21 @@ internal static class Scenarios
 
     private sealed class Intake
     {
+        public readonly string Group = "billing-" + Guid.NewGuid().ToString("N");
         public int Queued,
-            Repeats;
+            Repeats,
+            Batches,
+            PositionCommits,
+            Deadlocks;
+        public long PositionTicks;
         public readonly ConcurrentQueue<Exception> Failures = new();
     }
 
     // The receiver of the Delivery sample without EF Core: one record at a time on a thread of its
     // own, one transaction for each intake, and then the record's position. commitEvery above 1
-    // commits positions less often.
+    // commits positions less often. A batch above 1 is this program's own, not the sample's: it takes
+    // the records that are already there, up to that number, in one transaction, and then commits the
+    // last position of each partition. It never waits to fill the batch.
     private static Thread[] StartIntake(
         Db db,
         string topic,
@@ -598,10 +592,10 @@ internal static class Scenarios
         int commitEvery,
         Intake intake,
         InboxTimes times,
+        int batch,
         CancellationToken token
     )
     {
-        string group = "billing-" + Guid.NewGuid().ToString("N");
         var threads = Enumerable
             .Range(0, consumers)
             .Select(_ => new Thread(() =>
@@ -610,7 +604,7 @@ internal static class Scenarios
                     new ConsumerConfig
                     {
                         BootstrapServers = Containers.KafkaBootstrap,
-                        GroupId = group,
+                        GroupId = intake.Group,
                         AutoOffsetReset = AutoOffsetReset.Earliest,
                         EnableAutoCommit = false,
                         EnableAutoOffsetStore = false,
@@ -624,28 +618,53 @@ internal static class Scenarios
                 {
                     while (!token.IsCancellationRequested)
                     {
-                        var record = consumer.Consume(token);
+                        List<ConsumeResult<byte[], byte[]>> records = [consumer.Consume(token)];
+                        while (records.Count < batch && consumer.Consume(TimeSpan.Zero) is { } more)
+                            records.Add(more);
+
                         long at = Stopwatch.GetTimestamp();
-                        var message = KafkaEnvelope.Read(record.Message, Db.Producer);
-                        times.Delivered.TryAdd(message.MessageId, at);
-                        var outcome = ReceiveAsync(db, inbox, message).GetAwaiter().GetResult();
+                        var messages = records
+                            .Select(r => KafkaEnvelope.Read(r.Message, Db.Producer))
+                            .ToArray();
+                        foreach (var message in messages)
+                            times.Delivered.TryAdd(message.MessageId, at);
+
+                        var (queued, repeats) = ReceiveAsync(db, inbox, messages, intake, token)
+                            .GetAwaiter()
+                            .GetResult();
+                        Interlocked.Add(ref intake.Queued, queued);
+                        Interlocked.Add(ref intake.Repeats, repeats);
+                        Interlocked.Increment(ref intake.Batches);
+                        TopicPartitionOffset[] positions =
+                        [
+                            .. records
+                                .GroupBy(r => r.TopicPartition)
+                                .Select(p => new TopicPartitionOffset(
+                                    p.Key,
+                                    p.Max(r => r.Offset.Value) + 1
+                                )),
+                        ];
+                        long received = Stopwatch.GetTimestamp();
                         if (commitEvery == 1)
-                            consumer.Commit(record);
+                            consumer.Commit(positions);
                         else
                         {
-                            consumer.StoreOffset(record);
+                            foreach (var position in positions)
+                                consumer.StoreOffset(position);
+
                             if (++uncommitted % commitEvery == 0)
                                 consumer.Commit();
                         }
 
-                        Interlocked.Increment(
-                            ref outcome == InboxReceiveResult.Queued
-                                ? ref intake.Queued
-                                : ref intake.Repeats
+                        Interlocked.Add(
+                            ref intake.PositionTicks,
+                            Stopwatch.GetTimestamp() - received
                         );
+                        Interlocked.Increment(ref intake.PositionCommits);
                     }
                 }
-                catch (OperationCanceledException) { }
+                catch (OperationCanceledException failure)
+                    when (failure.CancellationToken == token && token.IsCancellationRequested) { }
                 catch (Exception failure)
                 {
                     intake.Failures.Enqueue(failure);
@@ -664,19 +683,50 @@ internal static class Scenarios
         return threads;
     }
 
-    private static async Task<InboxReceiveResult> ReceiveAsync(
+    // Stores the messages in one transaction and counts the inbox's answers. A transaction that the
+    // server ends to resolve a deadlock stores none of them, so all are received again.
+    private static async Task<(int Queued, int Repeats)> ReceiveAsync(
         Db db,
         IInbox<Store> inbox,
-        IncomingMessage message
+        IReadOnlyList<IncomingMessage> messages,
+        Intake intake,
+        CancellationToken token
     )
     {
-        await using var connection = await db.OpenAsync();
-        await using var transaction = await connection.BeginTransactionAsync(
-            IsolationLevel.ReadCommitted
-        );
-        var result = await inbox.ReceiveAsync(transaction, Db.Subscription, message);
-        await transaction.CommitAsync();
-        return result;
+        while (true)
+        {
+            try
+            {
+                await using var connection = await db.OpenAsync(CancellationToken.None);
+                await using var transaction = await connection.BeginTransactionAsync(
+                    IsolationLevel.ReadCommitted,
+                    CancellationToken.None
+                );
+                int queued = 0,
+                    repeats = 0;
+                foreach (var message in messages)
+                    if (
+                        await inbox.ReceiveAsync(
+                            transaction,
+                            Db.Subscription,
+                            message,
+                            CancellationToken.None
+                        ) == InboxReceiveResult.Queued
+                    )
+                        queued++;
+                    else
+                        repeats++;
+
+                await transaction.CommitAsync(CancellationToken.None);
+                return (queued, repeats);
+            }
+            catch (DbException failure)
+                when (failure is SqlException { Number: 1205 } || failure.SqlState == "40P01")
+            {
+                token.ThrowIfCancellationRequested();
+                Interlocked.Increment(ref intake.Deadlocks);
+            }
+        }
     }
 
     // Intake and processing. With an offered rate the deliveries arrive on a schedule and the run
@@ -709,7 +759,16 @@ internal static class Scenarios
             using var stop = new CancellationTokenSource();
             if (host is not null)
                 await host.StartAsync();
-            var threads = StartIntake(db, topic, consumers, commitEvery, intake, times, stop.Token);
+            var threads = StartIntake(
+                db,
+                topic,
+                consumers,
+                commitEvery,
+                intake,
+                times,
+                1,
+                stop.Token
+            );
             var feeding = Task.CompletedTask;
             using var producer = offered > 0 ? Kafka.Producer(0) : null;
             if (offered > 0)
@@ -768,7 +827,8 @@ internal static class Scenarios
             stop.Cancel();
             await feeding;
             foreach (var thread in threads)
-                thread.Join(TimeSpan.FromSeconds(20));
+                thread.Join();
+
             if (offered > 0)
             {
                 long drain = Stopwatch.GetTimestamp() + 20 * Stopwatch.Frequency;
@@ -1033,7 +1093,9 @@ internal static class Scenarios
         double rate,
         int each,
         int seconds,
-        int warm = 6
+        int warm = 6,
+        int batchSize = 1,
+        int intakeBatch = 1
     )
     {
         await db.CreateAsync(Work);
@@ -1048,7 +1110,15 @@ internal static class Scenarios
         string topic = await Kafka.TopicAsync(16);
         using var producer = Kafka.Producer(0);
         var kafka = new KafkaPublisher(sink, producer, topic);
-        using IHost dispatch = Hosts.Dispatchers(db, kafka, each, log, attempts);
+        using var batches = new BatchSizes();
+        using IHost dispatch = Hosts.Dispatchers(
+            db,
+            kafka,
+            each,
+            log,
+            attempts,
+            batchSize: batchSize
+        );
         using IHost process = Hosts.Processors(
             db,
             new HandlerWork(WorkKind.OneRow),
@@ -1063,7 +1133,7 @@ internal static class Scenarios
             using var stop = new CancellationTokenSource();
             await dispatch.StartAsync();
             await process.StartAsync();
-            var threads = StartIntake(db, topic, each, 1, intake, times, stop.Token);
+            var threads = StartIntake(db, topic, each, 1, intake, times, intakeBatch, stop.Token);
             await Task.Delay(2500);
             long start = Stopwatch.GetTimestamp();
             double Now() => Stopwatch.GetElapsedTime(start).TotalSeconds;
@@ -1132,6 +1202,7 @@ internal static class Scenarios
             long from = Stopwatch.GetTimestamp();
             List<double> behind = [],
                 outboxDepth = [],
+                brokerDepth = [],
                 inboxDepth = [];
             using var sampling = new CancellationTokenSource();
             var waits =
@@ -1142,6 +1213,7 @@ internal static class Scenarios
             {
                 behind.Add(offered - times.Processed);
                 outboxDepth.Add(offered - sink.Count);
+                brokerDepth.Add(sink.Count - intake.Queued);
                 inboxDepth.Add(intake.Queued - times.Processed);
                 await Task.Delay(500);
             }
@@ -1158,6 +1230,7 @@ internal static class Scenarios
                 result["connectionStates"] = states;
             // Where the messages wait shows which stage is the slowest.
             result["meanInOutbox"] = Math.Round(outboxDepth.Average(), 1);
+            result["meanInBroker"] = Math.Round(brokerDepth.Average(), 1);
             result["meanInInbox"] = Math.Round(inboxDepth.Average(), 1);
             Stat.Add(result, "enqueueTx", enqueues);
             int waitingOutbox = offered - sink.Count,
@@ -1179,7 +1252,8 @@ internal static class Scenarios
             await dispatch.StopAsync();
             stop.Cancel();
             foreach (var thread in threads)
-                thread.Join(TimeSpan.FromSeconds(20));
+                thread.Join();
+
             await process.StopAsync();
             var inWindow = committed.Where(p => p.Value >= from && p.Value <= to).ToArray();
             var done = times.Completed.ToArray().ToDictionary(c => c.Id, c => c.At);
@@ -1204,21 +1278,81 @@ internal static class Scenarios
                 / Math.Max(1, sink.Count),
             3
         );
-        result["dispatchNoWork"] = attempts.Value - sink.Count;
+        // One attempt for each message is what the count compares against, so a batch has none.
+        result["dispatchNoWork"] = batchSize > 1 ? -1 : attempts.Value - sink.Count;
+        if (batchSize > 1)
+            result["batch"] = batchSize;
+        batches.AddTo(result);
         result["processNoWork"] = times.Attempts - times.HandlerCalls;
         result["enqueued"] = offered;
         long stored = await db.ScalarAsync("SELECT COUNT(*) FROM bench.outbox");
-        long waiting = await db.ScalarAsync(
-            "SELECT COUNT(*) FROM bench.outbox WHERE dispatched_at IS NULL"
+        var effects = (await db.RowsAsync("SELECT id FROM bench.effects"))
+            .Select(row => (Guid)row[0]!)
+            .ToHashSet();
+        var processed = await db.RowsAsync(
+            "SELECT message_id FROM bench.inbox WHERE processed_at IS NOT NULL"
         );
-        long effects = await db.ScalarAsync("SELECT COUNT(*) FROM bench.effects");
         result["undrained"] = offered - times.Processed;
+        result["redelivered"] = intake.Repeats;
+        result["meanIntakeBatch"] = Math.Round(
+            (intake.Queued + intake.Repeats) / (double)Math.Max(1, intake.Batches),
+            1
+        );
+        result["positionMs"] = Math.Round(
+            Stopwatch.GetElapsedTime(0, intake.PositionTicks).TotalMilliseconds
+                / Math.Max(1, intake.PositionCommits),
+            3
+        );
+        if (intake.Deadlocks > 0)
+            result["intakeDeadlocks"] = intake.Deadlocks;
+        await VerifyOutboxAsync(db, result, sink, 0);
+        await VerifyInboxAsync(db, result, times, intake.Queued);
         if (stored != offered)
             result["LOST"] = $"committed {offered}, stored {stored}";
-        if (effects != times.Processed)
-            result["MISMATCH"] = $"processed {times.Processed}, effects {effects}";
-        if (stored - waiting > Kafka.Count(topic, 16))
-            result["LOST"] = "the broker has fewer records than the outbox marked";
+        if (
+            effects.Count != times.Processed
+            || !effects.SetEquals(times.Committed.Keys)
+            || !effects.SetEquals(processed.Select(row => (Guid)row[0]!))
+        )
+            result["MISMATCH"] = "the processed inbox, committed steps and effects disagree";
+        long records = Kafka.Count(topic, 16);
+        var held = (
+            await db.RowsAsync(
+                $"SELECT message_id FROM bench.inbox WHERE subscription_key = '{Db.Subscription}' AND producer_key = '{Db.Producer}'"
+            )
+        )
+            .Select(row => (Guid)row[0]!)
+            .ToHashSet();
+        HashSet<Guid> published = [];
+        long passed = 0,
+            missing = 0;
+        foreach (var (id, crossed) in Kafka.Read(topic, 16, intake.Group, records))
+        {
+            published.Add(id);
+            if (crossed)
+            {
+                passed++;
+                if (!held.Contains(id))
+                    missing++;
+            }
+        }
+
+        result["brokerRecords"] = records;
+        result["positionsPassed"] = passed;
+        var marked = await db.RowsAsync(
+            "SELECT message_id FROM bench.outbox WHERE dispatched_at IS NOT NULL"
+        );
+        if (marked.Any(row => !published.Contains((Guid)row[0]!)))
+            result["LOST"] = "the broker lacks a message marked dispatched";
+        if (records > sink.Count || published.Any(id => !sink.Seen.ContainsKey(id)))
+            result["MISMATCH"] = "the broker has records the publisher did not report";
+        if (missing > 0)
+            result["LOST"] = $"positions passed {missing} records missing from the inbox";
+        if (
+            held.Count != await db.ScalarAsync("SELECT COUNT(*) FROM bench.inbox")
+            || !held.IsSubsetOf(published)
+        )
+            result["MISMATCH"] = "the inbox has a message absent from the broker";
         if (sink.Duplicates > 0)
             result["DUPLICATES"] = sink.Duplicates;
         if (!intake.Failures.IsEmpty)
