@@ -81,6 +81,7 @@ internal static class RecurrencePlanner
                 return new(cursor, [], examined);
 
             cancellationToken.ThrowIfCancellationRequested();
+
             examined++;
             cursor = cursor with { Candidate = next, Next = Following(calendar, next) };
         }
@@ -114,6 +115,7 @@ internal static class RecurrencePlanner
         )
         {
             cancellationToken.ThrowIfCancellationRequested();
+
             due.Add(next);
             cursor = cursor with { Next = Following(calendar, next) };
         }

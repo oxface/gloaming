@@ -85,6 +85,7 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
                     is not null
                 )
                     break;
+
                 await Task.Delay(10, timeout.Token);
             }
         }

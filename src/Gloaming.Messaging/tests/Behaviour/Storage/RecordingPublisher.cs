@@ -16,6 +16,7 @@ public sealed class RecordingPublisher : IMessagePublisher
             await callback(message, cancellationToken);
         if (Failing)
             throw new InvalidOperationException("The broker refused the message.");
+
         Messages.Enqueue(message);
     }
 }

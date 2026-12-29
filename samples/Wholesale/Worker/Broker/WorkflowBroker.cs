@@ -53,6 +53,7 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
     )
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(queuePrefix);
+
         var session = await RabbitMqSession.OpenAsync(
             new ConnectionFactory
             {

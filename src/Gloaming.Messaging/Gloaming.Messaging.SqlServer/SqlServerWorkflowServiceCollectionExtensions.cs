@@ -36,6 +36,7 @@ public static class SqlServerWorkflowServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(definition);
 
         MessagingStorageRules.AdmitRegistration<IWorkflow<TStart, TState>>(services);
+
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),
             SqlServerMessagingTables.Workflow(table)

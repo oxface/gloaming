@@ -31,6 +31,7 @@ public abstract class EventSourcedAggregate<TState, TEvent> : IEventSourcedAggre
                 "Supply state exactly for an existing aggregate.",
                 nameof(observedState)
             );
+
         Id = id;
         ExpectedVersion = Version = observedVersion;
         State = observedState;
@@ -65,15 +66,18 @@ public abstract class EventSourcedAggregate<TState, TEvent> : IEventSourcedAggre
     protected void ApplyChanges(IReadOnlyList<TEvent> events)
     {
         ArgumentNullException.ThrowIfNull(events);
+
         TEvent[] batch = events.ToArray();
         foreach (TEvent @event in batch)
             ArgumentNullException.ThrowIfNull(@event);
         if (batch.Length == 0)
             return;
+
         long nextVersion = checked(Version + batch.Length);
         TState candidate = Evolve(State, batch)
             ?? throw new InvalidOperationException("Evolution must produce a candidate state.");
         ValidateCandidate(candidate);
+
         _pending.AddRange(batch);
         State = candidate;
         Version = nextVersion;

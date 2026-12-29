@@ -127,6 +127,7 @@ public abstract class WorkflowUnreadableRowBehaviour(WorkflowHarness harness)
         public CheckedState(int count)
         {
             ArgumentOutOfRangeException.ThrowIfNegative(count);
+
             Count = count;
         }
 

@@ -127,6 +127,7 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     )
     {
         RequireOpenTransactionOrNone("History reads");
+
         return await ReadAsync(Restore(context.Session), cancellationToken);
     }
 
@@ -245,6 +246,7 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     {
         var current = _state.GetOrInitializeState(session);
         PartitionedRecords.RequireKey(current.SessionKey, nameof(session));
+
         return current;
     }
 

@@ -124,6 +124,7 @@ public abstract class EventHistoryReader<TEvent, TStreamRecord, TStoredEventReco
         for (int index = 0; index < rows.Length; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
+
             var record = rows[index];
             var decodedEvent = DecodeEvent(record)
                 ?? throw new InvalidDataException("An event decoder returned null.");

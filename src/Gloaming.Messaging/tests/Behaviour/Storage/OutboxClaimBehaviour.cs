@@ -421,6 +421,7 @@ public abstract class OutboxClaimBehaviour<TStore> : StorageSuite<TStore>
             {
                 if (message.MessageId != slow.MessageId)
                     return;
+
                 leaseUntil = (
                     await RowAsync(harness, harness.OutboxTable, slow.MessageId, "lease_until")
                 )[0];

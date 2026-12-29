@@ -53,6 +53,7 @@ internal sealed class StockReservationOutcomeIntake(
             delivery.TraceState
         );
         StockReservationReplyAdmission.Validate(message, organizations);
+
         await using var scope = scopes.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
         await using var transaction = await database.Database.BeginTransactionAsync(token);

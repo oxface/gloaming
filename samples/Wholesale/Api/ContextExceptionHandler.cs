@@ -30,6 +30,7 @@ internal sealed class ContextExceptionHandler(IProblemDetailsService problems) :
         };
         if (response is not { } failure)
             return false;
+
         httpContext.Response.StatusCode = failure.Status;
         await problems.TryWriteAsync(
             new ProblemDetailsContext

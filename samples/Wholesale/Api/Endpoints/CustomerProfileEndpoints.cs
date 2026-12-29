@@ -54,6 +54,7 @@ public static class CustomerProfileEndpoints
                 statusCode: StatusCodes.Status400BadRequest,
                 title: "Invalid profile change."
             );
+
         ProfileChangeResult result = await profiles.ChangeAsync(
             new CustomerProfileChange(
                 customerId,

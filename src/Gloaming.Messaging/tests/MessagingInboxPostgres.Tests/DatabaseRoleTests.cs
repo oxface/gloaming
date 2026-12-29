@@ -196,6 +196,7 @@ public sealed class DatabaseRoleTests(PostgreSqlFixture postgres)
                         {
                             if (message.MessageId == failing.MessageId)
                                 throw new IOException("handler failed");
+
                             database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
                             return Task.CompletedTask;
                         },

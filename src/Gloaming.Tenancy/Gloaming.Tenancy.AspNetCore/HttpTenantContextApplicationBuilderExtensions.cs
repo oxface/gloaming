@@ -15,6 +15,7 @@ public static class HttpTenantContextApplicationBuilderExtensions
     public static IApplicationBuilder UseHttpTenantContext(this IApplicationBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
+
         return app.UseMiddleware<TenantContextMiddleware>();
     }
 }

@@ -111,6 +111,7 @@ internal sealed class DraftOrderAggregate
         foreach (var change in changes)
         {
             ArgumentNullException.ThrowIfNull(change);
+
             switch (change)
             {
                 case DraftOrderLineChange.Add added:

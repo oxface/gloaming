@@ -141,6 +141,7 @@ public abstract class EventFeed
         ArgumentNullException.ThrowIfNull(generation);
         ArgumentNullException.ThrowIfNull(projection);
         ArgumentNullException.ThrowIfNull(limits);
+
         var connection = Begin(transaction, cancellationToken);
 
         if (
@@ -260,6 +261,7 @@ public abstract class EventFeed
             ProjectionGeneration.Identity(expectedActiveGeneration);
 
         Begin(transaction, cancellationToken);
+
         if (!await TryLockAsync(transaction, name, generation, cancellationToken))
             return new(ActivationStatus.Busy);
 
@@ -443,6 +445,7 @@ public abstract class EventFeed
         DriverTransaction.RequireOpen(transaction, "A feed turn or activation");
         RequireTransaction(transaction);
         cancellationToken.ThrowIfCancellationRequested();
+
         return transaction.Connection!;
     }
 

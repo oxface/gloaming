@@ -28,6 +28,7 @@ public static class PostgresRecurrenceServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         MessagingStorageRules.AdmitRegistration<IRecurringIntents<TStore>>(services);
+
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),
             PostgresMessagingTables.RecurringIntent(table)

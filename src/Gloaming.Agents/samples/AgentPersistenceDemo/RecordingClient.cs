@@ -18,6 +18,7 @@ public sealed class RecordingClient : IChatClient
             await BeforeResponse(cancellationToken);
 
         cancellationToken.ThrowIfCancellationRequested();
+
         var values = messages.ToArray();
         Inputs.Add(string.Join("\n", values.Select(x => x.Text)));
         return new(new ChatMessage(ChatRole.Assistant, "Draft: " + values.Last().Text))

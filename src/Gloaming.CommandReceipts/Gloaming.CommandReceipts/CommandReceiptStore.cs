@@ -119,6 +119,7 @@ public abstract class CommandReceiptStore
         ArgumentNullException.ThrowIfNull(key);
         ValidateInput(input);
         DriverTransaction.RequireOpen(transaction, Operation);
+
         await LockAsync(transaction, key, cancellationToken);
 
         // The read is a new statement after the lock, so it sees the previous holder's commit.

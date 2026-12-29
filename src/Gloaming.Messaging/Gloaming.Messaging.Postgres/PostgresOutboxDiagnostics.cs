@@ -38,6 +38,7 @@ public static class PostgresOutboxDiagnostics
 
         string quoted = PostgresSql.Quote(table);
         DriverTransaction.RequireReadCommitted(transaction, "Outbox diagnostics");
+
         // Each subquery repeats one partial index's predicate, so the read uses the pending and
         // dead-letter indexes and never reads the dispatched rows that retention keeps.
         await using var command = PostgresSql.Command(

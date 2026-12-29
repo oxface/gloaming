@@ -59,6 +59,7 @@ public static class PostgresInboxRetention
 
         string quoted = PostgresSql.Quote(table);
         DriverTransaction.RequireReadCommitted(transaction, "Inbox retention");
+
         processedBefore = processedBefore.ToUniversalTime();
 
         // Retention waits for no row, so it is never one side of a deadlock over them. PostgreSQL's

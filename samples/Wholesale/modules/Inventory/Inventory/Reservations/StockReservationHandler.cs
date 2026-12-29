@@ -71,6 +71,7 @@ internal sealed class StockReservationHandler(
         if (existing is not null)
         {
             existing.ValidateRetry(command);
+
             return existing.Outcome();
         }
 

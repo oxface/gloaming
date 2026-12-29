@@ -324,6 +324,7 @@ public static class NativeWorkflowExecution
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+
         return events;
 
         async Task<StreamingRun> BeginAsync() => await start(cancellationToken);
@@ -370,10 +371,12 @@ public static class NativeWorkflowExecution
             // The observer gets no token, so what it throws stays outside the translation.
             observer?.OnEvent(stream.Current);
             await ThrowIfFailedAsync(stream.Current, stored, cancellationToken);
+
             events.Add(stream.Current);
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+
         return events;
 
         async Task<bool> MoveNextAsync() => await stream.MoveNextAsync();

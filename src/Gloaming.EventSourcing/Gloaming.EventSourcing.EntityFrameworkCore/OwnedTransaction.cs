@@ -43,6 +43,7 @@ internal static class OwnedTransaction
                 throw new InvalidOperationException(ambientRefusal);
 
             token.ThrowIfCancellationRequested();
+
             scope = scopes.CreateAsyncScope();
             var database = scope.Value.ServiceProvider.GetRequiredService<TContext>();
             resolve?.Invoke(scope.Value.ServiceProvider);
@@ -58,6 +59,7 @@ internal static class OwnedTransaction
             outcome = await DatabaseCancellation.AwaitAndTranslateAsync(OperateAsync(), token);
             // The operation can end without observing the token, whatever its outcome.
             token.ThrowIfCancellationRequested();
+
             if (outcome.Commit)
                 await CommitAsync(transaction!, notConfirmed);
 

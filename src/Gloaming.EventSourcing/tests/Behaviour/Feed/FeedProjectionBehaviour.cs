@@ -569,6 +569,7 @@ public abstract class FeedProjectionBehaviour(FeedHarness harness)
             deadline.Token
         );
         deadline.Token.ThrowIfCancellationRequested();
+
         Assert.Equal((committed ? "v2" : "v1", candidate.DefinitionId, cursor), observed);
         if (committed)
             await transaction.CommitAsync(Token);

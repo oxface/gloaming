@@ -153,6 +153,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         var lifetime = Adoptable(eventData.Context, connection, result, setting);
         using var command = AdoptionCheck(connection, result, setting, lifetime.Tenant);
         VerifyAdoption(command.ExecuteScalar());
+
         _adopted.AddOrUpdate(eventData.Context!, new(eventData.TransactionId, lifetime));
         return result;
     }
@@ -170,6 +171,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         var lifetime = Adoptable(eventData.Context, connection, result, setting);
         await using var command = AdoptionCheck(connection, result, setting, lifetime.Tenant);
         VerifyAdoption(await DriverCallCancellation.ExecuteScalarAsync(command, cancellationToken));
+
         _adopted.AddOrUpdate(eventData.Context!, new(eventData.TransactionId, lifetime));
         return result;
     }
@@ -185,6 +187,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     )
     {
         RejectForeignEnding(eventData);
+
         return result;
     }
 
@@ -196,6 +199,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     )
     {
         RejectForeignEnding(eventData);
+
         return ValueTask.FromResult(result);
     }
 
@@ -206,6 +210,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     )
     {
         RejectForeignEnding(eventData);
+
         return result;
     }
 
@@ -217,6 +222,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     )
     {
         RejectForeignEnding(eventData);
+
         return ValueTask.FromResult(result);
     }
 
@@ -228,6 +234,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     )
     {
         RequireJoined(eventData, transaction);
+
         return result;
     }
 
@@ -239,6 +246,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     )
     {
         RequireJoined(eventData, transaction);
+
         return ValueTask.FromResult(result);
     }
 
@@ -249,6 +257,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     )
     {
         RequireJoined(eventData, transaction);
+
         return result;
     }
 
@@ -260,6 +269,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     )
     {
         RequireJoined(eventData, transaction);
+
         return ValueTask.FromResult(result);
     }
 
@@ -270,6 +280,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     )
     {
         RequireJoined(eventData, transaction);
+
         return result;
     }
 
@@ -281,6 +292,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     )
     {
         RequireJoined(eventData, transaction);
+
         return ValueTask.FromResult(result);
     }
 
@@ -400,6 +412,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     )
     {
         RequireTransaction(context, connection, transaction);
+
         string tenant = Tenant;
 
         // A session this interceptor initialized for the same tenant is the only accepted
@@ -437,6 +450,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
             );
 
         RequireResetOnClose(connection);
+
         var command = RlsCommands.Command(
             """
             SELECT CASE WHEN COALESCE(pg_catalog.current_setting(@setting, true), '')
@@ -480,6 +494,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
             );
 
         RequireTransaction(context, connection, transaction);
+
         return lifetime;
     }
 
@@ -575,6 +590,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     private void Record(DbConnection connection, object? result)
     {
         Verify(result);
+
         _sessions.AddOrUpdate(connection, Tenant);
         connection.StateChange -= Ended;
         connection.StateChange += Ended;
@@ -646,6 +662,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     )
     {
         Check(eventData.Context, command);
+
         return result;
     }
 
@@ -657,6 +674,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     )
     {
         Check(eventData.Context, command);
+
         return ValueTask.FromResult(result);
     }
 
@@ -667,6 +685,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     )
     {
         Check(eventData.Context, command);
+
         return result;
     }
 
@@ -678,6 +697,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     )
     {
         Check(eventData.Context, command);
+
         return ValueTask.FromResult(result);
     }
 
@@ -688,6 +708,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     )
     {
         Check(eventData.Context, command);
+
         return result;
     }
 
@@ -699,6 +720,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     )
     {
         Check(eventData.Context, command);
+
         return ValueTask.FromResult(result);
     }
 }

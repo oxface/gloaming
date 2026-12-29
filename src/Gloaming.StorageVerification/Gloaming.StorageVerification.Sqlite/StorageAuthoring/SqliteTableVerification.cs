@@ -114,6 +114,7 @@ public sealed class SqliteTableVerification : TableVerification
     )
     {
         ArgumentNullException.ThrowIfNull(connection);
+
         try
         {
             return await DatabaseCancellation.AwaitAndTranslateAsync(

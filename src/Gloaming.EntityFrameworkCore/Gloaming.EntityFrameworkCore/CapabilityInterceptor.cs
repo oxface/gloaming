@@ -73,6 +73,7 @@ internal sealed class CapabilityInterceptor<TContext>(IServiceProvider provider)
             foreach (var capability in plan.Prepare)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+
                 await RunAsync(capability, context, cancellationToken);
                 operation.CheckHealthy();
             }
@@ -87,6 +88,7 @@ internal sealed class CapabilityInterceptor<TContext>(IServiceProvider provider)
                 foreach (var capability in plan.Validate)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+
                     await RunAsync(capability, context, cancellationToken);
                     operation.CheckHealthy();
                 }

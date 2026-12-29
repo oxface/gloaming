@@ -30,6 +30,7 @@ public static class BusinessOperations
         string connection = options.ConnectionStrings.RequireInventory();
         // Runs on the worker's restricted Inventory login, verified before any business work.
         HostCredentials.RequireOnly(configuration, "Inventory operations", "Inventory");
+
         bool reads = operation == ReadOperation;
         Guid id = reads ? WorkerOptions.Require<Guid>(options.Id, nameof(options.Id)) : default;
         string input = reads ? "" : WorkerOptions.Require(options.Input, nameof(options.Input));

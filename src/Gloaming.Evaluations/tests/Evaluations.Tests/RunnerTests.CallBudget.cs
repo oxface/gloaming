@@ -225,6 +225,7 @@ public sealed partial class RunnerTests
         )
         {
             cancellationToken.ThrowIfCancellationRequested();
+
             called();
             return Task.FromResult(
                 new ChatResponse(new ChatMessage(ChatRole.Assistant, "fixture"))

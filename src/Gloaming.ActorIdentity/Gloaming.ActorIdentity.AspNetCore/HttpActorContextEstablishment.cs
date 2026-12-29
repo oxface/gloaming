@@ -15,6 +15,7 @@ internal static class HttpActorContextEstablishment
     {
         CancellationToken cancellation = context.RequestAborted;
         cancellation.ThrowIfCancellationRequested();
+
         ClaimsPrincipal principal = context.User;
         if (context.Features.Get<EstablishedActor>() is { } established)
         {

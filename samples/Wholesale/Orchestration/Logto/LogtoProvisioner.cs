@@ -104,6 +104,7 @@ internal sealed partial class LogtoProvisioner(string endpoint, string admin, IL
             if (existing.StatusCode != HttpStatusCode.NotFound)
             {
                 existing.EnsureSuccessStatusCode();
+
                 return;
             }
         }

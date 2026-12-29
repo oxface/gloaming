@@ -63,6 +63,7 @@ public static class EventReactionServiceCollectionExtensions
         var registration = new EventReactionRegistration<TContext, TModule>(services);
         configure(registration);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(registration.MaxReactionInvocations);
+
         services.AddSingleton(new ContextRegistration<TContext>());
         services.TryAddSingleton(provider => new RootServiceProvider(provider));
         services.AddScoped(registration.CreateDispatcher);

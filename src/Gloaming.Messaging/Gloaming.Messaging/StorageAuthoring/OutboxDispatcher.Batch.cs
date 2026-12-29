@@ -85,6 +85,7 @@ public abstract partial class OutboxDispatcher<TStore>
         // The first fault of the host's logger or listeners, now that every outcome is recorded: one
         // that kept a message from the publisher, or one while recording.
         outcomes.Diagnostics.ThrowFirstFault();
+
         await allEnded;
 
         // A claim whose publication was cancelled is left to expire: acceptance can be ambiguous.

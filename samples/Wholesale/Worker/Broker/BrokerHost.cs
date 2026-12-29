@@ -45,6 +45,7 @@ internal static class BrokerHost
             "Inventory",
             "RabbitMq"
         );
+
         var work = ComposeRole(builder, options, admitted);
         await WorkerLogins.VerifySalesAsync(sales, startup.Token);
         await WorkerLogins.VerifyInventoryAsync(inventory, startup.Token);
@@ -208,6 +209,7 @@ internal static class BrokerHost
         // Fail before hosting if explicit setup has not installed the queues. The login checks
         // already refused missing tables.
         await broker.RequireQueuesAsync(startup);
+
         builder.AddServiceDefaults();
         builder
             .Services.AddOpenTelemetry()
@@ -220,6 +222,7 @@ internal static class BrokerHost
         AddMessagingWorkers(builder.Services);
         using var host = builder.Build();
         await WorkerStorage.VerifyAsync(host.Services, sales, inventory, startup);
+
         // The startup deadline bounds setup only, not the running host.
         await host.RunAsync(CancellationToken.None);
     }

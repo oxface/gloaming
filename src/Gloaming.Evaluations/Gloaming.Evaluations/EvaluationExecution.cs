@@ -91,6 +91,7 @@ public sealed class EvaluationExecution
     private void Spend()
     {
         _cancellationToken.ThrowIfCancellationRequested();
+
         if (!_budget.TrySpend())
         {
             Interlocked.Exchange(ref _limitReached, 1);
@@ -114,6 +115,7 @@ public sealed class EvaluationExecution
                 execution._cancellationToken
             );
             cancellation.ThrowIfRequested();
+
             execution.Spend();
             return await cancellation.RunAsync(() =>
                 base.GetResponseAsync(messages, options, cancellation.Token)
@@ -145,6 +147,7 @@ public sealed class EvaluationExecution
                 execution._cancellationToken
             );
             cancellation.ThrowIfRequested();
+
             execution.Spend();
             var updates = await cancellation.RunAsync(() =>
                 Task.FromResult(

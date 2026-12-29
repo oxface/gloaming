@@ -9,6 +9,7 @@ internal sealed class StockCatalog(InventoryDbContext database) : IStockCatalog
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sku);
         database.RequireOrganization();
+
         return database
             .Stock.AsNoTracking()
             .Where(row => row.Sku == sku)
@@ -23,6 +24,7 @@ internal sealed class StockCatalog(InventoryDbContext database) : IStockCatalog
     {
         ArgumentNullException.ThrowIfNull(skus);
         database.RequireOrganization();
+
         return await database
             .Stock.AsNoTracking()
             .Where(row => skus.Contains(row.Sku))

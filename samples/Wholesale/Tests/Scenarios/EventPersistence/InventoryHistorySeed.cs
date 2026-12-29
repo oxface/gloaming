@@ -17,6 +17,7 @@ internal static class InventoryHistorySeed
         ArgumentNullException.ThrowIfNull(database);
         ArgumentNullException.ThrowIfNull(history);
         ArgumentOutOfRangeException.ThrowIfLessThan(history.Count, 1);
+
         string owner = database.RequiredOrganizationKey;
         var codec = StockPositionCodec.CreateCodec();
         IStockPositionEvent[] facts = history

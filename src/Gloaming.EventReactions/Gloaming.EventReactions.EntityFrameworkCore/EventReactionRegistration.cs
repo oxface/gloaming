@@ -38,6 +38,7 @@ public sealed class EventReactionRegistration<TContext, TModule>
         where TReaction : class, IEventReaction<TEvent>
     {
         Claim<TEvent, TReaction>();
+
         _services.TryAddScoped<TReaction>();
         return Bind<TEvent, TReaction>();
     }

@@ -11,6 +11,7 @@ public static class DemoComposition
     public static ServiceCollection CreateServices(string connectionString)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+
         var services = new ServiceCollection();
         services.AddScoped<DemoClock>();
         services.AddScoped<TimeProvider>(provider => provider.GetRequiredService<DemoClock>());

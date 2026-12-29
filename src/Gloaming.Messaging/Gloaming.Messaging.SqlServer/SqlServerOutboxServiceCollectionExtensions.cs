@@ -33,6 +33,7 @@ public static class SqlServerOutboxServiceCollectionExtensions
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPayloadBytes);
 
         MessagingStorageRules.AdmitRegistration<IOutbox<TStore>>(services);
+
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),
             SqlServerMessagingTables.Outbox(table)
@@ -61,6 +62,7 @@ public static class SqlServerOutboxServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         MessagingStorageRules.AdmitRegistration<IOutboxDeadLetters<TStore>>(services);
+
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),
             SqlServerMessagingTables.Outbox(table)
@@ -105,6 +107,7 @@ public static class SqlServerOutboxServiceCollectionExtensions
         MessagingStorageRules.AdmitDispatchOptions(options);
         SqlServerOutboxDispatcher<TStore>.AdmitRoutes(options);
         MessagingStorageRules.AdmitRegistration<IOutboxDispatcher<TStore>>(services);
+
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),
             SqlServerMessagingTables.Outbox(table)

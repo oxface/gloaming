@@ -112,6 +112,7 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
         {
             // A listener that threw keeps the message from the publisher. The claim expires.
             attempt.ThrowStartFault();
+
             var publicationFailure = await PublishAsync(message, deadline.Token, cancellationToken);
             if (publicationFailure is not null)
             {

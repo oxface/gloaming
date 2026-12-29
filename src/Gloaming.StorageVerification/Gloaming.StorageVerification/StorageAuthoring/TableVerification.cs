@@ -59,6 +59,7 @@ public abstract class TableVerification : IStorageVerification
         ArgumentException.ThrowIfNullOrWhiteSpace(createExpectedSql);
         ArgumentException.ThrowIfNullOrWhiteSpace(expectedSchema);
         ArgumentException.ThrowIfNullOrWhiteSpace(expectedTable);
+
         _schema = schema;
         _table = table;
         _createExpectedSql = createExpectedSql;
@@ -125,6 +126,7 @@ public abstract class TableVerification : IStorageVerification
     )
     {
         ArgumentNullException.ThrowIfNull(connection);
+
         try
         {
             return await DriverCallCancellation.AwaitAndTranslateAsync(
@@ -189,6 +191,7 @@ public abstract class TableVerification : IStorageVerification
     protected static DbCommand CreateCommand(DbTransaction transaction, string sql)
     {
         ArgumentNullException.ThrowIfNull(transaction);
+
         var command = transaction.Connection!.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = sql;
@@ -202,6 +205,7 @@ public abstract class TableVerification : IStorageVerification
     protected static void AddParameter(DbCommand command, string name, string? value)
     {
         ArgumentNullException.ThrowIfNull(command);
+
         var parameter = command.CreateParameter();
         parameter.ParameterName = name;
         parameter.DbType = DbType.String;

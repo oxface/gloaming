@@ -18,6 +18,7 @@ internal sealed class SecondaryAuthenticationHandler(
     {
         if (!Request.Headers.ContainsKey("X-Secondary"))
             return Task.FromResult(AuthenticateResult.NoResult());
+
         var principal = new ClaimsPrincipal(
             new ClaimsIdentity(
                 [new Claim("iss", "https://login.test"), new Claim("sub", "external-beta")],

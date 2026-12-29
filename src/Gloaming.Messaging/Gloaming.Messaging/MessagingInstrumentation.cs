@@ -92,6 +92,7 @@ public static class MessagingInstrumentation
             diagnostics.Run(() => activity?.Dispose());
 
         diagnostics.ThrowFirstFault();
+
         return activity;
     }
 

@@ -13,6 +13,7 @@ public static class InventoryDemoSeed
     public static void Stage(InventoryDbContext database, int quantity)
     {
         ArgumentNullException.ThrowIfNull(database);
+
         database.Add(
             new StockRow
             {

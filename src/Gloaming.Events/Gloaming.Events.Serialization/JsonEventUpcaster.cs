@@ -19,6 +19,7 @@ public abstract class JsonEventUpcaster
         ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
         ArgumentOutOfRangeException.ThrowIfLessThan(fromSchemaVersion, 1);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(toSchemaVersion, fromSchemaVersion);
+
         EventName = eventName;
         FromSchemaVersion = fromSchemaVersion;
         ToSchemaVersion = toSchemaVersion;

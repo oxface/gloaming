@@ -32,6 +32,7 @@ public static class SqliteInboxServiceCollectionExtensions
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPayloadBytes);
 
         MessagingStorageRules.AdmitRegistration<IInbox<TStore>>(services);
+
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),
             SqliteMessagingTables.Inbox(table)
@@ -57,6 +58,7 @@ public static class SqliteInboxServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         MessagingStorageRules.AdmitRegistration<IInboxDeadLetters<TStore>>(services);
+
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),
             SqliteMessagingTables.Inbox(table)
@@ -98,6 +100,7 @@ public static class SqliteInboxServiceCollectionExtensions
         // Constructing the object checks the arguments; it holds no connection or scoped state.
         _ = new SqliteInboxProcessor<TStore>(table, retryDelay);
         MessagingStorageRules.AdmitRegistration<IInboxProcessor<TStore>>(services);
+
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),
             SqliteMessagingTables.Inbox(table)

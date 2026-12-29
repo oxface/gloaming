@@ -104,6 +104,7 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
             );
             Assert.Equal(firstMessage.MessageId, Assert.Single(firstPublisher.Messages).MessageId);
         }
+
         // The same independently bound dispatchers also work through two optional host registrations.
         await using (var scope = provider.CreateAsyncScope())
         {
@@ -144,6 +145,7 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
                     .CountAsync(row => row.DispatchedAt != null, timeout.Token);
                 if (first == 2 && second == 2)
                     break;
+
                 await Task.Delay(10, timeout.Token);
             }
         }

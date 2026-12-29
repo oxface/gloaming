@@ -74,6 +74,7 @@ public abstract class InlineStateEventStore<
 
         var state = _observedStates.GetValueOrDefault(stream.Id);
         _reader.ValidateSnapshot(stream, state);
+
         return Task.FromResult(
             _mapping.ToAggregate(state!)
                 ?? throw new InvalidDataException(

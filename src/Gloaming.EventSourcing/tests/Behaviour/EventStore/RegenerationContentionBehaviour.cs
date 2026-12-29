@@ -293,6 +293,7 @@ public abstract class RegenerationContentionBehaviour(TestDatabase provider)
             {
                 if (competed)
                     return;
+
                 competed = true;
                 await ExecuteAsync(Provider, connection, insert);
             },

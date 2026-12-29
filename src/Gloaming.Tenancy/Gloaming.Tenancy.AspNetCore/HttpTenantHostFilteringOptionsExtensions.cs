@@ -20,6 +20,7 @@ public static class HttpTenantHostFilteringOptionsExtensions
     )
     {
         ArgumentNullException.ThrowIfNull(options);
+
         string domain = HttpTenantCandidates.ValidateBaseDomain(baseDomain);
         options.AllowedHosts = [domain, "*." + domain, domain + ".", "*." + domain + "."];
 

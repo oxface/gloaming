@@ -100,6 +100,7 @@ public static class JsonAdmission
             throw new JsonException($"The {subject} contains invalid UTF-8.");
 
         RequireStorableTokens(utf8, subject);
+
         try
         {
             return JsonElement.Parse(

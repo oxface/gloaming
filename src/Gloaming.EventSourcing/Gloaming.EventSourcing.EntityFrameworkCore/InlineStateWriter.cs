@@ -58,6 +58,7 @@ internal sealed class InlineStateWriter<TStreamRecord, TInlineStateRecord>
         candidate.RecordedAt = recordedAt;
         if (observedRow is not null && _database.Entry(observedRow).State != EntityState.Detached)
             throw new InvalidOperationException("Use an untracked state observation.");
+
         var keyValues = _streamForeignKey.Properties.Select(property =>
             property.PropertyInfo!.GetValue(candidate)
         );

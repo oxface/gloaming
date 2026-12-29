@@ -32,9 +32,11 @@ public sealed class JsonEventCodec<TEvent>
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(registrations);
+
         foreach (EventRegistration<TEvent> registration in registrations)
         {
             ArgumentNullException.ThrowIfNull(registration);
+
             if (!_byType.TryAdd(registration.EventType, registration))
                 throw new ArgumentException(
                     "An event CLR type has more than one write registration.",
@@ -70,9 +72,11 @@ public sealed class JsonEventCodec<TEvent>
     public SerializedEvent Serialize(TEvent eventData)
     {
         ArgumentNullException.ThrowIfNull(eventData);
+
         Type type = eventData.GetType();
         if (!_byType.TryGetValue(type, out var registration))
             throw new InvalidOperationException("The event runtime type is not registered.");
+
         return new SerializedEvent(
             registration.EventName,
             registration.SchemaVersion,
@@ -95,6 +99,7 @@ public sealed class JsonEventCodec<TEvent>
     public TEvent Deserialize(string eventName, int schemaVersion, JsonElement payload)
     {
         ArgumentNullException.ThrowIfNull(eventName);
+
         var identity = (eventName, schemaVersion);
         _upcastPaths.TryGetValue(identity, out DecodePath? path);
         if (!_byIdentity.TryGetValue(identity, out Type? type) && path is null)
@@ -109,6 +114,7 @@ public sealed class JsonEventCodec<TEvent>
                 schemaVersion,
                 EventDecodingFailure.InvalidPayload
             );
+
         try
         {
             if (path is not null)
@@ -116,11 +122,13 @@ public sealed class JsonEventCodec<TEvent>
                 // Clone, so that no step's document has to stay alive and the caller's element
                 // stays untouched.
                 ValidateUpcastPayload(payload, eventName, schemaVersion);
+
                 payload = payload.Clone();
                 foreach (JsonEventUpcaster step in path.Steps)
                 {
                     payload = Upcast(step, payload, eventName, schemaVersion);
                     ValidateUpcastPayload(payload, eventName, schemaVersion);
+
                     payload = payload.Clone();
                 }
 
@@ -182,6 +190,7 @@ public sealed class JsonEventCodec<TEvent>
         foreach (JsonEventUpcaster step in upcasters)
         {
             ArgumentNullException.ThrowIfNull(step);
+
             var source = (step.EventName, step.FromSchemaVersion);
             if (_byIdentity.ContainsKey(source) || !steps.TryAdd(source, step))
                 throw new ArgumentException(
@@ -203,6 +212,7 @@ public sealed class JsonEventCodec<TEvent>
                         "An upcaster path does not reach a registered event schema.",
                         nameof(upcasters)
                     );
+
                 path.Add(step);
                 current = (step.EventName, step.ToSchemaVersion);
             }

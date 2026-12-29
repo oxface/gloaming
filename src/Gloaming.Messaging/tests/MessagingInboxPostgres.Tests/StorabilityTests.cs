@@ -125,6 +125,7 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
             Assert.Equal(paired, row.CorrelationId);
             Assert.Equal(paired, row.CausationId);
         }
+
         // The server stores four-byte UTF-8 sequences, not CESU-8 or replacement characters.
         Assert.Equal(
             "f09f9880" + "61" + "f48fbfbf" + "62" + "f09f9880",

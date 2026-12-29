@@ -10,6 +10,7 @@ public sealed record TenantId
     public TenantId(string value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value);
+
         Value = value;
     }
 

@@ -49,6 +49,7 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
         ArgumentNullException.ThrowIfNull(stateMapping);
         ArgumentNullException.ThrowIfNull(historyReader);
         ArgumentException.ThrowIfNullOrWhiteSpace(streamType);
+
         _database = database;
         _streamType = streamType;
         _stateMapping = stateMapping;
@@ -114,6 +115,7 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
             );
         if (_database.ChangeTracker.Entries().Any())
             throw new InvalidOperationException("Rebuild in a context that tracks no entities.");
+
         var (observedStream, persistedStateRow) = await _reader.FindWithStreamAsync(
             id,
             cancellationToken

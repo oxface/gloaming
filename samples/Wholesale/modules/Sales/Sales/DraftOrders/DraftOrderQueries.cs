@@ -13,6 +13,7 @@ internal sealed class DraftOrderQueries(
         ArgumentOutOfRangeException.ThrowIfEqual(id, Guid.Empty);
 
         database.RequireOrganization();
+
         var permitted = authorization.Allowed(DraftOrderAction.Read);
         await using var transaction = await database.BeginReadAsync(cancellationToken);
         var row = await permitted
@@ -33,6 +34,7 @@ internal sealed class DraftOrderQueries(
             throw new ArgumentException("Invalid draft search.", nameof(request));
 
         database.RequireOrganization();
+
         var filtered = ReadView();
         if (request.CustomerNameContains is not null)
             filtered = filtered.WithCustomerNameContaining(request.CustomerNameContains);

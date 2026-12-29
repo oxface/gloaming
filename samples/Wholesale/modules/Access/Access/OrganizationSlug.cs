@@ -13,6 +13,7 @@ internal static class OrganizationSlug
         foreach (char character in candidate)
             if (!Alphanumeric(character) && character != '-')
                 return null;
+
         return candidate.ToLowerInvariant();
     }
 

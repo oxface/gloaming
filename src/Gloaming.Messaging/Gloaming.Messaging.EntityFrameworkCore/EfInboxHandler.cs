@@ -47,11 +47,13 @@ public abstract class EfInboxHandler<TContext> : IInboxHandler<TContext>
         ArgumentNullException.ThrowIfNull(delivery);
 
         RequireOwnTransaction(delivery.Transaction);
+
         await DatabaseCancellation.AwaitAndTranslateAsync(HandleMessageAsync(), cancellationToken);
         RequireOwnTransaction(delivery.Transaction);
 
         // Rollback under cancellation must not depend on EF or the driver observing the token.
         cancellationToken.ThrowIfCancellationRequested();
+
         // After a cancellation, a save guard's refusal can't be told from EF's own report of a
         // cancelled command, so it is inside the cancellation and the next attempt records it.
         await CallerCancellation.AwaitAndTranslateAsync(SaveAsync(), cancellationToken);

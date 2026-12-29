@@ -80,6 +80,7 @@ public sealed class EventReactionDispatcher<TModule>
                             );
 
                         Count(ref invocations);
+
                         reaction.Sync(eventData);
                         CheckHealthy();
                     }
@@ -123,6 +124,7 @@ public sealed class EventReactionDispatcher<TModule>
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+
                 var batch = Collect(sources);
                 CheckHealthy();
                 if (batch.Length == 0)
@@ -134,6 +136,7 @@ public sealed class EventReactionDispatcher<TModule>
                     {
                         cancellationToken.ThrowIfCancellationRequested();
                         Count(ref invocations);
+
                         await reaction.Async(eventData, cancellationToken);
                         CheckHealthy();
                     }

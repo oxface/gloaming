@@ -17,6 +17,7 @@ internal sealed class CustomerProfiles(
     {
         ArgumentOutOfRangeException.ThrowIfEqual(customerId, Guid.Empty);
         database.RequireOrganization();
+
         await using var transaction = await database.BeginReadAsync(cancellationToken);
         return await (
             from customer in database.Customers.AsNoTracking()
@@ -48,6 +49,7 @@ internal sealed class CustomerProfiles(
         var details = CustomerProfileDetails.Create(change.DisplayName, change.AddressLine);
 
         database.RequireOrganization();
+
         var attribution = actor.Current;
         if (attribution.Actor.Kind != ActorKind.Human)
             throw new InvalidOperationException(
