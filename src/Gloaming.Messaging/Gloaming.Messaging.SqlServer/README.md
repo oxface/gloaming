@@ -361,7 +361,9 @@ done. Run it again with your own policy. An enqueue, an intake and retention thr
 stays until the caller's transaction ends. An intake or a start therefore waits for another transaction's
 open one in the same gap, also when the identities differ. Two transactions that each take one and then a
 second in the gap the other holds deadlock. Other locks a transaction holds, such as its business writes,
-can close the same cycle. Take one intake, or start one workflow, per transaction, and keep it short.
+can close the same cycle. Start one workflow per transaction. Take one intake per transaction, or several
+[in the order of the inbox's key](../docs/inbox.md#store-several-deliveries-in-one-transaction):
+transactions that all follow it queue for each other instead. Keep the transaction short.
 
 **Your own bulk copy into the outbox.** `SqlBulkCopy` can lock whole pages exclusively, not only the rows it
 inserts, and does so from some hundred rows. An enqueue or a retention batch that needs such a page waits

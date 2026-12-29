@@ -11,9 +11,10 @@ namespace Gloaming.Messaging.SqlServer;
 /// and message identity. The caller commits. The object holds only the table identity and opens no
 /// connection, so it can be constructed directly or registered with
 /// <see cref="SqlServerInboxServiceCollectionExtensions.AddSqlServerInbox{TStore}"/>. Intake locks
-/// the identity's key range until the caller's transaction ends, so a transaction with several
-/// intakes of distinct identities can deadlock with another one. SQL Server then ends one of the two
-/// with error 1205, and the caller decides whether to retry.
+/// the identity's key range until the caller's transaction ends, so transactions with several
+/// intakes of distinct identities can deadlock unless all of them make their intakes in the order
+/// of the inbox's key. SQL Server then ends one of them with error 1205, and the caller decides
+/// whether to retry.
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
 public sealed class SqlServerInbox<TStore> : IInbox<TStore>

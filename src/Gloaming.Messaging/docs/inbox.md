@@ -75,6 +75,51 @@ Each stored delivery has a `ReceiptId`, generated at intake. A repeat and a redr
 recognized only as long as the row exists: after [retention](inbox-retention.md) deletes it, the same
 message can be stored again, with a new `ReceiptId`.
 
+## Store several deliveries in one transaction
+
+A receiver that reads in groups, such as a Kafka consumer, can call `ReceiveAsync` for each delivery of a
+group on one transaction and commit once. What it stores then commits or rolls back together, and the
+transaction holds its locks until the commit. On SQLite that is the write lock of the database, which a
+[default transaction takes when it begins](../Gloaming.Messaging.Sqlite/README.md#transactions).
+So keep a group small and do nothing slow while the transaction is open.
+
+1. **Sort the group before the first call**, in the order of the inbox's primary key: subscription key,
+   producer key, then message ID. Compare the keys ordinally and the message ID as
+   `System.Data.SqlTypes.SqlGuid`, which is how SQL Server orders it; a `Guid` compares in another order.
+   Ordinal text is the order of the keys on SQL Server because their columns have a binary collation and the
+   library admits no key that the server would order differently. For the deliveries of one subscription:
+
+   ```csharp
+   var ordered = admitted
+       .OrderBy(delivery => delivery.ProducerKey, StringComparer.Ordinal)
+       .ThenBy(delivery => new SqlGuid(delivery.MessageId));
+   ```
+
+   On SQL Server an intake locks the gap in the key order into which its identity falls, until the commit, so
+   transactions that take gaps in different orders
+   [deadlock](../Gloaming.Messaging.SqlServer/README.md#deadlocks-to-expect), and in one order they queue. On
+   PostgreSQL intakes of different identities don't wait for each other, but an intake of a delivery that
+   another open transaction has stored does. Receivers that can hold the same records, as after a Kafka
+   rebalance, therefore deadlock there too when their orders cross. Any order that all of them share is enough
+   on PostgreSQL, so this one serves both. The order covers intake alone: other rows that the receiver writes
+   in the same transaction can still close a cycle.
+2. **Commit the database first, then the position.** Acknowledge nothing before the commit. Where the broker
+   keeps a position, such as a Kafka offset, commit for each partition the offset after the highest one in the
+   group, and only when every earlier record of the partition is stored, `AlreadyReceived` or deliberately kept
+   elsewhere. The last delivery in the sorted order needn't have the highest offset.
+3. **A conflicting delivery (`InboxMessageConflictException`) or an oversized one (`JsonException`) leaves the
+   transaction usable.** Nothing of it is stored, and the other deliveries can go on. Put it where you keep
+   refused records before you commit the position, which moves past it: a record that you only skip is lost. A
+   record that you refuse before `ReceiveAsync`, such as one whose envelope is malformed, goes the same way.
+4. **After any other exception, a cancellation included, roll back** the whole group. On PostgreSQL a
+   statement that failed, or that was cancelled while it ran, has aborted the transaction. A commit can then
+   return without an error and store nothing, so a receiver that goes on to commit its position loses every
+   record of the group. On SQL Server a deadlock has already rolled the transaction back.
+5. **After a rollback the records are still in your hands.** Store the whole group again in a new transaction,
+   or seek each partition back to its first record of the group. Don't commit the position: a `Queued` from the
+   transaction that rolled back stored nothing. If the group fails again, store its deliveries one by one, each
+   in a transaction of its own. That shows which one fails, and the position of its partition stays before it.
+
 ## Separate local processing
 
 One step processes at most one delivery. Use a fresh scope for each, as the hosted worker does:
