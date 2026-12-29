@@ -6,7 +6,7 @@ using Npgsql;
 
 namespace Gloaming.Messaging.Postgres.Tests;
 
-// The rows that a batch's two statements lock.
+// The rows that the statements of a batch lock.
 public sealed class BatchLockTests(PostgreSqlFixture postgres) : StorageSuite<BillingStore>
 {
     // Two claims of each size are open at once, on the statement that the dispatcher sent. Each
@@ -61,6 +61,56 @@ public sealed class BatchLockTests(PostgreSqlFixture postgres) : StorageSuite<Bi
             Assert.Equal(queue.Skip(size).Take(size), next);
             Assert.Equal(queue.Skip(2 * size).Order(), free.Order());
         }
+    }
+
+    // The inbox's lock step reads its pending index in order and stops at its size. The index
+    // orders by the first two terms of the queue, so the sort by the others works in small groups
+    // and reads a little past the last delivery. A sort of the whole backlog would read all of it.
+    [Theory]
+    [InlineData(10)]
+    [InlineData(100)]
+    public async Task InboxLockStep_OverABacklog_StopsInThePendingIndexNearItsSize(int batchSize)
+    {
+        await using var harness = await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
+        await using (var fill = harness.Reads.CreateCommand())
+        {
+            fill.CommandText = $$"""
+                INSERT INTO billing.inbox (subscription_key, producer_key, message_id, message_name, schema_version, payload, available_at)
+                SELECT '{{Subscription}}', 'orders', gen_random_uuid(), 'orders.placed', 1, '{}', clock_timestamp() - g * interval '1 second'
+                FROM generate_series(1, 5000) AS g;
+                ANALYZE billing.inbox;
+                """;
+            await fill.ExecuteNonQueryAsync(Token);
+        }
+
+        using var statements = new PostgresStatements(harness.Connection);
+        await using (var transaction = await harness.BeginAsync())
+            Assert.Equal(
+                batchSize,
+                (
+                    await InboxLockStep.LockAsync(
+                        harness.Processor(),
+                        transaction.Transaction,
+                        Subscription,
+                        batchSize,
+                        Token
+                    )
+                ).Count
+            );
+
+        var plan = await PostgresStatements.PlanAsync(
+            harness.Connection,
+            statements.Sent("SKIP LOCKED"),
+            new Dictionary<string, object> { ["subscription"] = Subscription },
+            Token
+        );
+        var pending = Assert.Single(plan, node => node.Index is not null);
+        Assert.EndsWith(
+            "ON billing.inbox USING btree (subscription_key, available_at, received_at) WHERE ((processed_at IS NULL) AND (dead_lettered_at IS NULL))",
+            pending.IndexDefinition
+        );
+        Assert.InRange(pending.Rows, batchSize, batchSize + 100);
+        Assert.Equal(batchSize, Assert.Single(plan, node => node.Type == "LockRows").Rows);
     }
 
     // PostgreSQL keeps the lock on a row that a statement waited for and then passed over, because

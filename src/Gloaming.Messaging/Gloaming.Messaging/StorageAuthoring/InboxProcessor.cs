@@ -76,20 +76,40 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
         ArgumentNullException.ThrowIfNull(handler);
         RequireLocking(transaction);
 
+        // One step locks the delivery and reads its stored envelope as text. Database
+        // failures are not evidence that the envelope is invalid and are not charged.
+        var locked = await DatabaseCancellation.AwaitAndTranslateAsync(
+            LockOneAsync(),
+            cancellationToken
+        );
+        return locked is [var next, ..]
+            ? await ProcessDeliveryAsync(
+                transaction,
+                subscriptionKey,
+                handler,
+                next,
+                cancellationToken
+            )
+            : InboxProcessingResult.NoWork;
+
+        // A store and a driver can throw before they return their task.
+        async Task<IReadOnlyList<RetainedIncoming>> LockOneAsync() =>
+            await LockAsync(transaction, subscriptionKey, batchSize: 1, cancellationToken);
+    }
+
+    // Processes one delivery that the transaction holds, and leaves the transaction to the caller.
+    private async Task<InboxProcessingResult> ProcessDeliveryAsync(
+        DbTransaction transaction,
+        string subscriptionKey,
+        IInboxHandler<TStore> handler,
+        RetainedIncoming locked,
+        CancellationToken cancellationToken
+    )
+    {
         var diagnostics = new DiagnosticSteps();
         MessagingAttempt? attempt = null;
-        RetainedIncoming? locked = null;
         try
         {
-            // One step locks the delivery and reads its stored envelope as text. Database
-            // failures are not evidence that the envelope is invalid and are not charged.
-            locked = await DatabaseCancellation.AwaitAndTranslateAsync(
-                LockAsync(),
-                cancellationToken
-            );
-            if (locked is null)
-                return InboxProcessingResult.NoWork;
-
             cancellationToken.ThrowIfCancellationRequested();
 
             IncomingMessage delivery;
@@ -209,14 +229,11 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
             // So a fault changes neither the result nor the exception, and the step logs it.
             foreach (var fault in diagnostics.Faults)
                 diagnostics.Run(() =>
-                    AttemptLog.DiagnosticFailed(_logger, "process", locked?.MessageId, fault)
+                    AttemptLog.DiagnosticFailed(_logger, "process", locked.MessageId, fault)
                 );
         }
 
-        // A store, a driver and a handler can throw before they return their task.
-        async Task<RetainedIncoming?> LockAsync() =>
-            await LockNextAsync(transaction, subscriptionKey, cancellationToken);
-
+        // A driver and a handler can throw before they return their task.
         async Task SaveAsync() => await transaction.SaveAsync(Savepoint, cancellationToken);
 
         async Task HandleAsync(IncomingMessage delivery) =>
@@ -232,22 +249,26 @@ public abstract class InboxProcessor<TStore> : IInboxProcessor<TStore>
     /// <exception cref="InvalidOperationException">The transaction is refused.</exception>
     protected abstract void RequireLocking(DbTransaction transaction);
 
-    /// <summary>Locks the first eligible delivery of <paramref name="subscriptionKey"/> in queue
+    /// <summary>Locks the first eligible deliveries of <paramref name="subscriptionKey"/> in queue
     /// order on <paramref name="transaction"/> until the caller's transaction ends.</summary>
     /// <remarks>
     /// A delivery is eligible when it is neither processed nor dead-lettered and is available.
     /// Where the database locks rows, the step skips deliveries other steps hold instead of
-    /// waiting; a single-writer database waits for its write lock first. Reads the envelope columns
-    /// as text, so a stored row that the envelope's rules now refuse is still locked and can be
-    /// dead-lettered.
+    /// waiting. It keeps no lock on a delivery that it doesn't return, unless another transaction
+    /// made that delivery ineligible while the statement ran. A single-writer database waits for
+    /// its write lock first. Reads the envelope columns as text, so a stored row that the
+    /// envelope's rules now refuse is still locked and can be dead-lettered.
     /// </remarks>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="subscriptionKey">The receiver's subscription key.</param>
+    /// <param name="batchSize">The most deliveries to lock, at least 1.</param>
     /// <param name="cancellationToken">The caller's token.</param>
-    /// <returns>The locked delivery's stored values, or null when none is eligible.</returns>
-    protected abstract Task<RetainedIncoming?> LockNextAsync(
+    /// <returns>The stored values of the locked deliveries, in queue order; empty when it locked
+    /// none.</returns>
+    protected abstract Task<IReadOnlyList<RetainedIncoming>> LockAsync(
         DbTransaction transaction,
         string subscriptionKey,
+        int batchSize,
         CancellationToken cancellationToken
     );
 

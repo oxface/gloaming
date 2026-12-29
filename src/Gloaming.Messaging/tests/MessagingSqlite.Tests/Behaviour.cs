@@ -83,6 +83,12 @@ public sealed class SqliteInboxFailureTests : InboxFailureBehaviour<BillingStore
         await SqliteCaller.CreateAsync<BillingStore>();
 }
 
+public sealed class SqliteInboxLockTests : InboxLockBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqliteCaller.CreateAsync<BillingStore>();
+}
+
 public sealed class SqliteUnreadableRowTests : UnreadableRowBehaviour<BillingStore>
 {
     protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
