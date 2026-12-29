@@ -41,4 +41,31 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
         Assert.Equal(1, await database.DeleteProcessedAsync("render", "exports", Cutoff, 2, Token));
         Assert.Equal(0, await database.DeleteProcessedAsync("render", "exports", Cutoff, 2, Token));
     }
+
+    // Each of the other lanes shares one key with this one, and their receipts are as old.
+    [Fact]
+    public async Task InboxRetentionBatch_WithTheSameMessageIdInOtherLanes_DeletesOnlyTheReceiptOfItsOwn()
+    {
+        string connection = await DatabaseAsync(postgres);
+        await using var provider = Provider(connection);
+        Guid id = Guid.NewGuid();
+        await ReceiveAsync(provider, Message(id));
+        await ReceiveAsync(provider, Message(id), "audit");
+        await ReceiveAsync(provider, Message(id, producer: "returns"));
+        await SqlAsync(connection, "UPDATE receiver.inbox SET processed_at = '2020-01-01Z'");
+
+        await using var database = Context(connection);
+        Assert.Equal(
+            1,
+            await database.DeleteProcessedAsync("render", "exports", Cutoff, 10, Token)
+        );
+        Assert.Equal(
+            ["audit/exports", "render/returns"],
+            await database
+                .Set<InboxRow>()
+                .OrderBy(row => row.SubscriptionKey)
+                .Select(row => row.SubscriptionKey + "/" + row.ProducerKey)
+                .ToArrayAsync(Token)
+        );
+    }
 }
