@@ -22,6 +22,13 @@ public sealed class EventFeedSource
     /// <remarks>Policy, not a database limit.</remarks>
     public const int MaxSources = 32;
 
+    /// <summary>The most bytes one stream or event key holds.</summary>
+    /// <remarks>Each package's schema script applies it to the key as its database stores it.
+    /// PostgreSQL needs it, because its feed indexes both keys and it refuses an index entry above
+    /// 2,704 bytes. For SQLite it is policy, so that a source's keys fit about the same on
+    /// both.</remarks>
+    public const int MaxKeyBytes = 512;
+
     /// <summary>Declares one source table's captured columns, keys and version column.</summary>
     /// <remarks>The lists are copied. Installation verifies the declaration against the
     /// table.</remarks>

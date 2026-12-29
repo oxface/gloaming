@@ -7,10 +7,6 @@ namespace Gloaming.EventSourcing.Postgres;
 /// <remarks>The script runs once. It is not DDL to run at startup.</remarks>
 public static class PostgresEventFeedSchema
 {
-    // Correctness: the entries' indexes hold both keys, and PostgreSQL refuses an index entry above
-    // 2,704 bytes.
-    private const int MaxKeyBytes = 512;
-
     /// <summary>Returns the script that installs the feed over a set of source tables.</summary>
     /// <remarks>The script locks the source tables, checks their shape, copies their existing rows
     /// as the first entries and installs capture, which runs in the writer's transaction. Run the
@@ -57,9 +53,9 @@ public static class PostgresEventFeedSchema
             );
             CREATE TABLE {entries} (
                 position bigint NOT NULL CHECK(position > 0), source text COLLATE "C" NOT NULL,
-                stream_key jsonb NOT NULL CHECK(pg_catalog.jsonb_typeof(stream_key) = 'array' AND pg_catalog.pg_column_size(stream_key) <= {MaxKeyBytes}),
+                stream_key jsonb NOT NULL CHECK(pg_catalog.jsonb_typeof(stream_key) = 'array' AND pg_catalog.pg_column_size(stream_key) <= {EventFeedSource.MaxKeyBytes}),
                 version bigint NOT NULL CHECK(version > 0),
-                event_key jsonb NOT NULL CHECK(pg_catalog.jsonb_typeof(event_key) = 'array' AND pg_catalog.pg_column_size(event_key) <= {MaxKeyBytes}),
+                event_key jsonb NOT NULL CHECK(pg_catalog.jsonb_typeof(event_key) = 'array' AND pg_catalog.pg_column_size(event_key) <= {EventFeedSource.MaxKeyBytes}),
                 stream_sort text COLLATE "C" GENERATED ALWAYS AS (stream_key::text) STORED,
                 event_sort text COLLATE "C" GENERATED ALWAYS AS (event_key::text) STORED,
                 envelope jsonb NOT NULL CHECK(pg_catalog.jsonb_typeof(envelope) = 'object'),
