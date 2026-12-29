@@ -14,16 +14,17 @@ public sealed class OutboxClaimCommitTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task Batch_WithoutBatchSupport_RollsBackAndPublishesNothing()
+    public async Task Claim_WhoseStatementFails_IsRolledBackAndNotPublished()
     {
-        var storage = new Storage();
-        var dispatcher = new Dispatcher(storage);
+        var failure = new IOException("connection lost");
+        var storage = new Storage { Found = true, OnClaim = () => Task.FromException(failure) };
 
-        await Assert.ThrowsAsync<NotSupportedException>(() =>
-            dispatcher.DispatchBatchAsync(new UnusedConnection(), 1, Token)
+        Assert.Same(
+            failure,
+            await Assert.ThrowsAsync<IOException>(() => DispatchAsync(storage, Token))
         );
 
-        Assert.Equal(["roll back"], storage.Steps);
+        Assert.Equal(["claim", "roll back"], storage.Steps);
     }
 
     [Theory]
@@ -115,7 +116,7 @@ public sealed class OutboxClaimCommitTests
     private static Task<OutboxDispatchResult> DispatchAsync(
         Storage storage,
         CancellationToken caller
-    ) => new Dispatcher(storage).DispatchNextAsync(new UnusedConnection(), caller);
+    ) => new Dispatcher(storage).DispatchAsync(new UnusedConnection(), 1, caller);
 
     private sealed class Store;
 
@@ -134,16 +135,18 @@ public sealed class OutboxClaimCommitTests
         }
     }
 
-    private sealed class Dispatcher(Storage storage) : SingleDispatcher<Store>(storage, new())
+    private sealed class Dispatcher(Storage storage)
+        : OutboxDispatcher<Store>(storage, new(), null, null, null)
     {
         protected override ValueTask<DbTransaction> BeginTransactionAsync(
             DbConnection connection,
             CancellationToken cancellationToken
         ) => ValueTask.FromResult<DbTransaction>(new Transaction(storage));
 
-        protected override async Task<RetainedOutgoing?> ClaimAsync(
+        protected override async Task<IReadOnlyList<RetainedOutgoing>> ClaimAsync(
             DbTransaction transaction,
             Guid leaseToken,
+            int batchSize,
             CancellationToken cancellationToken
         )
         {
@@ -152,15 +155,15 @@ public sealed class OutboxClaimCommitTests
                 await act();
 
             return storage.Found
-                ? new(MessageId, "orders", "placed", 1, "{}", null, null, null, null, null, 0, 0)
-                : null;
+                ? [new(MessageId, "orders", "placed", 1, "{}", null, null, null, null, null, 0, 0)]
+                : [];
         }
 
-        protected override Task<bool> CompleteAsync(
+        protected override Task<IReadOnlySet<Guid>> CompleteAsync(
             DbTransaction transaction,
-            Guid messageId,
+            IReadOnlyList<Guid> messageIds,
             Guid leaseToken
-        ) => Task.FromResult(true);
+        ) => Task.FromResult<IReadOnlySet<Guid>>(messageIds.ToHashSet());
 
         protected override Task<bool> RecordFailureAsync(
             DbTransaction transaction,

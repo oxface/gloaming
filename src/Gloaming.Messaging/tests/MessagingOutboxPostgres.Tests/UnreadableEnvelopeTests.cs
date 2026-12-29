@@ -65,8 +65,8 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
         {
             trace = dispatch.TraceId;
             Assert.Equal(
-                OutboxDispatchResult.ClaimLost,
-                await Dispatcher(database, new()).DispatchNextAsync(Token)
+                new OutboxDispatchResult(0, 0, 1),
+                await Dispatcher(database, new()).DispatchOneAsync(Token)
             );
         }
 
@@ -117,11 +117,11 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
                     new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero },
                     logger: logger
                 )
-                .DispatchNextAsync(Token);
+                .DispatchOneAsync(Token);
             if (accountingFails)
-                await Assert.ThrowsAsync<OutboxFailureAccountingException>(() => dispatch);
+                await Assert.ThrowsAsync<OutboxOutcomeNotConfirmedException>(() => dispatch);
             else
-                Assert.Equal(OutboxDispatchResult.FailureRecorded, await dispatch);
+                Assert.Equal(new OutboxDispatchResult(0, 1, 0), await dispatch);
         }
 
         var failed = Assert.Single(probe.Spans);
@@ -170,8 +170,8 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
                 new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero },
                 failurePolicy: Forbidden
             )
-            .DispatchNextAsync(Token);
-        Assert.Equal(OutboxDispatchResult.FailureRecorded, await dispatch);
+            .DispatchOneAsync(Token);
+        Assert.Equal(new OutboxDispatchResult(0, 1, 0), await dispatch);
     }
 
     private static Task CorruptAsync(string connection, Guid messageId, string defect)

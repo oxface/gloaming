@@ -50,7 +50,7 @@ public sealed class FailureAccountingTests(SqlServerFixture sqlServer) : SqlServ
                     "billing.later"
                 ))
             )
-            .DispatchNextAsync(await Harness.OpenAsync(), Token);
+            .DispatchAsync(await Harness.OpenAsync(), 1, Token);
 
         Assert.Equal(
             delay,

@@ -165,7 +165,7 @@ On SQL Server the login needs `VIEW DEFINITION` on each table. Messaging's own r
 | Operation | Takes | Requires | Commits |
 | --- | --- | --- | --- |
 | `SqlServerOutbox.EnqueueAsync` | The caller's transaction | Any isolation level | The caller |
-| `SqlServerOutboxDispatcher.DispatchNextAsync`, `DispatchBatchAsync` | An open connection with no transaction on it | Begins its own ReadCommitted transactions | The dispatcher, per transaction |
+| `SqlServerOutboxDispatcher.DispatchAsync` | An open connection with no transaction on it | Begins its own ReadCommitted transactions | The dispatcher, per transaction |
 | `SqlServerInbox.ReceiveAsync` | The caller's transaction | ReadCommitted | The caller |
 | `SqlServerInboxProcessor.ProcessNextAsync` | The caller's transaction | ReadCommitted | The caller |
 | `SqlServerWorkflow.StartAsync`, `HandleReplyAsync`, `SignalAsync` | The caller's transaction | ReadCommitted | The caller |
@@ -187,11 +187,10 @@ The dispatcher refuses a connection that already has a transaction with
 notices only a transaction begun through its API, so before each of its own transactions the
 dispatcher asks the server for `@@TRANCOUNT`. That also finds one begun with `BEGIN TRANSACTION`
 as SQL text or under `SET IMPLICIT_TRANSACTIONS ON`. It costs one short round trip for a dispatch
-that finds no work and two for one that claims a message.
+that finds no work and two or more for one that claims a message.
 
 A publisher that leaves a transaction open on the dispatch connection makes the second check fail: the
-outcome isn't recorded, and the dispatcher throws `OutboxCompletionException` or
-`OutboxFailureAccountingException`, or for a batch `OutboxBatchNotConfirmedException`.
+outcome isn't recorded, and the dispatcher throws `OutboxOutcomeNotConfirmedException`.
 
 ### Row versioning, timeouts and counts
 
@@ -203,44 +202,41 @@ outcome isn't recorded, and the dispatcher throws `OutboxCompletionException` or
   `Command Timeout` (SqlClient's default is 30 seconds). EF's command timeout setting doesn't apply to
   them. Lock waits follow the session's `LOCK_TIMEOUT`.
 - **Counts.** Results that depend on how many rows a statement changed take `@@ROWCOUNT` from the
-  statement's own batch, in an output parameter, and not the driver's count: intake's `Queued`,
-  completion and failure accounting in processing steps and dispatch, `RedriveAsync`, the retention
+  statement's own batch, in an output parameter, and not the driver's count: intake's `Queued`, completion
+  and failure accounting in processing steps, failure accounting in dispatch, `RedriveAsync`, the retention
   counts and a workflow's start and turns. `SET NOCOUNT ON`, whether a pooled session kept it or the
-  server's `user options` set it, therefore doesn't change them, and neither do the rows that a
-  trigger writes or the result sets that it returns. An `INSTEAD OF` trigger replaces the statement,
-  and the count is still of the rows that the statement addressed, so such a trigger must make the
-  change itself. The claim and the completion of a batch read the messages themselves instead of a count,
-  from the last result set of their command, whose first column has a name of the package's own.
-- **Parameters.** A text input parameter is declared `nvarchar(4000)`, or `nvarchar(max)` for a value
-  longer than 4,000 UTF-16 code units, so a change of length within either range reuses the same
-  declaration. The outbox claim declares every text output parameter as `nvarchar(max)`. For an outbox
-  or inbox insert the package generates at most two combinations of text parameter declarations, because
-  only the payload can be that long. For a workflow insert it generates more, because the input,
-  state and operations can each be that long. The completion of a batch takes its message IDs as one
+  server's `user options` set it, therefore doesn't change them, and neither do the rows that a trigger
+  writes or the result sets that it returns. An `INSTEAD OF` trigger replaces the statement, and the count
+  is still of the rows that the statement addressed, so such a trigger must make the change itself. The
+  claim and the completion of a dispatch read the messages themselves instead of a count, from the last
+  result set of their command, whose first column has a name of the package's own.
+- **Parameters.** A text input parameter is declared `nvarchar(4000)`, or `nvarchar(max)` for a value longer
+  than 4,000 UTF-16 code units, so a change of length within either range reuses the same declaration. For
+  an outbox or inbox insert the package generates at most two combinations of text parameter declarations,
+  because only the payload can be that long. For a workflow insert it generates more, because the input,
+  state and operations can each be that long. The completion of a dispatch takes its message IDs as one
   `varbinary(max)`, so its text and declarations are the same for every size.
 
 ## Locking
 
 ### Claims
 
-A claim reads the pending index without keeping locks on the rows it passes
-(`READCOMMITTEDLOCK, READPAST, ROWLOCK`), then locks one row by its key and checks it again
-(`UPDLOCK, READPAST, ROWLOCK`), and leases it in the same `UPDATE`. A second statement in the same command
-reads the leased row by its key and new lease token. The claim itself keeps row locks only on the
-message it takes, whatever the number of routes it selects. It skips conflicting row locks and can
-wait for page or table locks.
+A claim is one command of three statements, whatever the [batch size](../docs/outbox.md#the-batch-size). The
+first reads the pending index without keeping locks on the rows it passes
+(`READCOMMITTEDLOCK, READPAST, ROWLOCK`), then locks each message by its key and checks it again
+(`UPDLOCK, READPAST, ROWLOCK`). The second leases the locked messages in one `UPDATE`, and the third reads
+them back by their keys and the new lease token. The claim holds the row locks of the messages it takes, and
+of no others, until its transaction commits, whatever the number of routes it selects. It skips conflicting
+row locks and can wait for page or table locks.
 
-[A batch](../docs/outbox.md#dispatch-a-batch) claims its messages with one command. Its first statement reads
-the index and locks each message by its key in the same way, the second leases the locked messages in one
-`UPDATE`, and the third reads them back by the new lease token. The claim holds the locks of all its messages,
-and of no others, until its transaction commits. Each recording step groups completions in one transaction and
+Each recording step groups completions in one transaction and
 failures in another, skipping empty groups. The completions are one command too, in which the server updates
 one message after another. An `UPDATE` of all of them at once could deadlock with the completion of another
-batch: SQL Server keeps the lock of a row that the statement had to wait for, also when the row turns out to
-be a successor's. An `UPDATE` of one message releases it, so batches don't deadlock over the messages that
-they share, whatever the order of their outcomes. An `UPDATE` trigger on the outbox therefore fires once for a
-batch's claim, with all the claimed messages in `inserted`. It fires once more for each message that the
-publisher accepted, without a row when the batch has lost that message.
+dispatch: SQL Server keeps the lock of a row that the statement had to wait for, also when the row turns out
+to be a successor's. An `UPDATE` of one message releases it, so dispatches don't deadlock over the messages
+that they share, whatever the order of their outcomes. An `UPDATE` trigger on the outbox therefore fires once
+for a claim, with all the claimed messages in `inserted`. It fires once more for each message that the
+publisher accepted, without a row when the dispatch has lost that message.
 
 Completion and failure accounting are each one `UPDATE` on the message ID and lease token. An `UPDATE` reads
 its target rows under update locks even with `READ_COMMITTED_SNAPSHOT` on, so one that waits on a successor's
@@ -249,10 +245,9 @@ claim sees its token.
 **Advice for many routes.** Give a dispatcher at most 64 routes when the backlog can grow large. A claim
 normally reads the index in order and stops at the last message it takes. From 65 routes on, SQL Server
 may instead read every pending row and sort those of the routes for each claim, which is slower the larger
-the backlog is. More than 2,082 routes, a repeated one counted each time, are refused with
+the backlog is. More than 2,094 routes, a repeated one counted each time, are refused with
 `ArgumentException` when the dispatcher is registered or constructed. SQL Server takes at most 2,100
-parameters in one request, and a claim of one message needs 18 beside the one that it binds for each route.
-A batch needs fewer.
+parameters in one request, and a claim needs six beside the one that it binds for each route.
 
 ### Processing steps
 
@@ -449,28 +444,24 @@ The runtime login needs `SELECT` and `UPDATE`, and `INSERT` to start workflows.
   an `INSTEAD OF` trigger must make the change itself. No result set of a trigger is read, neither as a
   message nor as a [count](#row-versioning-timeouts-and-counts).
   - **An outbox trigger that takes the lease away.** If the selected message lacks the claim's token
-    after the `UPDATE`, `DispatchNextAsync` returns `NoWork` and publishes nothing. `DispatchBatchAsync`
-    leaves that message out, doesn't count it, and publishes the others that it claimed. When the trigger
-    takes the lease from all of them, the batch returns zero counts. Such messages, when they stay first and
-    eligible, can keep a dispatcher from reaching later ones: one is enough for `DispatchNextAsync`, and as
-    many as the batch size for `DispatchBatchAsync`. PostgreSQL and SQLite also return `NoWork` when a trigger
-    suppresses the update, but when one undoes the lease after the write, they publish the message. A batch
-    there claims with one statement, which takes the message once, and publishes it once. The outcome is
-    recorded if the row carries the claim's token when it is written. Otherwise `DispatchNextAsync` returns
-    `ClaimLost`, and a batch counts the message in `ClaimsLost`.
+    after the `UPDATE`, `DispatchAsync` leaves that message out, doesn't count it, and publishes the others
+    that it claimed. When the trigger takes the lease from all of them, the result has zero counts. As many
+    such messages as the batch size, when they stay first and eligible, can keep a dispatcher from reaching
+    later ones. PostgreSQL and SQLite also leave a message out when a trigger suppresses the update, but when
+    one undoes the lease after the write, they publish the message once. The outcome is recorded if the row
+    carries the claim's token when it is written. Otherwise the message counts in `ClaimsLost`.
   - **An inbox trigger that drops completion.** When an `INSTEAD OF` trigger skips the completion
     update or an `AFTER` trigger clears `processed_at`, the step returns `Processed`. The delivery stays
     pending, so a later step runs the handler again.
   - **A trigger that fails.** When a trigger rejects the claim and the transaction rolls back,
-    `DispatchNextAsync` throws SQL Server's error and the message stays free. `DispatchBatchAsync`
-    throws it too, and every message of the batch stays free. When a trigger rejects inbox completion, the
-    step tries to roll back to its savepoint and record the failure. It returns
-    `FailureRecorded` if that succeeds. If the rollback or failure accounting fails, it throws
+    `DispatchAsync` throws SQL Server's error, and every message that it would have claimed stays free. When
+    a trigger rejects inbox completion, the step tries to roll back to its savepoint and record the failure.
+    It returns `FailureRecorded` if that succeeds. If the rollback or failure accounting fails, it throws
     `InboxFailureAccountingException`. Roll back any open transaction in that case.
-  - **A trigger that updates other rows** can hold additional locks until the transaction ends.
-    The same [locking rules](#claims) apply to competing claims. Outcomes wait for such locks, and a batch holds
-    those of all its messages until it commits. Let the trigger lock rows that only its own message needs, or two
-    batches can deadlock.
+  - **A trigger that updates other rows** can hold additional locks until the transaction ends. The same
+    [locking rules](#claims) apply to competing claims. Outcomes wait for such locks, and a dispatch holds
+    those of all its messages until it commits. Let the trigger lock rows that only its own message needs,
+    or two dispatches can deadlock.
 - **Row security.** SQL Server row-level security is neither supported nor tested. Reads see what the
   login's permissions allow. Restrict access with grants, and authorize every dead-letter, retention and
   diagnostics call in your own code.

@@ -66,7 +66,7 @@ public sealed class WorkerProcessTests(PostgreSqlFixture postgres, RabbitMqFixtu
     // The dispatch role claims the waiting messages together, and their publications share the
     // process's one RabbitMQ channel.
     [Fact]
-    public async Task Publications_OfOneBatch_AreConfirmedAndCompletedTogether()
+    public async Task Publications_OfOneDispatch_AreConfirmedAndCompletedTogether()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         var cancellation = deadline.Token;

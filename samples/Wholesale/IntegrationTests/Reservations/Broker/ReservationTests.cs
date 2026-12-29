@@ -234,7 +234,7 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
             Token
         );
         Assert.Equal(
-            OutboxDispatchResult.Published,
+            new OutboxDispatchResult(1, 0, 0),
             await proof.Workflow.DispatchAsync<SalesDbContext>(Token)
         );
         Assert.True(

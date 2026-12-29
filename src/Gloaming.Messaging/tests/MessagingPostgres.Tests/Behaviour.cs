@@ -25,8 +25,8 @@ public sealed class NpgsqlOutboxClaimTests(PostgreSqlFixture postgres)
         await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
 }
 
-public sealed class NpgsqlBatchDispatchTests(PostgreSqlFixture postgres)
-    : BatchDispatchBehaviour<BillingStore>
+public sealed class NpgsqlDispatchOutcomeTests(PostgreSqlFixture postgres)
+    : DispatchOutcomeBehaviour<BillingStore>
 {
     protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
         await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
@@ -47,13 +47,6 @@ public sealed class NpgsqlUndoneLeaseTests(PostgreSqlFixture postgres)
         CREATE TRIGGER undo_lease AFTER UPDATE ON {outboxTable}
         FOR EACH ROW WHEN ({condition}) EXECUTE FUNCTION undo_lease();
         """;
-}
-
-public sealed class NpgsqlConcurrentBatchTests(PostgreSqlFixture postgres)
-    : ConcurrentBatchBehaviour<BillingStore>
-{
-    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
-        await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
 }
 
 public sealed class NpgsqlOutboxFailureTests(PostgreSqlFixture postgres)
@@ -170,7 +163,6 @@ public sealed class NpgsqlDriverCallTests()
         new Dictionary<string, DriverCall[]>
         {
             ["dispatch"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
-            ["dispatch batch"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
             ["process"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
             ["enqueue"] = [DriverCall.NonQuery],
             ["receive"] = [DriverCall.Scalar, DriverCall.Reader, DriverCall.Read, DriverCall.Close],
@@ -219,7 +211,6 @@ public sealed class NpgsqlStatementCancellationTests(PostgreSqlFixture postgres)
     {
         ["enqueue"] = 1,
         ["dispatch"] = 1,
-        ["dispatch batch"] = 1,
         ["list outbox"] = 1,
         ["get outbox"] = 1,
         ["redrive outbox"] = 1,

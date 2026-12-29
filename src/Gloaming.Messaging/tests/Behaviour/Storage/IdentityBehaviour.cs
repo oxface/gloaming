@@ -49,10 +49,10 @@ public abstract class IdentityBehaviour<TStore> : StorageSuite<TStore>
 
         var publisher = new RecordingPublisher();
         Assert.Equal(
-            OutboxDispatchResult.Published,
+            new OutboxDispatchResult(1, 0, 0),
             await harness
                 .Dispatcher(publisher)
-                .DispatchNextAsync(await harness.DispatchConnectionAsync(), Token)
+                .DispatchAsync(await harness.DispatchConnectionAsync(), 1, Token)
         );
         Assert.Equal(route, Assert.Single(publisher.Messages).RouteKey);
 

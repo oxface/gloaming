@@ -35,7 +35,7 @@ public sealed class SqliteConcurrentDispatchTests : ConcurrentDispatchBehaviour<
         await SqliteCaller.CreateAsync<BillingStore>();
 }
 
-public sealed class SqliteBatchDispatchTests : BatchDispatchBehaviour<BillingStore>
+public sealed class SqliteDispatchOutcomeTests : DispatchOutcomeBehaviour<BillingStore>
 {
     protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
         await SqliteCaller.CreateAsync<BillingStore>();
@@ -57,12 +57,6 @@ public sealed class SqliteUndoneLeaseTests : UndoneLeaseBehaviour<BillingStore>
             END
             """;
     }
-}
-
-public sealed class SqliteConcurrentBatchTests : ConcurrentBatchBehaviour<BillingStore>
-{
-    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
-        await SqliteCaller.CreateAsync<BillingStore>();
 }
 
 public sealed class SqliteOutboxFailureTests : OutboxFailureBehaviour<BillingStore>

@@ -47,8 +47,8 @@ public sealed class ExportFailurePolicy : IOutboxFailurePolicy<ExportDbContext>
 
 - Decide without I/O and without changing business state.
 - Return a [valid code](../Gloaming.Messaging/README.md#failure-codes) and a nonnegative delay.
-  When a policy throws or returns an invalid decision, the failure stays unrecorded. A single
-  dispatch throws `OutboxFailureAccountingException`. A batch includes it in `AccountingFailures`.
+  When a policy throws or returns an invalid decision, the failure stays unrecorded, and the dispatch
+  throws `OutboxOutcomeNotConfirmedException` with that message in `AccountingFailures`.
 - A delay of zero makes the message eligible again at once, and under a hosted worker it can then [run
   without pause](../Gloaming.Messaging.Hosting/README.md#a-zero-retry-delay-runs-without-pause).
 
@@ -76,37 +76,37 @@ What becomes of an attempt:
 | --- | --- | --- |
 | You haven't cancelled, and the publisher throws, also because [its time](outbox.md#the-time-a-publication-has) ran out | A failure, as the policy decides | A retry after the delay, or a dead letter |
 | The stored row doesn't form an envelope | A dead letter with the code `materialization-failed`; neither publisher nor policy is called | A redrive fails the same way until someone repairs the row |
-| Another dispatcher has claimed the message | Nothing (`ClaimLost`). After a failed publication the policy is asked, but its decision is dropped | The other claim decides |
+| Another dispatcher has claimed the message | Nothing; it counts in `ClaimsLost`. After a failed publication the policy is asked, but its decision is dropped | The other claim decides |
 | You cancel before the claim's commit | Nothing; the call throws `OperationCanceledException` | The message stays free to claim |
 | You cancel during the claim's commit | The claim, and no failure; the publisher isn't called, and the call throws `OperationCanceledException` | The message is claimed again after the lease expires |
 | You cancel, and the publisher throws an `OperationCanceledException`, or an exception that is or contains a `DbException` | Nothing; the call throws `OperationCanceledException` | The message is claimed again after the lease expires |
-| You cancel, and the publisher returns | The completion; the result is `Published` | Nothing more to do |
-| You cancel, and the publisher throws another exception | A failure, as the policy decides; the result is `FailureRecorded` | A retry after the delay, or a dead letter |
+| You cancel, and the publisher returns | The completion; it counts in `Published` | Nothing more to do |
+| You cancel, and the publisher throws another exception | A failure, as the policy decides; it counts in `FailuresRecorded` | A retry after the delay, or a dead letter |
 | A telemetry listener throws as the publication starts | Nothing; the publisher isn't called, and the call throws the listener's exception | The message is claimed again after the lease expires |
 | Your logger or a telemetry listener throws later, or for a row that doesn't form an envelope | The outcome, as in the other rows. The call then throws that exception, the first one of several, unless the outcome is [unconfirmed](#accounting-and-completion-faults-supervision) | As the recorded outcome says |
 | The process dies | Every committed write remains | A leased row becomes eligible again at expiry |
 
-In [a batch](outbox.md#dispatch-a-batch) the same holds for each message, and the counts of
-`OutboxBatchResult` take the place of the result. A telemetry listener that throws as the batch's own span
-starts, or as its size is measured, keeps all its messages from the publisher: nothing is recorded, also for a
-row that doesn't form an envelope, and the claims expire with their lease. When you cancel a batch, the
-outcomes that are known are recorded. Cancellation that prevents or interrupts a publication gives
-`OperationCanceledException` unless a write is unconfirmed, or your logger or a telemetry listener
-threw. When every message has a known outcome, cancellation alone doesn't keep the call from
-returning the counts.
+The table holds for each message of a dispatch. When you cancel, the outcomes that are known are recorded.
+Cancellation that prevents or interrupts a publication gives `OperationCanceledException` unless a write is
+unconfirmed, or your logger or a telemetry listener threw. When every message has a known outcome,
+cancellation alone doesn't keep the call from returning the counts.
+
+With a [batch size](outbox.md#the-batch-size) above 1, a telemetry listener that throws as the batch span
+starts, or as its size is measured, keeps all messages from the publisher: nothing is recorded, also for a
+row that doesn't form an envelope, and the claims expire with their lease.
 
 A claim that fails on the database is not a failure of the message and isn't counted as one. When its commit
 isn't confirmed, the call throws `OutboxClaimNotConfirmedException`: nothing was published and nothing needs
 repair. If the claim was written after all, `attempts` counts it and the message waits for its lease to
-expire. `MessageIds` holds the message that the claim selected, or every message of a batch in claim order,
-and is empty when the claim found none. Wait and dispatch again.
+expire. `MessageIds` holds every message that the claim selected, in claim order, and is empty when it found
+none. Wait and dispatch again.
 
 **On SQLite, one unreadable message ID can stop the whole queue.** The ID is stored as text. When it can't
 be read, every dispatch that reaches the row throws `InvalidDataException`, and the row keeps its place: a
 dispatcher that claims its route publishes no message behind it, of any route, until someone repairs it. A
-batch that reaches the row claims nothing, so the messages in front of it wait too. A dispatcher that is
-[limited to other routes](outbox.md#dispatch-some-routes) goes on. Only other SQL can leave such an ID, and
-the table's own checks refuse nearly every such write.
+dispatch that reaches the row claims nothing, so the messages of its batch in front of it wait too. A
+dispatcher that is [limited to other routes](outbox.md#dispatch-some-routes) goes on. Only other SQL can
+leave such an ID, and the table's own checks refuse nearly every such write.
 
 **After you have cancelled**, an exception of the publisher that is, or contains, a `DbException` also
 counts as the cancellation, because a driver can report a cancelled statement as a failure ([the
@@ -118,17 +118,16 @@ run to their end, each command within its command timeout.
 
 ## Accounting and completion faults, supervision
 
-Two exceptions say that the record of an outcome could not be confirmed. The write may have committed all
-the same. Nothing tries it a second time, and if it didn't commit, the lease lasts until it expires.
+When the record of an outcome could not be confirmed, `DispatchAsync` throws one
+`OutboxOutcomeNotConfirmedException` for the whole call. The write may have committed all the same. Nothing
+tries it a second time, and if it didn't commit, the lease lasts until it expires. The exception names each
+such message with an exception of its own:
 
-| Exception | When | What it carries |
+| In the list | When | What it carries |
 | --- | --- | --- |
-| `OutboxFailureAccountingException` | The publication failed, and then the policy or the recording failed. A policy that throws gives this also when the claim was lost. Or the stored row doesn't form an envelope, and recording that failed: then nothing was published, `RetainedEnvelopeUnreadable` is true, and `PublicationFailure` is the error of reading the row | `MessageId`, `PublicationFailure` (also the inner exception) and `AccountingFailure` |
-| `OutboxCompletionException` | The publisher returned, and recording the completion failed | `MessageId` and the inner exception. The policy isn't asked, and no failure is counted |
+| `AccountingFailures`: `OutboxFailureAccountingException` | The publication failed, and then the policy or the recording failed. A policy that throws gives this also when the claim was lost. Or the stored row doesn't form an envelope, and recording that failed: then nothing was published, `RetainedEnvelopeUnreadable` is true, and `PublicationFailure` is the error of reading the row | `MessageId`, `PublicationFailure` (also the inner exception) and `AccountingFailure` |
+| `CompletionFailures`: `OutboxCompletionException` | The publisher returned, and recording the completion failed | `MessageId` and the inner exception. The policy isn't asked, and no failure is counted |
 
-`DispatchBatchAsync` throws neither itself. It throws one `OutboxBatchNotConfirmedException` for the batch:
-
-- `CompletionFailures` and `AccountingFailures` name the messages whose writes are unconfirmed.
 - `Confirmed` counts confirmed completions, recorded failures and lost claims.
 - Each recording step commits its completions together, then its failures together. After
   cancellation or the publication deadline, the dispatcher records the remaining calls in a
@@ -138,9 +137,9 @@ the same. Nothing tries it a second time, and if it didn't commit, the lease las
   telemetry listener. A message whose publication cancellation prevents or interrupts, or such a
   listener prevents, appears in neither list and contributes to none of the counts.
 
-The [hosted worker](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract) logs all three as
-critical and goes on. A loop of your own does the same: log the message ID, wait, and dispatch again.
-`OutboxClaimNotConfirmedException` isn't one of them: [nothing was published](#what-is-counted), and nothing
+The [hosted worker](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract) logs it as
+critical and goes on. A loop of your own does the same: log the message IDs, wait, and dispatch again.
+`OutboxClaimNotConfirmedException` is another case: [nothing was published](#what-is-counted), and nothing
 needs repair.
 
 Then repair what failed and read the row again:

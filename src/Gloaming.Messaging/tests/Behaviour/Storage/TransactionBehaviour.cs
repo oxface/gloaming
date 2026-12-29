@@ -134,7 +134,7 @@ public abstract class TransactionBehaviour<TStore> : StorageSuite<TStore>
         await RunAsync($"UPDATE {harness.OutboxTable} SET correlation_id = 'caller'");
 
         await Assert.ThrowsAsync(harness.TextualTransactionRefusal, () =>
-            harness.Dispatcher(publisher).DispatchNextAsync(connection, Token)
+            harness.Dispatcher(publisher).DispatchAsync(connection, 1, Token)
         );
 
         await RunAsync("COMMIT");
@@ -181,7 +181,7 @@ public abstract class TransactionBehaviour<TStore> : StorageSuite<TStore>
                     () =>
                         harness
                             .Dispatcher(new RecordingPublisher())
-                            .DispatchNextAsync(connection, Token),
+                            .DispatchAsync(connection, 1, Token),
                     () => harness.BacklogAsync(tx, Route),
                     () => harness.DeleteCompletedAsync(tx, Route, cutoff),
                     () => outbox.ListAsync(tx, Route, new(), Token),

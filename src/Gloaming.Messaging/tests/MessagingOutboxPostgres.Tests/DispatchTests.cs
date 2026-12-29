@@ -34,8 +34,8 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
         var publisher = new RecordingPublisher();
         await using (var database = Context(restricted))
             Assert.Equal(
-                OutboxDispatchResult.Published,
-                await Dispatcher(database, publisher).DispatchNextAsync(Token)
+                new OutboxDispatchResult(1, 0, 0),
+                await Dispatcher(database, publisher).DispatchOneAsync(Token)
             );
         Assert.Equal(published.MessageId, Assert.Single(publisher.Messages).MessageId);
         Assert.NotNull((await ReadAsync(connection, published.MessageId)).DispatchedAt);
@@ -89,16 +89,16 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
         await using var context = Context(connection);
         var publisher = new RecordingPublisher();
         Assert.Equal(
-            OutboxDispatchResult.NoWork,
+            new OutboxDispatchResult(0, 0, 0),
             await Dispatcher(context, publisher)
-                .DispatchNextAsync(Token)
+                .DispatchOneAsync(Token)
                 .WaitAsync(Limits.WithoutWaiting, Token)
         );
         Assert.Empty(publisher.Messages);
         await locked.RollbackAsync(Token);
         Assert.Equal(
-            OutboxDispatchResult.Published,
-            await Dispatcher(context, publisher).DispatchNextAsync(Token)
+            new OutboxDispatchResult(1, 0, 0),
+            await Dispatcher(context, publisher).DispatchOneAsync(Token)
         );
     }
 }

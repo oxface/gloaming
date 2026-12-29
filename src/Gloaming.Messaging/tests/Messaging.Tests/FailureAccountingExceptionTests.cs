@@ -29,10 +29,10 @@ public sealed class FailureAccountingExceptionTests
         });
     }
 
-    // A log of the batch keeps every unconfirmed message and why, and not what an unreadable envelope
+    // A log of the dispatch keeps every unconfirmed message and why, and not what an unreadable envelope
     // quoted.
     [Fact]
-    public void BatchException_WithUnconfirmedMessages_DescribesEachWithoutAnUnreadableValue()
+    public void OutcomeException_WithUnconfirmedMessages_DescribesEachWithoutAnUnreadableValue()
     {
         const string secret = "secret-4111";
         var completion = new IOException("connection lost");
@@ -53,14 +53,14 @@ public sealed class FailureAccountingExceptionTests
             retainedEnvelopeUnreadable: true
         );
 
-        var batch = new OutboxBatchNotConfirmedException(
+        var unconfirmed = new OutboxOutcomeNotConfirmedException(
             new(1, 0, 0),
             [accepted, acceptedLater],
             [failed, unreadable]
         );
 
-        Assert.Same(completion, batch.InnerException);
-        string text = batch.ToString();
+        Assert.Same(completion, unconfirmed.InnerException);
+        string text = unconfirmed.ToString();
         Assert.All(
             new[]
             {
@@ -80,7 +80,7 @@ public sealed class FailureAccountingExceptionTests
         Assert.DoesNotContain(secret, text, StringComparison.Ordinal);
         Assert.Same(
             failed.AccountingFailure,
-            new OutboxBatchNotConfirmedException(new(0, 0, 0), [], [failed]).InnerException
+            new OutboxOutcomeNotConfirmedException(new(0, 0, 0), [], [failed]).InnerException
         );
     }
 }

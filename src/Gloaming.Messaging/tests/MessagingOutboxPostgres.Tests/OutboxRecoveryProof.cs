@@ -53,7 +53,7 @@ internal static class OutboxRecoveryProof
         };
         await using var database = Context(connection);
         Assert.Equal(
-            OutboxDispatchResult.FailureRecorded,
+            new OutboxDispatchResult(0, 1, 0),
             await RegisteredDispatcher
                 .Create(
                     database,
@@ -61,7 +61,7 @@ internal static class OutboxRecoveryProof
                     new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero },
                     failurePolicy: policy
                 )
-                .DispatchNextAsync(Token)
+                .DispatchOneAsync(Token)
         );
     }
 

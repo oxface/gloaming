@@ -72,7 +72,7 @@ public sealed class StepCancellationTests
 
     private static Task RunAsync(Steps steps, CancellationToken caller) =>
         steps.Failing is "begin" or "claim" or "publish"
-            ? new Dispatcher(steps).DispatchNextAsync(new UnusedConnection(), caller)
+            ? new Dispatcher(steps).DispatchAsync(new UnusedConnection(), 1, caller)
             : new Processor(steps).ProcessNextAsync(
                 new Transaction(steps),
                 "orders",
@@ -125,28 +125,45 @@ public sealed class StepCancellationTests
         }
     }
 
-    private sealed class Dispatcher(Steps steps) : SingleDispatcher<Store>(steps, new())
+    private sealed class Dispatcher(Steps steps)
+        : OutboxDispatcher<Store>(steps, new(), null, null, null)
     {
         protected override ValueTask<DbTransaction> BeginTransactionAsync(
             DbConnection connection,
             CancellationToken cancellationToken
         ) => new(steps.RunAsync<DbTransaction>("begin", new Transaction(steps)));
 
-        protected override Task<RetainedOutgoing?> ClaimAsync(
+        protected override Task<IReadOnlyList<RetainedOutgoing>> ClaimAsync(
             DbTransaction transaction,
             Guid leaseToken,
+            int batchSize,
             CancellationToken cancellationToken
         ) =>
-            steps.RunAsync<RetainedOutgoing?>(
+            steps.RunAsync<IReadOnlyList<RetainedOutgoing>>(
                 "claim",
-                new(Guid.NewGuid(), "orders", "placed", 1, "{}", null, null, null, null, null, 0, 0)
+                [
+                    new(
+                        Guid.NewGuid(),
+                        "orders",
+                        "placed",
+                        1,
+                        "{}",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        0,
+                        0
+                    ),
+                ]
             );
 
-        protected override Task<bool> CompleteAsync(
+        protected override async Task<IReadOnlySet<Guid>> CompleteAsync(
             DbTransaction transaction,
-            Guid messageId,
+            IReadOnlyList<Guid> messageIds,
             Guid leaseToken
-        ) => steps.RecordAsync();
+        ) => await steps.RecordAsync() ? messageIds.ToHashSet() : [];
 
         protected override Task<bool> RecordFailureAsync(
             DbTransaction transaction,

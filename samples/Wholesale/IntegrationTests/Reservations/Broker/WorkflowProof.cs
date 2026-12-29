@@ -193,7 +193,7 @@ internal sealed class WorkflowProof(
         where TDatabase : DbContext
     {
         await using var scope = services.CreateAsyncScope();
-        return await scope.ServiceProvider.DispatchNextAsync<TDatabase>(token);
+        return await scope.ServiceProvider.DispatchOneAsync<TDatabase>(token);
     }
 
     internal async Task DeleteQueuesAsync(CancellationToken token)

@@ -136,7 +136,7 @@ Messaging's tables also accept a `tenant_key` tightened to `NOT NULL`. The
 | Operation | Takes | Requires | Commits |
 | --- | --- | --- | --- |
 | `PostgresOutbox.EnqueueAsync` | The caller's transaction | Any isolation level | The caller |
-| `PostgresOutboxDispatcher.DispatchNextAsync`, `DispatchBatchAsync` | An open connection with no transaction on it | Begins its own ReadCommitted transactions | The dispatcher, per transaction |
+| `PostgresOutboxDispatcher.DispatchAsync` | An open connection with no transaction on it | Begins its own ReadCommitted transactions | The dispatcher, per transaction |
 | `PostgresInbox.ReceiveAsync` | The caller's transaction | ReadCommitted | The caller |
 | `PostgresInboxProcessor.ProcessNextAsync` | The caller's transaction | ReadCommitted | The caller |
 | `PostgresDueIntents.StageAsync`, `PostgresContributionSets.RegisterAsync` | The caller's transaction | Any isolation level | The caller |
@@ -190,7 +190,7 @@ var dispatcher = new PostgresOutboxDispatcher<Billing>(
     new OutboxDispatchOptions()); // A 30-second lease and a 5-second retry delay.
 
 await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
-OutboxDispatchResult result = await dispatcher.DispatchNextAsync(connection, cancellationToken);
+OutboxDispatchResult result = await dispatcher.DispatchAsync(connection, batchSize: 1, cancellationToken);
 ```
 
 Store an incoming delivery before you acknowledge its transport, then process it in a separate
@@ -277,16 +277,15 @@ verifies the storage of everything registered.
 
 ## Outbox dispatch
 
-Each claim runs in a short ReadCommitted transaction: `FOR UPDATE SKIP LOCKED` skips locked
-candidates, and the claim commits before publication. Completion and failure accounting are each one
-`UPDATE` on the message ID and lease token in another short transaction, so an expired lease that no
-successor claimed still records the outcome.
+Each claim is one statement in a short ReadCommitted transaction, whatever the [batch
+size](../docs/outbox.md#the-batch-size): `FOR UPDATE SKIP LOCKED` skips locked candidates, the leases of the
+claimed messages end together, and the claim commits before publication.
 
-[A batch](../docs/outbox.md#dispatch-a-batch) claims all its messages with one such statement,
-and their leases end together. Each recording step completes the accepted messages with one
-`UPDATE` in one transaction and records each failure with its own in another, skipping empty
-groups. Both lock the rows in the order of their message IDs, so batches that hold the same
-messages one after the other don't deadlock.
+Each recording step completes the accepted messages with one `UPDATE` in one transaction and records each
+failure with its own in another, skipping empty groups. Every `UPDATE` goes by the message ID and lease
+token, so an expired lease that no successor claimed still records the outcome. Both transactions lock the
+rows in the order of their message IDs, so dispatches that hold the same messages one after the other don't
+deadlock.
 
 ## Outbox retention
 

@@ -43,9 +43,9 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
         using (var producer = Producer())
         await using (var database = ExportDbContext.Create(sender))
             Assert.Equal(
-                OutboxDispatchResult.Published,
+                new OutboxDispatchResult(1, 0, 0),
                 await Dispatcher(database, new KafkaExportPublisher(producer, topic))
-                    .DispatchNextAsync(database, Token)
+                    .DispatchOneAsync(database, Token)
             );
 
         string receiver = await ReceiverAsync();

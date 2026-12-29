@@ -32,18 +32,14 @@ internal sealed partial class OutboxWorker<TStore>(
             OpenAsync(),
             cancellationToken
         );
-        if (batchSize == 1)
-            return await dispatcher.DispatchNextAsync(connection, cancellationToken)
-                != OutboxDispatchResult.NoWork;
-
-        var batch = await dispatcher.DispatchBatchAsync(connection, batchSize, cancellationToken);
-        // A batch that published nothing and recorded a failure suggests that the transport takes
-        // nothing. Going straight on would then spend the failure budgets of the backlog a batch at
-        // a time. The dispatcher has logged each of those failures.
-        if (batch is { Published: 0, FailuresRecorded: > 0 })
+        var result = await dispatcher.DispatchAsync(connection, batchSize, cancellationToken);
+        // A batch of which no message was published, and at least one failed, suggests that the
+        // transport takes nothing. Going straight on would then spend the failure budgets of the
+        // backlog a whole batch at a time. The dispatcher has logged each of those failures.
+        if (batchSize > 1 && result is { Published: 0, FailuresRecorded: > 0 })
             return null;
 
-        return batch.Claimed > 0;
+        return result.Claimed > 0;
 
         // The application's source can throw before it returns its task.
         async Task<DbConnection> OpenAsync() => await connections.OpenAsync(cancellationToken);
@@ -53,22 +49,13 @@ internal sealed partial class OutboxWorker<TStore>(
     {
         switch (failure)
         {
-            case OutboxFailureAccountingException { RetainedEnvelopeUnreadable: true } accounting:
-                UnreadableAccountingNotConfirmed(
-                    logger,
-                    accounting.AccountingFailure,
-                    accounting.MessageId,
-                    accounting.PublicationFailure.GetType().FullName
-                );
-                break;
-            case OutboxFailureAccountingException accounting:
-                AccountingNotConfirmed(logger, accounting, accounting.MessageId);
-                break;
-            case OutboxCompletionException completion:
-                CompletionNotConfirmed(logger, completion, completion.MessageId);
-                break;
-            case OutboxBatchNotConfirmedException batch:
-                LogUnconfirmedBatch(batch);
+            case OutboxOutcomeNotConfirmedException unconfirmed:
+                if (unconfirmed.CompletionFailures.Count > 0)
+                    Report(() => LogCompletions(unconfirmed.CompletionFailures));
+
+                if (unconfirmed.AccountingFailures.Count > 0)
+                    Report(() => LogAccountings(unconfirmed.AccountingFailures));
+
                 break;
             case OutboxClaimNotConfirmedException { MessageIds.Count: > 1 } claim:
                 ClaimOfSeveralNotConfirmed(
@@ -90,32 +77,41 @@ internal sealed partial class OutboxWorker<TStore>(
     protected override void LogLoggerFault(Exception fault) => DispatchFailed(logger, fault);
 
     // One entry for the completions and one for the failure records, however many messages they
-    // hold, each reported on its own. Each carries the first failure of its group as a single
-    // dispatch's entry would: the batch's own text has a line for every message.
-    private void LogUnconfirmedBatch(OutboxBatchNotConfirmedException batch)
+    // hold, each reported on its own. Each carries the first failure of its group and not the
+    // exception of the dispatch, whose text has a line for every message.
+    private void LogCompletions(IReadOnlyList<OutboxCompletionException> completions)
     {
-        if (batch.CompletionFailures is [var completion, ..])
-            Report(() =>
-                CompletionsNotConfirmed(
-                    logger,
-                    completion,
-                    batch.CompletionFailures.Count,
-                    FirstIds(batch.CompletionFailures.Select(failure => failure.MessageId))
-                )
+        if (completions is [var only])
+            CompletionNotConfirmed(logger, only, only.MessageId);
+        else
+            CompletionsNotConfirmed(
+                logger,
+                completions[0],
+                completions.Count,
+                FirstIds(completions.Select(failure => failure.MessageId))
             );
+    }
 
-        if (batch.AccountingFailures is [var accounting, ..])
-            Report(() =>
-                AccountingsNotConfirmed(
-                    logger,
-                    // The error of an unreadable envelope can quote a stored value.
-                    accounting.RetainedEnvelopeUnreadable
-                        ? accounting.AccountingFailure
-                        : accounting,
-                    batch.AccountingFailures.Count,
-                    FirstIds(batch.AccountingFailures.Select(failure => failure.MessageId))
-                )
+    // The error of an unreadable envelope can quote a stored value, so its entry leaves it out.
+    private void LogAccountings(IReadOnlyList<OutboxFailureAccountingException> accountings)
+    {
+        var first = accountings[0];
+        if (accountings.Count > 1)
+            AccountingsNotConfirmed(
+                logger,
+                first.RetainedEnvelopeUnreadable ? first.AccountingFailure : first,
+                accountings.Count,
+                FirstIds(accountings.Select(failure => failure.MessageId))
             );
+        else if (first.RetainedEnvelopeUnreadable)
+            UnreadableAccountingNotConfirmed(
+                logger,
+                first.AccountingFailure,
+                first.MessageId,
+                first.PublicationFailure.GetType().FullName
+            );
+        else
+            AccountingNotConfirmed(logger, first, first.MessageId);
     }
 
     // One text, because a structured log can write a list as the name of its type.
@@ -155,7 +151,7 @@ internal sealed partial class OutboxWorker<TStore>(
 
     [LoggerMessage(
         Level = LogLevel.Critical,
-        Message = "Outbox failure accounting was not confirmed for {MessageCount} messages of a batch, first {MessageIds}; retrying in a fresh scope."
+        Message = "Outbox failure accounting was not confirmed for {MessageCount} messages, first {MessageIds}; retrying in a fresh scope."
     )]
     private static partial void AccountingsNotConfirmed(
         ILogger logger,
@@ -166,7 +162,7 @@ internal sealed partial class OutboxWorker<TStore>(
 
     [LoggerMessage(
         Level = LogLevel.Critical,
-        Message = "Outbox completion was not confirmed for {MessageCount} messages of a batch, first {MessageIds}; retrying in a fresh scope."
+        Message = "Outbox completion was not confirmed for {MessageCount} messages, first {MessageIds}; retrying in a fresh scope."
     )]
     private static partial void CompletionsNotConfirmed(
         ILogger logger,

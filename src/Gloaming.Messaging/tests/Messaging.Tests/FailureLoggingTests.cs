@@ -57,9 +57,10 @@ public sealed class FailureLoggingTests
 
         if (role == "outbox")
             Assert.Equal(
-                recorded ? OutboxDispatchResult.FailureRecorded : OutboxDispatchResult.ClaimLost,
-                await new Dispatcher(storage, new Logger<Dispatcher>(logs)).DispatchNextAsync(
+                recorded ? new OutboxDispatchResult(0, 1, 0) : new OutboxDispatchResult(0, 0, 1),
+                await new Dispatcher(storage, new Logger<Dispatcher>(logs)).DispatchAsync(
                     new UnusedConnection(),
+                    1,
                     Token
                 )
             );
@@ -104,6 +105,7 @@ public sealed class FailureLoggingTests
         var (logs, critical) = await AttemptOnceAsync(role, storage);
 
         Assert.Same(critical, Assert.Single(logs, entry => entry.Level >= LogLevel.Warning));
+        Assert.True(critical.Names(MessageId));
     }
 
     // Only the library's own reading of a stored envelope is withheld, whatever the type of the
@@ -135,7 +137,11 @@ public sealed class FailureLoggingTests
         var accounting = new TimeoutException("accounting refused");
         Exception reported =
             role == "outbox"
-                ? new OutboxFailureAccountingException(MessageId, failure, accounting, true)
+                ? new OutboxOutcomeNotConfirmedException(
+                    new(0, 0, 0),
+                    [],
+                    [new(MessageId, failure, accounting, true)]
+                )
                 : new InboxFailureAccountingException(
                     "orders",
                     "billing",
@@ -313,16 +319,11 @@ public sealed class FailureLoggingTests
         : IOutboxDispatcher<Store>,
             IInboxProcessor<Store>
     {
-        public Task<OutboxDispatchResult> DispatchNextAsync(
-            DbConnection connection,
-            CancellationToken cancellationToken
-        ) => Task.FromException<OutboxDispatchResult>(failure);
-
-        public Task<OutboxBatchResult> DispatchBatchAsync(
+        public Task<OutboxDispatchResult> DispatchAsync(
             DbConnection connection,
             int batchSize,
             CancellationToken cancellationToken
-        ) => Task.FromException<OutboxBatchResult>(failure);
+        ) => Task.FromException<OutboxDispatchResult>(failure);
 
         public Task<InboxProcessingResult> ProcessNextAsync(
             DbTransaction transaction,
@@ -333,10 +334,12 @@ public sealed class FailureLoggingTests
     }
 
     private sealed class Dispatcher(Storage storage, ILogger<Dispatcher> logger)
-        : SingleDispatcher<Store>(
+        : OutboxDispatcher<Store>(
             storage,
             new() { LeaseDuration = TimeSpan.FromMinutes(1), RetryDelay = TimeSpan.Zero },
-            logger
+            null,
+            logger,
+            null
         )
     {
         protected override ValueTask<DbTransaction> BeginTransactionAsync(
@@ -344,12 +347,13 @@ public sealed class FailureLoggingTests
             CancellationToken cancellationToken
         ) => ValueTask.FromResult<DbTransaction>(new Transaction());
 
-        protected override Task<RetainedOutgoing?> ClaimAsync(
+        protected override Task<IReadOnlyList<RetainedOutgoing>> ClaimAsync(
             DbTransaction transaction,
             Guid leaseToken,
+            int batchSize,
             CancellationToken cancellationToken
         ) =>
-            Task.FromResult<RetainedOutgoing?>(
+            Task.FromResult<IReadOnlyList<RetainedOutgoing>>([
                 new(
                     MessageId,
                     "orders",
@@ -363,14 +367,14 @@ public sealed class FailureLoggingTests
                     null,
                     0,
                     0
-                )
-            );
+                ),
+            ]);
 
-        protected override Task<bool> CompleteAsync(
+        protected override Task<IReadOnlySet<Guid>> CompleteAsync(
             DbTransaction transaction,
-            Guid messageId,
+            IReadOnlyList<Guid> messageIds,
             Guid leaseToken
-        ) => Task.FromException<bool>(storage.Refused);
+        ) => Task.FromException<IReadOnlySet<Guid>>(storage.Refused);
 
         protected override Task<bool> RecordFailureAsync(
             DbTransaction transaction,

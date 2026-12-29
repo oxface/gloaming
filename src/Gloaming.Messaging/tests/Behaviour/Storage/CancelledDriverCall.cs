@@ -10,7 +10,6 @@ public static class CancelledDriverCall
     public static TheoryData<string> Operations { get; } =
         new(
             "dispatch",
-            "dispatch batch",
             "process",
             "enqueue",
             "receive",

@@ -37,7 +37,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
         };
         await using (var failed = OutboxProof.Context(connection))
             Assert.Equal(
-                OutboxDispatchResult.FailureRecorded,
+                new OutboxDispatchResult(0, 1, 0),
                 await RegisteredDispatcher
                     .Create(
                         failed,
@@ -49,7 +49,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
                         },
                         logger: logger
                     )
-                    .DispatchNextAsync(OutboxProof.Token)
+                    .DispatchOneAsync(OutboxProof.Token)
             );
 
         await using (var read = OutboxProof.Context(connection))
@@ -63,10 +63,10 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
         publisher.OnPublish = null;
         await using (var recovered = OutboxProof.Context(connection))
             Assert.Equal(
-                OutboxDispatchResult.Published,
+                new OutboxDispatchResult(1, 0, 0),
                 await OutboxProof
                     .Dispatcher(recovered, publisher)
-                    .DispatchNextAsync(OutboxProof.Token)
+                    .DispatchOneAsync(OutboxProof.Token)
             );
 
         var spans = probe.Spans.ToArray();
@@ -96,8 +96,8 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
 
         await using var empty = OutboxProof.Context(connection);
         Assert.Equal(
-            OutboxDispatchResult.NoWork,
-            await OutboxProof.Dispatcher(empty, publisher).DispatchNextAsync(OutboxProof.Token)
+            new OutboxDispatchResult(0, 0, 0),
+            await OutboxProof.Dispatcher(empty, publisher).DispatchOneAsync(OutboxProof.Token)
         );
         Assert.Equal(2, probe.Spans.Count);
         Assert.Equal(4, probe.Metrics.Count);
@@ -131,12 +131,12 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
         var dispatcher = OutboxProof.Dispatcher(database, publisher);
         if (outcome == "claim_lost")
             Assert.Equal(
-                OutboxDispatchResult.ClaimLost,
-                await dispatcher.DispatchNextAsync(cancellation.Token)
+                new OutboxDispatchResult(0, 0, 1),
+                await dispatcher.DispatchOneAsync(cancellation.Token)
             );
         else
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-                dispatcher.DispatchNextAsync(cancellation.Token)
+                dispatcher.DispatchOneAsync(cancellation.Token)
             );
 
         Assert.Equal(outcome, Assert.Single(probe.Spans).GetTagItem("gloaming.messaging.result"));
@@ -157,8 +157,8 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
         using var probe = new MessagingTelemetryProbe(ActivitySamplingResult.PropagationData);
         await using var database = OutboxProof.Context(connection);
         Assert.Equal(
-            OutboxDispatchResult.Published,
-            await OutboxProof.Dispatcher(database, new()).DispatchNextAsync(OutboxProof.Token)
+            new OutboxDispatchResult(1, 0, 0),
+            await OutboxProof.Dispatcher(database, new()).DispatchOneAsync(OutboxProof.Token)
         );
         Assert.False(Assert.Single(probe.Spans).Recorded);
         Assert.Contains(probe.Metrics, metric => metric.Result == "published");

@@ -145,8 +145,8 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
         Assert.NotNull(row.LeaseToken);
         await ExpireAsync(connection);
         Assert.Equal(
-            OutboxDispatchResult.Published,
-            await Dispatcher(fresh, new()).DispatchNextAsync(Token)
+            new OutboxDispatchResult(1, 0, 0),
+            await Dispatcher(fresh, new()).DispatchOneAsync(Token)
         );
     }
 

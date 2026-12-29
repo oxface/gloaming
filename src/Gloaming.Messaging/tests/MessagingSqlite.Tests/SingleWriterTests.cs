@@ -77,7 +77,7 @@ public sealed class SingleWriterTests : IAsyncLifetime
             SqliteBilling.Outbox,
             publisher,
             new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero }
-        ).DispatchNextAsync(await OpenAsync(), Token);
+        ).DispatchAsync(await OpenAsync(), 1, Token);
         try
         {
             await publisher.Entered.WaitAsync(TimeSpan.FromSeconds(10), Token);
@@ -90,7 +90,7 @@ public sealed class SingleWriterTests : IAsyncLifetime
             publisher.Release();
         }
 
-        Assert.Equal(OutboxDispatchResult.Published, await dispatch);
+        Assert.Equal(new OutboxDispatchResult(1, 0, 0), await dispatch);
     }
 
     // SQLite cannot upgrade a deferred transaction's read to a write once another connection has

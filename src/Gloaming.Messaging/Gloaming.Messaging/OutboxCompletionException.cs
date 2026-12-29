@@ -1,7 +1,9 @@
 namespace Gloaming.Messaging;
 
 /// <summary>The publisher returned normally, but outbox completion was not confirmed.</summary>
-/// <remarks>A missing commit response may leave the message completed. Inspect fresh storage.</remarks>
+/// <remarks>A dispatch reports it for each such message in
+/// <see cref="OutboxOutcomeNotConfirmedException.CompletionFailures"/>. A missing commit response may
+/// leave the message completed. Inspect fresh storage.</remarks>
 public sealed class OutboxCompletionException : Exception
 {
     /// <summary>Creates the exception with the message ID and the completion's failure, without the

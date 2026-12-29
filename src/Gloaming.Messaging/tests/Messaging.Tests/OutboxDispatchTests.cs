@@ -10,19 +10,19 @@ using IsolationLevel = System.Data.IsolationLevel;
 
 namespace Gloaming.Messaging.Tests;
 
-// The sequence of a batch: which publications overlap, what each transaction writes, and what the
+// The sequence of a dispatch: which publications overlap, what each transaction writes, and what the
 // caller learns. The dispatcher is the shipped sequence, which every database runs, over storage
 // steps without a database, so that a test can act between any two steps. Messages are named after
 // their order in the queue.
 [Collection(typeof(AttemptsOutsideInstrumentationTests))]
-public sealed class OutboxBatchTests
+public sealed class OutboxDispatchTests
 {
     private const string Trace = "00-12345678901234567890123456789012-1234567890123456-01";
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task Batch_OfAcceptedMessages_OverlapsItsPublicationsInClaimOrderAndCommitsTwice()
+    public async Task Dispatch_OfAcceptedMessages_OverlapsItsPublicationsInClaimOrderAndCommitsTwice()
     {
         var storage = new Storage("a", "b", "c", "d");
         var started = new List<string>();
@@ -39,7 +39,7 @@ public sealed class OutboxBatchTests
 
         var result = await storage.DispatchAsync(3, Token);
 
-        Assert.Equal(new OutboxBatchResult(3, 0, 0), result);
+        Assert.Equal(new OutboxDispatchResult(3, 0, 0), result);
         Assert.Equal(3, result.Claimed);
         Assert.Equal(["a", "b", "c"], started);
         Assert.Equal(
@@ -58,7 +58,7 @@ public sealed class OutboxBatchTests
     }
 
     [Fact]
-    public async Task Batch_WhenNothingIsEligible_ReturnsNoMessagesAfterOneCommit()
+    public async Task Dispatch_WhenNothingIsEligible_ReturnsNoMessagesAfterOneCommit()
     {
         var storage = new Storage();
 
@@ -71,7 +71,7 @@ public sealed class OutboxBatchTests
     // Failures commit after the completions and apart from them. The policy sees only what the
     // publisher refused, each message with its own counts.
     [Fact]
-    public async Task Batch_WithEveryOutcome_CountsEachAndRecordsFailuresAfterTheCompletions()
+    public async Task Dispatch_WithEveryOutcome_CountsEachAndRecordsFailuresAfterTheCompletions()
     {
         var storage = new Storage("accepted", "refused", "unreadable", "taken", "refused-taken")
         {
@@ -92,7 +92,7 @@ public sealed class OutboxBatchTests
 
         var result = await storage.DispatchAsync(10, Token);
 
-        Assert.Equal(new OutboxBatchResult(1, 2, 2), result);
+        Assert.Equal(new OutboxDispatchResult(1, 2, 2), result);
         Assert.Equal([("refused", "refused", 2L), ("refused-taken", "refused-taken", 5L)], asked);
         // The policy decides in claim order, and the failures are written in the order of the IDs.
         (string Name, string Code)[] failures =
@@ -116,7 +116,7 @@ public sealed class OutboxBatchTests
     }
 
     [Fact]
-    public async Task Batch_WhoseCompletionIsRefused_NamesTheAcceptedAndStillRecordsTheFailure()
+    public async Task Dispatch_WhoseCompletionIsRefused_NamesTheAcceptedAndStillRecordsTheFailure()
     {
         var refusal = new IOException("connection lost");
         var storage = new Storage("a", "refused", "b")
@@ -126,11 +126,11 @@ public sealed class OutboxBatchTests
         };
         storage.OnPublish = Refusing("refused");
 
-        var failure = await Assert.ThrowsAsync<OutboxBatchNotConfirmedException>(() =>
+        var failure = await Assert.ThrowsAsync<OutboxOutcomeNotConfirmedException>(() =>
             storage.DispatchAsync(10, Token)
         );
 
-        Assert.Equal(new OutboxBatchResult(0, 1, 0), failure.Confirmed);
+        Assert.Equal(new OutboxDispatchResult(0, 1, 0), failure.Confirmed);
         Assert.Equal(
             [storage.Id("a"), storage.Id("b")],
             failure.CompletionFailures.Select(message => message.MessageId)
@@ -146,7 +146,7 @@ public sealed class OutboxBatchTests
     }
 
     [Fact]
-    public async Task Batch_WhoseFailureRecordIsRefused_NamesEveryFailedMessageAndKeepsTheCompletion()
+    public async Task Dispatch_WhoseFailureRecordIsRefused_NamesEveryFailedMessageAndKeepsTheCompletion()
     {
         var refusal = new IOException("connection lost");
         int records = 0;
@@ -160,11 +160,11 @@ public sealed class OutboxBatchTests
         };
         storage.OnPublish = Refusing("refused");
 
-        var failure = await Assert.ThrowsAsync<OutboxBatchNotConfirmedException>(() =>
+        var failure = await Assert.ThrowsAsync<OutboxOutcomeNotConfirmedException>(() =>
             storage.DispatchAsync(10, Token)
         );
 
-        Assert.Equal(new OutboxBatchResult(1, 0, 0), failure.Confirmed);
+        Assert.Equal(new OutboxDispatchResult(1, 0, 0), failure.Confirmed);
         Assert.Empty(failure.CompletionFailures);
         Assert.Equal(
             [(storage.Id("unreadable"), true), (storage.Id("refused"), false)],
@@ -179,7 +179,7 @@ public sealed class OutboxBatchTests
     }
 
     [Fact]
-    public async Task Batch_WhosePolicyThrowsForOneMessage_RecordsTheOthers()
+    public async Task Dispatch_WhosePolicyThrowsForOneMessage_RecordsTheOthers()
     {
         var thrown = new InvalidOperationException("cannot classify");
         var storage = new Storage("odd", "refused", "a")
@@ -191,11 +191,11 @@ public sealed class OutboxBatchTests
         };
         storage.OnPublish = Refusing("odd", "refused");
 
-        var failure = await Assert.ThrowsAsync<OutboxBatchNotConfirmedException>(() =>
+        var failure = await Assert.ThrowsAsync<OutboxOutcomeNotConfirmedException>(() =>
             storage.DispatchAsync(10, Token)
         );
 
-        Assert.Equal(new OutboxBatchResult(1, 1, 0), failure.Confirmed);
+        Assert.Equal(new OutboxDispatchResult(1, 1, 0), failure.Confirmed);
         var unaccounted = Assert.Single(failure.AccountingFailures);
         Assert.Equal(storage.Id("odd"), unaccounted.MessageId);
         Assert.Same(thrown, unaccounted.AccountingFailure);
@@ -208,7 +208,7 @@ public sealed class OutboxBatchTests
     // What has an outcome is recorded without the caller's token; a cancelled publication leaves its
     // claim to expire.
     [Fact]
-    public async Task Batch_CancelledDuringPublication_RecordsWhatEndedAndLeavesTheRestClaimed()
+    public async Task Dispatch_CancelledDuringPublication_RecordsWhatEndedAndLeavesTheRestClaimed()
     {
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
         using var probe = new MessagingTelemetryProbe();
@@ -239,8 +239,34 @@ public sealed class OutboxBatchTests
         Assert.Equal("cancelled", interrupted.GetTagItem("gloaming.messaging.result"));
     }
 
+    // The cancellation keeps what the publisher threw, so the caller can see what its driver reported.
     [Fact]
-    public async Task Batch_CancelledWhileItStarts_OffersNoFurtherMessageToThePublisher()
+    public async Task Dispatch_CancelledAsThePublisherFails_ThrowsTheCancellationWithThatFailure()
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        using var driver = new CancellationTokenSource();
+        await driver.CancelAsync();
+        var reported = new OperationCanceledException("the driver gave up", driver.Token);
+        var storage = new Storage("cancels")
+        {
+            OnPublish = async (_, _) =>
+            {
+                await caller.CancelAsync();
+                throw reported;
+            },
+        };
+
+        var cancelled = await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            storage.DispatchAsync(1, caller.Token)
+        );
+
+        Assert.Equal(caller.Token, cancelled.CancellationToken);
+        Assert.Same(reported, cancelled.InnerException);
+        Assert.Empty(storage.StepsAfterTheClaim);
+    }
+
+    [Fact]
+    public async Task Dispatch_CancelledWhileItStarts_OffersNoFurtherMessageToThePublisher()
     {
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var storage = new Storage("cancels", "later");
@@ -259,18 +285,21 @@ public sealed class OutboxBatchTests
     }
 
     [Fact]
-    public async Task Batch_CancelledAfterEveryMessageEnded_ReturnsTheResult()
+    public async Task Dispatch_CancelledAfterEveryMessageEnded_ReturnsTheResult()
     {
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var storage = new Storage("a", "cancels");
         storage.OnPublish = (name, _) =>
             name == "cancels" ? caller.CancelAsync() : Task.CompletedTask;
 
-        Assert.Equal(new OutboxBatchResult(2, 0, 0), await storage.DispatchAsync(2, caller.Token));
+        Assert.Equal(
+            new OutboxDispatchResult(2, 0, 0),
+            await storage.DispatchAsync(2, caller.Token)
+        );
     }
 
     [Fact]
-    public async Task Batch_CancelledWithACompletionRefused_ReportsTheUnconfirmedOutcome()
+    public async Task Dispatch_CancelledWithACompletionRefused_ReportsTheUnconfirmedOutcome()
     {
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var storage = new Storage("accepted", "cancelled")
@@ -289,7 +318,7 @@ public sealed class OutboxBatchTests
             }
         };
 
-        var failure = await Assert.ThrowsAsync<OutboxBatchNotConfirmedException>(() =>
+        var failure = await Assert.ThrowsAsync<OutboxOutcomeNotConfirmedException>(() =>
             storage.DispatchAsync(10, caller.Token)
         );
 
@@ -301,7 +330,7 @@ public sealed class OutboxBatchTests
     // At three quarters of the lease the outcomes known by then are recorded, so a publisher that
     // ignores its token puts only its own message at risk of a second publication.
     [Fact]
-    public async Task Batch_WithAPublisherThatIgnoresTheDeadline_RecordsTheOthersFirst()
+    public async Task Dispatch_WithAPublisherThatIgnoresTheDeadline_RecordsTheOthersFirst()
     {
         var clock = new FakeTimeProvider();
         var storage = new Storage("accepted", "obedient", "deaf") { Clock = clock };
@@ -330,25 +359,23 @@ public sealed class OutboxBatchTests
             return new FailureDecision.RetryAfter(TimeSpan.Zero, "slow");
         };
 
-        var batch = storage.DispatchAsync(10, Token);
+        var dispatch = storage.DispatchAsync(10, Token);
         Assert.False(completed.Task.IsCompleted);
         clock.Advance(TimeSpan.FromSeconds(45));
         await completed.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
-        Assert.False(batch.IsCompleted);
+        Assert.False(dispatch.IsCompleted);
         release.SetResult();
 
         Assert.Equal(
-            new OutboxBatchResult(2, 1, 0),
-            await batch.WaitAsync(TimeSpan.FromSeconds(10), Token)
+            new OutboxDispatchResult(2, 1, 0),
+            await dispatch.WaitAsync(TimeSpan.FromSeconds(10), Token)
         );
         Assert.IsType<TimeoutException>(charged);
     }
 
-    // One clock measures the claim and times the rest, for one message and for a batch.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Publication_AfterASlowClaim_IsCancelledAtThreeQuartersOfTheLease(bool batch)
+    // One clock measures the claim and times the rest.
+    [Fact]
+    public async Task Publication_AfterASlowClaim_IsCancelledAtThreeQuartersOfTheLease()
     {
         var clock = new FakeTimeProvider();
         var storage = new Storage("slow")
@@ -371,7 +398,7 @@ public sealed class OutboxBatchTests
             return Task.Delay(Timeout.InfiniteTimeSpan, token);
         };
 
-        Task dispatch = batch ? storage.DispatchAsync(1, Token) : storage.DispatchNextAsync(Token);
+        var dispatch = storage.DispatchAsync(1, Token);
         var deadline = await offered.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
         clock.Advance(TimeSpan.FromSeconds(39.9));
         Assert.False(deadline.IsCancellationRequested);
@@ -404,19 +431,15 @@ public sealed class OutboxBatchTests
             return Task.FromCanceled(token);
         };
 
-        await storage.DispatchNextAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
+        await storage.DispatchAsync(1, Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
 
         Assert.True(cancelled);
         Assert.Equal(["slow"], storage.Recorded);
     }
 
     // The longest lease that the options admit.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Publication_UnderAThirtyDayLease_IsCancelledAtThreeQuartersOfTheLease(
-        bool batch
-    )
+    [Fact]
+    public async Task Publication_UnderAThirtyDayLease_IsCancelledAtThreeQuartersOfTheLease()
     {
         var clock = new FakeTimeProvider();
         var storage = new Storage("slow") { Clock = clock, Lease = TimeSpan.FromDays(30) };
@@ -429,7 +452,7 @@ public sealed class OutboxBatchTests
             return Task.Delay(Timeout.InfiniteTimeSpan, token);
         };
 
-        Task dispatch = batch ? storage.DispatchAsync(1, Token) : storage.DispatchNextAsync(Token);
+        var dispatch = storage.DispatchAsync(1, Token);
         var deadline = await offered.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
         clock.Advance(TimeSpan.FromDays(22.5) - TimeSpan.FromSeconds(1));
         Assert.False(deadline.IsCancellationRequested);
@@ -444,7 +467,7 @@ public sealed class OutboxBatchTests
     // then has no outcome and stays claimed, while the outcomes of the others are recorded, also of
     // one that ends after the deadline.
     [Fact]
-    public async Task Batch_WhoseAttemptFaultsBeforeItsOffer_RecordsTheOthersAndThrowsTheFault()
+    public async Task Dispatch_WhoseAttemptFaultsBeforeItsOffer_RecordsTheOthersAndThrowsTheFault()
     {
         var fault = new IOException("sampler");
         var clock = new FakeTimeProvider();
@@ -463,7 +486,7 @@ public sealed class OutboxBatchTests
             return Task.CompletedTask;
         };
 
-        var batch = storage.DispatchAsync(10, Token);
+        var dispatch = storage.DispatchAsync(10, Token);
         clock.Advance(TimeSpan.FromSeconds(45));
         await completed.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
         release.SetResult();
@@ -471,7 +494,7 @@ public sealed class OutboxBatchTests
         Assert.Same(
             fault,
             await Assert.ThrowsAsync<IOException>(() =>
-                batch.WaitAsync(TimeSpan.FromSeconds(10), Token)
+                dispatch.WaitAsync(TimeSpan.FromSeconds(10), Token)
             )
         );
         Assert.Equal(["a", "slow"], storage.Offered);
@@ -482,7 +505,7 @@ public sealed class OutboxBatchTests
     }
 
     [Fact]
-    public async Task Batch_WithAFaultAndACompletionRefused_ReportsTheUnconfirmedOutcome()
+    public async Task Dispatch_WithAFaultAndACompletionRefused_ReportsTheUnconfirmedOutcome()
     {
         var storage = new Storage("a", "faulty")
         {
@@ -491,7 +514,7 @@ public sealed class OutboxBatchTests
         };
         using var listener = FaultingListener(storage.Id("faulty"), new IOException("sampler"));
 
-        var failure = await Assert.ThrowsAsync<OutboxBatchNotConfirmedException>(() =>
+        var failure = await Assert.ThrowsAsync<OutboxOutcomeNotConfirmedException>(() =>
             storage.DispatchAsync(10, Token)
         );
 
@@ -505,7 +528,7 @@ public sealed class OutboxBatchTests
     [InlineData("logger")]
     [InlineData("gloaming.messaging.outbox.dispatch")]
     [InlineData("gloaming.messaging.outbox.dispatch_batch")]
-    public async Task Batch_WithARefusalAndADiagnosticFault_ReportsAllUnconfirmedCompletions(
+    public async Task Dispatch_WithARefusalAndADiagnosticFault_ReportsAllUnconfirmedCompletions(
         string source
     )
     {
@@ -518,7 +541,7 @@ public sealed class OutboxBatchTests
         };
         using var listener = StopFaultingListener(source, new InvalidOperationException(source));
 
-        var failure = await Assert.ThrowsAsync<OutboxBatchNotConfirmedException>(() =>
+        var failure = await Assert.ThrowsAsync<OutboxOutcomeNotConfirmedException>(() =>
             storage.DispatchAsync(3, Token)
         );
 
@@ -526,7 +549,7 @@ public sealed class OutboxBatchTests
             [storage.Id("a"), storage.Id("b")],
             failure.CompletionFailures.Select(message => message.MessageId)
         );
-        Assert.Equal(new OutboxBatchResult(0, 1, 0), failure.Confirmed);
+        Assert.Equal(new OutboxDispatchResult(0, 1, 0), failure.Confirmed);
         Assert.Equal(
             ["complete a", "roll back", "fail refused: publication-failed", "commit"],
             storage.StepsAfterTheClaim
@@ -538,7 +561,7 @@ public sealed class OutboxBatchTests
     [Theory]
     [InlineData("gloaming.messaging.outbox.dispatch")]
     [InlineData("gloaming.messaging.outbox.dispatch_batch")]
-    public async Task Batch_WhoseSpanListenerThrows_RecordsEveryOutcomeAndThrowsTheFault(
+    public async Task Dispatch_WhoseSpanListenerThrows_RecordsEveryOutcomeAndThrowsTheFault(
         string span
     )
     {
@@ -566,7 +589,7 @@ public sealed class OutboxBatchTests
     }
 
     [Fact]
-    public async Task Batch_WithTwoDiagnosticFaults_ThrowsTheFirst()
+    public async Task Dispatch_WithTwoDiagnosticFaults_ThrowsTheFirst()
     {
         var logger = new ThrowingLogger();
         var storage = new Storage("refused") { Logger = logger, OnPublish = Refusing("refused") };
@@ -583,12 +606,14 @@ public sealed class OutboxBatchTests
         );
     }
 
-    // The sampler throws while the batch starts its publications, and the logger once it records the
+    // The sampler throws while the dispatch starts its publications, and the logger once it records the
     // failures: that of the unreadable row itself, or of the message behind the faulty one.
     [Theory]
     [InlineData("unreadable")]
     [InlineData("faulty")]
-    public async Task Batch_WhoseLoggerThrowsAfterAnAttemptFault_ThrowsTheAttemptFault(string name)
+    public async Task Dispatch_WhoseLoggerThrowsAfterAnAttemptFault_ThrowsTheAttemptFault(
+        string name
+    )
     {
         var fault = new IOException("sampler");
         var logger = new ThrowingLogger();
@@ -607,7 +632,7 @@ public sealed class OutboxBatchTests
         Assert.True(logger.Thrown.Task.IsCompleted);
     }
 
-    // The batch's own span: nothing is published, and the span ends all the same.
+    // The span of the batch: nothing is published, and the span ends all the same.
     [Fact]
     public async Task BatchSpan_WhoseListenerThrowsAtItsStart_IsEndedAndPreventsEveryPublication()
     {
@@ -639,7 +664,7 @@ public sealed class OutboxBatchTests
     }
 
     [Fact]
-    public async Task Batch_CancelledAfterAnAttemptFault_ThrowsTheFault()
+    public async Task Dispatch_CancelledAfterAnAttemptFault_ThrowsTheFault()
     {
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var fault = new IOException("sampler");
@@ -664,7 +689,7 @@ public sealed class OutboxBatchTests
     [InlineData(2)]
     [InlineData(3)]
     [InlineData(4)]
-    public async Task Batch_WhoseSpanFaultsAroundThePolicyOrTheLog_RecordsTheFailureAndThrowsTheFault(
+    public async Task Dispatch_WhoseSpanFaultsAroundThePolicyOrTheLog_RecordsTheFailureAndThrowsTheFault(
         int faulty
     )
     {
@@ -704,7 +729,7 @@ public sealed class OutboxBatchTests
 
     // The span stops being current after the entry that the logger refused.
     [Fact]
-    public async Task Batch_WhoseLoggerThrowsBeforeItsSpanFaults_ThrowsTheFaultOfTheLogger()
+    public async Task Dispatch_WhoseLoggerThrowsBeforeItsSpanFaults_ThrowsTheFaultOfTheLogger()
     {
         var logger = new ThrowingLogger();
         var storage = new Storage("odd") { Logger = logger, OnPublish = Refusing("odd") };
@@ -713,27 +738,27 @@ public sealed class OutboxBatchTests
 
         Assert.Same(
             logger.Failure,
-            await Assert.ThrowsAnyAsync<Exception>(() => storage.DispatchAsync(1, Token))
+            await Assert.ThrowsAnyAsync<Exception>(() => storage.DispatchAsync(2, Token))
         );
     }
 
     [Fact]
-    public async Task Batch_WhosePolicyThrowsBeforeItsSpanFaults_ReportsTheErrorOfThePolicy()
+    public async Task Dispatch_WhosePolicyThrowsBeforeItsSpanFaults_ReportsTheErrorOfThePolicy()
     {
         var error = new InvalidOperationException("cannot classify");
         var storage = new Storage("odd") { OnPublish = Refusing("odd"), Policy = _ => throw error };
         using var probe = new MessagingTelemetryProbe();
         using var subscription = FaultAtChange(storage, "odd", 2, new IOException("subscriber"));
 
-        var failure = await Assert.ThrowsAsync<OutboxBatchNotConfirmedException>(() =>
-            storage.DispatchAsync(1, Token)
+        var failure = await Assert.ThrowsAsync<OutboxOutcomeNotConfirmedException>(() =>
+            storage.DispatchAsync(2, Token)
         );
 
         Assert.Same(error, Assert.Single(failure.AccountingFailures).AccountingFailure);
     }
 
     [Fact]
-    public async Task Batch_WithAPolicyErrorAndASpanFault_RecordsTheOtherFailure()
+    public async Task Dispatch_WithAPolicyErrorAndASpanFault_RecordsTheOtherFailure()
     {
         var storage = new Storage("odd", "refused")
         {
@@ -748,18 +773,18 @@ public sealed class OutboxBatchTests
             new IOException("listener")
         );
 
-        var failure = await Assert.ThrowsAsync<OutboxBatchNotConfirmedException>(() =>
+        var failure = await Assert.ThrowsAsync<OutboxOutcomeNotConfirmedException>(() =>
             storage.DispatchAsync(2, Token)
         );
 
         Assert.Equal(storage.Id("odd"), Assert.Single(failure.AccountingFailures).MessageId);
-        Assert.Equal(new OutboxBatchResult(0, 1, 0), failure.Confirmed);
+        Assert.Equal(new OutboxDispatchResult(0, 1, 0), failure.Confirmed);
         Assert.Equal(["fail refused: refused", "commit"], storage.StepsAfterTheClaim);
     }
 
     // The failure of an unreadable row is known before its attempt starts.
     [Fact]
-    public async Task Batch_WhoseAttemptFaultsForAnUnreadableMessage_StillRecordsItsFailure()
+    public async Task Dispatch_WhoseAttemptFaultsForAnUnreadableMessage_StillRecordsItsFailure()
     {
         var fault = new IOException("sampler");
         var storage = new Storage("unreadable");
@@ -779,7 +804,7 @@ public sealed class OutboxBatchTests
     // The caller may dispose the publisher once the call has ended, so no call to it may still run.
     // The publication that ends last is recorded too.
     [Fact]
-    public async Task Batch_WhoseLoggerThrowsAtTheDeadline_WaitsForTheRunningPublications()
+    public async Task Dispatch_WhoseLoggerThrowsAtTheDeadline_WaitsForTheRunningPublications()
     {
         var clock = new FakeTimeProvider();
         var logger = new ThrowingLogger();
@@ -788,16 +813,16 @@ public sealed class OutboxBatchTests
         storage.OnPublish = (name, _) =>
             name == "slow" ? release.Task : Task.FromException(new IOException(name));
 
-        var batch = storage.DispatchAsync(10, Token);
+        var dispatch = storage.DispatchAsync(10, Token);
         clock.Advance(TimeSpan.FromSeconds(45));
         await logger.Thrown.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
-        // Time for a batch that doesn't wait to end.
-        await Task.WhenAny(batch, Task.Delay(TimeSpan.FromMilliseconds(100), Token));
-        bool ended = batch.IsCompleted;
+        // Time for a dispatch that doesn't wait to end.
+        await Task.WhenAny(dispatch, Task.Delay(TimeSpan.FromMilliseconds(100), Token));
+        bool ended = dispatch.IsCompleted;
         release.SetResult();
 
         var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            batch.WaitAsync(TimeSpan.FromSeconds(10), Token)
+            dispatch.WaitAsync(TimeSpan.FromSeconds(10), Token)
         );
         Assert.Same(logger.Failure, thrown);
         Assert.False(ended);
@@ -810,7 +835,7 @@ public sealed class OutboxBatchTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task BatchClaim_CancelledAroundItsCommit_PublishesNothing(bool committing)
+    public async Task Claim_CancelledAroundItsCommit_PublishesNothing(bool committing)
     {
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var storage = new Storage("a", "b")
@@ -831,7 +856,7 @@ public sealed class OutboxBatchTests
     }
 
     [Fact]
-    public async Task BatchClaim_CancelledDuringAnEmptyCommit_ThrowsTheCallersCancellation()
+    public async Task Claim_CancelledDuringAnEmptyCommit_ThrowsTheCallersCancellation()
     {
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var storage = new Storage { OnStep = _ => caller.CancelAsync() };
@@ -847,7 +872,7 @@ public sealed class OutboxBatchTests
     [Theory]
     [InlineData(2)]
     [InlineData(3)]
-    public async Task Batch_OutcomeCommitFails_NamesItsGroupAndCountsTheOther(int refused)
+    public async Task Dispatch_WhoseOutcomeCommitFails_NamesItsGroupAndCountsTheOther(int refused)
     {
         int commits = 0;
         var error = new IOException();
@@ -860,7 +885,7 @@ public sealed class OutboxBatchTests
                     : Task.CompletedTask,
         };
 
-        var failure = await Assert.ThrowsAsync<OutboxBatchNotConfirmedException>(() =>
+        var failure = await Assert.ThrowsAsync<OutboxOutcomeNotConfirmedException>(() =>
             storage.DispatchAsync(2, Token)
         );
 
@@ -868,20 +893,20 @@ public sealed class OutboxBatchTests
         Assert.Equal(3, commits);
         if (refused == 2)
         {
-            Assert.Equal(new OutboxBatchResult(0, 1, 0), failure.Confirmed);
+            Assert.Equal(new OutboxDispatchResult(0, 1, 0), failure.Confirmed);
             Assert.Equal(storage.Id("yes"), Assert.Single(failure.CompletionFailures).MessageId);
             Assert.Empty(failure.AccountingFailures);
         }
         else
         {
-            Assert.Equal(new OutboxBatchResult(1, 0, 0), failure.Confirmed);
+            Assert.Equal(new OutboxDispatchResult(1, 0, 0), failure.Confirmed);
             Assert.Equal(storage.Id("no"), Assert.Single(failure.AccountingFailures).MessageId);
             Assert.Empty(failure.CompletionFailures);
         }
     }
 
     [Fact]
-    public async Task BatchClaim_WhoseCommitFails_NamesEveryMessageInClaimOrderAndPublishesNothing()
+    public async Task Claim_WhoseCommitFails_NamesEveryMessageInClaimOrderAndPublishesNothing()
     {
         var failure = new IOException("connection lost");
         var storage = new Storage("a", "b", "c", "d")
@@ -902,7 +927,7 @@ public sealed class OutboxBatchTests
     [Theory]
     [InlineData(0)]
     [InlineData(MessagingStorageRules.MaxDispatchBatchSize + 1)]
-    public async Task Batch_OfASizeOutsideTheLimits_ClaimsNothing(int batchSize)
+    public async Task Dispatch_OfASizeOutsideTheLimits_ClaimsNothing(int batchSize)
     {
         var storage = new Storage("a");
 
@@ -914,7 +939,7 @@ public sealed class OutboxBatchTests
     }
 
     [Fact]
-    public async Task Batch_UnderAnAmbientTransaction_ClaimsNothing()
+    public async Task Dispatch_UnderAnAmbientTransaction_ClaimsNothing()
     {
         var storage = new Storage("a");
         using var ambient = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled);
@@ -924,10 +949,10 @@ public sealed class OutboxBatchTests
         Assert.Empty(storage.Steps);
     }
 
-    // Each message has the span and the metrics of a single dispatch, beside the others and under the
-    // batch's. Its own span is current for its publisher call, its policy decision and its log entry.
+    // Each message has a span and metrics of its own, beside the others and under the span of the
+    // batch. Its own span is current for its publisher call, its policy decision and its log entry.
     [Fact]
-    public async Task BatchTelemetry_ForMixedOutcomes_HasOneSpanForTheBatchAndOneForEachMessage()
+    public async Task Telemetry_ForMixedOutcomes_HasOneSpanForTheBatchAndOneForEachMessage()
     {
         using var probe = new MessagingTelemetryProbe();
         using var source = new ActivitySource("caller");
@@ -1008,8 +1033,60 @@ public sealed class OutboxBatchTests
         );
     }
 
+    // The size asked for decides, not the number found, so a worker has the span of the batch always or
+    // never. Without it, the span of the message is current while the outcome is written.
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    public async Task Telemetry_ForOneMessage_HasASpanOfTheBatchOnlyWhenMoreWereAskedFor(
+        int batchSize,
+        bool refused
+    )
+    {
+        using var probe = new MessagingTelemetryProbe();
+        using var caller = new Activity("caller").Start();
+        List<ActivitySpanId> writing = [];
+        var storage = new Storage("a")
+        {
+            OnPublish = Refusing(refused ? "a" : ""),
+            OnStep = step =>
+            {
+                if (step is not "claim a")
+                    writing.Add(Activity.Current!.SpanId);
+
+                return Task.CompletedTask;
+            },
+        };
+
+        await storage.DispatchAsync(batchSize, Token);
+
+        Assert.Same(caller, Activity.Current);
+        var message = Assert.Single(probe.Spans, span =>
+            span.OperationName == "gloaming.messaging.outbox.dispatch"
+        );
+        Assert.Equal(2, probe.Metrics.Count);
+        if (batchSize == 1)
+        {
+            Assert.Single(probe.Spans);
+            Assert.Empty(probe.BatchSizes);
+            Assert.Equal(caller.SpanId, message.ParentSpanId);
+            // The commit of the claim, then the outcome and its commit.
+            Assert.Equal([caller.SpanId, message.SpanId, message.SpanId], writing);
+            return;
+        }
+
+        var batch = Assert.Single(probe.Spans, span => span != message);
+        Assert.Equal(1, batch.GetTagItem("messaging.batch.message_count"));
+        Assert.Equal([1], probe.BatchSizes);
+        Assert.Equal(caller.SpanId, batch.ParentSpanId);
+        Assert.Equal(batch.SpanId, message.ParentSpanId);
+        Assert.Equal([caller.SpanId, batch.SpanId, batch.SpanId], writing);
+    }
+
     [Fact]
-    public async Task BatchTelemetry_WhenNothingIsClaimed_IsAbsent()
+    public async Task Telemetry_WhenNothingIsClaimed_IsAbsent()
     {
         using var probe = new MessagingTelemetryProbe();
 
@@ -1023,7 +1100,7 @@ public sealed class OutboxBatchTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Batch_WithAnUnreadableMessage_LogsWhetherItIsDeadLettered(bool taken)
+    public async Task Dispatch_WithAnUnreadableMessage_LogsWhetherItIsDeadLettered(bool taken)
     {
         using var logs = new RecordingLogs();
         var storage = new Storage("unreadable")
@@ -1039,7 +1116,7 @@ public sealed class OutboxBatchTests
 
     // An unconfirmed outcome is thrown and not logged; the dispatcher logs only what it returns.
     [Fact]
-    public async Task BatchTelemetry_ForAnUnconfirmedOutcome_MarksTheBatchAndLogsNothing()
+    public async Task Telemetry_ForAnUnconfirmedOutcome_MarksTheBatchAndLogsNothing()
     {
         using var probe = new MessagingTelemetryProbe();
         var logger = new ContextLogger<object>();
@@ -1053,7 +1130,7 @@ public sealed class OutboxBatchTests
         };
         storage.OnPublish = Refusing("refused");
 
-        await Assert.ThrowsAsync<OutboxBatchNotConfirmedException>(() =>
+        await Assert.ThrowsAsync<OutboxOutcomeNotConfirmedException>(() =>
             storage.DispatchAsync(10, Token)
         );
 
@@ -1062,9 +1139,9 @@ public sealed class OutboxBatchTests
         Assert.All(probe.Spans, span => Assert.Equal(ActivityStatusCode.Error, span.Status));
         Assert.Equal(
             [
-                typeof(OutboxBatchNotConfirmedException).FullName,
                 typeof(OutboxCompletionException).FullName,
                 typeof(OutboxFailureAccountingException).FullName,
+                typeof(OutboxOutcomeNotConfirmedException).FullName,
             ],
             probe
                 .Spans.Select(span => (string?)span.GetTagItem("error.type"))
@@ -1206,11 +1283,8 @@ public sealed class OutboxBatchTests
 
         public string Name(Guid id) => _ids.Single(pair => pair.Value == id).Key;
 
-        public Task<OutboxBatchResult> DispatchAsync(int batchSize, CancellationToken caller) =>
-            new Dispatcher(this).DispatchBatchAsync(new UnusedConnection(), batchSize, caller);
-
-        public Task<OutboxDispatchResult> DispatchNextAsync(CancellationToken caller) =>
-            new Dispatcher(this).DispatchNextAsync(new UnusedConnection(), caller);
+        public Task<OutboxDispatchResult> DispatchAsync(int batchSize, CancellationToken caller) =>
+            new Dispatcher(this).DispatchAsync(new UnusedConnection(), batchSize, caller);
 
         public async Task StepAsync(string step)
         {
@@ -1243,16 +1317,7 @@ public sealed class OutboxBatchTests
             CancellationToken cancellationToken
         ) => ValueTask.FromResult<DbTransaction>(new Transaction(storage));
 
-        protected override async Task<RetainedOutgoing?> ClaimAsync(
-            DbTransaction transaction,
-            Guid leaseToken,
-            CancellationToken cancellationToken
-        ) =>
-            (
-                await ClaimBatchAsync(transaction, leaseToken, 1, cancellationToken)
-            ).SingleOrDefault();
-
-        protected override async Task<IReadOnlyList<RetainedOutgoing>> ClaimBatchAsync(
+        protected override async Task<IReadOnlyList<RetainedOutgoing>> ClaimAsync(
             DbTransaction transaction,
             Guid leaseToken,
             int batchSize,
@@ -1285,13 +1350,7 @@ public sealed class OutboxBatchTests
             return claimed;
         }
 
-        protected override async Task<bool> CompleteAsync(
-            DbTransaction transaction,
-            Guid messageId,
-            Guid leaseToken
-        ) => (await CompleteBatchAsync(transaction, [messageId], leaseToken)).Count == 1;
-
-        protected override async Task<IReadOnlySet<Guid>> CompleteBatchAsync(
+        protected override async Task<IReadOnlySet<Guid>> CompleteAsync(
             DbTransaction transaction,
             IReadOnlyList<Guid> messageIds,
             Guid leaseToken

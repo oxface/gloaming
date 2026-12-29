@@ -30,8 +30,8 @@ public sealed class StorabilityTests(PostgreSqlFixture postgres)
         var publisher = new RecordingPublisher();
         await using var dispatcher = Context(connection);
         Assert.Equal(
-            OutboxDispatchResult.Published,
-            await Dispatcher(dispatcher, publisher).DispatchNextAsync(Token)
+            new OutboxDispatchResult(1, 0, 0),
+            await Dispatcher(dispatcher, publisher).DispatchOneAsync(Token)
         );
         var delivered = Assert.Single(publisher.Messages);
         Assert.Equal(

@@ -7,9 +7,9 @@ using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.Tests;
 
-// The outbox worker's batch size: which operation of the dispatcher it calls, when the next attempt
-// starts after a batch, and what it logs about a batch that was not confirmed.
-public sealed class OutboxWorkerBatchTests
+// What the outbox worker makes of a dispatch: the size it asks for, when the next attempt starts after
+// each result, and what it logs about outcomes that were not confirmed.
+public sealed class OutboxWorkerDispatchTests
 {
     private const string Secret = "secret-4111";
 
@@ -23,25 +23,26 @@ public sealed class OutboxWorkerBatchTests
     [Theory]
     [InlineData(null)]
     [InlineData(1)]
-    public async Task Worker_WithoutALargerBatchSize_DispatchesOneMessageAtATime(int? batchSize)
+    public async Task Worker_WithABatchSizeOfOneOrNone_DispatchesOneMessageAtATime(int? batchSize)
     {
-        var dispatcher = new Dispatcher { Single = [OutboxDispatchResult.FailureRecorded] };
+        var dispatcher = new Dispatcher { Results = [new(0, 1, 0)] };
 
         await RunAsync(dispatcher, batchSize, async clock =>
             Assert.Equal(Idle, await NextDelayAsync(clock))
         );
 
-        Assert.Equal([null, null], dispatcher.Calls);
+        Assert.Equal([1, 1], dispatcher.Calls);
     }
 
     [Theory]
     [InlineData(2, 0, 0, 2, false)]
+    [InlineData(0, 1, 0, 1, true)]
     [InlineData(1, 1, 0, 2, false)]
     [InlineData(0, 0, 2, 2, false)]
     [InlineData(0, 0, 0, 1, false)]
     [InlineData(0, 2, 0, 1, true)]
     [InlineData(0, 1, 1, 1, true)]
-    public async Task NextAttempt_AfterABatch_WaitsAsItsOutcomesSay(
+    public async Task NextAttempt_AfterADispatch_WaitsAsItsOutcomesSay(
         int published,
         int failuresRecorded,
         int claimsLost,
@@ -51,18 +52,18 @@ public sealed class OutboxWorkerBatchTests
     {
         var dispatcher = new Dispatcher
         {
-            Batches = [new(published, failuresRecorded, claimsLost)],
+            Results = [new(published, failuresRecorded, claimsLost)],
         };
 
         await RunAsync(dispatcher, 25, async clock =>
         {
             Assert.Equal(failed ? Failure : Idle, await NextDelayAsync(clock));
-            Assert.Equal(Enumerable.Repeat<int?>(25, callsBeforeTheWait), dispatcher.Calls);
+            Assert.Equal(Enumerable.Repeat(25, callsBeforeTheWait), dispatcher.Calls);
         });
     }
 
     [Fact]
-    public async Task UnconfirmedBatch_OfManyMessages_IsOneEntryForCompletionsAndOneForFailureRecords()
+    public async Task UnconfirmedOutcomes_OfManyMessages_IsOneEntryForCompletionsAndOneForFailureRecords()
     {
         OutboxCompletionException[] completions =
         [
@@ -90,21 +91,31 @@ public sealed class OutboxWorkerBatchTests
         );
     }
 
-    // The batch's own text leaves the error of an unreadable envelope out, and the entry must too.
-    [Fact]
-    public async Task UnconfirmedBatch_WhoseFirstEnvelopeIsUnreadable_IsLoggedWithoutItsError()
+    // The exception's own text leaves the error of an unreadable envelope out, and the entry must
+    // too, also when it is the entry of several messages.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task UnconfirmedOutcomes_WhoseFirstEnvelopeIsUnreadable_AreLoggedWithoutItsError(
+        int count
+    )
     {
-        var accounting = new OutboxFailureAccountingException(
-            Guid.NewGuid(),
-            new InvalidDataException(Secret),
-            new TimeoutException("accounting refused"),
-            retainedEnvelopeUnreadable: true
-        );
+        OutboxFailureAccountingException[] accountings =
+        [
+            .. Enumerable
+                .Range(0, count)
+                .Select(_ => new OutboxFailureAccountingException(
+                    Guid.NewGuid(),
+                    new InvalidDataException(Secret),
+                    new TimeoutException("accounting refused"),
+                    retainedEnvelopeUnreadable: true
+                )),
+        ];
 
-        var entry = Assert.Single(await LogAsync(new(new(0, 0, 0), [], [accounting])));
+        var entry = Assert.Single(await LogAsync(new(new(0, 0, 0), [], accountings)));
 
         Assert.Equal(LogLevel.Critical, entry.Level);
-        Assert.Same(accounting.AccountingFailure, entry.Exception);
+        Assert.Same(accountings[0].AccountingFailure, entry.Exception);
         string logged = string.Join(
             '\n',
             [
@@ -119,7 +130,7 @@ public sealed class OutboxWorkerBatchTests
     // The logger throws on every entry, and its own exception follows each one that it threw at.
     // Reaching the failure delay shows that the worker goes on.
     [Fact]
-    public async Task UnconfirmedBatch_WhoseLoggerThrows_StillWritesBothEntries()
+    public async Task UnconfirmedOutcomes_WhoseLoggerThrows_StillWritesBothEntries()
     {
         var completion = new OutboxCompletionException(Guid.NewGuid(), new TimeoutException());
         var accounting = new OutboxFailureAccountingException(
@@ -161,9 +172,9 @@ public sealed class OutboxWorkerBatchTests
         Assert.Equal(string.Join(", ", all.Take(10)), entry.Values["MessageIds"]);
     }
 
-    // Runs a worker over one unconfirmed batch until it waits, and returns what it logged.
+    // Runs a worker over one unconfirmed dispatch until it waits, and returns what it logged.
     private static async Task<LogEntry[]> LogAsync(
-        OutboxBatchNotConfirmedException unconfirmed,
+        OutboxOutcomeNotConfirmedException unconfirmed,
         Exception? loggerFault = null
     )
     {
@@ -219,25 +230,13 @@ public sealed class OutboxWorkerBatchTests
     // Returns the outcomes it is given, one for each call, and then finds nothing.
     private sealed class Dispatcher : IOutboxDispatcher<Store>
     {
-        public OutboxDispatchResult[] Single { get; init; } = [];
-        public OutboxBatchResult[] Batches { get; init; } = [];
-        public OutboxBatchNotConfirmedException? Unconfirmed { get; init; }
+        public OutboxDispatchResult[] Results { get; init; } = [];
+        public OutboxOutcomeNotConfirmedException? Unconfirmed { get; init; }
 
-        // The batch size of each call, or null for a call that dispatches one message.
-        public List<int?> Calls { get; } = [];
+        // The batch size of each call.
+        public List<int> Calls { get; } = [];
 
-        public Task<OutboxDispatchResult> DispatchNextAsync(
-            DbConnection connection,
-            CancellationToken cancellationToken
-        )
-        {
-            Calls.Add(null);
-            return Task.FromResult(
-                Calls.Count <= Single.Length ? Single[Calls.Count - 1] : OutboxDispatchResult.NoWork
-            );
-        }
-
-        public Task<OutboxBatchResult> DispatchBatchAsync(
+        public Task<OutboxDispatchResult> DispatchAsync(
             DbConnection connection,
             int batchSize,
             CancellationToken cancellationToken
@@ -245,10 +244,10 @@ public sealed class OutboxWorkerBatchTests
         {
             Calls.Add(batchSize);
             if (Unconfirmed is not null)
-                return Task.FromException<OutboxBatchResult>(Unconfirmed);
+                return Task.FromException<OutboxDispatchResult>(Unconfirmed);
 
             return Task.FromResult(
-                Calls.Count <= Batches.Length ? Batches[Calls.Count - 1] : new(0, 0, 0)
+                Calls.Count <= Results.Length ? Results[Calls.Count - 1] : new(0, 0, 0)
             );
         }
     }

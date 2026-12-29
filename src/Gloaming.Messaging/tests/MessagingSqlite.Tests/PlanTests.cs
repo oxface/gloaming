@@ -83,7 +83,7 @@ public sealed class PlanTests : IAsyncLifetime
                     : new OutboxRoutes.Every(),
             }
         );
-        var traced = await TraceAsync(session, () => dispatcher.DispatchNextAsync(session, Token));
+        var traced = await TraceAsync(session, () => dispatcher.DispatchAsync(session, 1, Token));
         var steps = await PlanAsync(
             session,
             Assert.Single(traced, text => text.StartsWith("UPDATE", StringComparison.Ordinal))
@@ -97,11 +97,11 @@ public sealed class PlanTests : IAsyncLifetime
         );
     }
 
-    // A batch claim stops reading the pending index at its size, sorts nothing and finds its rows
+    // A claim stops reading the pending index at its size, sorts nothing and finds its rows
     // by key, and so does the completion. The publisher gets the messages in the queue's order, in
     // which SQLite doesn't return them.
     [Fact]
-    public async Task BatchStatements_BySqliteQueryPlan_WalkThePendingIndexAndFindRowsByKey()
+    public async Task DispatchStatements_BySqliteQueryPlan_WalkThePendingIndexAndFindRowsByKey()
     {
         var session = await OpenAsync();
         const string id =
@@ -118,11 +118,11 @@ public sealed class PlanTests : IAsyncLifetime
         var publisher = new RecordingPublisher();
         var dispatcher = new SqliteOutboxDispatcher<PlanTests>(OutboxTable, publisher, new());
         var queue = await QueueAsync(session);
-        foreach (int size in new[] { 10, 100, 1000 })
+        foreach (int size in new[] { 1, 10, 100, 1000 })
         {
             int before = publisher.Messages.Count;
             var traced = await TraceAsync(session, () =>
-                dispatcher.DispatchBatchAsync(session, size, Token)
+                dispatcher.DispatchAsync(session, size, Token)
             );
 
             Assert.Equal(

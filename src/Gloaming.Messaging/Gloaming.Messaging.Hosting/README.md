@@ -88,7 +88,7 @@ workers from polling until the test advances it.
 The workers apply no migration and establish no tenant or user. Where a store needs such a context, its
 source establishes it before the first statement.
 
-### Dispatch in batches
+### The batch size
 
 `AddOutboxWorker` takes a batch size from 1, the default, through 1,000. Another value throws
 `ArgumentOutOfRangeException` at registration.
@@ -97,9 +97,8 @@ source establishes it before the first statement.
 services.AddOutboxWorker<OrdersDbContext>(polling, batchSize: 100);
 ```
 
-With a size of 1 each attempt calls `DispatchNextAsync`. With a larger one it calls `DispatchBatchAsync`,
-which claims up to that many messages in one transaction and overlaps the calls to your publisher
-([dispatch a batch](../docs/outbox.md#dispatch-a-batch)).
+Each attempt calls `DispatchAsync` with that size, which claims up to that many messages in one transaction.
+Above 1 the calls to your publisher overlap ([the batch size](../docs/outbox.md#the-batch-size)).
 
 **Use a size above 1 only with a publisher that takes overlapping calls on one instance.** A publisher that
 shares an EF context between calls, such as one over a scoped `DbContext`, stays at 1. Nothing checks this.
@@ -121,9 +120,9 @@ shares an EF context between calls, such as one over a scoped `DbContext`, stays
 
 | An attempt | The next attempt starts |
 | --- | --- |
-| found nothing to do (`NoWork`, or a batch that claimed nothing) | after `IdleDelay` |
-| returned a batch that published nothing and recorded a failure | after `FailureDelay` |
-| returned anything else, `FailureRecorded` and `ClaimLost` of one message included | at once |
+| found nothing to do | after `IdleDelay` |
+| asked for more than one message, published nothing and recorded a failure | after `FailureDelay` |
+| returned anything else, with a batch size of 1 a recorded failure too | at once |
 | threw, or its services could not be resolved or its scope disposed | after `FailureDelay` |
 
 Both delays are positive and at most `int.MaxValue` milliseconds; another value throws
@@ -132,11 +131,12 @@ again is stored with the message.
 
 ### A zero retry delay runs without pause
 
-After a recorded failure the worker doesn't wait, unless a whole batch published nothing, because the
-message carries its own retry delay. With a delay of zero, from a failure policy or from the retry delay
-that applies without one, the message is eligible again at once: it runs again, with one error log entry per
-attempt, until a policy dead-letters it. Without a policy it never stops. Where a worker runs, use a positive
-delay, or a policy that dead-letters after a bounded number of failures.
+After a recorded failure the worker doesn't wait, because the message carries its own retry delay. Only with
+a [batch size](#the-batch-size) above 1 it pauses after a batch that published nothing. With a delay of
+zero, from a failure policy or from the retry delay that applies without one, the message is eligible again
+at once: it runs again, with one error log entry per attempt, until a policy dead-letters it. Without a
+policy it never stops. Where a worker runs, use a positive delay, or a policy that dead-letters after a
+bounded number of failures.
 
 ### A failed attempt doesn't stop the host
 
@@ -145,13 +145,12 @@ scope, without a limit on consecutive failures. So a database outage doesn't sto
 workers, and nothing but the log tells you: alert on it.
 
 Neither does an exception of your logger. The worker gives it to the logger once, as an error, and goes on
-after `FailureDelay`, whatever the logger does with it. It does so for each of a batch's two entries, so a
-logger that throws at one still gets the other.
+after `FailureDelay`, whatever the logger does with it. It does so for each of the two entries that an
+attempt can have, so a logger that throws at one still gets the other.
 
 | What an attempt throws | Level | What it leaves |
 | --- | --- | --- |
-| `OutboxFailureAccountingException`, `OutboxCompletionException` | Critical | The outcome of a publication could not be confirmed as stored. The message keeps its lease until it expires and can then be published again, unless the write had committed after all. |
-| `OutboxBatchNotConfirmedException` | Critical | The same for messages of a batch. One entry covers the unconfirmed completions and one the unconfirmed failure records, each with `MessageCount` and `MessageIds`. |
+| `OutboxOutcomeNotConfirmedException` | Critical | The outcome of a publication could not be confirmed as stored. The message keeps its lease until it expires and can then be published again, unless the write had committed after all. One entry covers the unconfirmed completions and one the unconfirmed failure records. Each names its message as `MessageId`, or several with `MessageCount` and `MessageIds`. |
 | `OutboxClaimNotConfirmedException` | Error | The commit of a claim could not be confirmed. Nothing was published. A claim that was written expires with its lease, and the message is then claimed again. The entry names the message as `MessageId`, or several with `MessageCount` and `MessageIds`. |
 | `InboxFailureAccountingException` | Critical | The failure could not be recorded. The worker's transaction rolls back, so the delivery is not charged and its handler can run again. |
 | Anything else, a failed connection or commit included | Error | A failed commit can still have stored the outcome, and a dispatcher can throw an exception of your logger or of a telemetry listener after it has stored it. Read the table again before you repair anything, and don't write failure columns yourself. |
@@ -160,10 +159,10 @@ None of them says that a receiver rejected the message. See [outbox](../docs/out
 [inbox](../docs/inbox-recovery.md) recovery for the repair.
 
 An entry about several messages has `MessageCount`, and `MessageIds` as one text with commas between the
-first ten IDs, in the order of the exception. The exception that your own code catches holds them all. A
-batch's entry carries the first failure of its group, not the `OutboxBatchNotConfirmedException`, whose text
-has a line for each message. When the envelope of that first message is unreadable, the entry carries only
-its accounting error.
+first ten IDs, in the order of the exception. The exception that your own code catches holds them all. An
+entry about unconfirmed outcomes carries the first failure of its group, not the
+`OutboxOutcomeNotConfirmedException`, whose text has a line for each message. When the envelope of that
+first message is unreadable, the entry carries only its accounting error.
 
 The dispatcher and the processing step log the failures they return, so the worker logs only what they
 throw. It logs a failed step before it disposes the transaction; a disposal that fails as well gets its own

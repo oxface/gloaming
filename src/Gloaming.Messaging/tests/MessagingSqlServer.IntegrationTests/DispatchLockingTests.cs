@@ -6,9 +6,9 @@ using Microsoft.Data.SqlClient;
 
 namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 
-// The plans and the locks of the two commands of a batch. The dispatcher commits each command at once,
+// The plans and the locks of the two commands of a dispatch. The dispatcher commits each command at once,
 // so the test takes the commands that it sends and repeats them in transactions that stay open.
-public sealed class BatchLockingTests(SqlServerFixture sqlServer) : SqlServerProof(sqlServer)
+public sealed class DispatchLockingTests(SqlServerFixture sqlServer) : SqlServerProof(sqlServer)
 {
     private const string Table = "billing.[outbox]]messages]";
     private const string PrimaryKey = "pk_outbox)messages";
@@ -17,20 +17,20 @@ public sealed class BatchLockingTests(SqlServerFixture sqlServer) : SqlServerPro
     private static readonly XNamespace Plans =
         "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
 
-    // A backlog far larger than the batch, then batches about as large as their backlog. SQL Server
+    // A backlog far larger than the claim, then claims about as large as their backlog. SQL Server
     // chooses a plan by both, and a sort above the locking read would lock the whole backlog. It locks
     // a whole table from about five thousand locks of one statement.
     [Fact]
     public async Task Commands_OfEverySize_LockOnlyTheirMessagesAndReadTheQueueInOrder()
     {
         await SeedAsync(leased: 1000, pending: 7000);
-        foreach (var (size, routes) in new[] { (10, 0), (100, 0), (1000, 0), (100, 200) })
-            await AssertBatchAsync(size, routes);
+        foreach (var (size, routes) in new[] { (1, 0), (10, 0), (100, 0), (1000, 0), (100, 200) })
+            await AssertCommandsAsync(size, routes);
 
         foreach (var (pending, size) in new[] { (200, 20), (1000, 100) })
         {
             await SeedAsync(leased: 0, pending);
-            await AssertBatchAsync(size, routes: 0);
+            await AssertCommandsAsync(size, routes: 0);
         }
     }
 
@@ -48,7 +48,7 @@ public sealed class BatchLockingTests(SqlServerFixture sqlServer) : SqlServerPro
         );
 
     // Two claims that are open at once, then the completion of the first.
-    private async Task AssertBatchAsync(int size, int routes)
+    private async Task AssertCommandsAsync(int size, int routes)
     {
         var (claim, completion) = await SentAsync(size, routes);
         await using var first = await Harness.BeginAsync();
@@ -83,7 +83,7 @@ public sealed class BatchLockingTests(SqlServerFixture sqlServer) : SqlServerPro
         );
     }
 
-    // The commands of one batch, which completes its messages.
+    // The commands of one dispatch, which completes its messages.
     private async Task<(SqlCommand Claim, SqlCommand Completion)> SentAsync(int size, int routes)
     {
         var session = await Harness.OpenAsync();
@@ -118,8 +118,8 @@ public sealed class BatchLockingTests(SqlServerFixture sqlServer) : SqlServerPro
                 }
             );
             Assert.Equal(
-                new OutboxBatchResult(size, 0, 0),
-                await dispatcher.DispatchBatchAsync(session, size, Token)
+                new OutboxDispatchResult(size, 0, 0),
+                await dispatcher.DispatchAsync(session, size, Token)
             );
         }
 
