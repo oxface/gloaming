@@ -30,16 +30,22 @@ says what is compared. Producer and tenant keys prove nothing, so mapping the tr
 producer is the consumer's policy. Whether two deliveries mean the same business action is a separate
 question with a longer lifetime ([0023](0023-logical-command-receipts.md)).
 
+**Several deliveries can share an intake transaction**, each stored by a call of its own, so a
+receiver that reads in groups commits once for a group. The
+[inbox guide](../../src/Gloaming.Messaging/docs/inbox.md#store-several-deliveries-in-one-transaction)
+has the rules. A method that takes the whole group was rejected: its result would have to carry a
+conflict or a refusal for each delivery, and what to do with a refused one is the receiver's decision.
+
 ### Processing in the caller's transaction
 
-A step locks up to its batch size of deliveries and holds the locks through all handlers, the completions and
-the caller's commit. It calls the handler for one delivery after another. The handler gets the caller's
-transaction, so an EF handler uses the context that began it. The step's result is provisional until that
-commit. Effects outside the database belong in the outbox.
+A step locks up to its batch size of deliveries and holds the locks through all handlers, the
+completions and the caller's commit. It calls the handler for one delivery after another. The handler
+gets the caller's transaction, so an EF handler uses the context that began it or one that joined it.
+The step's result is provisional until that commit. Effects outside the database belong in the outbox.
 
-**The deliveries of a step share one transaction, and each has a savepoint of its own.** One lock statement
-and one commit serve them all, and a failure takes back only the writes for its own delivery. When the
-transaction is lost, nothing of the step is kept, and all of its deliveries are pending again.
+**The deliveries of a step share one transaction, with a savepoint before each handler call.**
+One lock statement and one commit serve them all. A recorded failure takes back only the
+writes for its own delivery. A rollback of the transaction takes back the whole step.
 
 **The inbox needs no lease.** The database releases the locks when the connection is lost, so there is nothing
 to renew and no stale token. The outbox has a lease because its publication happens outside its transaction
@@ -49,9 +55,10 @@ to renew and no stale token. The outbox has a lease because its publication happ
 
 **A failure is recorded in the transaction that failed.** The step takes its locks before it sets the first
 savepoint. When the handler fails, its SQL is rolled back to the delivery's savepoint, the lock stays, and the
-failure is recorded under it. No second accounting transaction or public claim protocol is needed. The
-savepoint undoes SQL and not tracked objects, so the base class for EF handlers clears its context's change
-tracker before each further delivery, and the caller discards the scope after the step.
+failure is recorded under it. No second accounting transaction or public claim protocol is needed.
+A savepoint undoes SQL but leaves tracked objects alone. When the same EF handler instance
+serves several deliveries, the base class clears its context's change tracker before each
+further call.
 
 The consumer's policy decides between a retry after a delay and a dead letter; without one a failed delivery
 is retried without end. A row that no longer forms an envelope is dead-lettered at once, without handler or
@@ -66,15 +73,38 @@ commit whose response was lost.
 [same reason as the outbox worker](0009-transactional-outbox.md#failure-accounting-and-results). A lost
 connection therefore heals by itself.
 
+**With a batch size above 1 the hosted worker opens a fresh scope for each handler call.**
+A tenant or an actor can be initialized only once in a scope. One scope for the whole step
+would spare the worker a transaction join, but a handler that initializes either on each call
+would fail after the first and the later deliveries would be charged.
+
+**If the worker can't set up a delivery's scope, the whole step rolls back.** No delivery is
+charged. Charging the delivery as for a handler failure was rejected because an outage of a
+service that the join needs could spend the failure budgets of the whole backlog. The delivery
+stays eligible. No failure policy can move it aside.
+
+**After a step or its commit throws, the worker takes one delivery at a time.** This lets the
+deliveries before the one that breaks the transaction commit on their own. While the worker
+keeps selecting that delivery first and the step keeps failing, the deliveries behind it wait.
+
+The worker returns to its batch size after that many steps have committed an outcome. A
+recorded failure counts, an idle step doesn't, and another throw starts the count again.
+Halving the batch could reach a troublesome delivery near the end of a large batch in fewer
+steps, but makes the rule for the next step harder to explain.
+
+With a configured batch size above 1 the worker also waits after a step that processed nothing
+and recorded a failure. This slows the rate at which the worker uses up failure budgets while
+a service that every handler needs is down.
+
 ### Dead letters and receipt generations
 
 A dead letter stays in the inbox table in a stopped state, so intake still recognizes a repeat. Operators
 list and redrive dead letters of one subscription and producer on the caller's transaction.
 
-**Each intake gets a new `ReceiptId`**, separate from the message ID. A redrive requires the observed
-`ReceiptId` and revision: the revision keeps a stale request from a later dead letter, and the `ReceiptId`
-from a new receipt under the same key. A redrive by revision alone was rejected for that reason. A UUID
-needs no table of deleted keys and no sequence that every transition shares.
+**Each newly stored delivery gets a new `ReceiptId`**, separate from the message ID. A redrive requires the
+observed `ReceiptId` and revision: the revision keeps a stale request from a later dead letter, and the
+`ReceiptId` from a new receipt under the same key. A redrive by revision alone was rejected for that reason. A
+UUID needs no table of deleted keys and no sequence that every transition shares.
 
 Processed receipts stay until the consumer's retention deletes them. That ends the evidence of duplicates:
 an old delivery can then be stored and processed again. Unprocessed and dead-lettered rows are kept.
