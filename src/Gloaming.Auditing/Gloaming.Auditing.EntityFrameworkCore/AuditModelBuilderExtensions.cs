@@ -27,7 +27,7 @@ public static class AuditModelBuilderExtensions
     /// </remarks>
     /// <param name="model">The model of the context that stages the entries.</param>
     /// <param name="schema">The table's schema.</param>
-    /// <param name="table">The table's name.</param>
+    /// <param name="table">The table's name, by default <c>audit_entries</c>.</param>
     /// <returns>The record's entity builder, for further mapping.</returns>
     /// <exception cref="ArgumentNullException">
     /// <paramref name="model"/>, <paramref name="schema"/> or <paramref name="table"/> is null.
@@ -39,7 +39,7 @@ public static class AuditModelBuilderExtensions
     public static EntityTypeBuilder<AuditRecord> ConfigureAudit(
         this ModelBuilder model,
         string schema,
-        string table
+        string table = "audit_entries"
     )
     {
         ArgumentNullException.ThrowIfNull(model);

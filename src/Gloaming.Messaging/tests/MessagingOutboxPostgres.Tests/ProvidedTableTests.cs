@@ -82,7 +82,7 @@ public sealed class ProvidedTableTests(PostgreSqlFixture postgres)
         {
             Assert.Equal(
                 1,
-                await PostgresOutboxRetention.DeleteCompletedBatchAsync(
+                await PostgresOutboxRetention.DeleteDispatchedBatchAsync(
                     transaction,
                     table,
                     "exports",

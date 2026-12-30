@@ -17,8 +17,8 @@ public static class PostgresTenantRlsServiceCollectionExtensions
     /// <remarks>
     /// <para>It installs the setup and the save coordinator on the options that EF's dependency
     /// injection builds for <typeparamref name="TContext"/>, as
-    /// <see cref="PostgresTenantRlsDbContextOptionsBuilderExtensions.UseRls{TContext}"/> does on
-    /// options built by hand. Register that context with scoped <c>AddDbContext</c>. The
+    /// <see cref="PostgresTenantRlsDbContextOptionsBuilderExtensions.UseRls{TContext}(DbContextOptionsBuilder, IServiceProvider)"/>
+    /// does on options built by hand. Register that context with scoped <c>AddDbContext</c>. The
     /// application begins the transactions.</para>
     /// <para>It also records the checks of <see cref="TenantRls.VerifyAsync"/> under the key
     /// <c>typeof(TContext)</c>, so that <c>VerifyGloamingStorageAsync</c> makes them on the

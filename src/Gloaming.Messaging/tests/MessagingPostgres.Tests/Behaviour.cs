@@ -369,7 +369,7 @@ public sealed class IdentifierLimitTests()
                 Token
             ),
         table =>
-            PostgresOutboxRetention.DeleteCompletedBatchAsync(
+            PostgresOutboxRetention.DeleteDispatchedBatchAsync(
                 new UntouchableTransaction(),
                 table,
                 "billing",

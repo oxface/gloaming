@@ -37,4 +37,4 @@ Gloaming.Auditing.EntityFrameworkCore.EfAudit<TContext>.Stage(Gloaming.Auditing.
 Gloaming.Auditing.EntityFrameworkCore.IAudit<TContext>
 Gloaming.Auditing.EntityFrameworkCore.IAudit<TContext>.Stage(Gloaming.Auditing.EntityFrameworkCore.AuditEntry! entry) -> void
 static Gloaming.Auditing.EntityFrameworkCore.AuditServiceCollectionExtensions.AddAuditSaveGuard<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
-static Gloaming.Auditing.EntityFrameworkCore.AuditModelBuilderExtensions.ConfigureAudit(this Microsoft.EntityFrameworkCore.ModelBuilder! model, string! schema, string! table) -> Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<Gloaming.Auditing.EntityFrameworkCore.AuditRecord!>!
+static Gloaming.Auditing.EntityFrameworkCore.AuditModelBuilderExtensions.ConfigureAudit(this Microsoft.EntityFrameworkCore.ModelBuilder! model, string! schema, string! table = "audit_entries") -> Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<Gloaming.Auditing.EntityFrameworkCore.AuditRecord!>!

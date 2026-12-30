@@ -86,8 +86,10 @@ internal sealed class PostgresRegistrations : StorageRegistrations
                 $"contribution table {table("contributions")}"
             ),
             new(
-                nameof(PostgresRecurrenceServiceCollectionExtensions.AddPostgresRecurrence),
-                services => services.AddPostgresRecurrence<TStore>(table("recurring")),
+                nameof(
+                    PostgresRecurringIntentsServiceCollectionExtensions.AddPostgresRecurringIntents
+                ),
+                services => services.AddPostgresRecurringIntents<TStore>(table("recurring")),
                 $"recurring-intent table {table("recurring")}"
             ),
             new(

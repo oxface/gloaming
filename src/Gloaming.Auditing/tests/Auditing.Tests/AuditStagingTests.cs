@@ -9,6 +9,18 @@ namespace Gloaming.Auditing.Tests;
 public sealed class AuditStagingTests
 {
     [Fact]
+    public void AuditMapping_WithoutATableName_MapsToAuditEntries()
+    {
+        var model = new ModelBuilder();
+
+        model.ConfigureAudit("operations");
+
+        var entity = model.Model.FindEntityType(typeof(AuditRecord))!;
+        Assert.Equal("operations", entity.GetSchema());
+        Assert.Equal("audit_entries", entity.GetTableName());
+    }
+
+    [Fact]
     public void AuditStaging_WithoutAnAuditModelOrATransaction_IsRejectedBeforeConnecting()
     {
         // SQLite supplies the EF model; no file is created.

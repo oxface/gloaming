@@ -767,9 +767,11 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
         var services = new ServiceCollection();
         services.AddPostgresTenantRls<PlainDatabase>();
         using var provider = services.BuildServiceProvider();
-        var options = new DbContextOptionsBuilder<PlainDatabase>().UseNpgsql(proof.Runtime);
-        options.UseRls<PlainDatabase>(provider);
-        await using var database = new PlainDatabase(options.Options);
+        var options = new DbContextOptionsBuilder<PlainDatabase>()
+            .UseNpgsql(proof.Runtime)
+            .UseRls<PlainDatabase>(provider)
+            .Options;
+        await using var database = new PlainDatabase(options);
         Assert.Equal(
             42,
             await database.Database.SqlQueryRaw<int>("SELECT 42 AS \"Value\"").SingleAsync(Token)
