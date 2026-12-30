@@ -1,7 +1,7 @@
 # Portals
 
-A portal is one browser application for one group of people, in `apps/<portal>`. Portals share a
-backend host while they are inside the same trust boundary, and never across one.
+A portal is one browser application for one group of people, in `src/portals/<portal>`. Portals
+share a backend host while they are inside the same trust boundary, and never across one.
 
 ## One backend host per trust boundary
 
@@ -15,13 +15,13 @@ A different team or screen design is not a reason for a second host. For example
 shop and an account portal, and staff have their own:
 
 ```text
-apps/shop/     customers  ->  src/<Application>.Server/
-apps/account/  customers  ->  src/<Application>.Server/
-apps/staff/    staff      ->  src/<Application>.Staff.Server/
+src/portals/shop/     customers  ->  src/<Application>.Server/
+src/portals/account/  customers  ->  src/<Application>.Server/
+src/portals/staff/    staff      ->  src/portals/<Application>.Staff.Server/
 ```
 
-The shop has no endpoint that only staff may use, so a missing permission check there cannot
-expose one.
+The shop has no endpoint that only staff may use, so a missing permission check there cannot expose
+one. [Application structure](structure.md#where-hosts-go) says why each host is where it is.
 
 | | Portals in the same boundary | A separate boundary |
 | --- | --- | --- |

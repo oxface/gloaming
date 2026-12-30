@@ -140,7 +140,7 @@ says both, because no file may import a portal from outside. Name every portal i
 ```json
 "no-restricted-imports": ["error", { "patterns": [{
   "regex": "^@app/(shop|staff)(/|$)|/(shop|staff)/src/",
-  "message": "Move code that portals share to a package under packages/."
+  "message": "Move code that portals share to a package under src/packages/."
 }] }]
 ```
 
