@@ -239,7 +239,7 @@ public sealed class ReservationRecoveryTests(PostgreSqlFixture postgres, RabbitM
             1,
             await Sql.CountAsync(
                 proof.Workflow.SalesConnection,
-                "SELECT count(*) FROM sales.workflow_instances, LATERAL jsonb_array_elements(operations) attempt WHERE attempt->>'requestName' = 'inventory.release-reservation'",
+                "SELECT count(*) FROM sales.workflow_instances, LATERAL jsonb_array_elements(operations->'Operations') attempt WHERE attempt->>'RequestName' = 'inventory.release-reservation'",
                 token
             )
         );

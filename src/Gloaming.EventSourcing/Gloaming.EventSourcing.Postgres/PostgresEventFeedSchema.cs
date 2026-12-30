@@ -65,7 +65,7 @@ public static class PostgresEventFeedSchema
             );
             CREATE TABLE {checkpoints} (
                 name text COLLATE "C" NOT NULL, generation text COLLATE "C" NOT NULL,
-                definition text COLLATE "C" NOT NULL, cursor text NOT NULL,
+                definition_id text COLLATE "C" NOT NULL, cursor text NOT NULL,
                 PRIMARY KEY(name, generation)
             );
             CREATE TABLE {Table(location, "projection_active")} (

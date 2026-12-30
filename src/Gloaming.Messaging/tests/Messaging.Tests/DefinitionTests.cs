@@ -15,7 +15,7 @@ public sealed class DefinitionTests
     [Fact]
     public void Operations_AnsweredAndPending_AreWrittenUnderTheFixedNames() =>
         Assert.Equal(
-            """[{"commandId":"00000000-0000-0000-0000-000000000076","continuationName":"ready","requestName":"resource.create","outcome":{"producerKey":"resources","messageName":"resource.ready","schemaVersion":2,"payload":{"Success":true}}},{"commandId":"00000000-0000-0000-0000-000000000077","continuationName":"activated","requestName":"resource.activate","outcome":null}]""",
+            """{"Protocol":1,"Operations":[{"CommandId":"00000000-0000-0000-0000-000000000076","ContinuationName":"ready","RequestName":"resource.create","Outcome":{"ProducerKey":"resources","MessageName":"resource.ready","SchemaVersion":2,"Payload":{"Success":true}}},{"CommandId":"00000000-0000-0000-0000-000000000077","ContinuationName":"activated","RequestName":"resource.activate","Outcome":null}]}""",
             WorkflowJson.WriteLedger([
                 new(
                     Guid.Parse("00000000-0000-0000-0000-000000000076"),

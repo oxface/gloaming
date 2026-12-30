@@ -46,8 +46,8 @@ protected override void OnModelCreating(ModelBuilder modelBuilder)
 The table's name can be left out where it is `command_receipts`, as in the store's constructor. The
 entity is named `Gloaming.CommandReceipt:schema.table`.
 
-The migration creates the same columns and constraints as the DDL text, with the constraint names
-that PostgreSQL gives that text.
+The migration creates the same columns and constraints as the DDL text, with the same names: that of
+the check is in the text, and PostgreSQL gives the key its name.
 
 - **One database.** Call only the mapping method for the database that this context uses: EF does not
   report one for another database, and can then write SQL that yours refuses, or a table that differs

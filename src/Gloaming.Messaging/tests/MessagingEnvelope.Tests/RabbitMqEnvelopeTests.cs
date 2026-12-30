@@ -33,7 +33,7 @@ public sealed class RabbitMqEnvelopeTests : EnvelopeBehaviour
         Assert.Equal(
             new Dictionary<string, object?>
             {
-                ["producer-module"] = "exports",
+                ["producer-key"] = "exports",
                 ["schema-version"] = 2,
                 ["tenant-key"] = "tenant-ä",
                 ["causation-id"] = "cause",
@@ -53,7 +53,7 @@ public sealed class RabbitMqEnvelopeTests : EnvelopeBehaviour
         Assert.Equal(
             new Dictionary<string, object?>
             {
-                ["producer-module"] = "exports",
+                ["producer-key"] = "exports",
                 ["schema-version"] = 2,
             },
             properties.Headers
@@ -78,7 +78,7 @@ public sealed class RabbitMqEnvelopeTests : EnvelopeBehaviour
                 properties.ClearHeaders();
                 break;
             case "producer not text":
-                headers["producer-module"] = 7;
+                headers["producer-key"] = 7;
                 break;
             case "version as text":
                 headers["schema-version"] = "2"u8.ToArray();

@@ -31,7 +31,7 @@ public sealed class PostgresFeedHarness(PostgreSqlFixture postgres)
     public override object Instant(DateTimeOffset at) => at;
 
     public override string ObservationSql => """
-        SELECT a.generation AS active_generation, c.definition AS definition_id, c.cursor
+        SELECT a.generation AS active_generation, c.definition_id, c.cursor
         FROM (VALUES (CAST(@name AS text), CAST(@generation AS text))) AS requested(name, generation)
         LEFT JOIN "feed".projection_active AS a ON a.name = requested.name
         LEFT JOIN "feed".projection_checkpoints AS c
@@ -94,7 +94,7 @@ public sealed class PostgresFeedHarness(PostgreSqlFixture postgres)
             CREATE ROLE {role} LOGIN PASSWORD '{password}';
             GRANT USAGE ON SCHEMA "feed" TO {role};
             GRANT SELECT (name, generation) ON "feed".projection_active TO {role};
-            GRANT SELECT (name, generation, definition, cursor) ON "feed".projection_checkpoints TO {role};
+            GRANT SELECT (name, generation, definition_id, cursor) ON "feed".projection_checkpoints TO {role};
             """
         );
         return new NpgsqlConnectionStringBuilder(connection)

@@ -118,7 +118,7 @@ public static class SqliteEventFeedSchema
                 UNIQUE(source, event_key), UNIQUE(source, stream_key, version)
             ) STRICT;
             CREATE TABLE {schema}."projection_checkpoints" (
-                name TEXT NOT NULL, generation TEXT NOT NULL, definition TEXT NOT NULL, cursor TEXT NOT NULL,
+                name TEXT NOT NULL, generation TEXT NOT NULL, definition_id TEXT NOT NULL, cursor TEXT NOT NULL,
                 PRIMARY KEY(name, generation)
             ) STRICT;
             CREATE TABLE {schema}."projection_active" (

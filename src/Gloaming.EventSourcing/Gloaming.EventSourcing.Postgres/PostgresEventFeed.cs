@@ -160,13 +160,13 @@ public sealed class PostgresEventFeed : EventFeed
         await using var command = PostgresFeedSql.Command(
             transaction,
             $"""
-            INSERT INTO {_checkpoints}(name, generation, definition, cursor)
-            VALUES(@name, @generation, @definition, @cursor) ON CONFLICT(name, generation) DO NOTHING
+            INSERT INTO {_checkpoints}(name, generation, definition_id, cursor)
+            VALUES(@name, @generation, @definition_id, @cursor) ON CONFLICT(name, generation) DO NOTHING
             """
         );
         PostgresFeedSql.Parameter(command, "name", name);
         PostgresFeedSql.Parameter(command, "generation", generation);
-        PostgresFeedSql.Parameter(command, "definition", definitionId);
+        PostgresFeedSql.Parameter(command, "definition_id", definitionId);
         PostgresFeedSql.Parameter(command, "cursor", cursor);
         await DriverCallCancellation.ExecuteNonQueryAsync(command, cancellationToken);
     }
@@ -181,7 +181,7 @@ public sealed class PostgresEventFeed : EventFeed
     {
         await using var command = PostgresFeedSql.Command(
             transaction,
-            $"SELECT definition, cursor FROM {_checkpoints} WHERE name = @name AND generation = @generation FOR UPDATE"
+            $"SELECT definition_id, cursor FROM {_checkpoints} WHERE name = @name AND generation = @generation FOR UPDATE"
         );
         PostgresFeedSql.Parameter(command, "name", name);
         PostgresFeedSql.Parameter(command, "generation", generation);
@@ -220,13 +220,13 @@ public sealed class PostgresEventFeed : EventFeed
             $"""
             RELEASE SAVEPOINT {ReducerSavepoint};
             UPDATE {_checkpoints} SET cursor = @next
-            WHERE name = @name AND generation = @generation AND definition = @definition AND cursor = @after
+            WHERE name = @name AND generation = @generation AND definition_id = @definition_id AND cursor = @after
             """
         );
         PostgresFeedSql.Parameter(command, "next", nextCursor);
         PostgresFeedSql.Parameter(command, "name", name);
         PostgresFeedSql.Parameter(command, "generation", generation);
-        PostgresFeedSql.Parameter(command, "definition", definitionId);
+        PostgresFeedSql.Parameter(command, "definition_id", definitionId);
         PostgresFeedSql.Parameter(command, "after", afterCursor);
 
         // Npgsql hands out an ended transaction's object again for the next one on its connection,

@@ -53,10 +53,11 @@ CREATE TABLE "orders"."command_results" (
     scope_key character varying(256) COLLATE "C" NOT NULL,
     operation character varying(128) COLLATE "C" NOT NULL,
     operation_id uuid NOT NULL,
-    format_version integer NOT NULL CHECK (format_version > 0),
+    format_version integer NOT NULL,
     input text NOT NULL,
     result text NOT NULL,
-    PRIMARY KEY (scope_key, operation, operation_id)
+    PRIMARY KEY (scope_key, operation, operation_id),
+    CONSTRAINT ck_command_receipt_format_version CHECK (format_version > 0)
 );
 ```
 

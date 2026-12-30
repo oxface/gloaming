@@ -9,11 +9,11 @@ namespace Gloaming.Messaging;
 // quote a fragment of the value, is its inner exception.
 internal static class WorkflowJson
 {
-    // The array, operation and outcome add three containers around an admitted reply payload
-    // (ADR 0034).
-    private static readonly JsonSerializerOptions Ledger = new(JsonSerializerDefaults.Web)
+    // The document, its array, the operation and the outcome add four containers around an admitted
+    // reply payload (ADR 0034).
+    private static readonly JsonSerializerOptions Ledger = new()
     {
-        MaxDepth = JsonAdmission.MaxDepth + 3,
+        MaxDepth = JsonAdmission.MaxDepth + 4,
     };
 
     internal static JsonElement ReadInput(RetainedWorkflow row) =>
@@ -45,8 +45,8 @@ internal static class WorkflowJson
         try
         {
             if (
-                JsonSerializer.Deserialize<List<WorkflowOperation>>(row.Operations, Ledger)
-                    is { } operations
+                JsonSerializer.Deserialize<StoredLedger>(row.Operations, Ledger)
+                    is { Protocol: 1, Operations: { } operations }
                 && !operations.Contains(null!)
             )
                 return operations;
@@ -60,7 +60,7 @@ internal static class WorkflowJson
     }
 
     internal static string WriteLedger(List<WorkflowOperation> operations) =>
-        JsonSerializer.Serialize(operations, Ledger);
+        JsonSerializer.Serialize(new StoredLedger(1, operations), Ledger);
 
     // Text with half a surrogate pair, which SQL Server can store, is an ArgumentException.
     private static JsonElement Parse(RetainedWorkflow row, string part, string text)
@@ -88,4 +88,6 @@ internal static class WorkflowJson
             $"The stored {part} of workflow {row.Id} of type {row.WorkflowType} cannot be read.",
             error
         );
+
+    private sealed record StoredLedger(int Protocol, List<WorkflowOperation>? Operations);
 }

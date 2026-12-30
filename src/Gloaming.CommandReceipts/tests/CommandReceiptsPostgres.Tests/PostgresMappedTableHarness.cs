@@ -14,8 +14,8 @@ internal sealed class PostgresMappedTableHarness(PostgreSqlFixture postgres)
 
     public override string CreateSchemaSql => "CREATE SCHEMA app";
 
-    // A name of 63 bytes shortens the names of the key and the check, between the bytes of a
-    // character of two bytes or of one that is a surrogate pair in .NET.
+    // A name of 63 bytes shortens the name of the key, between the bytes of a character of two bytes
+    // or of one that is a surrogate pair in .NET.
     public override IReadOnlyList<string> TableNames =>
         [
             "Results \"in\" progress",

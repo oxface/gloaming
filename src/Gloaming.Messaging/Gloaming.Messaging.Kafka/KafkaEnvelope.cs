@@ -15,7 +15,7 @@ public static class KafkaEnvelope
 {
     private const string MessageId = "message-id";
     private const string MessageName = "message-name";
-    private const string Producer = "producer-module";
+    private const string Producer = "producer-key";
     private const string SchemaVersion = "schema-version";
     private const string TenantKey = "tenant-key";
     private const string CorrelationId = "correlation-id";
