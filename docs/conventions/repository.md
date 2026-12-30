@@ -54,6 +54,34 @@ Moving or removing projects must account for linked inputs, suite names,
 documentation and unique proof obligations. Assess required gaps before declaring a
 capability complete; successful substeps do not close its remaining adoption or deployment work.
 
+### Package validation
+
+`dotnet pack` compares each package's public API with the release on nuget.org that
+`GloamingPackageBaselineVersion` in [`src/Version.props`](../../src/Version.props) names, and fails
+on a change that the SDK's
+[package validation](https://learn.microsoft.com/en-us/dotnet/fundamentals/apicompat/package-validation/overview)
+counts as breaking, such as a removed member or an optional parameter added to an existing method.
+It does not see behaviour or stored formats. A suppression in the package's
+`CompatibilitySuppressions.xml` is right in two cases, and the pull request that makes the change
+adds it:
+
+- The break is intended. The pull request has the breaking footer.
+- The report is of an addition that
+  [package compatibility](../compatibility.md#pre-10-versions) does not record as breaking, such as
+  a new member of an interface that Gloaming implements and an application only uses (`CP0006`).
+  The pull request needs no footer for it.
+
+Repair every other report in the code. To write the file, run this for the package's project and
+review each entry that it adds:
+
+```bash
+dotnet pack src/Gloaming.<Family>/Gloaming.<Package> -p:ApiCompatGenerateSuppressionFile=true
+```
+
+The files are deleted when the [baseline moves](../releases.md#move-the-validation-baseline).
+**Check:** `npm run package` and the release workflow fail on a break without a suppression and on a
+suppression that matches nothing; review for whether a suppression is right.
+
 ## Repository reviews
 
 Do not repeat a repository-wide review while accepted work from the previous one is open. The

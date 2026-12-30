@@ -189,6 +189,10 @@ archives only and compiles against them; `--no-incremental` makes it compile eve
 build looks up to date. It fails when a package is missing or has another version. Nothing checks
 that each `.snupkg` exists or that no other package was packed.
 
+`dotnet pack` also
+[validates each package](conventions/repository.md#package-validation) against the baseline
+release, which restore downloads from nuget.org.
+
 `npm run package` needs a POSIX shell; on Windows, delete `.artifacts/packages` and run the two
 commands instead.
 
@@ -202,7 +206,9 @@ Projects are not packable by default ([`Directory.Build.props`](../Directory.Bui
 whose name starts with `Gloaming.` and sets the shared package metadata and symbols. A library
 added to the solution as `src/Gloaming.<Family>/Gloaming.<Package>/Gloaming.<Package>.csproj` is
 packed with the others, and the smoke requires it. Its project file sets the package's own
-`Description` and `PackageTags`; the build fails without them. `VersionPrefix` in
+`Description` and `PackageTags`; the build fails without them. A package that the baseline release
+does not have also sets an empty `<PackageValidationBaselineVersion />` there; restore fails without
+it. `VersionPrefix` in
 [`src/Version.props`](../src/Version.props) is the version of every package. Packaged README links
 point to the release tag, `gloaming-v<VersionPrefix>`; set `GloamingReadmeRef` to use another Git
 ref.
