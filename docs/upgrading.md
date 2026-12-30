@@ -165,7 +165,9 @@ A `catch` of the old type still compiles and no longer matches, so search for th
 | A message, contribution, transcript entry or agent checkpoint that you pass holds invalid UTF-8 | `InvalidOperationException` | `JsonException` |
 | The payload of a due intent or a contribution repeats a property name | `ArgumentException` | `JsonException` |
 | An inbox intake finds no stored delivery three times | `DbUpdateConcurrencyException` | `System.Data.DBConcurrencyException` |
-| A due intent, contribution set or outgoing message reuses an ID | `DbUpdateException` from the save | The driver's exception from the call |
+| A constraint, a missing grant or row security refuses a write of an outgoing message, due intent, contribution set, recurring generation, workflow or command receipt. A stored ID that one of the first four reuses counts too | `DbUpdateException` from the save | The driver's exception from the call, such as `PostgresException` |
+| A workflow starts with an ID that another tenant's workflow of the same type has | `DbUpdateException` from the save | `InvalidOperationException` from `StartAsync` |
+| You retain a second receipt for one key | `InvalidOperationException` from `Retain` | The driver's exception from `RetainAsync`, such as `PostgresException` |
 | The commit of an outbox dispatcher's claim fails | The driver's exception | `OutboxClaimNotConfirmedException` with it as `InnerException` |
 | An outbox dispatcher can't confirm the record of an outcome | `OutboxCompletionException` or `OutboxFailureAccountingException` | `OutboxOutcomeNotConfirmedException`, with that exception in `CompletionFailures` or `AccountingFailures` |
 | Resolving the tenant replaced the request's principal | `HttpTenantResolutionException` | `InvalidOperationException` |
