@@ -30,12 +30,19 @@ src/
     Stock/
       <Application>.Stock.Contracts/
       <Application>.Stock/
+  portals/                              browser stack
+    shop/                               a browser application
+    staff/
+    <Application>.Staff.Server/         a host added for the staff portal only
+  packages/                             browser stack: frontend code that portals share
 tests/
   <Application>.ArchitectureTests/
   <Application>.IntegrationTests/
 docs/
   architecture.md
 ~~~
+
+`src/` holds everything the application ships. AppHosts, tests, `eng/` and `docs/` stay outside it.
 
 Create folders when they contain implementation. Worker and service-default projects have
 their selected lifecycle responsibilities; document or omit an unnecessary host rather than
@@ -44,8 +51,17 @@ same ownership boundaries.
 Add `orchestration/e2e`, `orchestration/shared` and a publishing AppHost only when used.
 Add `<Application>.PortalLogin` only when
 [two hosts share it](portals.md#share-login-code-between-hosts).
-The [browser stack profile](dotnet-react-vite.md) adds `apps/`, private workspace `packages/`
-and `eng/` helpers for its selected frontend and verification tools.
+The [browser stack profile](dotnet-react-vite.md) adds `src/portals/` and private workspace
+packages in `src/packages/` for its frontend, and `eng/` helpers at the root for its verification
+tools.
+
+## Where hosts go
+
+`<Application>.Server` stays directly in `src/`, also while it serves only one portal. The
+[trust boundary](portals.md#one-backend-host-per-trust-boundary) decides whether a second host
+exists. A host added for one portal sits in `src/portals/`, beside that portal's folder, never
+around it or inside it. It moves to `src/` if another portal joins its boundary. All other hosts,
+and `<Application>.PortalLogin`, stay directly in `src/`.
 
 ## Feature folders
 

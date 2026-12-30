@@ -8,7 +8,9 @@ defaults; Gloaming supplies no frontend package, generated template or required 
 
 ## Pinned workspace and tooling
 
-Use `apps/<portal>` for application source and private pnpm workspace packages under `packages/`.
+Use `src/portals/<portal>` for application source and private pnpm workspace packages under
+`src/packages/`, which you create when a second portal needs shared code.
+[Application structure](structure.md#where-hosts-go) says where the hosts go.
 [Portals](portals.md) says which portals share a backend host, and owns login, cookies and the
 development proxy. [Libraries and tools](libraries.md) owns
 [npm version catalogs](libraries.md#one-version-per-npm-package),
@@ -127,7 +129,7 @@ import { defineConfig } from "orval";
 
 export default defineConfig({
   shop: {
-    input: "../../openapi/shop.json", // written by the build of this portal's host
+    input: "../../../openapi/shop.json", // written by the build of this portal's host
     output: {
       client: "fetch",
       target: "src/api/generated/shop.ts",
@@ -217,11 +219,11 @@ stays the only server: a framework that renders on the server would add a second
 login and session handling. Form and table libraries are the application's choice.
 
 ```text
-apps/shop/src/
+src/portals/shop/src/
   main.tsx              composition only
   routes/               one thin file per route
   features/orders/      the views, queries and mutations of one feature
-packages/ui/            the layout, controls and Tailwind theme tokens that portals share
+src/packages/ui/        the layout, controls and Tailwind theme tokens that portals share
 ```
 
 A route file reads the URL, loads the feature's query and shows the feature's view:
@@ -234,11 +236,12 @@ export const Route = createFileRoute("/orders/$orderId")({
 });
 ```
 
-One private workspace package, `packages/ui`, holds everything visual that is shared. Routing,
-account state and business behavior stay in the portal. Use shadcn's Base UI registry, pinned
-generation tooling and matching application/package `components.json` aliases following its
-[monorepo guide](https://ui.shadcn.com/docs/monorepo). Include shared component source in
-Tailwind scanning and consume the controls in real views. Keep generator provenance/licenses.
+From the second portal on, one private workspace package, `src/packages/ui`, holds everything visual
+that is shared; with one portal, that code is in the portal. Routing, account state and business
+behavior stay in the portal. Use shadcn's Base UI registry, pinned generation tooling and matching
+application/package `components.json` aliases following its [monorepo
+guide](https://ui.shadcn.com/docs/monorepo). Include shared component source in Tailwind scanning
+and consume the controls in real views. Keep generator provenance/licenses.
 
 Enable stable React Compiler transforms in development and production for the installed React
 major, including linked workspace source. For `@vitejs/plugin-react` 6+, use
@@ -257,7 +260,7 @@ stays application-owned. Treat 403 membership revocation and 409 stale writes ex
 
 With one portal, nothing is shared: its fetch function and session code are files in that portal.
 From the second portal on, move them to one small private workspace package,
-`packages/portal-client`. It is the application's own code, not a Gloaming package, and it holds
+`src/packages/portal-client`. It is the application's own code, not a Gloaming package, and it holds
 four things:
 
 - the fetch function that every generated call uses;
@@ -269,7 +272,7 @@ Routing and what a person may see stay in the portal. So does the generated clie
 can have different backend hosts. Each portal creates the function that its generated client calls:
 
 ```ts
-// apps/shop/src/api/http.ts, the file that `mutator` names
+// src/portals/shop/src/api/http.ts, the file that `mutator` names
 import { createPortalFetch } from "@app/portal-client";
 
 export const http = createPortalFetch(() => location.assign("/auth/login"));
