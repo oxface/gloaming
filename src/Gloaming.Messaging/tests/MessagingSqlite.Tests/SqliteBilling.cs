@@ -219,7 +219,7 @@ public static class SqliteBilling
             int batchSize = 10,
             CancellationToken? token = null
         ) =>
-            SqliteOutboxRetention.DeleteCompletedBatchAsync(
+            SqliteOutboxRetention.DeleteDispatchedBatchAsync(
                 transaction,
                 SqliteBilling.Outbox,
                 routeKey,

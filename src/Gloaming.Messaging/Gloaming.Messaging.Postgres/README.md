@@ -149,7 +149,7 @@ Messaging's tables also accept a `tenant_key` tightened to `NOT NULL`. The
 | Dead-letter `ListAsync`, `GetAsync`, `RedriveAsync` | The caller's transaction | Any isolation level | The caller |
 | `PostgresOutboxDiagnostics.ReadBacklogAsync` | The caller's transaction | ReadCommitted | The caller |
 | `PostgresMessagingSchema.Verify…Async` | An open connection with no transaction on it | Begins its own transaction | Nobody; the method rolls it back |
-| `PostgresOutboxRetention.DeleteCompletedBatchAsync`, `PostgresInboxRetention.DeleteProcessedBatchAsync`, `PostgresDueIntentRetention.DeleteClosedBatchAsync` | The caller's transaction | ReadCommitted | The caller |
+| `PostgresOutboxRetention.DeleteDispatchedBatchAsync`, `PostgresInboxRetention.DeleteProcessedBatchAsync`, `PostgresDueIntentRetention.DeleteClosedBatchAsync` | The caller's transaction | ReadCommitted | The caller |
 
 ReadCommitted is Npgsql's and EF's default. The ReadCommitted operations reject any other
 isolation level with `InvalidOperationException` before any SQL. So does every operation beside an ambient
@@ -264,7 +264,7 @@ await transaction.CommitAsync(CancellationToken.None);
 | `AddPostgresInboxProcessor<TStore>(table, retryDelay)` | `IInboxProcessor<TStore>` | Scoped |
 | `AddPostgresDueIntents<TStore>(table, outbox, maxPayloadBytes)` | `IDueIntents<TStore>` | Scoped |
 | `AddPostgresContributionSets<TStore>(sets, contributions, maxPayloadBytes, maxExpected)` | `IContributionSets<TStore>`, over the store's registered `IOutbox` and `IDueIntents` | Scoped |
-| `AddPostgresRecurrence<TStore>(table)` | `IRecurringIntents<TStore>`, over the store's registered `IDueIntents` | Scoped |
+| `AddPostgresRecurringIntents<TStore>(table)` | `IRecurringIntents<TStore>`, over the store's registered `IDueIntents` | Scoped |
 | `AddPostgresWorkflow<TStore, TStart, TState>(table, definition)` | `IWorkflow<TStart, TState>`, over the store's registered `IOutbox` | Scoped |
 
 They resolve their dependencies as the

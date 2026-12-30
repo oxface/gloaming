@@ -274,7 +274,14 @@ internal sealed class SqlServerDb(string host, int port) : Db
         int batch,
         CancellationToken token
     ) =>
-        SqlServerOutboxRetention.DeleteCompletedBatchAsync(tx, Outbox, Route, before, batch, token);
+        SqlServerOutboxRetention.DeleteDispatchedBatchAsync(
+            tx,
+            Outbox,
+            Route,
+            before,
+            batch,
+            token
+        );
 
     public override string BatchClaim(int batch) => $"""
         DECLARE @now datetimeoffset(7) = SWITCHOFFSET(SYSDATETIMEOFFSET(), '+00:00');

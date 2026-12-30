@@ -199,7 +199,8 @@ internal sealed class PostgresDb(string host, int port) : Db
         DateTimeOffset before,
         int batch,
         CancellationToken token
-    ) => PostgresOutboxRetention.DeleteCompletedBatchAsync(tx, Outbox, Route, before, batch, token);
+    ) =>
+        PostgresOutboxRetention.DeleteDispatchedBatchAsync(tx, Outbox, Route, before, batch, token);
 
     // The shipped claim with another LIMIT; one token for the whole batch.
     public override string BatchClaim(int batch) => $"""

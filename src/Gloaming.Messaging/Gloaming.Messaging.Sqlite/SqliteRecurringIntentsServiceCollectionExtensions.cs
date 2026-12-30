@@ -3,11 +3,11 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Sqlite;
 
-/// <summary>Optional registration of SQLite recurrence under a store key.</summary>
+/// <summary>Optional registration of SQLite recurring intents under a store key.</summary>
 /// <remarks>The method binds an object that can also be constructed directly, and records its table
 /// under <c>TStore</c> for <c>VerifyGloamingStorageAsync</c>; it starts no worker, reads no clock and
 /// creates no table.</remarks>
-public static class SqliteRecurrenceServiceCollectionExtensions
+public static class SqliteRecurringIntentsServiceCollectionExtensions
 {
     /// <summary>Registers scoped <see cref="IRecurringIntents{TStore}"/> over one generation
     /// table.</summary>
@@ -17,9 +17,9 @@ public static class SqliteRecurrenceServiceCollectionExtensions
     /// <param name="services">The service collection.</param>
     /// <param name="table">The generation table.</param>
     /// <returns>The same service collection.</returns>
-    /// <exception cref="InvalidOperationException">Recurrence is already registered for
+    /// <exception cref="InvalidOperationException">Recurring intents are already registered for
     /// <typeparamref name="TStore"/>.</exception>
-    public static IServiceCollection AddSqliteRecurrence<TStore>(
+    public static IServiceCollection AddSqliteRecurringIntents<TStore>(
         this IServiceCollection services,
         StorageTable table
     )

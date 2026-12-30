@@ -384,7 +384,7 @@ public sealed class IdentifierLimitTests()
                 Token
             ),
         table =>
-            SqlServerOutboxRetention.DeleteCompletedBatchAsync(
+            SqlServerOutboxRetention.DeleteDispatchedBatchAsync(
                 new UntouchableTransaction(),
                 table,
                 "billing",

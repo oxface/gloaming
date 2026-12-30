@@ -6,8 +6,8 @@ default age. One call deletes one batch of one route, in a transaction that you 
 ```csharp
 await using var connection = await maintenanceDataSource.OpenConnectionAsync(cancellationToken);
 await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-int deleted = await PostgresOutboxRetention.DeleteCompletedBatchAsync(
-    transaction, ExportDbContext.Outbox, "exports.render", completedBefore, batchSize: 100,
+int deleted = await PostgresOutboxRetention.DeleteDispatchedBatchAsync(
+    transaction, ExportDbContext.Outbox, "exports.render", dispatchedBefore, batchSize: 100,
     cancellationToken);
 await transaction.CommitAsync(cancellationToken);
 ```

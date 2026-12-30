@@ -565,7 +565,7 @@ var inbox = new StorageTable("orders", "inbox_messages");
 | `RetryAsync(…)` of the dead letters | `RedriveAsync(transaction, …)`, which you commit |
 | `InboxRetryResult`, `OutboxRetryResult` with `Retried` | `DeadLetterRedriveResult` with `Redriven` |
 | `db.ReadPostgresOutboxBacklogAsync(route)` | `PostgresOutboxDiagnostics.ReadBacklogAsync(transaction, outbox, route)` |
-| `db.DeleteCompletedPostgresOutboxBatchAsync(…)` | `PostgresOutboxRetention.DeleteCompletedBatchAsync(transaction, outbox, …)` |
+| `db.DeleteCompletedPostgresOutboxBatchAsync(…)` | `PostgresOutboxRetention.DeleteDispatchedBatchAsync(transaction, outbox, …)`; a named argument `completedBefore:` is `dispatchedBefore:` |
 | `db.DeleteProcessedPostgresInboxBatchAsync(…)` | `PostgresInboxRetention.DeleteProcessedBatchAsync(transaction, inbox, …)` |
 | `OutboxMessageRecord`, `InboxMessageRecord` | Removed. Read the tables with SQL |
 
@@ -668,7 +668,7 @@ takes the transaction first and writes at once, as for the [outbox](#messaging-o
 | `sets.Register(key, definition)` | `await sets.RegisterAsync(transaction, key, definition, token)` |
 | `ContributionSetDefinition.Expected` is a `ReadOnlyCollection<string>` | It is an `IReadOnlyList<string>` |
 | `new PostgresRecurringIntents<TContext>(db)` | `new PostgresRecurringIntents<TContext>(recurring, dueIntentStore)` |
-| `AddPostgresRecurrence<TContext>()`, resolved as `PostgresRecurringIntents<TContext>` | `AddPostgresRecurrence<TContext>(recurring)`, resolved as `IRecurringIntents<TContext>` |
+| `AddPostgresRecurrence<TContext>()`, resolved as `PostgresRecurringIntents<TContext>` | `AddPostgresRecurringIntents<TContext>(recurring)`, resolved as `IRecurringIntents<TContext>` |
 | `RecurrenceDefinition.Every(version, anchor, interval, missed)` | `new IntervalRecurrenceCalendar(version, anchor, interval)`, and `missed` as an argument of its own |
 | `RecurrenceDefinition.Cron(version, …, rulesVersion, missed)` | `new CronRecurrenceCalendar(version, …, rulesVersion)` in `Gloaming.Messaging.Cronos`, and `missed` as an argument of its own |
 | `recurring.Register(key, definition)` | `await recurring.RegisterAsync(transaction, key, calendar, missed, token)` |
