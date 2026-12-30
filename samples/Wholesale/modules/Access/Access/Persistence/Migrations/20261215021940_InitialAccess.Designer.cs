@@ -80,10 +80,10 @@ namespace Gloaming.Samples.Wholesale.Access.Persistence.Migrations
 
                 b.Property<string>("TenantKey").HasColumnType("text").HasColumnName("tenant_key");
 
-                b.HasKey("Id");
+                b.HasKey("Id").HasName("pk_audit_entries");
 
                 b.HasIndex("TenantKey", "SubjectType", "SubjectKey", "OccurredAt", "Id")
-                    .HasDatabaseName("ix_audit_subject_timeline");
+                    .HasDatabaseName("ix_audit_entries_subject_timeline");
 
                 b.ToTable("audit_entries", "access");
 

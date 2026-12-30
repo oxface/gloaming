@@ -12,10 +12,19 @@ public sealed class StoreArgumentTests
 {
     private const string Unused = "Host=unused;Database=unused;Username=unused";
 
+    private static readonly string[] RefusedKeys =
+    [
+        " ",
+        new('k', 201),
+        "key ",
+        "k\tey",
+        "key\ud800",
+    ];
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task Key_BlankOrOneOverTheLimit_IsRejectedNamingItsParameter()
+    public async Task Key_OutsideTheRule_IsRejectedNamingItsParameter()
     {
         await using var database = DemoContext.Open(Unused);
         AssertConstructorKey("partitionKey", key => new EfChatHistoryProvider<DemoContext>(
@@ -73,7 +82,7 @@ public sealed class StoreArgumentTests
             cancellationToken: Token
         );
         var checkpoint = new CheckpointInfo("session", "checkpoint");
-        foreach (string key in new[] { " ", new string('s', 201) })
+        foreach (string key in RefusedKeys)
         {
             await AssertSessionAsync(() => store.RetrieveIndexAsync(key).AsTask());
             await AssertSessionAsync(() =>
@@ -87,7 +96,7 @@ public sealed class StoreArgumentTests
         static void AssertKey(string parameter, Action<string> use)
         {
             use(new string('k', 200));
-            foreach (string key in new[] { " ", new string('k', 201) })
+            foreach (string key in RefusedKeys)
                 Assert.Equal(parameter, Assert.Throws<ArgumentException>(() => use(key)).ParamName);
         }
 

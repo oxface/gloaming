@@ -147,15 +147,9 @@ public abstract class TranscriptBehaviour(TestDatabase provider) : PersistencePr
         Assert.Equal(within.RootElement.GetRawText(), entry.Payload);
     }
 
-    // Keys that differ from demo and document only in case or trailing spaces.
+    // Keys that differ from demo and document only in case.
     public static TheoryData<string, string> OtherSpellings =>
-        new()
-        {
-            { "demo", "DOCUMENT" },
-            { "DEMO", "document" },
-            { "demo", "document " },
-            { "demo ", "document" },
-        };
+        new() { { "demo", "DOCUMENT" }, { "DEMO", "document" } };
 
     // Reads the one entry of demo and document by other keys. The stores scope their reads with key
     // comparisons that the database evaluates, so what an opaque key matches is a fact of the

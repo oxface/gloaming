@@ -333,6 +333,12 @@ A missing resolver now fails the first request that needs it, not every request.
   the save is stored, and the guard also accepts a row you add yourself without staging it. Use `Stage`
   for every entry and keep the staged row unchanged until the save.
 
+**Database.** The primary key changes from `PK_<table>` to `pk_<table>` and the index from
+`ix_audit_subject_timeline` to `ix_<table>_subject_timeline`. Update references to these names
+and add a migration for each context that maps the table. Shorten the table name if it exceeds
+43 UTF-8 bytes on PostgreSQL, 108 on SQL Server or 32,747 on SQLite. The mapping counts bytes
+even on SQL Server, where the database counts characters.
+
 ### Agents and conversations
 
 The three stores save their row on a context of their own, on your connection and in your
@@ -374,12 +380,24 @@ services.AddDbContextFactory<DocumentsDbContext>(
   over 1 MiB throws `JsonException`. Each constructor has a parameter for its limit. Invalid UTF-8 in an
   entry or a checkpoint throws `JsonException` too. When a workflow's turn writes the checkpoint, these
   are the `InnerException` of a `WorkflowTurnFailedException`.
-- **Partition, conversation, agent and session keys** have at most 200 characters; longer ones throw
-  `ArgumentException`.
+- **Partition, conversation, agent and session keys** must be nonblank and at most 200 UTF-16
+  code units long, with no character below U+0020, no unpaired surrogate and no trailing space.
+  An invalid key supplied for a read or write throws `ArgumentException`. If you keep rows,
+  check their keys before upgrading. On SQL Server a valid key can still match a stored key
+  with trailing spaces. Resolve any collisions before renaming keys.
 
-**Database.** The three tables have column names in `snake_case`, and every ID and key that is text is
-bounded to 200 characters. Add a migration for each context that maps one, and update raw SQL, grants and
-policies that name a column.
+**Database.** Add a migration for each context that maps one of the three tables, and update raw SQL,
+grants and policies that name a column, a key or an index:
+
+- The columns have names in `snake_case`, and every ID and key that is text is bounded to 200 characters.
+- History snapshots and checkpoints have a new required column, `recorded_at`, with the time when the row
+  was written.
+- The primary keys are named `pk_<table>` and the unique indexes `ix_<table>_sequence`. By default these
+  are `pk_agent_history`, `pk_agent_checkpoints`, `pk_conversation_entries`,
+  `ix_agent_checkpoints_sequence` and `ix_conversation_entries_sequence`. Shorten history table
+  names over 60 UTF-8 bytes on PostgreSQL, 125 on SQL Server or 32,764 on SQLite. For checkpoint
+  and transcript tables the limits are 51, 116 and 32,755 UTF-8 bytes respectively. The mappings
+  count bytes even on SQL Server, where the database counts characters.
 
 ### Evaluations
 

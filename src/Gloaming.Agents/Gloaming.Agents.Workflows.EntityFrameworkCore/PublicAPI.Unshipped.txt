@@ -11,6 +11,8 @@ Gloaming.Agents.Workflows.EntityFrameworkCore.AgentCheckpoint.PartitionKey.get -
 Gloaming.Agents.Workflows.EntityFrameworkCore.AgentCheckpoint.PartitionKey.init -> void
 Gloaming.Agents.Workflows.EntityFrameworkCore.AgentCheckpoint.Payload.get -> string!
 Gloaming.Agents.Workflows.EntityFrameworkCore.AgentCheckpoint.Payload.init -> void
+Gloaming.Agents.Workflows.EntityFrameworkCore.AgentCheckpoint.RecordedAt.get -> System.DateTimeOffset
+Gloaming.Agents.Workflows.EntityFrameworkCore.AgentCheckpoint.RecordedAt.init -> void
 Gloaming.Agents.Workflows.EntityFrameworkCore.AgentCheckpoint.Sequence.get -> long
 Gloaming.Agents.Workflows.EntityFrameworkCore.AgentCheckpoint.Sequence.init -> void
 Gloaming.Agents.Workflows.EntityFrameworkCore.AgentCheckpoint.SessionId.get -> string!
@@ -22,7 +24,7 @@ Gloaming.Agents.Workflows.EntityFrameworkCore.AgentCheckpointTooLargeException.B
 Gloaming.Agents.Workflows.EntityFrameworkCore.AgentCheckpointTooLargeException.MaxBytes.get -> int
 Gloaming.Agents.Workflows.EntityFrameworkCore.EfCheckpointStore<TContext>
 Gloaming.Agents.Workflows.EntityFrameworkCore.EfCheckpointStore<TContext>.CreateCheckpointAsync(string! sessionId, System.Text.Json.JsonElement value, Microsoft.Agents.AI.Workflows.CheckpointInfo? parent = null) -> System.Threading.Tasks.ValueTask<Microsoft.Agents.AI.Workflows.CheckpointInfo!>
-Gloaming.Agents.Workflows.EntityFrameworkCore.EfCheckpointStore<TContext>.EfCheckpointStore(TContext! database, Microsoft.EntityFrameworkCore.IDbContextFactory<TContext!>! contexts, string! partitionKey, string! conversationKey, int maxCheckpointBytes = 8388608, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> void
+Gloaming.Agents.Workflows.EntityFrameworkCore.EfCheckpointStore<TContext>.EfCheckpointStore(TContext! database, Microsoft.EntityFrameworkCore.IDbContextFactory<TContext!>! contexts, string! partitionKey, string! conversationKey, int maxCheckpointBytes = 8388608, System.TimeProvider? timeProvider = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> void
 Gloaming.Agents.Workflows.EntityFrameworkCore.EfCheckpointStore<TContext>.RetrieveCheckpointAsync(string! sessionId, Microsoft.Agents.AI.Workflows.CheckpointInfo! key) -> System.Threading.Tasks.ValueTask<System.Text.Json.JsonElement>
 Gloaming.Agents.Workflows.EntityFrameworkCore.EfCheckpointStore<TContext>.RetrieveIndexAsync(string! sessionId, Microsoft.Agents.AI.Workflows.CheckpointInfo? withParent = null) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IEnumerable<Microsoft.Agents.AI.Workflows.CheckpointInfo!>!>
 static Gloaming.Agents.Workflows.EntityFrameworkCore.AgentCheckpointsModelBuilderExtensions.ConfigureAgentCheckpoints(this Microsoft.EntityFrameworkCore.ModelBuilder! model, string! schema, string! table = "agent_checkpoints") -> Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<Gloaming.Agents.Workflows.EntityFrameworkCore.AgentCheckpoint!>!

@@ -21,6 +21,7 @@ public abstract class ColumnBehaviour(TestDatabase provider) : PersistenceProof(
             "messages",
             "parent_id",
             "partition_key",
+            "recorded_at",
             "session_key"
         );
 
@@ -32,6 +33,7 @@ public abstract class ColumnBehaviour(TestDatabase provider) : PersistenceProof(
             "parent_id",
             "partition_key",
             "payload",
+            "recorded_at",
             "sequence",
             "session_id"
         );

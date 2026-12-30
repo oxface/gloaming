@@ -29,6 +29,7 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     private readonly string _agentKey;
     private readonly IChatReducer? _reducer;
     private readonly int _maxSnapshotBytes;
+    private readonly TimeProvider _timeProvider;
     private readonly JsonSerializerOptions _json;
     private readonly ProviderSessionState<HistoryState> _state;
 
@@ -64,11 +65,14 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     /// reduction. A larger snapshot is refused with
     /// <see cref="AgentHistorySnapshotTooLargeException"/> before it is staged. Defaults to 8 MiB.
     /// </param>
+    /// <param name="timeProvider">Supplies the time recorded with each snapshot; the system provider
+    /// when null.</param>
     /// <exception cref="ArgumentNullException">
     /// <paramref name="database"/> or <paramref name="contexts"/> is null.
     /// </exception>
     /// <exception cref="ArgumentException">
-    /// A key is null, blank or longer than 200 characters.
+    /// A key is null, blank or longer than 200 characters, contains a character below U+0020 or an
+    /// unpaired surrogate, or ends in a space.
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="maxSnapshotBytes"/> is not positive.
@@ -81,7 +85,8 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
         string agentKey,
         IChatReducer? reducer = null,
         JsonSerializerOptions? serializerOptions = null,
-        int maxSnapshotBytes = 8 * 1024 * 1024
+        int maxSnapshotBytes = 8 * 1024 * 1024,
+        TimeProvider? timeProvider = null
     )
     {
         ArgumentNullException.ThrowIfNull(database);
@@ -98,6 +103,7 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
         _agentKey = agentKey;
         _reducer = reducer;
         _maxSnapshotBytes = maxSnapshotBytes;
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _json = new(serializerOptions ?? AgentAbstractionsJsonUtilities.DefaultOptions);
         _json.MakeReadOnly(populateMissingResolver: true);
         _state = new(_ => new HistoryState(), "gloaming:history:" + agentKey);
@@ -195,6 +201,7 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
                 Id = id,
                 ParentId = current.Head,
                 Messages = payload,
+                RecordedAt = _timeProvider.GetUtcNow().ToUniversalTime(),
             }
         );
         await CallerCancellation.AwaitAndTranslateAsync(SaveAsync(), cancellationToken);
