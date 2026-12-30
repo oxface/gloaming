@@ -77,8 +77,9 @@ as [a failure of the turn](../Gloaming.Agents.Workflows/README.md#when-a-turn-fa
   such as a shared scoped one, a write throws `InvalidOperationException` and stores nothing
   ([what to do](../README.md#what-both-stores-share)). If the token is cancelled by then, you get the cancellation
   instead.
-- **The partition, conversation and session keys** are not blank and have at most 200 characters. Another key throws an
-  `ArgumentException`. They grant no access.
+- **The partition, conversation and session keys** are not blank, have at most 200 characters, hold no character below
+  U+0020 and no unpaired surrogate, and don't end in a space. Another key throws an `ArgumentException`. They grant no
+  access ([keys](../README.md#keys)).
 
 ## Ordering and reading
 

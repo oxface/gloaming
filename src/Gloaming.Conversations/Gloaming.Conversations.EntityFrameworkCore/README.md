@@ -118,17 +118,26 @@ read doesn't measure payloads, so a lower size limit leaves stored entries reada
 
 ## Keys
 
-The partition and conversation keys are your strings, not blank and at most 200 characters; another key throws an
-`ArgumentException` that names the parameter. **They grant no access:** check first that the caller may use the partition
-and the conversation.
+The partition and conversation keys are your strings. They are not blank, have at most 200 characters, hold no
+character below U+0020 (such as a tab or a line break) and no unpaired surrogate, and don't end in a space; another key
+throws an `ArgumentException` that names the parameter. **They grant no access:** check first that the caller may use the
+partition and the conversation.
 
-- The database compares them. SQL Server's default collation ignores case, and its `=` ignores trailing spaces, so two
-  keys that differ only there read each other's entries
+- The limit is 200 UTF-16 code units because SQL Server allows 900 bytes in a clustered primary key.
+  Two keys of 256 units take 1,024 bytes before the 16-byte ID.
+- The database compares them. SQL Server's default collation ignores case, so two keys that differ only there read each
+  other's entries
   ([database support](../../../docs/compatibility.md#database-support)). Collations other than the databases' defaults are
   untested.
+- The store checks the keys you supply. It does not check the keys of rows that the database
+  matches. On SQL Server, a read for `demo` can also find rows stored under `demo ` because
+  `=` ignores trailing spaces under every collation.
 - Under a PostgreSQL row security policy on `partition_key`, the partition key must be exactly the value of the tenant
   setting
   ([policy-only tables](../../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#policy-only-tables)).
+- The primary key is named `pk_<table>` and the sequence index `ix_<table>_sequence`.
+  The mapping counts UTF-8 bytes against EF's identifier limit, even on SQL Server.
+  Table names can take 51 bytes on PostgreSQL, 116 on SQL Server and 32,755 on SQLite.
 
 ## Changes outside the guard
 

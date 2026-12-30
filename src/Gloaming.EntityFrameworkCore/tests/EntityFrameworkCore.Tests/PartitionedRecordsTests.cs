@@ -31,6 +31,46 @@ public sealed class PartitionedRecordsTests
         );
     }
 
+    // Code points, so the theory data stays printable: NUL, a tab, a line feed and the highest below
+    // the space.
+    [Theory]
+    [InlineData(0x00)]
+    [InlineData(0x09)]
+    [InlineData(0x0A)]
+    [InlineData(0x1F)]
+    public void StorageKey_WithACharacterBelowTheSpace_IsRejectedAtEveryPosition(int codePoint)
+    {
+        char refused = (char)codePoint;
+
+        foreach (string key in new[] { $"{refused}key", $"k{refused}ey", $"key{refused}" })
+            Assert.Throws<ArgumentException>("key", () =>
+                PartitionedRecords.RequireKey(key, "key")
+            );
+    }
+
+    // Code points again: half a pair is not well-formed theory data.
+    [Theory]
+    [InlineData(0xD83D)]
+    [InlineData(0xDE00)]
+    public void StorageKey_WithAnUnpairedSurrogate_IsRejectedAtEveryPosition(int codePoint)
+    {
+        char refused = (char)codePoint;
+        PartitionedRecords.RequireKey("key\uD83D\uDE00", "key");
+
+        foreach (string key in new[] { $"{refused}key", $"k{refused}ey", $"key{refused}" })
+            Assert.Throws<ArgumentException>("key", () =>
+                PartitionedRecords.RequireKey(key, "key")
+            );
+    }
+
+    [Fact]
+    public void StorageKey_WithATrailingSpace_IsRejectedWhileOtherSpacesAreAccepted()
+    {
+        PartitionedRecords.RequireKey(" storage key", "key");
+
+        Assert.Throws<ArgumentException>("key", () => PartitionedRecords.RequireKey("key ", "key"));
+    }
+
     [Theory]
     [InlineData(EntityState.Modified)]
     [InlineData(EntityState.Deleted)]

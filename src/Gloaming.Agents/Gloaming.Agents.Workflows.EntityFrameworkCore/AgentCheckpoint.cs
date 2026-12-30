@@ -33,4 +33,8 @@ public sealed class AgentCheckpoint : IPartitionedRecord
 
     /// <summary>The checkpoint as MAF serialized it, as JSON text.</summary>
     public string Payload { get; init; } = "";
+
+    /// <summary>When the store wrote the checkpoint, in UTC, by its clock.</summary>
+    /// <remarks>It is not the commit time.</remarks>
+    public DateTimeOffset RecordedAt { get; init; }
 }

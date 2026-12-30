@@ -64,10 +64,13 @@ await transaction.CommitAsync(cancellationToken);
 
 ## Setup
 
-`ConfigureAudit` maps one `AuditRecord` table for each context, with column names in `snake_case` and the index for the
-[timeline](#timeline-of-a-subject). It returns EF's entity builder, so you can change names and add indexes. It adds no
-query filter and no tenant ownership.
+`ConfigureAudit` maps one `AuditRecord` table for each context, with column names in `snake_case`, the primary key
+`pk_<table>` and the index for the [timeline](#timeline-of-a-subject). It returns EF's entity builder, so you can change
+names and add indexes. It adds no query filter and no tenant ownership.
 
+- **Keep the table's name short.** The mapping counts UTF-8 bytes in the timeline index name
+  against EF's identifier limit, even on SQL Server. Table names can take 43 bytes on PostgreSQL,
+  108 on SQL Server and 32,747 on SQLite.
 - **Give `Details` a column type.** EF's SQL Server and SQLite providers have no mapping for `JsonElement`: map it as text
   with a value converter there, as [database support](../../../docs/compatibility.md#database-support) shows.
 - **Register the guard for each context.** `AddAuditSaveGuard` also installs the
@@ -178,8 +181,8 @@ such wrappers.
 
 ## Timeline of a subject
 
-`ConfigureAudit` adds the index `ix_audit_subject_timeline` on tenant, subject type, subject key, time and ID, for a query
-such as this:
+`ConfigureAudit` adds the index `ix_<table>_subject_timeline` on tenant, subject type, subject key, time and ID, for a
+query such as this:
 
 ```csharp
 var timeline = await db.Set<AuditRecord>()
