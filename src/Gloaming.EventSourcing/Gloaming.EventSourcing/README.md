@@ -95,8 +95,8 @@ What `Evolve` and `ValidateCandidate` throw passes unchanged.
 `IEventStore<TAggregate>` loads an aggregate for writing and appends its new events. `IAggregateRebuilder<TAggregate>`
 computes a stream's inline state again from its events. Their signatures name no storage type, and
 `Gloaming.EventSourcing.EntityFrameworkCore` implements both. A store reports a stream that isn't at the version that
-the command expects with `StreamVersionMismatchException`, which has `StreamId`, `Expected` and `Actual`, null for a
-missing stream.
+the command expects with `StreamVersionMismatchException`, which has `StreamId`, `ExpectedVersion` and
+`ObservedVersion`, null for a missing stream.
 
 ## Test that a replay gives the same state
 

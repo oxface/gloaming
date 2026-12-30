@@ -37,7 +37,6 @@ public static class TenantRls
     /// connection string's <c>Command Timeout</c>, not EF's command timeout. The tables, policy
     /// columns and exempt roles must exist.</para>
     /// </remarks>
-    /// <typeparam name="TContext">The context type that selects the tables.</typeparam>
     /// <param name="context">A context connected as the migration authority.</param>
     /// <param name="cancellationToken">Cancels the statements; not the commit of its own
     /// transaction.</param>
@@ -65,11 +64,10 @@ public static class TenantRls
     /// is the inner one: it can be an unrelated database error. No policy is deployed, unless the
     /// context has a transaction: a statement can already have run in that one, so roll it
     /// back.</exception>
-    public static async Task ApplyAsync<TContext>(
-        TContext context,
+    public static async Task ApplyAsync(
+        DbContext context,
         CancellationToken cancellationToken = default
     )
-        where TContext : DbContext
     {
         string sql = CreateApplySql(context);
         if (sql.Length == 0)
@@ -85,7 +83,7 @@ public static class TenantRls
         var database = context.Database;
         if (database.CurrentTransaction is { } current)
         {
-            await ApplyAsync(database, current, sql, cancellationToken);
+            await ExecuteApplyAsync(database, current, sql, cancellationToken);
             return;
         }
 
@@ -101,7 +99,7 @@ public static class TenantRls
                     );
                     try
                     {
-                        await ApplyAsync(state.database, transaction, state.sql, token);
+                        await ExecuteApplyAsync(state.database, transaction, state.sql, token);
                         await CommitAsync(transaction, state.contextType);
                     }
                     catch
@@ -167,7 +165,7 @@ public static class TenantRls
         return string.Join("\n", NamedTargets(context).Select(RlsPolicySql.ApplySql));
     }
 
-    private static async Task ApplyAsync(
+    private static async Task ExecuteApplyAsync(
         DatabaseFacade database,
         IDbContextTransaction transaction,
         string sql,

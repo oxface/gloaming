@@ -3,11 +3,11 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Postgres;
 
-/// <summary>Optional registration of PostgreSQL recurrence under a store key.</summary>
+/// <summary>Optional registration of PostgreSQL recurring intents under a store key.</summary>
 /// <remarks>The method binds an object that can also be constructed directly, and records its table
 /// under <c>TStore</c> for <c>VerifyGloamingStorageAsync</c>; it starts no worker, reads no clock and
 /// creates no table.</remarks>
-public static class PostgresRecurrenceServiceCollectionExtensions
+public static class PostgresRecurringIntentsServiceCollectionExtensions
 {
     /// <summary>Registers scoped <see cref="IRecurringIntents{TStore}"/> over one generation
     /// table.</summary>
@@ -18,9 +18,9 @@ public static class PostgresRecurrenceServiceCollectionExtensions
     /// <param name="table">The generation table.</param>
     /// <returns>The same service collection.</returns>
     /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes.</exception>
-    /// <exception cref="InvalidOperationException">Recurrence is already registered for
+    /// <exception cref="InvalidOperationException">Recurring intents are already registered for
     /// <typeparamref name="TStore"/>.</exception>
-    public static IServiceCollection AddPostgresRecurrence<TStore>(
+    public static IServiceCollection AddPostgresRecurringIntents<TStore>(
         this IServiceCollection services,
         StorageTable table
     )

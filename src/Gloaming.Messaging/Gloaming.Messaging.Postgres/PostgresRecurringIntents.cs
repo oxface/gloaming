@@ -11,7 +11,7 @@ namespace Gloaming.Messaging.Postgres;
 /// because they decide on what a transaction they waited for committed. The object holds only the
 /// table identity and the due intents and opens no connection, so it can be constructed directly or
 /// registered with
-/// <see cref="PostgresRecurrenceServiceCollectionExtensions.AddPostgresRecurrence{TStore}"/>.
+/// <see cref="PostgresRecurringIntentsServiceCollectionExtensions.AddPostgresRecurringIntents{TStore}"/>.
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's registration; also the due intents' store
 /// key.</typeparam>

@@ -185,7 +185,7 @@ public abstract partial class AppendBehaviour(TestDatabase provider) : AppendPro
             );
             Assert.Equal(
                 (DemoData.CounterId, 1L, (long?)2),
-                (stale.StreamId, stale.Expected, stale.Actual)
+                (stale.StreamId, stale.ExpectedVersion, stale.ObservedVersion)
             );
             Assert.Empty(write.ChangeTracker.Entries());
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -202,7 +202,7 @@ public abstract partial class AppendBehaviour(TestDatabase provider) : AppendPro
             );
             Assert.Equal(
                 (missing, 1L, (long?)null),
-                (absent.StreamId, absent.Expected, absent.Actual)
+                (absent.StreamId, absent.ExpectedVersion, absent.ObservedVersion)
             );
             Assert.Empty(write.ChangeTracker.Entries());
         }
