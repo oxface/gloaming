@@ -10,7 +10,7 @@ Agents start at [`SKILL.md`](SKILL.md). It holds the workflow and says which doc
 ## Install
 
 The documents version with the Gloaming packages. Install them from the release tag of the Gloaming
-version the application uses (`gloaming-v0.3.0` or later). Run from the consuming repository's root.
+version the application uses (`gloaming-v0.4.0` or later). Run from the consuming repository's root.
 With the [GitHub CLI](https://cli.github.com/manual/gh_skill_install), whose `gh skill` commands are
 a preview:
 
@@ -46,9 +46,6 @@ find "$skill" -name '*.md' -exec sed -i.bak -e "s#\(oxface/gloaming/blob/\)main/
 <!-- x-release-please-end -->
 
 Each release sets the version in both commands to its own.
-
-The folder at `gloaming-v0.3.0` is older than these commands: it also contains the npm installer
-that has since been retired, its README describes that installer, and its links point at `main`.
 
 Commit the installed folder, and reload the agent's skill discovery when needed.
 
