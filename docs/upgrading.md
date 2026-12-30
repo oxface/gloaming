@@ -525,6 +525,15 @@ drops the table. With the new mapping, a migration renames the primary key and t
 names are fixed: the scope column is `scope_key`, also where your 0.3.0 mapping renamed it. Update raw
 SQL, grants and policies that name it.
 
+The table has a new required column, `retained_at`: the database's time when the receipt was inserted.
+Before running the new version, scaffold and apply the migration for
+`ConfigurePostgresCommandReceiptTable`. If you maintain the table with SQL, use `ALTER TABLE` on your
+receipt table with
+`ADD COLUMN retained_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()`, the column
+definition from `PostgresCommandReceipts.CreateTableSql()`. Either way, PostgreSQL rewrites the table and
+gives each existing receipt the database time when it rewrites that row. Dropping the table and running
+the full creation script instead loses all receipts and ends duplicate protection for their keys.
+
 ### Messaging: outbox and inbox
 
 The contracts are in `Gloaming.Messaging`, and `Gloaming.Messaging.Postgres` implements them with SQL on
@@ -752,6 +761,14 @@ scaffolds a `DropTable` for each. Put the text of `PostgresMessagingSchema.Creat
   JSON. It needs PostgreSQL 16 or later, so upgrade an older server first. The mapping's migration adds
   it, and the DDL text has it. If you keep the table in another way, add the check from that text:
   verification fails without it.
+- **Three tables gain a nullable time column.** Apply the migration scaffolded from the new mappings
+  before running the stores. If you maintain these tables with SQL, use `ALTER TABLE` with
+  `ADD COLUMN completed_at timestamp with time zone` for workflows,
+  `ADD COLUMN closed_at timestamp with time zone` for contribution sets and
+  `ADD COLUMN stopped_at timestamp with time zone` for recurring generations. The definitions are in
+  `PostgresMessagingSchema.CreateWorkflowTableSql`, `CreateContributionTablesSql` and
+  `CreateRecurringIntentTableSql`. Adding the columns leaves them null on existing rows. Dropping and
+  recreating the tables loses those rows.
 - **Tenant ownership or a query filter on these tables has no effect** on Gloaming's SQL. Use
   [row security](#tenant-ownership-and-row-security).
 - **An inbox intake login with column grants needs more columns.** Without `SELECT` on `failure_count`,

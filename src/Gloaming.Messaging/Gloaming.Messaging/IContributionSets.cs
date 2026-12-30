@@ -51,8 +51,8 @@ public interface IContributionSets<TStore>
     /// contributor already added.</summary>
     /// <remarks>Locks the set, waiting for another operation on it. The contribution that reaches
     /// the required count enqueues the completion notice and suppresses a pending timeout signal.
-    /// Reads no clock: a contribution can still complete the set after the timeout's due instant if
-    /// no timeout closed it.</remarks>
+    /// A contribution can still complete the set after the timeout's due instant if no timeout
+    /// has closed it. The database clock records when the set closes.</remarks>
     /// <param name="transaction">The caller's open transaction, at the isolation the storage package
     /// requires.</param>
     /// <param name="key">The set's complete identity.</param>

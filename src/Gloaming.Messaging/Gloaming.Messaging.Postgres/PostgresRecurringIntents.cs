@@ -97,7 +97,11 @@ public sealed class PostgresRecurringIntents<TStore> : RecurringIntents<TStore>
     {
         await using var command = PostgresSql.Command(
             transaction,
-            $"UPDATE {_table} SET progress = @progress, state = @state WHERE {Identity}"
+            $"""
+            UPDATE {_table} SET progress = @progress, state = @state,
+              stopped_at = CASE WHEN @state = 3 THEN clock_timestamp() END
+            WHERE {Identity}
+            """
         );
         IdentityParameters(command, key);
         ProgressParameters(command, generation);

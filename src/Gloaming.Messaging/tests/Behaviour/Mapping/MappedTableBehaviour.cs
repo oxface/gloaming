@@ -98,6 +98,7 @@ public abstract partial class MappedTableBehaviour(MappedTableHarness harness)
             ScopeKey scope_key
             WorkId work_id
             GenerationId generation_id
+            ClosedAt closed_at
             Completion completion
             DueAt due_at
             Expected expected
@@ -121,11 +122,13 @@ public abstract partial class MappedTableBehaviour(MappedTableHarness harness)
             Definition definition
             Progress progress
             State state
+            StoppedAt stopped_at
             """,
         [MappedDdl.Workflows] = """
             Gloaming.Workflow:schema.work
             WorkflowType workflow_type
             Id id
+            CompletedAt completed_at
             ContinuationName continuation_name
             DefinitionVersion definition_version
             InitialInput initial_input

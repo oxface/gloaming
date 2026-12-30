@@ -194,6 +194,7 @@ quote a fragment of the value or the payload**, so mind where you log it.
 ## Limits
 
 - The stored operations grow with every request and are never pruned. There is no retention for workflows.
+  `completed_at` records the database's time in the turn that completed the workflow, and is empty until then.
 - A workflow has no parallel requests, deadlines, cancellation or scheduled signals. A missing reply is not
   a failure: nothing times it out.
 - A definition version other than the stored one is refused, and no state is migrated. [Workflow

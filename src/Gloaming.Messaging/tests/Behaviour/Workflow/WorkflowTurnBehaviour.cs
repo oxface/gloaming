@@ -41,6 +41,68 @@ public abstract class WorkflowTurnBehaviour(WorkflowHarness harness) : WorkflowS
         Assert.Equal(2, await Outgoing(fresh));
     }
 
+    // The outbox stores the database's time of each request, so the completing turn lies between the
+    // last request before it and the first one after it.
+    [Fact]
+    public async Task CompletedAt_OfAWorkflowThatCompletesOnAReply_IsTheTimeOfThatTurn()
+    {
+        var connection = await Database();
+        var methods = new WorkspaceMethods();
+        var snapshot = await Start(connection, methods, new(Guid.NewGuid()));
+        snapshot = await Continue(connection, methods, snapshot, true);
+        await using var db = Context(connection);
+        Assert.Equal(1, await Stored(db, "completed_at IS NULL"));
+
+        snapshot = await Continue(connection, methods, snapshot, true);
+        Assert.Equal(WorkflowStatus.Completed, snapshot.Status);
+        string requests = Provider.Table(Harness.Outbox.Schema, Harness.Outbox.Name);
+        Assert.Equal(
+            1,
+            await Stored(db, $"completed_at >= (SELECT MAX(queued_at) FROM {requests})")
+        );
+
+        await Start(connection, methods, new(Guid.NewGuid()));
+        Assert.Equal(
+            1,
+            await Stored(db, $"completed_at <= (SELECT MAX(queued_at) FROM {requests})")
+        );
+        Assert.Equal(1, await Stored(db, "status = 1 AND completed_at IS NULL"));
+    }
+
+    [Fact]
+    public async Task CompletedAt_OfAWorkflowThatItsStartCompletes_IsTheTimeOfThatStart()
+    {
+        var connection = await Database();
+        var methods = new WorkspaceMethods();
+        await Start(connection, methods, new(Guid.NewGuid()));
+        await using (var db = Context(connection))
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(Token);
+            await Runner(CompletedAtStart())
+                .StartAsync(tx.GetDbTransaction(), new(Guid.NewGuid()), new("workspace"), Token);
+            await tx.CommitAsync(Token);
+        }
+
+        await using var observer = Context(connection);
+        string requests = Provider.Table(Harness.Outbox.Schema, Harness.Outbox.Name);
+        Assert.Equal(
+            1,
+            await Stored(
+                observer,
+                $"status = 2 AND completed_at >= (SELECT MAX(queued_at) FROM {requests})"
+            )
+        );
+
+        await Start(connection, methods, new(Guid.NewGuid()));
+        Assert.Equal(
+            1,
+            await Stored(
+                observer,
+                $"status = 2 AND completed_at <= (SELECT MAX(queued_at) FROM {requests})"
+            )
+        );
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -251,23 +313,12 @@ public abstract class WorkflowTurnBehaviour(WorkflowHarness harness) : WorkflowS
     public async Task Turn_AfterItsTransactionEndedNatively_IsRejectedAndStoresNothing()
     {
         var connection = await Database();
-        var definition = new WorkflowBuilder<SetupWorkspace, WorkspaceState>(
-            "workspace",
-            1,
-            WorkspaceMethods.Json
-        )
-            .StartWith(
-                new StartHandler<SetupWorkspace, WorkspaceState>(
-                    (_, _) => WorkflowTurn.Complete(new WorkspaceState(Guid.NewGuid(), true, ""))
-                )
-            )
-            .Build();
         await using (var db = Context(connection))
         {
             await using var tx = await db.Database.BeginTransactionAsync(Token);
             await tx.GetDbTransaction().RollbackAsync(Token);
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                Runner(definition)
+                Runner(CompletedAtStart())
                     .StartAsync(tx.GetDbTransaction(), new(Guid.NewGuid()), new("workspace"), Token)
             );
         }
@@ -354,4 +405,13 @@ public abstract class WorkflowTurnBehaviour(WorkflowHarness harness) : WorkflowS
             )
         );
     }
+
+    private static WorkflowDefinition<SetupWorkspace, WorkspaceState> CompletedAtStart() =>
+        new WorkflowBuilder<SetupWorkspace, WorkspaceState>("workspace", 1, WorkspaceMethods.Json)
+            .StartWith(
+                new StartHandler<SetupWorkspace, WorkspaceState>(
+                    (_, _) => WorkflowTurn.Complete(new WorkspaceState(Guid.NewGuid(), true, ""))
+                )
+            )
+            .Build();
 }

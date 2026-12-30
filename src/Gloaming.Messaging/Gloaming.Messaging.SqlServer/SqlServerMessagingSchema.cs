@@ -243,6 +243,7 @@ public static class SqlServerMessagingSchema
             initial_input nvarchar(max) NOT NULL,
             state nvarchar(max) NOT NULL,
             operations nvarchar(max) NOT NULL,
+            completed_at datetimeoffset(7) NULL,
             {Key(table)}PRIMARY KEY (workflow_type, id),
             {Check(table, "versions")}CHECK (definition_version > 0 AND version > 0),
             {Check(table, "json")}CHECK (ISJSON(initial_input, VALUE) = 1 AND ISJSON(state, VALUE) = 1 AND ISJSON(operations, VALUE) = 1),

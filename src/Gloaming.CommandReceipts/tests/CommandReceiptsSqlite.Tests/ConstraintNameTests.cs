@@ -24,7 +24,10 @@ public sealed class ConstraintNameTests
         var failure = Assert.Throws<SqliteException>(() =>
             Execute(
                 connection,
-                $"INSERT INTO results VALUES ('tenant', 'publish', '{operationId}', {formatVersion}, 'in', 'out')"
+                $"""
+                INSERT INTO results (scope_key, operation, operation_id, format_version, input, result)
+                VALUES ('tenant', 'publish', '{operationId}', {formatVersion}, 'in', 'out')
+                """
             )
         );
 

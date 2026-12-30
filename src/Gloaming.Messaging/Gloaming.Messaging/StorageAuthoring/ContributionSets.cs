@@ -266,7 +266,8 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
         CancellationToken cancellationToken
     );
 
-    /// <summary>Writes the locked set's terminal state.</summary>
+    /// <summary>Writes the locked set's terminal state, and the database's time as the time it
+    /// closed.</summary>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="key">The set's identity.</param>
     /// <param name="state">The new state.</param>

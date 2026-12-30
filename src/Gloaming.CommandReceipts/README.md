@@ -224,8 +224,9 @@ not on one set with `SetDbConnection`.
 
 ## Retention and authorization contract
 
-**Keep completed receipts for the module's lifetime.** There is no clock, expiry, prune operation or
-cleanup worker, so storage grows with accepted actions. To keep sensitive data out of the table, store
+**Keep completed receipts for the module's lifetime.** There is no expiry, prune operation or
+cleanup worker, so storage grows with accepted actions. `retained_at` records the database's time when the
+receipt was inserted, and a replay leaves it as it is. To keep sensitive data out of the table, store
 references whose meaning stays retrievable by authorized callers.
 
 Deleting a receipt, or replacing the table, **ends duplicate protection** for the removed keys: an old
@@ -251,9 +252,9 @@ alter it. The mapping package of its database does that with one method:
 needs `UseSqliteStrictTables()`. A context may also map the columns itself, as
 [Sales](../../samples/Wholesale/modules/Sales/command-receipts.md) does for tenant ownership and
 row security. The DDL text stays the reference; the shape of a mapping of your own is yours to test.
-The columns are `scope_key`, `operation`, `operation_id`, `format_version` (positive), `input` and
-`result`, with the full key as primary key. The stores' SQL names these columns, so a mapping of your
-own can't rename them.
+The columns are `scope_key`, `operation`, `operation_id`, `format_version` (positive), `input`,
+`result` and `retained_at`, with the full key as primary key. The stores' SQL names all but the last, so a
+mapping of your own can't rename those. It leaves `retained_at` to the column's default, the database clock.
 
 `CommandReceiptContent.FormatVersion` identifies **your** result format; the store does not decode it.
 Keep old readers and comparison encodings as long as receipts written with them can be replayed, and

@@ -39,6 +39,37 @@ public abstract partial class ReceiptBehaviour(ReceiptHarness harness) : Receipt
         await AssertCountsAsync(1);
     }
 
+    /// <summary>The time is the database's at the insert, not the start of the caller's
+    /// transaction, and a replay keeps it.</summary>
+    [Fact]
+    public async Task RetainedAt_OfAReceiptThatIsThenReplayed_IsTheTimeOfItsRetention()
+    {
+        var key = Key();
+        await using var connection = await H.OpenAsync(Token);
+        await using var command = connection.CreateCommand();
+        await using (var transaction = await H.BeginAsync(connection, Token))
+        {
+            Assert.Null(await H.Receipts.AcquireAsync(transaction, key, "input", Token));
+            command.Transaction = transaction;
+            command.CommandText = $"SELECT {H.ClockSql}";
+            var before = command.CreateParameter();
+            before.ParameterName = "before";
+            before.Value = await command.ExecuteScalarAsync(Token);
+            command.Parameters.Add(before);
+            await H.Receipts.RetainAsync(transaction, key, "input", new(1, "result"), Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        command.Transaction = null;
+        command.CommandText =
+            $"SELECT retained_at FROM {H.ReceiptTable} WHERE retained_at BETWEEN @before AND {H.ClockSql}";
+        object? retainedAt = await command.ExecuteScalarAsync(Token);
+        Assert.NotNull(retainedAt);
+
+        Assert.NotNull(await ExecuteAsync(key, "input", new(1, "second")));
+        Assert.Equal(retainedAt, await command.ExecuteScalarAsync(Token));
+    }
+
     /// <summary>Text every store refuses: text no store keeps exactly, since PostgreSQL text can't
     /// hold NUL, Npgsql refuses an unpaired surrogate, and SqlClient and Microsoft.Data.Sqlite
     /// replace it with U+FFFD; and text one UTF-8 byte over the default budget.</summary>

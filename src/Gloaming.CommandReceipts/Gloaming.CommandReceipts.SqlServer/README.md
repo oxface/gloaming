@@ -57,12 +57,13 @@ CREATE TABLE [orders].[command_results] (
     format_version int NOT NULL,
     input nvarchar(max) NOT NULL,
     result nvarchar(max) NOT NULL,
+    retained_at datetimeoffset(7) NOT NULL CONSTRAINT [df_command_results_retained_at] DEFAULT SWITCHOFFSET(SYSDATETIMEOFFSET(), '+00:00'),
     CONSTRAINT [pk_command_results] PRIMARY KEY (scope_key, operation, operation_id),
     CONSTRAINT [ck_command_results_format_version] CHECK (format_version > 0)
 );
 ```
 
-The key and the check have names that hold the table's, so a later migration can drop one by name.
+The key, the check and the default have names that hold the table's, so a later migration can drop one by name.
 SQL Server allows a constraint name once per schema and at most 128 UTF-16 code units, so a long table name
 is cut in them, and a `]` of the table's name is a `)` in them. Compare the names of two tables in one
 schema with every `]` read as `)`, as the database compares names. If they are then equal, or share
