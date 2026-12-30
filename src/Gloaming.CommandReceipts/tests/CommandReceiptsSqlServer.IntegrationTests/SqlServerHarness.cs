@@ -19,6 +19,8 @@ internal sealed class SqlServerHarness(
 
     public override string ReceiptTable => "[receipt]]proof].[results]";
 
+    public override string ClockSql => "SYSDATETIMEOFFSET()";
+
     public string ConnectionString => _connectionString;
 
     public override async Task CreateDatabaseAsync(CancellationToken cancellationToken)

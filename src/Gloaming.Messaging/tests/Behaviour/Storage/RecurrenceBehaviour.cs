@@ -110,6 +110,37 @@ public abstract class RecurrenceBehaviour<TStore>
         Assert.Equal(2L, await harness.CountAsync(harness.DueIntentTable));
     }
 
+    // Only the call that leaves no pending occurrence stops the generation. The time is the
+    // database's at that call's write, not the start of the caller's transaction.
+    [Fact]
+    public async Task StoppedAt_OfAGenerationStoppedInBoundedCalls_IsTheTimeOfTheCallThatStoppedIt()
+    {
+        await using var harness = await RegisteredAsync();
+        await PlanAsync(harness, Anchor.AddHours(1));
+        Assert.Null(await harness.TimeAsync(harness.GenerationTable, "stopped_at"));
+
+        Assert.Equal(new(1, true), await StopAsync(harness, 1));
+        Assert.Null(await harness.TimeAsync(harness.GenerationTable, "stopped_at"));
+
+        DateTimeOffset before = default;
+        await harness.CommitAsync(async transaction =>
+        {
+            before = await harness.Storage.CutoffAfterCompletedWorkAsync();
+            Assert.Equal(
+                new(1, false),
+                await harness.Recurrence.StopAsync(transaction, Key, 1, Token)
+            );
+        });
+        var after = await harness.Storage.CutoffAfterCompletedWorkAsync();
+        var stopped = await harness.TimeAsync(harness.GenerationTable, "stopped_at");
+        Assert.NotNull(stopped);
+        Assert.InRange(stopped.Value, before, after);
+
+        Assert.Equal(new(0, false), await StopAsync(harness, 1));
+        Assert.Equal(new(0, 0, false), await PlanAsync(harness, Anchor.AddDays(1)));
+        Assert.Equal(stopped, await harness.TimeAsync(harness.GenerationTable, "stopped_at"));
+    }
+
     [Fact]
     public async Task ReplacementGeneration_AfterAStop_HasNewIdentitiesWhileTheOldStagesNothing()
     {

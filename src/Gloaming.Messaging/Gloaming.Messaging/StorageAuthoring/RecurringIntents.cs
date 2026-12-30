@@ -190,7 +190,9 @@ public abstract class RecurringIntents<TStore> : IRecurringIntents<TStore>
 
     /// <summary>Writes the generation's progress and state, under the lock <see cref="LockAsync"/>
     /// took.</summary>
-    /// <remarks>The definition never changes.</remarks>
+    /// <remarks>The definition never changes. The update that writes the state
+    /// <see cref="RecurringIntentState.Stopped"/> also writes the database's time as the time it
+    /// stopped.</remarks>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="key">The generation's identity.</param>
     /// <param name="generation">The row after the operation.</param>

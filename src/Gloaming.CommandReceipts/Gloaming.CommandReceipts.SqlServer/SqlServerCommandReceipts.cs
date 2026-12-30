@@ -65,6 +65,7 @@ public sealed class SqlServerCommandReceipts : CommandReceiptStore
             format_version int NOT NULL,
             input nvarchar(max) NOT NULL,
             result nvarchar(max) NOT NULL,
+            retained_at datetimeoffset(7) NOT NULL {RetainedAtDefaultName}DEFAULT SWITCHOFFSET(SYSDATETIMEOFFSET(), '+00:00'),
             {PrimaryKeyName}PRIMARY KEY (scope_key, operation, operation_id),
             {FormatVersionCheckName}CHECK (format_version > 0)
         );
@@ -75,6 +76,9 @@ public sealed class SqlServerCommandReceipts : CommandReceiptStore
 
     private string FormatVersionCheckName =>
         SqlServerCommandReceiptsTable.Constraint("ck_", _table, "_format_version");
+
+    private string RetainedAtDefaultName =>
+        SqlServerCommandReceiptsTable.Constraint("df_", _table, "_retained_at");
 
     /// <summary>Verifies that the live table has everything the DDL of
     /// <see cref="CreateTableSql"/> gives it, and changes nothing.</summary>

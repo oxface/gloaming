@@ -32,6 +32,7 @@ public abstract class MappedTableBehaviour(MappedTableHarness harness)
                 "FormatVersion format_version",
                 "Input input",
                 "Result result",
+                "RetainedAt retained_at",
             ],
             entity
                 .GetProperties()

@@ -103,9 +103,11 @@ public sealed class SqlServerWorkflow<TStore, TStart, TState> : Workflow<TStore,
         await using var command = SqlServerSql.Command(
             transaction,
             $"""
-            INSERT INTO {_table} ({Columns})
+            {SqlServerSql.DeclareNow}
+            INSERT INTO {_table} ({Columns}, completed_at)
             SELECT @type, @id, @tenant, @definition, @version, @status, @continuation,
-                   CAST(@command AS uniqueidentifier), @input, @state, @operations
+                   CAST(@command AS uniqueidentifier), @input, @state, @operations,
+                   CASE WHEN @status = 2 THEN {SqlServerSql.Now} END
             WHERE NOT EXISTS (
                 SELECT 1 FROM {_table} WITH (UPDLOCK, HOLDLOCK)
                 WHERE workflow_type = @type AND id = @id
@@ -129,9 +131,11 @@ public sealed class SqlServerWorkflow<TStore, TStart, TState> : Workflow<TStore,
         await using var command = SqlServerSql.Command(
             transaction,
             $"""
+            {SqlServerSql.DeclareNow}
             UPDATE {_table} SET version = @version, status = @status,
               continuation_name = @continuation, pending_command_id = CAST(@command AS uniqueidentifier),
-              state = @state, operations = @operations
+              state = @state, operations = @operations,
+              completed_at = CASE WHEN @status = 2 THEN {SqlServerSql.Now} END
             WHERE {Identity} AND version = @version - 1
             """
         );

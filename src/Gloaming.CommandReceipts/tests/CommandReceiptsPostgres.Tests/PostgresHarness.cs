@@ -16,6 +16,8 @@ internal sealed class PostgresHarness(PostgreSqlFixture postgres) : ReceiptHarne
 
     public override string ReceiptTable => "\"receipt\"\"proof\".results";
 
+    public override string ClockSql => "clock_timestamp()";
+
     public string ConnectionString => _connectionString;
 
     public override async Task CreateDatabaseAsync(CancellationToken cancellationToken)

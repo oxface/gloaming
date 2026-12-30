@@ -242,6 +242,7 @@ public static class PostgresMessagingModelBuilderExtensions
         set.Optional<string>("TimeoutSignal", "timeout_signal", "jsonb");
         set.Optional<string>("TimeoutOutcome", "timeout_outcome", "jsonb");
         set.Required<int>("State", "state", "integer");
+        set.Optional<DateTimeOffset?>("ClosedAt", "closed_at", Time);
 
         set.Key("ScopeKey", "WorkId", "GenerationId");
         set.Check("ck_contribution_set_state", "state IN (1, 2, 3)");
@@ -284,6 +285,7 @@ public static class PostgresMessagingModelBuilderExtensions
         mapped.Required<string>("Definition", "definition", "text");
         mapped.Required<string>("Progress", "progress", "text");
         mapped.Required<int>("State", "state", "integer");
+        mapped.Optional<DateTimeOffset?>("StoppedAt", "stopped_at", Time);
 
         mapped.Key("ScopeKey", "ScheduleId", "GenerationId");
         mapped.Check("ck_recurrence_json", "definition IS JSON AND progress IS JSON");
@@ -314,6 +316,7 @@ public static class PostgresMessagingModelBuilderExtensions
         mapped.Required<string>("InitialInput", "initial_input", "jsonb");
         mapped.Required<string>("State", "state", "jsonb");
         mapped.Required<string>("Operations", "operations", "jsonb");
+        mapped.Optional<DateTimeOffset?>("CompletedAt", "completed_at", Time);
 
         mapped.Key("WorkflowType", "Id");
         mapped.Check(

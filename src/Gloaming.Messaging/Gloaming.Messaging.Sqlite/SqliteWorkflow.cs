@@ -96,9 +96,10 @@ public sealed class SqliteWorkflow<TStore, TStart, TState> : Workflow<TStore, TS
         await using var command = SqliteSql.Command(
             transaction,
             $"""
-            INSERT INTO {_table} ({Columns})
+            INSERT INTO {_table} ({Columns}, completed_at)
             VALUES (@type, @id, @tenant, @definition, @version, @status, @continuation, @command,
-                    @input, @state, @operations)
+                    @input, @state, @operations,
+                    CASE WHEN @status = 2 THEN {SqliteSql.Now} END)
             ON CONFLICT (workflow_type, id) DO NOTHING
             """
         );
@@ -121,7 +122,8 @@ public sealed class SqliteWorkflow<TStore, TStart, TState> : Workflow<TStore, TS
             $"""
             UPDATE {_table} SET version = @version, status = @status,
               continuation_name = @continuation, pending_command_id = @command,
-              state = @state, operations = @operations
+              state = @state, operations = @operations,
+              completed_at = CASE WHEN @status = 2 THEN {SqliteSql.Now} END
             WHERE {Identity} AND version = @version - 1
             """
         );

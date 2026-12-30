@@ -14,6 +14,9 @@ internal sealed class SqliteHarness(bool deferred) : ReceiptHarness
 
     public override string ReceiptTable => "\"main\".\"receipt\"\"results\"";
 
+    public override string ClockSql =>
+        "CAST(ROUND((julianday('now') - 2440587.5) * 86400000.0) AS INTEGER)";
+
     public string ConnectionString(int? timeoutSeconds = null)
     {
         var builder = new SqliteConnectionStringBuilder { DataSource = _path, Pooling = false };

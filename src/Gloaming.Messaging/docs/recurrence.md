@@ -186,5 +186,7 @@ progress, so it still works.
 - Keep generations for the module's lifetime; there is no retention for them. [Due-intent
   retention](due-intents.md#retention) can delete their closed occurrences, because planning only moves
   forward and stages none of them again.
+- The update that moves a generation to `Stopped` records the database time in `stopped_at`.
+  The store leaves it empty for `Active` and `Stopping`. Repeating the stop keeps the recorded time.
 
 [ADR 0025](../../../docs/adr/0025-bounded-recurring-intents.md) records the decision.

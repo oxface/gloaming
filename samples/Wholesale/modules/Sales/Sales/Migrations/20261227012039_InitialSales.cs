@@ -112,6 +112,7 @@ public partial class InitialSales : Migration
                 initial_input jsonb NOT NULL,
                 state jsonb NOT NULL,
                 operations jsonb NOT NULL,
+                completed_at timestamp with time zone,
                 PRIMARY KEY (workflow_type, id),
                 CONSTRAINT ck_workflow_continuation CHECK ((status = 2 AND continuation_name IS NULL) OR (status IN (1, 3) AND continuation_name IS NOT NULL)),
                 CONSTRAINT ck_workflow_pending_command CHECK ((status = 1 AND pending_command_id IS NOT NULL) OR (status <> 1 AND pending_command_id IS NULL)),
@@ -177,6 +178,11 @@ public partial class InitialSales : Migration
                 format_version = table.Column<int>(type: "integer", nullable: false),
                 input = table.Column<string>(type: "text", nullable: false),
                 result = table.Column<string>(type: "text", nullable: false),
+                retained_at = table.Column<DateTimeOffset>(
+                    type: "timestamp with time zone",
+                    nullable: false,
+                    defaultValueSql: "clock_timestamp()"
+                ),
             },
             constraints: table =>
             {

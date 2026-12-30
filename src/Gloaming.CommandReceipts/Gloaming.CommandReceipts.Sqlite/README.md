@@ -58,6 +58,7 @@ CREATE TABLE "main"."command_results" (
     format_version INTEGER NOT NULL,
     input TEXT NOT NULL,
     result TEXT NOT NULL,
+    retained_at INTEGER NOT NULL DEFAULT (CAST(ROUND((julianday('now') - 2440587.5) * 86400000.0) AS INTEGER)),
     PRIMARY KEY (scope_key, operation, operation_id),
     CONSTRAINT ck_command_receipt_format_version CHECK (format_version > 0),
     CONSTRAINT ck_command_receipt_id_format CHECK (operation_id GLOB replace('hhhhhhhh-hhhh-hhhh-hhhh-hhhhhhhhhhhh', 'h', '[0-9a-f]'))

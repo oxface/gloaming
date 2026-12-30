@@ -291,6 +291,7 @@ public static class SqliteMessagingModelBuilderExtensions
         set.Optional<string>("TimeoutSignal", "timeout_signal", Text);
         set.Optional<string>("TimeoutOutcome", "timeout_outcome", Text);
         set.Required<int>("State", "state", Integer);
+        set.Optional<long?>("ClosedAt", "closed_at", Integer);
 
         set.Key("ScopeKey", "WorkId", "GenerationId");
         set.Check(
@@ -348,6 +349,7 @@ public static class SqliteMessagingModelBuilderExtensions
         mapped.Required<string>("Definition", "definition", Text);
         mapped.Required<string>("Progress", "progress", Text);
         mapped.Required<int>("State", "state", Integer);
+        mapped.Optional<long?>("StoppedAt", "stopped_at", Integer);
 
         mapped.Key("ScopeKey", "ScheduleId", "GenerationId");
         mapped.Check(
@@ -385,6 +387,7 @@ public static class SqliteMessagingModelBuilderExtensions
         mapped.Required<string>("InitialInput", "initial_input", Text);
         mapped.Required<string>("State", "state", Text);
         mapped.Required<string>("Operations", "operations", Text);
+        mapped.Optional<long?>("CompletedAt", "completed_at", Integer);
 
         mapped.Key("WorkflowType", "Id");
         mapped.Check(

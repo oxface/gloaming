@@ -20,6 +20,11 @@ public sealed class SqliteCommandReceipts : CommandReceiptStore
     private const string IdPattern =
         "replace('hhhhhhhh-hhhh-hhhh-hhhh-hhhhhhhhhhhh', 'h', '[0-9a-f]')";
 
+    // The host clock in whole Unix milliseconds. julianday is a double of whole milliseconds, so
+    // rounding recovers them exactly.
+    private const string Now =
+        "CAST(ROUND((julianday('now') - 2440587.5) * 86400000.0) AS INTEGER)";
+
     private readonly string _schema;
     private readonly string _table;
 
@@ -66,6 +71,7 @@ public sealed class SqliteCommandReceipts : CommandReceiptStore
             format_version INTEGER NOT NULL,
             input TEXT NOT NULL,
             result TEXT NOT NULL,
+            retained_at INTEGER NOT NULL DEFAULT ({Now}),
             PRIMARY KEY (scope_key, operation, operation_id),
             CONSTRAINT ck_command_receipt_format_version CHECK (format_version > 0),
             CONSTRAINT ck_command_receipt_id_format CHECK (operation_id GLOB {IdPattern})

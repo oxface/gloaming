@@ -249,6 +249,7 @@ public static class PostgresMessagingSchema
                 timeout_signal jsonb,
                 timeout_outcome jsonb,
                 state integer NOT NULL,
+                closed_at timestamp with time zone,
                 PRIMARY KEY (scope_key, work_id, generation_id),
                 CONSTRAINT ck_contribution_set_state CHECK (state IN (1, 2, 3)),
                 CONSTRAINT ck_contribution_set_timeout CHECK ((due_at IS NULL) = (timeout_signal IS NULL) AND (due_at IS NULL) = (timeout_outcome IS NULL))
@@ -309,6 +310,7 @@ public static class PostgresMessagingSchema
             definition text NOT NULL,
             progress text NOT NULL,
             state integer NOT NULL,
+            stopped_at timestamp with time zone,
             PRIMARY KEY (scope_key, schedule_id, generation_id),
             CONSTRAINT ck_recurrence_json CHECK (definition IS JSON AND progress IS JSON),
             CONSTRAINT ck_recurrence_state CHECK (state IN (1, 2, 3))
@@ -357,6 +359,7 @@ public static class PostgresMessagingSchema
             initial_input jsonb NOT NULL,
             state jsonb NOT NULL,
             operations jsonb NOT NULL,
+            completed_at timestamp with time zone,
             PRIMARY KEY (workflow_type, id),
             CONSTRAINT ck_workflow_continuation CHECK ((status = 2 AND continuation_name IS NULL) OR (status IN (1, 3) AND continuation_name IS NOT NULL)),
             CONSTRAINT ck_workflow_pending_command CHECK ((status = 1 AND pending_command_id IS NOT NULL) OR (status <> 1 AND pending_command_id IS NULL)),

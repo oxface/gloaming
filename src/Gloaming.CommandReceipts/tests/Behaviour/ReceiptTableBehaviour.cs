@@ -16,6 +16,7 @@ public abstract class ReceiptTableBehaviour(ReceiptHarness harness) : IAsyncLife
         "format_version",
         "input",
         "result",
+        "retained_at",
     ];
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -47,9 +48,10 @@ public abstract class ReceiptTableBehaviour(ReceiptHarness harness) : IAsyncLife
         Assert.Single(await DifferencesAsync(connection));
     }
 
-    // Every column is required, so the one that took its place is reported too.
+    // Every column but the time is required without a default, so the one that took its place is
+    // reported too.
     [Fact]
-    public async Task AnyColumn_UnderAnotherName_FailsVerificationByBothNames()
+    public async Task AnyColumn_UnderAnotherName_FailsVerificationByTheMissingName()
     {
         await using var connection = await harness.OpenAsync(Token);
         foreach (string column in Columns)
@@ -62,7 +64,10 @@ public abstract class ReceiptTableBehaviour(ReceiptHarness harness) : IAsyncLife
             var differences = await DifferencesAsync(connection);
 
             Assert.Contains(differences, line => Names(line, $"column {column} "));
-            Assert.Contains(differences, line => Names(line, $"column {column}_old "));
+            Assert.Equal(
+                column != "retained_at",
+                differences.Any(line => Names(line, $"column {column}_old "))
+            );
         }
     }
 
@@ -99,7 +104,7 @@ public abstract class ReceiptTableBehaviour(ReceiptHarness harness) : IAsyncLife
             string Name() => named ? $"CONSTRAINT another_{constraints} " : "";
             string sql = Regex.Replace(
                 harness.Receipts.CreateTableSql(),
-                @"(?:CONSTRAINT \S+ )?(PRIMARY KEY|CHECK) ",
+                @"(?:CONSTRAINT \S+ )?(PRIMARY KEY|CHECK|DEFAULT) ",
                 match =>
                 {
                     constraints++;

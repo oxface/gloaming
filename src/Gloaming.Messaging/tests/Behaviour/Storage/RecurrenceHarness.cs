@@ -32,6 +32,15 @@ public abstract class RecurrenceHarness<TStore>(StorageHarness<TStore> storage) 
         );
     }
 
+    // A time column of the only row of a table, or null while it is empty.
+    public async Task<DateTimeOffset?> TimeAsync(string table, string column)
+    {
+        await using var command = Storage.Reads.CreateCommand();
+        command.CommandText = $"SELECT {column} FROM {table}";
+        object stored = (await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+        return stored is DBNull ? null : StoredTime.Read(stored);
+    }
+
     // Runs one operation in its own committed transaction.
     public async Task<T> CommitAsync<T>(Func<DbTransaction, Task<T>> operation)
     {

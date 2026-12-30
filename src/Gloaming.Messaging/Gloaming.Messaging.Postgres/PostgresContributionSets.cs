@@ -200,7 +200,7 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
         await using var command = PostgresSql.Command(
             transaction,
             $"""
-            UPDATE {_sets} SET state = @state
+            UPDATE {_sets} SET state = @state, closed_at = clock_timestamp()
             WHERE scope_key = @scope AND work_id = @work AND generation_id = @generation
             """
         );

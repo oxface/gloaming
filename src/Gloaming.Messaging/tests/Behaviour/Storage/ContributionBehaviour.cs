@@ -61,6 +61,47 @@ public abstract class ContributionBehaviour<TStore> : SchedulingSuite<TStore>
         );
     }
 
+    // The time is the database's at the closing write, not the start of the caller's transaction and
+    // not the instant that the caller observed.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ClosedAt_OfASetThatCompletesOrTimesOut_IsTheTimeOfTheClosingCall(
+        bool completes
+    )
+    {
+        await using var harness = await HarnessAsync();
+        var key = Set();
+        await RegisterAsync(harness, key, Definition());
+        Assert.Equal(ContributionResult.Accepted, await AddAsync(harness, key, "ana"));
+        Assert.Null(await harness.TimeAsync(harness.SetTable, "closed_at"));
+
+        DateTimeOffset before = default;
+        await harness.CommitAsync(async transaction =>
+        {
+            before = await harness.Storage.CutoffAfterCompletedWorkAsync();
+            var sets = harness.ContributionSets();
+            if (completes)
+                Assert.Equal(
+                    ContributionResult.Completed,
+                    await sets.AddAsync(transaction, key, "ben", Value(), Token)
+                );
+            else
+                Assert.Equal(
+                    ContributionTimeoutResult.TimedOut,
+                    await sets.TimeoutAsync(transaction, key, Due, Token)
+                );
+        });
+        var after = await harness.Storage.CutoffAfterCompletedWorkAsync();
+        var closed = await harness.TimeAsync(harness.SetTable, "closed_at");
+        Assert.NotNull(closed);
+        Assert.InRange(closed.Value, before, after);
+
+        await AddAsync(harness, key, "cyd");
+        await TimeoutAsync(harness, key, Due);
+        Assert.Equal(closed, await harness.TimeAsync(harness.SetTable, "closed_at"));
+    }
+
     // The signal only prompts its receiver: a set can still complete after the signal is released,
     // and the released signal stays.
     [Theory]
