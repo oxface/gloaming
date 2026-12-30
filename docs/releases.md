@@ -88,8 +88,8 @@ After a release is published and nuget.org serves its packages, one pull request
 
 1. sets `GloamingPackageBaselineVersion` to the released version;
 2. deletes every `CompatibilitySuppressions.xml` under `src/`;
-3. removes each `GloamingNewSinceBaseline` property from the package projects. One that stays no
-   longer applies, because it names the older baseline.
+3. removes each `GloamingNewSinceBaseline` property from the package projects, or sets it to the
+   released version for a package that this release does not have either.
 
 `npm run package` then passes, or names a change on `main` since that release, which is repaired
 or suppressed as the [rule](conventions/repository.md#package-validation) says.
