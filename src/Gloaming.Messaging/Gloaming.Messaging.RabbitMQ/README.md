@@ -107,7 +107,7 @@ The names on the wire are fixed:
 | `MessageId` | Property `MessageId`, as GUID text |
 | `MessageName` | Property `Type` |
 | `CorrelationId` | Property `CorrelationId` |
-| Producer key, an argument of both functions | Header `producer-module` |
+| Producer key, an argument of both functions | Header `producer-key` |
 | `SchemaVersion` | Header `schema-version`, a 32-bit integer |
 | `TenantKey` | Header `tenant-key` |
 | `CausationId` | Header `causation-id` |
@@ -127,7 +127,7 @@ that is not a valid envelope. Receiving it again can't succeed. Its `Reason` nam
 | Reason | The delivery |
 | --- | --- |
 | `InvalidMessageId` | has no `MessageId` property, or one that is not a GUID or is empty |
-| `UnexpectedProducer` | has no `producer-module` header, one that is not UTF-8 text, or another producer's |
+| `UnexpectedProducer` | has no `producer-key` header, one that is not UTF-8 text, or another producer's |
 | `InvalidSchemaVersion` | has no `schema-version` header, or one that is not a positive AMQP 32-bit integer |
 | `InvalidText` | has no `Type` property; or its name, tenant key, correlation ID or causation ID is not text that `IncomingMessage` admits, or one of those headers is not UTF-8 text |
 | `InvalidPayload` | has a body that is not JSON that `IncomingMessage` admits |

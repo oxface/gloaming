@@ -52,12 +52,8 @@ public static class PostgresCommandReceiptsModelBuilderExtensions
         var row = model.SharedTypeEntity<Dictionary<string, object>>(
             $"Gloaming.CommandReceipt:{schema}.{table}"
         );
-        // PostgreSQL names the check of a column after the table and the column.
         row.ToTable(table, schema, mapped =>
-            mapped.HasCheckConstraint(
-                PostgresDefaultName.Of(table, "format_version", "check"),
-                "format_version > 0"
-            )
+            mapped.HasCheckConstraint("ck_command_receipt_format_version", "format_version > 0")
         );
         Column<string>(row, "ScopeKey", "scope_key", "character varying(256)").UseCollation("C");
         Column<string>(row, "Operation", "operation", "character varying(128)").UseCollation("C");

@@ -11,6 +11,13 @@ public abstract class WorkflowUnreadableRowBehaviour(WorkflowHarness harness)
 {
     private const string StoredFragment = "stored-fragment";
 
+    private const string UnreadableOperation =
+        $$"""{"Protocol":1,"Operations":["{{StoredFragment}}"]}""";
+
+    // Each parses as a ledger, so the reader has no error of its own to report.
+    private const string NullOperation = """{"Protocol":1,"Operations":[null]}""";
+    private const string UnknownProtocol = """{"Protocol":2,"Operations":[]}""";
+
     // Every database stores this document, and the reader stops at 64 levels.
     private static readonly string TooDeep = new string('[', 65) + new string(']', 65);
 
@@ -23,11 +30,13 @@ public abstract class WorkflowUnreadableRowBehaviour(WorkflowHarness harness)
             { "start", "state", $"[\"{StoredFragment}\"]" },
             { "start", "initial_input", TooDeep },
             { "reply", "state", $"[\"{StoredFragment}\"]" },
-            { "reply", "operations", $"[\"{StoredFragment}\"]" },
-            { "reply", "operations", "[null]" },
+            { "reply", "operations", UnreadableOperation },
+            { "reply", "operations", NullOperation },
+            { "reply", "operations", UnknownProtocol },
             { "signal", "state", $"[\"{StoredFragment}\"]" },
-            { "signal", "operations", $"[\"{StoredFragment}\"]" },
-            { "signal", "operations", "[null]" },
+            { "signal", "operations", UnreadableOperation },
+            { "signal", "operations", NullOperation },
+            { "signal", "operations", UnknownProtocol },
         };
 
     [Theory]
@@ -40,8 +49,8 @@ public abstract class WorkflowUnreadableRowBehaviour(WorkflowHarness harness)
     {
         var failure = await UnreadableAsync(call, column, $"'{value}'");
 
-        // A stored null parses, so only then is there no reader error to keep.
-        if (value is "null" or "[null]")
+        // These values parse, so only then is there no reader error to keep.
+        if (value is "null" or NullOperation or UnknownProtocol)
             Assert.Null(failure);
         else
             Assert.IsAssignableFrom<JsonException>(failure);

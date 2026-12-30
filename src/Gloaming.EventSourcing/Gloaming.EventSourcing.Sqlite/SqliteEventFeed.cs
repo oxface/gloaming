@@ -143,13 +143,13 @@ public sealed class SqliteEventFeed : EventFeed
         await using var command = SqliteFeedSql.Command(
             transaction,
             $"""
-            INSERT INTO {_checkpoints}(name, generation, definition, cursor)
-            VALUES(@name, @generation, @definition, @cursor) ON CONFLICT(name, generation) DO NOTHING
+            INSERT INTO {_checkpoints}(name, generation, definition_id, cursor)
+            VALUES(@name, @generation, @definition_id, @cursor) ON CONFLICT(name, generation) DO NOTHING
             """
         );
         SqliteFeedSql.Parameter(command, "name", name);
         SqliteFeedSql.Parameter(command, "generation", generation);
-        SqliteFeedSql.Parameter(command, "definition", definitionId);
+        SqliteFeedSql.Parameter(command, "definition_id", definitionId);
         SqliteFeedSql.Parameter(command, "cursor", cursor);
         await DatabaseCancellation.ExecuteNonQueryAsync(command, cancellationToken);
     }
@@ -165,7 +165,7 @@ public sealed class SqliteEventFeed : EventFeed
         // The write lock taken first holds the row.
         await using var command = SqliteFeedSql.Command(
             transaction,
-            $"SELECT definition, cursor FROM {_checkpoints} WHERE name = @name AND generation = @generation"
+            $"SELECT definition_id, cursor FROM {_checkpoints} WHERE name = @name AND generation = @generation"
         );
         SqliteFeedSql.Parameter(command, "name", name);
         SqliteFeedSql.Parameter(command, "generation", generation);
@@ -193,13 +193,13 @@ public sealed class SqliteEventFeed : EventFeed
             transaction,
             $"""
             UPDATE {_checkpoints} SET cursor = @next
-            WHERE name = @name AND generation = @generation AND definition = @definition AND cursor = @after
+            WHERE name = @name AND generation = @generation AND definition_id = @definition_id AND cursor = @after
             """
         );
         SqliteFeedSql.Parameter(command, "next", nextCursor);
         SqliteFeedSql.Parameter(command, "name", name);
         SqliteFeedSql.Parameter(command, "generation", generation);
-        SqliteFeedSql.Parameter(command, "definition", definitionId);
+        SqliteFeedSql.Parameter(command, "definition_id", definitionId);
         SqliteFeedSql.Parameter(command, "after", afterCursor);
         return await DatabaseCancellation.ExecuteNonQueryAsync(command, cancellationToken) == 1;
     }

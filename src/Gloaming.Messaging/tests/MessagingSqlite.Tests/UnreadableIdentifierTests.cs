@@ -113,7 +113,7 @@ public sealed class UnreadableIdentifierTests : IAsyncLifetime
             INSERT INTO "main"."workflow""s"
               (workflow_type, id, definition_version, version, status, continuation_name,
                pending_command_id, initial_input, state, operations)
-            VALUES ('workspace', 'OWN', 1, 1, 1, 'created', UNREADABLE, '{}', '{}', '[]')
+            VALUES ('workspace', 'OWN', 1, 1, 1, 'created', UNREADABLE, '{}', '{}', '{"Protocol":1,"Operations":[]}')
             """,
             session =>
                 InTransactionAsync(session, transaction =>

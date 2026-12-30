@@ -126,13 +126,13 @@ public abstract class EnvelopeBehaviour
                 delivery.ReplaceText("message-id", Guid.Empty.ToString());
                 break;
             case "no producer":
-                delivery.Remove("producer-module");
+                delivery.Remove("producer-key");
                 break;
             case "other producer":
-                delivery.ReplaceText("producer-module", "billing");
+                delivery.ReplaceText("producer-key", "billing");
                 break;
             case "producer not UTF-8":
-                delivery.Replace("producer-module", [0xff]);
+                delivery.Replace("producer-key", [0xff]);
                 break;
             case "no version":
                 delivery.Remove("schema-version");
