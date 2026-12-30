@@ -56,4 +56,27 @@ public static class PostgresTenantRlsDbContextOptionsBuilderExtensions
 
         return options;
     }
+
+    /// <summary>Installs the tenant row security interceptor and the save coordinator on these typed
+    /// options.</summary>
+    /// <remarks>
+    /// As <see cref="UseRls{TContext}(DbContextOptionsBuilder, IServiceProvider)"/>, and returns the
+    /// typed builder, whose <see cref="DbContextOptionsBuilder{TContext}.Options"/> a
+    /// <typeparamref name="TContext"/> constructor takes.
+    /// </remarks>
+    /// <typeparam name="TContext">The context type the options build.</typeparam>
+    /// <param name="options">The context's scoped options.</param>
+    /// <param name="provider">The operation's scoped service provider.</param>
+    /// <returns>The same options builder, for chaining.</returns>
+    /// <exception cref="InvalidOperationException">Row security is not registered for
+    /// <typeparamref name="TContext"/> with <c>AddPostgresTenantRls</c>.</exception>
+    public static DbContextOptionsBuilder<TContext> UseRls<TContext>(
+        this DbContextOptionsBuilder<TContext> options,
+        IServiceProvider provider
+    )
+        where TContext : DbContext
+    {
+        ((DbContextOptionsBuilder)options).UseRls<TContext>(provider);
+        return options;
+    }
 }
