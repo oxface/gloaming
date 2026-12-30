@@ -4,5 +4,8 @@
     <!-- x-release-please-start-version -->
     <VersionPrefix>0.4.0</VersionPrefix>
     <!-- x-release-please-end -->
+    <!-- The release on nuget.org that package validation compares each package with. It moves
+         after a release is published (docs/releases.md#move-the-validation-baseline). -->
+    <GloamingPackageBaselineVersion>0.4.0</GloamingPackageBaselineVersion>
   </PropertyGroup>
 </Project>

@@ -38,8 +38,9 @@ is published. Publishing needs the settings under [Configure publishing](#config
    branch protection does not require PRs to be up to date.
 4. Squash-merge the release PR. The **Release** run for that merge then:
    - tags the merge commit and creates a **draft** GitHub Release;
-   - checks that the tag is the merged release commit, packs the libraries from it, in a read-only
-     job without registry identity, and runs the package smoke on those archives;
+   - checks that the tag is the merged release commit, packs the libraries from it, which
+     [validates them](conventions/repository.md#package-validation), in a read-only job without
+     registry identity, and runs the package smoke on those archives;
    - stops at **Waiting** until the maintainer approves the `nuget` environment for this release;
    - publishes the archives from that same run in a separate job, with trusted publishing, and
      fails if the registry already has that version;
@@ -73,6 +74,24 @@ with the default token starts until someone approves it. The secret needs a fine
 this repository with read and write access to contents, pull requests and issues. A run with an
 expired token fails; it does not fall back to the default token. Store a new token in the secret,
 or delete the secret to use the default token, and select **Re-run failed jobs**.
+
+## Move the validation baseline
+
+[Package validation](conventions/repository.md#package-validation) compares each package with the
+release that `GloamingPackageBaselineVersion` in [`src/Version.props`](../src/Version.props) names.
+Release Please does not change it: it raises `VersionPrefix` before nuget.org has that version.
+While the baseline is older than the last release, a break of what that release added goes
+unreported.
+
+After a release is published and nuget.org serves its packages, one pull request:
+
+1. sets `GloamingPackageBaselineVersion` to the released version;
+2. deletes every `CompatibilitySuppressions.xml` under `src/`;
+3. removes the empty `PackageValidationBaselineVersion` property from each package project whose
+   package that release has.
+
+`npm run package` then passes, or names a change on `main` since that release, which is repaired
+or suppressed as the [rule](conventions/repository.md#package-validation) says.
 
 ## Changelog selection
 
