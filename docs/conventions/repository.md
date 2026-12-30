@@ -76,11 +76,16 @@ review each entry that it adds:
 
 ```bash
 dotnet pack src/Gloaming.<Family>/Gloaming.<Package> -p:ApiCompatGenerateSuppressionFile=true
+dotnet csharpier format src/Gloaming.<Family>/Gloaming.<Package>
 ```
+
+The second command formats the written file, which `npm run verify` checks.
 
 The files are deleted when the [baseline moves](../releases.md#move-the-validation-baseline).
 **Check:** `npm run package` and the release workflow fail on a break without a suppression and on a
-suppression that matches nothing; review for whether a suppression is right.
+suppression that matches nothing; review for whether a suppression is right, and for a new
+`GloamingNewSinceBaseline` on a package that the baseline release has, which turns its comparison
+off until the baseline moves.
 
 ## Repository reviews
 

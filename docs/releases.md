@@ -53,7 +53,8 @@ is published. Publishing needs the settings under [Configure publishing](#config
    `main` do not refresh the release PR until it is approved or cancelled.
 
 Verify the registry versions and that the GitHub Release is no longer a draft. The release
-PR is labeled `autorelease: tagged` as soon as its tag exists.
+PR is labeled `autorelease: tagged` as soon as its tag exists. Then
+[move the validation baseline](#move-the-validation-baseline).
 
 Release Please updates the [manifest](../.release-please-manifest.json), `VersionPrefix` in
 [src/Version.props](../src/Version.props), the marked install command in the root
@@ -87,8 +88,8 @@ After a release is published and nuget.org serves its packages, one pull request
 
 1. sets `GloamingPackageBaselineVersion` to the released version;
 2. deletes every `CompatibilitySuppressions.xml` under `src/`;
-3. removes the empty `PackageValidationBaselineVersion` property from each package project whose
-   package that release has.
+3. removes each `GloamingNewSinceBaseline` property from the package projects. One that stays no
+   longer applies, because it names the older baseline.
 
 `npm run package` then passes, or names a change on `main` since that release, which is repaired
 or suppressed as the [rule](conventions/repository.md#package-validation) says.

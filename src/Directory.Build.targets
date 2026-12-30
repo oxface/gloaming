@@ -1,4 +1,10 @@
 <Project>
+  <!-- A package that the baseline release does not have sets GloamingNewSinceBaseline to that
+       baseline's version, and is validated without one. When the baseline moves, the two differ and
+       the package is compared with the new one. -->
+  <PropertyGroup Condition="'$(IsGloamingPackage)' == 'true' and '$(GloamingNewSinceBaseline)' != '$(GloamingPackageBaselineVersion)'">
+    <PackageValidationBaselineVersion>$(GloamingPackageBaselineVersion)</PackageValidationBaselineVersion>
+  </PropertyGroup>
   <!-- NuGet search and package pages show this metadata; a missing value would publish the SDK's
        generic "Package Description" or no tags. Checked on every build so CI rejects it early. -->
   <Target

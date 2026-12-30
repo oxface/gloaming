@@ -207,8 +207,10 @@ whose name starts with `Gloaming.` and sets the shared package metadata and symb
 added to the solution as `src/Gloaming.<Family>/Gloaming.<Package>/Gloaming.<Package>.csproj` is
 packed with the others, and the smoke requires it. Its project file sets the package's own
 `Description` and `PackageTags`; the build fails without them. A package that the baseline release
-does not have also sets an empty `<PackageValidationBaselineVersion />` there; restore fails without
-it. `VersionPrefix` in
+does not have also sets `GloamingNewSinceBaseline` there to the
+[baseline version](../src/Version.props), as in
+`<GloamingNewSinceBaseline>0.4.0</GloamingNewSinceBaseline>`; restore fails without it. The
+property stops applying when the baseline moves. `VersionPrefix` in
 [`src/Version.props`](../src/Version.props) is the version of every package. Packaged README links
 point to the release tag, `gloaming-v<VersionPrefix>`; set `GloamingReadmeRef` to use another Git
 ref.
