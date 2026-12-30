@@ -247,6 +247,8 @@ snapshot, without an operation.
 | `HasTenantOwnership(owner, tenant, filterName)` | The same; `filterName` is optional |
 | `AddPostgresTenantRowSecurity<TContext>()` | `AddPostgresTenantRls<TContext>()` |
 | `UseRls<TContext>(provider)` in `AddDbContext` | Remove it: the registration does it. It stays for options that you build by hand |
+| `var builder = options.UseRls<TContext>(provider);` on a `DbContextOptionsBuilder<TContext>` | The result is now typed. If you later assign an untyped builder, declare `DbContextOptionsBuilder builder`. To keep the old type in a longer expression, call `((DbContextOptionsBuilder)options).UseRls<TContext>(provider)` |
+| `var install = options.UseRls<TContext>;` on a `DbContextOptionsBuilder<TContext>` | Give the method group a delegate type, such as `Func<IServiceProvider, DbContextOptionsBuilder> install = options.UseRls<TContext>;`. For the static method group, use `Func<DbContextOptionsBuilder, IServiceProvider, DbContextOptionsBuilder>` |
 | `WithRls(settingName)` on each entity | `HasRls()` on each entity, and `modelBuilder.HasRlsSetting(settingName)` once |
 | `HasTenantOwnership` and `WithRls` on the entity that a mapping call of command receipts or Messaging returned | These calls return the `ModelBuilder` now. Take the entity by its name and call `HasRlsPolicy(property)` instead of `HasRls()` ([receipts](../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md#row-security), [Messaging](../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#row-security)) |
 | `EnableTenantRowSecurity`, `DisableTenantRowSecurity` in a migration | Remove the calls, also from migrations that were applied; `TenantRls.ApplyAsync` deploys the policies |
@@ -320,6 +322,7 @@ A missing resolver now fails the first request that needs it, not every request.
 | 0.3.0 | 0.4.0 |
 | --- | --- |
 | `new AuditEntry(…, subjectKey, outcome, schemaVersion, details, reasonCode, tenantKey)` | `new AuditEntry(…, subjectKey, schemaVersion, details, outcome, reasonCode, tenantKey)`. `outcome` is optional, `"accepted"` unless you pass it |
+| `var map = model.ConfigureAudit;` where you need a `Func` | Write `Func<string, string, EntityTypeBuilder<AuditRecord>> map = model.ConfigureAudit;`. With `table` optional, `var` infers a different delegate type |
 
 - `source`, `action`, `subjectType`, `subjectKey`, `outcome`, `reasonCode` and `tenantKey` are at most
   256 UTF-16 code units, without NUL or an unpaired surrogate. The constructor throws
