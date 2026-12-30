@@ -122,7 +122,7 @@ partial class InitialSales
 
             b.ToTable("command_receipts", "sales", t =>
             {
-                t.HasCheckConstraint("command_receipts_format_version_check", "format_version > 0");
+                t.HasCheckConstraint("ck_command_receipt_format_version", "format_version > 0");
             });
         });
 

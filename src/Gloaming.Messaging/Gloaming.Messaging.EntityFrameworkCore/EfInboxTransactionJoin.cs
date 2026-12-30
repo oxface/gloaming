@@ -51,7 +51,7 @@ public sealed class EfInboxTransactionJoin<TContext> : IInboxTransactionJoin<TCo
     /// <exception cref="OperationCanceledException">The token was cancelled before the context had
     /// joined. The exception of EF or the driver, if there was one, is the inner
     /// exception.</exception>
-    public Task JoinAsync(InboxDelivery delivery, CancellationToken cancellationToken = default)
+    public Task JoinAsync(InboxDelivery delivery, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(delivery);
 

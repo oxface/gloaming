@@ -82,8 +82,8 @@ internal sealed class SqliteRegistrations : StorageRegistrations
                 $"contribution table {table("contributions")}"
             ),
             new(
-                nameof(SqliteRecurrenceServiceCollectionExtensions.AddSqliteRecurrence),
-                services => services.AddSqliteRecurrence<TStore>(table("recurring")),
+                nameof(SqliteRecurringIntentsServiceCollectionExtensions.AddSqliteRecurringIntents),
+                services => services.AddSqliteRecurringIntents<TStore>(table("recurring")),
                 $"recurring-intent table {table("recurring")}"
             ),
             new(

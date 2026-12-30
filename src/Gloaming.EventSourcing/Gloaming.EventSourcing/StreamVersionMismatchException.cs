@@ -7,26 +7,31 @@ public sealed class StreamVersionMismatchException : InvalidOperationException
 {
     /// <summary>Reports the stream, the expected version and the version found.</summary>
     /// <param name="streamId">The stream's ID.</param>
-    /// <param name="expected">The version the caller expected.</param>
-    /// <param name="actual">The version found, or null when the stream does not exist.</param>
-    public StreamVersionMismatchException(Guid streamId, long expected, long? actual)
+    /// <param name="expectedVersion">The version the caller expected.</param>
+    /// <param name="observedVersion">The version found, or null when the stream does not
+    /// exist.</param>
+    public StreamVersionMismatchException(
+        Guid streamId,
+        long expectedVersion,
+        long? observedVersion
+    )
         : base(
-            actual is null
-                ? $"Stream {streamId} was expected at version {expected} but does not exist."
-                : $"Stream {streamId} was expected at version {expected} but is at version {actual}."
+            observedVersion is null
+                ? $"Stream {streamId} was expected at version {expectedVersion} but does not exist."
+                : $"Stream {streamId} was expected at version {expectedVersion} but is at version {observedVersion}."
         )
     {
         StreamId = streamId;
-        Expected = expected;
-        Actual = actual;
+        ExpectedVersion = expectedVersion;
+        ObservedVersion = observedVersion;
     }
 
     /// <summary>The stream's ID.</summary>
     public Guid StreamId { get; }
 
     /// <summary>The version the caller expected.</summary>
-    public long Expected { get; }
+    public long ExpectedVersion { get; }
 
     /// <summary>The version found, or null when the stream does not exist.</summary>
-    public long? Actual { get; }
+    public long? ObservedVersion { get; }
 }

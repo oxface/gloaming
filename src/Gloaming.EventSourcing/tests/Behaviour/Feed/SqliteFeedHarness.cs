@@ -67,7 +67,7 @@ public sealed class SqliteFeedHarness(SqliteFixture sqlite)
     }
 
     public override string ObservationSql => """
-        SELECT a.generation AS active_generation, c.definition AS definition_id, c.cursor
+        SELECT a.generation AS active_generation, c.definition_id, c.cursor
         FROM (SELECT @name AS name, @generation AS generation) AS requested
         LEFT JOIN "main".projection_active AS a ON a.name = requested.name
         LEFT JOIN "main".projection_checkpoints AS c

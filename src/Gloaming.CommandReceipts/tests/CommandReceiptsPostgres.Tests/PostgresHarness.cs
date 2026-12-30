@@ -79,7 +79,11 @@ internal sealed class PostgresHarness(PostgreSqlFixture postgres) : ReceiptHarne
                 "result text NOT NULL, region text NOT NULL",
                 "column region "
             ),
-            new(" CHECK (format_version > 0)", "", "check constraint", "format_version"),
+            new("", "", "check constraint", "format_version")
+            {
+                Statement =
+                    $"ALTER TABLE {ReceiptTable} DROP CONSTRAINT ck_command_receipt_format_version",
+            },
             new("format_version > 0", "format_version >= 0", "check constraint", "format_version"),
             new(
                 "CHECK (format_version > 0)",
@@ -87,9 +91,10 @@ internal sealed class PostgresHarness(PostgreSqlFixture postgres) : ReceiptHarne
                 "check constraint",
                 "format_version"
             ),
-            new(" CHECK (format_version > 0)", "", "check constraint", "format_version")
+            new("", "", "check constraint", "format_version")
             {
-                Statement = $"ALTER TABLE {ReceiptTable} ADD CHECK (format_version > 0) NOT VALID",
+                Statement =
+                    $"ALTER TABLE {ReceiptTable} DROP CONSTRAINT ck_command_receipt_format_version, ADD CHECK (format_version > 0) NOT VALID",
             },
             new("PRIMARY KEY", "UNIQUE", "primary key", "scope_key", "operation_id"),
             new(
@@ -102,7 +107,7 @@ internal sealed class PostgresHarness(PostgreSqlFixture postgres) : ReceiptHarne
 
     // PostgreSQL text can't hold NUL, so the version is what can't be read, past its check.
     public override string UnreadableReceiptSql =>
-        $"ALTER TABLE {ReceiptTable} DROP CONSTRAINT results_format_version_check; UPDATE {ReceiptTable} SET format_version = 0";
+        $"ALTER TABLE {ReceiptTable} DROP CONSTRAINT ck_command_receipt_format_version; UPDATE {ReceiptTable} SET format_version = 0";
 
     public override Task VerifyTableAsync(
         DbConnection connection,

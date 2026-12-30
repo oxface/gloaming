@@ -140,7 +140,10 @@ public abstract class StoreBehaviour(TestDatabase provider)
         var refused = await Assert.ThrowsAsync<StreamVersionMismatchException>(() =>
             new InlineStateReader<LedgerStream, BalanceRow>(query).ReadAsync(header, Token)
         );
-        Assert.Equal((id, 2L, 3L), (refused.StreamId, refused.Expected, refused.Actual));
+        Assert.Equal(
+            (id, 2L, 3L),
+            (refused.StreamId, refused.ExpectedVersion, refused.ObservedVersion)
+        );
 
         var current = await query
             .Set<BalanceRow>()

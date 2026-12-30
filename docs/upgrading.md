@@ -247,6 +247,8 @@ snapshot, without an operation.
 | `HasTenantOwnership(owner, tenant, filterName)` | The same; `filterName` is optional |
 | `AddPostgresTenantRowSecurity<TContext>()` | `AddPostgresTenantRls<TContext>()` |
 | `UseRls<TContext>(provider)` in `AddDbContext` | Remove it: the registration does it. It stays for options that you build by hand |
+| `var builder = options.UseRls<TContext>(provider);` on a `DbContextOptionsBuilder<TContext>` | The result is now typed. If you later assign an untyped builder, declare `DbContextOptionsBuilder builder`. To keep the old type in a longer expression, call `((DbContextOptionsBuilder)options).UseRls<TContext>(provider)` |
+| `var install = options.UseRls<TContext>;` on a `DbContextOptionsBuilder<TContext>` | Give the method group a delegate type, such as `Func<IServiceProvider, DbContextOptionsBuilder> install = options.UseRls<TContext>;`. For the static method group, use `Func<DbContextOptionsBuilder, IServiceProvider, DbContextOptionsBuilder>` |
 | `WithRls(settingName)` on each entity | `HasRls()` on each entity, and `modelBuilder.HasRlsSetting(settingName)` once |
 | `HasTenantOwnership` and `WithRls` on the entity that a mapping call of command receipts or Messaging returned | These calls return the `ModelBuilder` now. Take the entity by its name and call `HasRlsPolicy(property)` instead of `HasRls()` ([receipts](../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md#row-security), [Messaging](../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#row-security)) |
 | `EnableTenantRowSecurity`, `DisableTenantRowSecurity` in a migration | Remove the calls, also from migrations that were applied; `TenantRls.ApplyAsync` deploys the policies |
@@ -320,6 +322,7 @@ A missing resolver now fails the first request that needs it, not every request.
 | 0.3.0 | 0.4.0 |
 | --- | --- |
 | `new AuditEntry(…, subjectKey, outcome, schemaVersion, details, reasonCode, tenantKey)` | `new AuditEntry(…, subjectKey, schemaVersion, details, outcome, reasonCode, tenantKey)`. `outcome` is optional, `"accepted"` unless you pass it |
+| `var map = model.ConfigureAudit;` where you need a `Func` | Write `Func<string, string, EntityTypeBuilder<AuditRecord>> map = model.ConfigureAudit;`. With `table` optional, `var` infers a different delegate type |
 
 - `source`, `action`, `subjectType`, `subjectKey`, `outcome`, `reasonCode` and `tenantKey` are at most
   256 UTF-16 code units, without NUL or an unpaired surrogate. The constructor throws
@@ -492,7 +495,8 @@ The feed types are in `Gloaming.EventSourcing`, `PostgresEventFeed` is in
 **Database.** The feed's tables, functions and triggers are different, and nothing alters an installed
 feed. Where the feed has a schema of its own, `DROP SCHEMA … CASCADE` removes it with its triggers on
 your source tables. Create the schema again, run the new script in the same migration, and run your
-grants again. Every projection generation starts from the beginning.
+grants again. The column `definition` of `projection_checkpoints` is now `definition_id`: update raw SQL
+and grants that name it. Every projection generation starts from the beginning.
 
 ### Command receipts
 
@@ -521,9 +525,10 @@ the namespace `Gloaming.CommandReceipts`.
   larger result. A scope or operation that ends with a space throws it too.
 
 **Database.** If you remove `ConfigureCommandReceipts` and map nothing in its place, the next migration
-drops the table. With the new mapping, a migration renames the primary key and the check. The column
-names are fixed: the scope column is `scope_key`, also where your 0.3.0 mapping renamed it. Update raw
-SQL, grants and policies that name it.
+drops the table. With the new mapping, a migration renames the primary key, and the check
+`ck_command_receipt_format` is now `ck_command_receipt_format_version`. The column names are fixed: the
+scope column is `scope_key`, also where your 0.3.0 mapping renamed it. Update raw SQL, grants and
+policies that name it.
 
 The table has a new required column, `retained_at`: the database's time when the receipt was inserted.
 Before running the new version, scaffold and apply the migration for
@@ -572,7 +577,7 @@ var inbox = new StorageTable("orders", "inbox_messages");
 | `RetryAsync(…)` of the dead letters | `RedriveAsync(transaction, …)`, which you commit |
 | `InboxRetryResult`, `OutboxRetryResult` with `Retried` | `DeadLetterRedriveResult` with `Redriven` |
 | `db.ReadPostgresOutboxBacklogAsync(route)` | `PostgresOutboxDiagnostics.ReadBacklogAsync(transaction, outbox, route)` |
-| `db.DeleteCompletedPostgresOutboxBatchAsync(…)` | `PostgresOutboxRetention.DeleteCompletedBatchAsync(transaction, outbox, …)` |
+| `db.DeleteCompletedPostgresOutboxBatchAsync(…)` | `PostgresOutboxRetention.DeleteDispatchedBatchAsync(transaction, outbox, …)`; a named argument `completedBefore:` is `dispatchedBefore:` |
 | `db.DeleteProcessedPostgresInboxBatchAsync(…)` | `PostgresInboxRetention.DeleteProcessedBatchAsync(transaction, inbox, …)` |
 | `OutboxMessageRecord`, `InboxMessageRecord` | Removed. Read the tables with SQL |
 
@@ -675,7 +680,7 @@ takes the transaction first and writes at once, as for the [outbox](#messaging-o
 | `sets.Register(key, definition)` | `await sets.RegisterAsync(transaction, key, definition, token)` |
 | `ContributionSetDefinition.Expected` is a `ReadOnlyCollection<string>` | It is an `IReadOnlyList<string>` |
 | `new PostgresRecurringIntents<TContext>(db)` | `new PostgresRecurringIntents<TContext>(recurring, dueIntentStore)` |
-| `AddPostgresRecurrence<TContext>()`, resolved as `PostgresRecurringIntents<TContext>` | `AddPostgresRecurrence<TContext>(recurring)`, resolved as `IRecurringIntents<TContext>` |
+| `AddPostgresRecurrence<TContext>()`, resolved as `PostgresRecurringIntents<TContext>` | `AddPostgresRecurringIntents<TContext>(recurring)`, resolved as `IRecurringIntents<TContext>` |
 | `RecurrenceDefinition.Every(version, anchor, interval, missed)` | `new IntervalRecurrenceCalendar(version, anchor, interval)`, and `missed` as an argument of its own |
 | `RecurrenceDefinition.Cron(version, …, rulesVersion, missed)` | `new CronRecurrenceCalendar(version, …, rulesVersion)` in `Gloaming.Messaging.Cronos`, and `missed` as an argument of its own |
 | `recurring.Register(key, definition)` | `await recurring.RegisterAsync(transaction, key, calendar, missed, token)` |
@@ -723,7 +728,9 @@ abandon every running workflow on 0.3.0 first.
   classifies by exception type sees this one and those of the [exception table](#exception-types).
 
 **Database.** The table has other column names ([both ways to change it](#messaging-tables)). On
-PostgreSQL a role that starts workflows needs `UPDATE` beside `SELECT` and `INSERT`.
+PostgreSQL a role that starts workflows needs `UPDATE` beside `SELECT` and `INSERT`. The `operations`
+column holds an object, `{"Protocol":1,"Operations":[…]}`, where 0.3.0 stored the array alone, and the
+property names are in PascalCase, such as `RequestName` for `requestName`: update raw SQL that reads it.
 
 ### Messaging: tables
 

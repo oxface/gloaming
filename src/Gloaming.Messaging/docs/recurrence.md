@@ -23,7 +23,7 @@ var recurrence = new PostgresRecurringIntents<Maintenance>(generationTable, dueI
 
 // Or, resolved as IRecurringIntents<Maintenance>:
 services.AddPostgresDueIntents<Maintenance>(dueIntentTable, outboxTable);
-services.AddPostgresRecurrence<Maintenance>(generationTable);
+services.AddPostgresRecurringIntents<Maintenance>(generationTable);
 ```
 
 On SQLite the names start with `Sqlite`. `Maintenance` is the module's [store

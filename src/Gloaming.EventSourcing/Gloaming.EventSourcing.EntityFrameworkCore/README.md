@@ -285,7 +285,7 @@ registered. A second registration of the same role for one aggregate throws `Inv
 | Exception | When |
 | --- | --- |
 | `InvalidOperationException` | The transaction is missing, ended or was replaced; the model isn't mapped as required, thrown by the store's constructor; an append is empty or repeated; `CreateStream` or a mapping returned something that the store refuses. |
-| `StreamVersionMismatchException` | The stream isn't at the version that you expect. `Actual` is null for a missing stream. It is not a `DbUpdateException`, so a retry on lost races doesn't repeat a stale command. |
+| `StreamVersionMismatchException` | The stream isn't at the version that you expect. `ObservedVersion` is null for a missing stream. It is not a `DbUpdateException`, so a retry on lost races doesn't repeat a stale command. |
 | `CommitNotConfirmedException` | `AggregateRegenerator` and `ProjectionRunner` commit their own transaction, and this commit was not acknowledged. **The write can be stored,** so read what is stored before you go on ([regeneration](../docs/maintenance.md#regenerate-one-stream), [projection](../docs/maintenance.md#how-a-turn-ends)). |
 | `InvalidDataException`, `EventHistoryException` | Stored rows are damaged or don't fit each other, or a load returned no aggregate or one at another version. |
 

@@ -131,7 +131,7 @@ When the EF runner throws `CommitNotConfirmedException`, or your own commit of a
 acknowledged, open a new connection and read what is stored:
 
 ```sql
-SELECT a.generation AS active_generation, c.definition AS definition_id, c.cursor
+SELECT a.generation AS active_generation, c.definition_id, c.cursor
 FROM (SELECT @name AS name, @generation AS generation) AS requested
 LEFT JOIN "main".projection_active AS a ON a.name = requested.name
 LEFT JOIN "main".projection_checkpoints AS c

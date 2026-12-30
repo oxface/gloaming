@@ -3,15 +3,15 @@ using Gloaming.AdoNet.StorageAuthoring;
 
 namespace Gloaming.Messaging.Sqlite;
 
-/// <summary>Deletes completed work from a SQLite outbox table, only when the consumer calls
+/// <summary>Deletes dispatched work from a SQLite outbox table, only when the consumer calls
 /// it.</summary>
 /// <remarks>Authorize each call in consumer code.</remarks>
 public static class SqliteOutboxRetention
 {
-    /// <summary>Deletes at most one bounded batch of completed work in an exact route, on the caller's
-    /// transaction.</summary>
+    /// <summary>Deletes at most one bounded batch of dispatched work in an exact route, on the
+    /// caller's transaction.</summary>
     /// <remarks>
-    /// A cutoff in the future is not refused: it deletes every completed row of the route,
+    /// A cutoff in the future is not refused: it deletes every dispatched row of the route,
     /// batch by batch. The cutoff compares at whole milliseconds, rounded down. Pending, leased
     /// and dead-lettered work is kept. The delete takes the database write lock; the caller
     /// commits, and deletion takes effect then. Repetition can remove another batch and is
@@ -19,8 +19,8 @@ public static class SqliteOutboxRetention
     /// </remarks>
     /// <param name="transaction">The caller's open transaction.</param>
     /// <param name="table">The outbox table.</param>
-    /// <param name="routeKey">The exact route whose completed work is deleted.</param>
-    /// <param name="completedBefore">Deletes work completed before this instant.</param>
+    /// <param name="routeKey">The exact route whose dispatched work is deleted.</param>
+    /// <param name="dispatchedBefore">Deletes work dispatched before this instant.</param>
     /// <param name="batchSize">The most rows to delete, from 1 through 1000.</param>
     /// <param name="cancellationToken">Cancels the statements.</param>
     /// <returns>The number of rows deleted in the transaction.</returns>
@@ -34,11 +34,11 @@ public static class SqliteOutboxRetention
     /// can also complete normally.</exception>
     /// <exception cref="InvalidOperationException">The transaction has ended, or an ambient
     /// transaction is current.</exception>
-    public static async Task<int> DeleteCompletedBatchAsync(
+    public static async Task<int> DeleteDispatchedBatchAsync(
         DbTransaction transaction,
         StorageTable table,
         string routeKey,
-        DateTimeOffset completedBefore,
+        DateTimeOffset dispatchedBefore,
         int batchSize,
         CancellationToken cancellationToken = default
     )
@@ -63,7 +63,7 @@ public static class SqliteOutboxRetention
             """
         );
         SqliteSql.Parameter(command, "route", routeKey);
-        SqliteSql.Parameter(command, "cutoff", completedBefore);
+        SqliteSql.Parameter(command, "cutoff", dispatchedBefore);
         SqliteSql.Parameter(command, "batch", batchSize);
         return await DatabaseCancellation.ExecuteNonQueryAsync(command, cancellationToken);
     }

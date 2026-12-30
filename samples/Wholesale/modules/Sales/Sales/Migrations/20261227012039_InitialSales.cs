@@ -192,10 +192,7 @@ public partial class InitialSales : Migration
                     x.operation,
                     x.operation_id,
                 });
-                table.CheckConstraint(
-                    "command_receipts_format_version_check",
-                    "format_version > 0"
-                );
+                table.CheckConstraint("ck_command_receipt_format_version", "format_version > 0");
             }
         );
 

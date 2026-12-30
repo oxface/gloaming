@@ -31,7 +31,7 @@ public interface IEventStore<TAggregate>
     /// <returns>The stream version and recorded time of the added events.</returns>
     /// <exception cref="StreamVersionMismatchException">The stream was loaded as missing but the
     /// aggregate or the load expected an existing version;
-    /// <see cref="StreamVersionMismatchException.Actual"/> is null.</exception>
+    /// <see cref="StreamVersionMismatchException.ObservedVersion"/> is null.</exception>
     Task<EventAppendResult> AppendAsync(
         TAggregate aggregate,
         CancellationToken cancellationToken = default
