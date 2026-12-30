@@ -38,7 +38,8 @@ branch and one pull request, handled by one chat.
 2. **Implement** and run the checks the change needs. When pull request delivery is authorized, push
    and open a draft with `gh`, which is signed in as the `oxface-agents` app. Never use another login.
    If the pull request resolves an issue, include `Fixes #N` in its description. GitHub then links
-   the two, moves the issue's status along and closes the issue on merge.
+   the two and closes the issue on merge. The issue's labels are yours to set, as the
+   [issue process](docs/agents/issue-process.md) says: `in-progress` now, `in-review` in step 5.
 3. **Agent review.** A fresh reviewer in a separate session reviews the change, never the
    implementer's own chat. Start it in the same workspace, with a brief that names the change, the
    exact head and what to check:
