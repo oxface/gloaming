@@ -16,10 +16,9 @@
     <RepositoryType>git</RepositoryType>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <!-- dotnet pack fails when a package breaks its public API against the baseline release,
-         unless the package's CompatibilitySuppressions.xml records the break. A package that the
-         baseline release does not have sets PackageValidationBaselineVersion to nothing. -->
+         unless the package's CompatibilitySuppressions.xml records the break.
+         Directory.Build.targets names the baseline, after the project has had its say. -->
     <EnablePackageValidation>true</EnablePackageValidation>
-    <PackageValidationBaselineVersion>$(GloamingPackageBaselineVersion)</PackageValidationBaselineVersion>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <!-- A shipped package answers for the packages it declares; its consumer's restore decides the
