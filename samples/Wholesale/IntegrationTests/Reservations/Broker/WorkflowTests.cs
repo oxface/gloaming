@@ -54,7 +54,7 @@ public sealed class WorkflowTests(PostgreSqlFixture postgres, RabbitMqFixture ra
             CorrelationId = defect == "blank-correlation" ? " " : valid.CorrelationId,
             Headers = new Dictionary<string, object?>
             {
-                ["producer-module"] = "inventory",
+                ["producer-key"] = "inventory",
                 ["schema-version"] = 1,
                 ["tenant-key"] = valid.TenantKey,
                 ["causation-id"] = valid.CausationId,

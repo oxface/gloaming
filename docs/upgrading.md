@@ -513,7 +513,8 @@ The feed types are in `Gloaming.EventSourcing`, `PostgresEventFeed` is in
 **Database.** The feed's tables, functions and triggers are different, and nothing alters an installed
 feed. Where the feed has a schema of its own, `DROP SCHEMA … CASCADE` removes it with its triggers on
 your source tables. Create the schema again, run the new script in the same migration, and run your
-grants again. Every projection generation starts from the beginning.
+grants again. The column `definition` of `projection_checkpoints` is now `definition_id`: update raw SQL
+and grants that name it. Every projection generation starts from the beginning.
 
 ### Command receipts
 
@@ -542,9 +543,10 @@ the namespace `Gloaming.CommandReceipts`.
   larger result. A scope or operation that ends with a space throws it too.
 
 **Database.** If you remove `ConfigureCommandReceipts` and map nothing in its place, the next migration
-drops the table. With the new mapping, a migration renames the primary key and the check. The column
-names are fixed: the scope column is `scope_key`, also where your 0.3.0 mapping renamed it. Update raw
-SQL, grants and policies that name it.
+drops the table. With the new mapping, a migration renames the primary key, and the check
+`ck_command_receipt_format` is now `ck_command_receipt_format_version`. The column names are fixed: the
+scope column is `scope_key`, also where your 0.3.0 mapping renamed it. Update raw SQL, grants and
+policies that name it.
 
 ### Messaging: outbox and inbox
 
@@ -735,7 +737,9 @@ abandon every running workflow on 0.3.0 first.
   classifies by exception type sees this one and those of the [exception table](#exception-types).
 
 **Database.** The table has other column names ([both ways to change it](#messaging-tables)). On
-PostgreSQL a role that starts workflows needs `UPDATE` beside `SELECT` and `INSERT`.
+PostgreSQL a role that starts workflows needs `UPDATE` beside `SELECT` and `INSERT`. The `operations`
+column holds an object, `{"Protocol":1,"Operations":[…]}`, where 0.3.0 stored the array alone, and the
+property names are in PascalCase, such as `RequestName` for `requestName`: update raw SQL that reads it.
 
 ### Messaging: tables
 

@@ -28,7 +28,7 @@ public sealed class KafkaEnvelopeTests : EnvelopeBehaviour
             [
                 ("message-id", "5b0f3f5e-0d0b-4a53-9a29-6f8a7e3c1d42"),
                 ("message-name", "exports.render"),
-                ("producer-module", "exports"),
+                ("producer-key", "exports"),
                 ("schema-version", "2"),
                 ("tenant-key", "tenant-ä"),
                 ("correlation-id", "conversation"),
@@ -43,7 +43,7 @@ public sealed class KafkaEnvelopeTests : EnvelopeBehaviour
     [Fact]
     public void Record_WithoutOptionalValues_IsWrittenWithTheRequiredHeadersOnly() =>
         Assert.Equal(
-            ["message-id", "message-name", "producer-module", "schema-version"],
+            ["message-id", "message-name", "producer-key", "schema-version"],
             Written(Record(Minimal())).Select(header => header.Name)
         );
 
@@ -55,7 +55,7 @@ public sealed class KafkaEnvelopeTests : EnvelopeBehaviour
 
     [Theory]
     [InlineData("message-id", MessageEnvelopeFailure.InvalidMessageId)]
-    [InlineData("producer-module", MessageEnvelopeFailure.UnexpectedProducer)]
+    [InlineData("producer-key", MessageEnvelopeFailure.UnexpectedProducer)]
     [InlineData("schema-version", MessageEnvelopeFailure.InvalidSchemaVersion)]
     [InlineData("message-name", MessageEnvelopeFailure.InvalidText)]
     [InlineData("tenant-key", MessageEnvelopeFailure.InvalidText)]

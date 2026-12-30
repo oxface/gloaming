@@ -73,7 +73,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
             Type = "exports.render",
             Headers = new Dictionary<string, object?>
             {
-                ["producer-module"] = "exports",
+                ["producer-key"] = "exports",
                 ["schema-version"] = schema,
             },
         };

@@ -175,7 +175,7 @@ replica, and run this statement on its own. Bind `$1` to the projection name and
 parameters; replace only the schema `"feed"`, with the one from your trusted configuration, quoted as an identifier.
 
 ```sql
-SELECT a.generation AS active_generation, c.definition AS definition_id, c.cursor
+SELECT a.generation AS active_generation, c.definition_id, c.cursor
 FROM (VALUES ($1::text, $2::text)) AS requested(name, generation)
 LEFT JOIN "feed".projection_active AS a ON a.name = requested.name
 LEFT JOIN "feed".projection_checkpoints AS c
@@ -205,7 +205,7 @@ An observer role needs only this:
 ```sql
 GRANT USAGE ON SCHEMA "feed" TO projection_observer;
 GRANT SELECT (name, generation) ON "feed".projection_active TO projection_observer;
-GRANT SELECT (name, generation, definition, cursor) ON "feed".projection_checkpoints TO projection_observer;
+GRANT SELECT (name, generation, definition_id, cursor) ON "feed".projection_checkpoints TO projection_observer;
 ```
 
 It can then read these columns for every projection in the schema.

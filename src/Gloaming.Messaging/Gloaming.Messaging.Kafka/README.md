@@ -84,7 +84,7 @@ The names are fixed. Every header is UTF-8 text:
 | --- | --- |
 | `MessageId` | Header `message-id`, as GUID text |
 | `MessageName` | Header `message-name` |
-| Producer key, an argument of both functions | Header `producer-module` |
+| Producer key, an argument of both functions | Header `producer-key` |
 | `SchemaVersion` | Header `schema-version`, in decimal digits |
 | `TenantKey` | Header `tenant-key` |
 | `CorrelationId` | Header `correlation-id` |

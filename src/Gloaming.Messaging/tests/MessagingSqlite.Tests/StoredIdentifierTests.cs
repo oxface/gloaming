@@ -52,7 +52,7 @@ public sealed partial class StoredIdentifierTests : IAsyncLifetime
         INSERT INTO "main"."workflows"
           (workflow_type, id, definition_version, version, status, continuation_name,
            pending_command_id, initial_input, state, operations)
-        VALUES ('workspace', @id, 1, 1, 1, 'created', @pending_command_id, '{}', '{}', '[]')
+        VALUES ('workspace', @id, 1, 1, 1, 'created', @pending_command_id, '{}', '{}', '{"Protocol":1,"Operations":[]}')
         """,
     ];
 
