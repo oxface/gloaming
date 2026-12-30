@@ -253,8 +253,9 @@ throws. Suppressing it in a later interceptor is not supported.
 
 An append-only capability whose records each belong to one partition, named by a storage key,
 uses `PartitionedRecords`: `RequireKey(value, paramName)` accepts a nonblank key of at most
-`MaxKeyLength` (200) characters. Its records implement `IPartitionedRecord`, and its mapping
-calls `PartitionedRecords.RequireSaveGuard(modelBuilder)`, which declares the shared
+`MaxKeyLength` (200) characters, without a character below U+0020, an unpaired
+surrogate or a trailing space. Its records implement `IPartitionedRecord`, and its mapping calls
+`PartitionedRecords.RequireSaveGuard(modelBuilder)`, which declares the shared
 `partitioned-records` capability. Agent history, agent checkpoints and conversation transcripts are such
 records.
 

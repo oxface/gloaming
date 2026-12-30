@@ -39,7 +39,7 @@ public partial class InitialAccess : Migration
             },
             constraints: table =>
             {
-                table.PrimaryKey("PK_audit_entries", x => x.id);
+                table.PrimaryKey("pk_audit_entries", x => x.id);
             }
         );
 
@@ -170,7 +170,7 @@ public partial class InitialAccess : Migration
         );
 
         migrationBuilder.CreateIndex(
-            name: "ix_audit_subject_timeline",
+            name: "ix_audit_entries_subject_timeline",
             schema: "access",
             table: "audit_entries",
             columns: ["tenant_key", "subject_type", "subject_key", "occurred_at", "id"]

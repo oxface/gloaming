@@ -15,7 +15,7 @@ public sealed class SqliteHistoryTests(SqliteFixture sqlite)
     // The store checks the key that a serialized session brings before it reads or writes, so one
     // database proves it.
     [Fact]
-    public async Task RestoredSessionKey_BlankOrOneOverTheLimit_IsRejectedOnLoadAndStore()
+    public async Task RestoredSessionKey_OutsideTheRule_IsRejectedOnLoadAndStore()
     {
         var connection = await DatabaseAsync();
         var client = new RecordingClient();
@@ -34,7 +34,7 @@ public sealed class SqliteHistoryTests(SqliteFixture sqlite)
             await transaction.CommitAsync(Token);
         }
 
-        foreach (string invalid in new[] { " ", new string('s', 201) })
+        foreach (string invalid in new[] { " ", new string('s', 201), "session " })
         {
             using var document = JsonDocument.Parse(
                 serialized.GetRawText().Replace(sessionKey, invalid, StringComparison.Ordinal)

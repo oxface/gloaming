@@ -26,6 +26,7 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
     private readonly string _conversationKey;
     private readonly CancellationToken _cancellationToken;
     private readonly int _maxCheckpointBytes;
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>Creates the checkpoint store of one conversation for one operation.</summary>
     /// <remarks>
@@ -49,12 +50,15 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
     /// refused with <see cref="AgentCheckpointTooLargeException"/> before it is staged.
     /// Defaults to 8 MiB.
     /// </param>
+    /// <param name="timeProvider">Supplies the time recorded with each checkpoint; the system
+    /// provider when null.</param>
     /// <param name="cancellationToken">Cancels this operation's store calls.</param>
     /// <exception cref="ArgumentNullException">
     /// <paramref name="database"/> or <paramref name="contexts"/> is null.
     /// </exception>
     /// <exception cref="ArgumentException">
-    /// A key is null, blank or longer than 200 characters.
+    /// A key is null, blank or longer than 200 characters, contains a character below U+0020 or an
+    /// unpaired surrogate, or ends in a space.
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="maxCheckpointBytes"/> is not positive.
@@ -65,6 +69,7 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         string partitionKey,
         string conversationKey,
         int maxCheckpointBytes = 8 * 1024 * 1024,
+        TimeProvider? timeProvider = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -80,6 +85,7 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         _conversationKey = conversationKey;
         _cancellationToken = cancellationToken;
         _maxCheckpointBytes = maxCheckpointBytes;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     private IQueryable<AgentCheckpoint> Query =>
@@ -95,7 +101,8 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
 
     /// <inheritdoc />
     /// <exception cref="ArgumentException">
-    /// <paramref name="sessionId"/> is null, blank or longer than 200 characters, or
+    /// <paramref name="sessionId"/> is null, blank or longer than 200 characters, contains a
+    /// character below U+0020 or an unpaired surrogate, or ends in a space, or
     /// <paramref name="withParent"/> belongs to another session.
     /// </exception>
     /// <exception cref="InvalidOperationException">The context's transaction was ended underneath
@@ -132,7 +139,8 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
 
     /// <inheritdoc />
     /// <exception cref="ArgumentException">
-    /// <paramref name="sessionId"/> is null, blank or longer than 200 characters, or
+    /// <paramref name="sessionId"/> is null, blank or longer than 200 characters, contains a
+    /// character below U+0020 or an unpaired surrogate, or ends in a space, or
     /// <paramref name="value"/> is undefined.
     /// </exception>
     /// <exception cref="JsonException"><paramref name="value"/> contains invalid UTF-8 or nests
@@ -217,6 +225,7 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
                 ParentId = parent?.CheckpointId,
                 Sequence = checked(sequence + 1),
                 Payload = payload,
+                RecordedAt = _timeProvider.GetUtcNow().ToUniversalTime(),
             }
         );
         await CallerCancellation.AwaitAndTranslateAsync(SaveAsync(), _cancellationToken);
@@ -229,7 +238,8 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
 
     /// <inheritdoc />
     /// <exception cref="ArgumentException">
-    /// <paramref name="sessionId"/> is null, blank or longer than 200 characters.
+    /// <paramref name="sessionId"/> is null, blank or longer than 200 characters, contains a
+    /// character below U+0020 or an unpaired surrogate, or ends in a space.
     /// </exception>
     /// <exception cref="ArgumentNullException"><paramref name="key"/> is null.</exception>
     /// <exception cref="KeyNotFoundException">The checkpoint is not one of this session and

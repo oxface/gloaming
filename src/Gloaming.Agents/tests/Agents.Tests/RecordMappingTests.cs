@@ -5,6 +5,7 @@ using Gloaming.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata.Conventions;
 
 namespace Gloaming.Agents.Tests;
 
@@ -59,6 +60,71 @@ public sealed class RecordMappingTests
                 }
             ),
         };
+
+    [Fact]
+    public void RecordMapping_KeysAndIndexes_AreNamedAfterTheTable()
+    {
+        AssertNames(model => model.ConfigureAgentHistory("documents"), "pk_agent_history");
+        AssertNames(model => model.ConfigureAgentHistory("documents", "edits"), "pk_edits");
+        AssertNames(
+            model => model.ConfigureAgentCheckpoints("documents"),
+            "pk_agent_checkpoints",
+            "ix_agent_checkpoints_sequence"
+        );
+        AssertNames(
+            model => model.ConfigureAgentCheckpoints("documents", "steps"),
+            "pk_steps",
+            "ix_steps_sequence"
+        );
+        AssertNames(
+            model => model.ConfigureConversationTranscript("documents"),
+            "pk_conversation_entries",
+            "ix_conversation_entries_sequence"
+        );
+        AssertNames(
+            model => model.ConfigureConversationTranscript("documents", "messages"),
+            "pk_messages",
+            "ix_messages_sequence"
+        );
+
+        static void AssertNames(Action<ModelBuilder> configure, params string[] names)
+        {
+            var model = new ModelBuilder();
+            configure(model);
+            var entity = Assert.Single(model.Model.GetEntityTypes());
+            string?[] mapped =
+            [
+                .. entity.GetKeys().Select(key => key.GetName()),
+                .. entity.GetIndexes().Select(index => index.GetDatabaseName()),
+            ];
+            Assert.Equal(names, mapped);
+        }
+    }
+
+    // The limit counts bytes, so the longer name has as many characters as the longest one.
+    [Theory]
+    [InlineData("history", 60)]
+    [InlineData("checkpoint", 51)]
+    [InlineData("transcript", 51)]
+    public void RecordMapping_NameOverTheProvidersLimit_IsRefused(string record, int longest)
+    {
+        Configure(new string('t', longest));
+        var exception = Assert.Throws<ArgumentException>(() =>
+            Configure(new string('t', longest - 1) + "é")
+        );
+        Assert.Equal("table", exception.ParamName);
+
+        void Configure(string table)
+        {
+            var model = NpgsqlConventionSetBuilder.CreateModelBuilder();
+            if (record == "history")
+                model.ConfigureAgentHistory("documents", table);
+            else if (record == "checkpoint")
+                model.ConfigureAgentCheckpoints("documents", table);
+            else
+                model.ConfigureConversationTranscript("documents", table);
+        }
+    }
 
     private static async Task AssertRefusedAsync<TRecord>(TRecord record)
         where TRecord : class

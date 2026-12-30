@@ -9,7 +9,7 @@ public abstract class ExactKeyTranscriptBehaviour(TestDatabase provider)
 {
     [Theory]
     [MemberData(nameof(OtherSpellings))]
-    public async Task TranscriptEntry_ReadByAKeyOfOtherCaseOrTrailingSpaces_IsNotFound(
+    public async Task TranscriptEntry_ReadByAKeyOfOtherCase_IsNotFound(
         string partition,
         string conversation
     ) => Assert.Empty(await EntryReadByAsync(partition, conversation));

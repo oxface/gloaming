@@ -59,7 +59,8 @@ The history provider and the checkpoint store follow the same rules. `db` is the
 - **Rows are only added.** The [save guard](../Gloaming.EntityFrameworkCore/README.md#partitioned-records-for-capability-authors)
   refuses to change or delete one through the change tracker, and to insert one for another partition. SQL, bulk
   writes and privileged logins go around it, so give the application's login only `SELECT` and `INSERT` on the
-  tables. The stores delete nothing; how long rows stay is yours to decide.
+  tables. The stores delete nothing; how long rows stay is yours to decide. `recorded_at` holds when a row was
+  written, in UTC, by the clock of the application: pass a `timeProvider` for another one than the system's.
 - **After a failed save, commit or rollback, start again from committed state.** Throw away the context, the session
   and the workflow run, and rebuild them from the checkpoint or session that you committed last. The stores undo no
   state in memory, retry nothing, recognize no repeated call and don't make a model's or a tool's effect happen
@@ -67,15 +68,25 @@ The history provider and the checkpoint store follow the same rules. `db` is the
 
 ### Keys
 
-The partition, conversation, agent and session keys are your strings. They must not be blank and have at most 200
-characters; a store refuses another key with an `ArgumentException` that names the parameter. **They grant no
-access:** check first that the caller may use the partition and the conversation.
+The partition, conversation, agent and session keys are your strings. They are not blank, have at most 200
+characters, hold no character below U+0020 (such as a tab or a line break) and no unpaired surrogate, and don't end in
+a space. A store refuses another key with an `ArgumentException` that names the parameter. **They grant no access:**
+check first that the caller may use the partition and the conversation.
 
-- The database compares them. SQL Server's default collation ignores case, and its `=` ignores trailing spaces, so
-  two keys that differ only there read each other's rows
+- The database compares them. SQL Server's default collation ignores case, so two keys that differ only there read each
+  other's rows
   ([database support](../../docs/compatibility.md#database-support)). Collations other than the databases' defaults are
   untested.
-- The mapping gives the key columns a maximum length of 200, except on SQLite, where EF declares no length.
+- The store checks the keys you supply. It does not check the keys of rows that the database
+  matches. On SQL Server, a read for `demo` can also find rows stored under `demo ` because
+  `=` ignores trailing spaces under every collation.
+- The mapping limits key columns to 200 UTF-16 code units, except on SQLite, where EF declares no length.
+  SQL Server allows 900 bytes in a clustered primary key. Two keys of 256 units take 1,024 bytes
+  before the ID. Two of 200 leave 100 bytes for the ID.
+- The primary keys are named `pk_<table>` and the checkpoint index `ix_<table>_sequence`.
+  The mappings count UTF-8 bytes against EF's identifier limit, even on SQL Server.
+  History table names can take 60 bytes on PostgreSQL, 125 on SQL Server and 32,764 on SQLite.
+  Checkpoint table names can take 51, 116 and 32,755 bytes respectively.
 - Under a PostgreSQL row security policy on `partition_key`, the partition key must be exactly the value of the
   tenant setting
   ([policy-only tables](../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#policy-only-tables)).

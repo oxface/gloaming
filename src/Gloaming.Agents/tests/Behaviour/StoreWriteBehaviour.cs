@@ -126,6 +126,29 @@ public abstract class StoreWriteBehaviour(TestDatabase provider) : PersistencePr
         Assert.NotSame(database.Database.GetDbConnection(), next.Database.GetDbConnection());
     }
 
+    // The transcript takes its entry's time from the caller, so it has no case.
+    [Theory]
+    [InlineData("history")]
+    [InlineData("checkpoint")]
+    public async Task StoreCall_WithAClock_RecordsItsTimeInUtc(string record)
+    {
+        await using var database = Open(await DatabaseAsync());
+        var now = new DateTimeOffset(2026, 10, 9, 10, 30, 0, TimeSpan.Zero);
+
+        var clock = new FixedClock(now.ToOffset(TimeSpan.FromHours(1)));
+        await StoreAsync(database, database.Contexts, record, clock);
+
+        var recorded =
+            record == "history"
+                ? (
+                    await database.Set<AgentHistorySnapshot>().AsNoTracking().SingleAsync(Token)
+                ).RecordedAt
+                : (
+                    await database.Set<AgentCheckpoint>().AsNoTracking().SingleAsync(Token)
+                ).RecordedAt;
+        Assert.True(now.EqualsExact(recorded));
+    }
+
     private static async Task<IDbContextTransaction?> BeginAsync(
         DemoContext database,
         bool inTransaction
@@ -135,7 +158,8 @@ public abstract class StoreWriteBehaviour(TestDatabase provider) : PersistencePr
     private static async Task StoreAsync<TContext>(
         TContext database,
         IDbContextFactory<TContext> contexts,
-        string record
+        string record,
+        TimeProvider? clock = null
     )
         where TContext : DbContext
     {
@@ -151,7 +175,8 @@ public abstract class StoreWriteBehaviour(TestDatabase provider) : PersistencePr
                     contexts,
                     "demo",
                     "document",
-                    "editor"
+                    "editor",
+                    timeProvider: clock
                 ).InvokedAsync(
                     new(
                         agent,
@@ -169,6 +194,7 @@ public abstract class StoreWriteBehaviour(TestDatabase provider) : PersistencePr
                     contexts,
                     "demo",
                     "document",
+                    timeProvider: clock,
                     cancellationToken: Token
                 ).CreateCheckpointAsync("session", payload);
                 break;
@@ -181,5 +207,10 @@ public abstract class StoreWriteBehaviour(TestDatabase provider) : PersistencePr
                 ).AppendAsync(Guid.NewGuid(), "message", 1, payload, DateTimeOffset.UtcNow, Token);
                 break;
         }
+    }
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
     }
 }

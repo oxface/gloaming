@@ -48,7 +48,8 @@ public sealed class EfConversationTranscript<TContext>
     /// <paramref name="database"/> or <paramref name="contexts"/> is null.
     /// </exception>
     /// <exception cref="ArgumentException">
-    /// A key is null, blank or longer than 200 characters.
+    /// A key is null, blank or longer than 200 characters, contains a character below U+0020 or an
+    /// unpaired surrogate, or ends in a space.
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="maxPayloadBytes"/> is not positive.

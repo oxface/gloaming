@@ -31,4 +31,8 @@ public sealed class AgentHistorySnapshot : IPartitionedRecord
 
     /// <summary>The messages of the history as JSON text.</summary>
     public string Messages { get; init; } = "";
+
+    /// <summary>When the provider wrote the snapshot, in UTC, by its clock.</summary>
+    /// <remarks>It is not the commit time.</remarks>
+    public DateTimeOffset RecordedAt { get; init; }
 }

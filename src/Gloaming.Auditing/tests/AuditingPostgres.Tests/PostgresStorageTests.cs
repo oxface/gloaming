@@ -24,7 +24,7 @@ public sealed class PostgresStorageTests(PostgreSqlFixture postgres)
                 """
                 SELECT indexdef AS "Value" FROM pg_indexes
                 WHERE schemaname = 'operations' AND tablename = 'accepted_log'
-                  AND indexname = 'ix_audit_subject_timeline'
+                  AND indexname = 'ix_accepted_log_subject_timeline'
                 """
             )
             .SingleAsync(Token);
