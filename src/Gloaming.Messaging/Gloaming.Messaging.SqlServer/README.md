@@ -427,6 +427,14 @@ The runtime login needs `SELECT` and `UPDATE`, and `INSERT` to start workflows.
   worker takes one delivery at a time after such an error. In a loop of your own, use a batch size of 1 then,
   so that the others can commit. Keep `XACT_ABORT` off in inbox handlers, and
   bound handlers that can deadlock with your own retry policy.
+- **An inner transaction that a handler leaves open.** SQL Server only counts a `BEGIN TRANSACTION` that a
+  handler sends as SQL text inside the step's transaction, and a commit while the count is raised stores
+  nothing. A processing step therefore compares `@@TRANCOUNT` with its value before the handlers. When a
+  handler left it higher, whether it returned or threw, the step throws
+  [`InboxFailureAccountingException`](../docs/inbox-recovery.md#what-commits-after-a-failure): a rollback to
+  the savepoint doesn't lower the count, so no failure can be recorded. Roll the transaction back; it takes
+  the outcomes of the step's other deliveries along. The next step runs the handler again, so correct the
+  handler. One that commits its inner transaction itself works.
 - **Cancellation.** SqlClient reports a command that is cancelled while it runs as a `SqlException`, an
   `InvalidOperationException` or a cancellation without your token, depending on the moment. This
   package's operations throw `OperationCanceledException` with your token and keep SqlClient's
