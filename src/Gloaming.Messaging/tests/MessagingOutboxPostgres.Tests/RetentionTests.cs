@@ -27,7 +27,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
         await using var database = Context(connection);
         Assert.Equal(
             2,
-            await database.DeleteCompletedBatchAsync(
+            await database.DeleteDispatchedBatchAsync(
                 "exports",
                 Cutoff.ToOffset(TimeSpan.FromHours(3)),
                 2,
@@ -38,8 +38,8 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
             ids[2],
             (await database.Set<OutboxRow>().AsNoTracking().SingleAsync(Token)).MessageId
         );
-        Assert.Equal(1, await database.DeleteCompletedBatchAsync("exports", Cutoff, 2, Token));
-        Assert.Equal(0, await database.DeleteCompletedBatchAsync("exports", Cutoff, 2, Token));
+        Assert.Equal(1, await database.DeleteDispatchedBatchAsync("exports", Cutoff, 2, Token));
+        Assert.Equal(0, await database.DeleteDispatchedBatchAsync("exports", Cutoff, 2, Token));
         await EnqueueAsync(connection, Message(ids[0]));
         Assert.Equal(1, await database.Set<OutboxRow>().CountAsync(Token));
     }
@@ -64,7 +64,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
             await command.ExecuteNonQueryAsync(Token);
         await using var database = Context(Named(connection, "cancel-retention"));
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        var operation = database.DeleteCompletedBatchAsync(
+        var operation = database.DeleteDispatchedBatchAsync(
             "exports",
             Cutoff,
             1,
@@ -81,7 +81,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
         await locked.RollbackAsync(Token);
 
         await using var fresh = Context(connection);
-        Assert.Equal(1, await fresh.DeleteCompletedBatchAsync("exports", Cutoff, 1, Token));
+        Assert.Equal(1, await fresh.DeleteDispatchedBatchAsync("exports", Cutoff, 1, Token));
     }
 
     // PostgreSQL lets a login lock a row only when it may update a column, and the policy for
@@ -138,7 +138,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
             Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, denied.SqlState);
         }
 
-        Assert.Equal(1, await database.DeleteCompletedBatchAsync("exports", Cutoff, 10, Token));
+        Assert.Equal(1, await database.DeleteDispatchedBatchAsync("exports", Cutoff, 10, Token));
         await using (
             var bypass = new NpgsqlCommand(
                 "DELETE FROM messages.pending WHERE dispatched_at IS NULL",

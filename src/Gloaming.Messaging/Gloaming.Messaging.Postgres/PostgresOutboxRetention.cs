@@ -3,15 +3,15 @@ using Gloaming.AdoNet.StorageAuthoring;
 
 namespace Gloaming.Messaging.Postgres;
 
-/// <summary>Deletes completed work from a PostgreSQL outbox table, only when the consumer calls
+/// <summary>Deletes dispatched work from a PostgreSQL outbox table, only when the consumer calls
 /// it.</summary>
 /// <remarks>Authorize each call in consumer code.</remarks>
 public static class PostgresOutboxRetention
 {
-    /// <summary>Deletes at most one bounded batch of completed work in an exact route, on the caller's
-    /// transaction.</summary>
+    /// <summary>Deletes at most one bounded batch of dispatched work in an exact route, on the
+    /// caller's transaction.</summary>
     /// <remarks>
-    /// A cutoff in the future is not refused: it deletes every completed row of the route,
+    /// A cutoff in the future is not refused: it deletes every dispatched row of the route,
     /// batch by batch. Pending, leased and dead-lettered work is kept. The caller commits;
     /// deletion takes effect then. PostgreSQL grants and row-level security apply, not EF query
     /// filters. PostgreSQL lets a login lock a row only when it may update one, so the login needs
@@ -26,8 +26,8 @@ public static class PostgresOutboxRetention
     /// </remarks>
     /// <param name="transaction">The caller's open ReadCommitted transaction.</param>
     /// <param name="table">The outbox table.</param>
-    /// <param name="routeKey">The exact route whose completed work is deleted.</param>
-    /// <param name="completedBefore">Deletes work completed before this instant.</param>
+    /// <param name="routeKey">The exact route whose dispatched work is deleted.</param>
+    /// <param name="dispatchedBefore">Deletes work dispatched before this instant.</param>
     /// <param name="batchSize">The most rows to delete, from 1 through 1000.</param>
     /// <param name="cancellationToken">Cancels the statements.</param>
     /// <returns>The number of rows deleted in the transaction.</returns>
@@ -39,11 +39,11 @@ public static class PostgresOutboxRetention
     /// completed.</exception>
     /// <exception cref="InvalidOperationException">The transaction has ended or is not
     /// ReadCommitted, or an ambient transaction is current.</exception>
-    public static async Task<int> DeleteCompletedBatchAsync(
+    public static async Task<int> DeleteDispatchedBatchAsync(
         DbTransaction transaction,
         StorageTable table,
         string routeKey,
-        DateTimeOffset completedBefore,
+        DateTimeOffset dispatchedBefore,
         int batchSize,
         CancellationToken cancellationToken = default
     )
@@ -55,7 +55,7 @@ public static class PostgresOutboxRetention
         string quoted = PostgresSql.Quote(table);
         DriverTransaction.RequireReadCommitted(transaction, "Outbox retention");
 
-        completedBefore = completedBefore.ToUniversalTime();
+        dispatchedBefore = dispatchedBefore.ToUniversalTime();
 
         // Retention waits for no row, so it is never one side of a deadlock over them. The
         // completion of a batch keeps the lock of a message that a successor dispatched while it
@@ -81,7 +81,7 @@ public static class PostgresOutboxRetention
             """
         );
         PostgresSql.Parameter(command, "route", routeKey);
-        PostgresSql.Parameter(command, "cutoff", completedBefore);
+        PostgresSql.Parameter(command, "cutoff", dispatchedBefore);
         PostgresSql.Parameter(command, "batch", batchSize);
         return await DriverCallCancellation.ExecuteNonQueryAsync(command, cancellationToken);
     }

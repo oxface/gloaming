@@ -11,7 +11,7 @@ namespace Gloaming.Messaging.Sqlite;
 /// call waits up to the connection's default timeout and then fails with SQLITE_BUSY. The object
 /// holds only the table identity and the due intents and opens no connection, so it can be
 /// constructed directly or registered with
-/// <see cref="SqliteRecurrenceServiceCollectionExtensions.AddSqliteRecurrence{TStore}"/>.
+/// <see cref="SqliteRecurringIntentsServiceCollectionExtensions.AddSqliteRecurringIntents{TStore}"/>.
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's registration; also the due intents' store
 /// key.</typeparam>

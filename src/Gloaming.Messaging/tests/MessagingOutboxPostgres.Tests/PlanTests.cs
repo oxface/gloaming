@@ -233,7 +233,7 @@ public sealed class PlanTests(PostgreSqlFixture postgres)
         );
         using var statements = new PostgresStatements(connection);
         await using (var database = Context(connection))
-            Assert.Equal(1, await database.DeleteCompletedBatchAsync("exports", Cutoff, 1, Token));
+            Assert.Equal(1, await database.DeleteDispatchedBatchAsync("exports", Cutoff, 1, Token));
 
         var plan = await PostgresStatements.PlanAsync(
             connection,

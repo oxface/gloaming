@@ -97,20 +97,20 @@ internal static class OutboxProof
 
     // Deletes one retention batch in its own ReadCommitted transaction begun through the
     // context, which commits when the batch returns.
-    internal static Task<int> DeleteCompletedBatchAsync(
+    internal static Task<int> DeleteDispatchedBatchAsync(
         this OutboxConsumer database,
         string routeKey,
-        DateTimeOffset completedBefore,
+        DateTimeOffset dispatchedBefore,
         int batchSize,
         CancellationToken cancellationToken
     ) =>
         database.ReadCommittedAsync(
             transaction =>
-                PostgresOutboxRetention.DeleteCompletedBatchAsync(
+                PostgresOutboxRetention.DeleteDispatchedBatchAsync(
                     transaction,
                     Table,
                     routeKey,
-                    completedBefore,
+                    dispatchedBefore,
                     batchSize,
                     cancellationToken
                 ),

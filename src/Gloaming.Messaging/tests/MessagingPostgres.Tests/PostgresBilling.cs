@@ -143,7 +143,7 @@ public static class PostgresBilling
             int batchSize = 10,
             CancellationToken? token = null
         ) =>
-            PostgresOutboxRetention.DeleteCompletedBatchAsync(
+            PostgresOutboxRetention.DeleteDispatchedBatchAsync(
                 transaction,
                 PostgresBilling.Outbox,
                 routeKey,

@@ -193,7 +193,7 @@ public static class SqlServerBilling
             int batchSize = 10,
             CancellationToken? token = null
         ) =>
-            SqlServerOutboxRetention.DeleteCompletedBatchAsync(
+            SqlServerOutboxRetention.DeleteDispatchedBatchAsync(
                 transaction,
                 SqlServerBilling.Outbox,
                 routeKey,
