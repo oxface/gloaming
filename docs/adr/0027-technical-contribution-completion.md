@@ -21,8 +21,8 @@ and an optional timeout with its messages. The number is a technical count and n
 permissions or approval.
 
 **The database's lock on the set decides the one outcome.** Arrivals and the timeout wait for each other, and
-whichever closes the set enqueues its one message. Adding a contribution reads no clock, so it can still
-complete a set after the due instant when no timeout has closed it.
+whichever closes the set enqueues its one message. A contribution can still complete a set after the due
+instant if no timeout has closed it. The database clock records when the set closes.
 
 **Everything is written at once on the caller's transaction**, so progress, content and the final message
 commit together, without a save guard. The set uses the module's `IOutbox<TStore>` for its messages and
@@ -45,7 +45,7 @@ unreadable contribution doesn't prevent the outcome. Repairing a row is the cons
 - The receiver of a timeout signal checks that the work is still relevant, because a released signal can't
   be recalled. A strict deadline is the consumer's check.
 - Sets are kept for the module's lifetime. Removing one ends the recognition of repeats.
-- No worker, clock, order, fairness or exactly-once external effect is supplied.
+- No worker, order, fairness or exactly-once external effect is supplied.
 - A release before 1.0 may change the stored form ([0037](0037-pre-1.0-distribution.md#retained-data-before-10)).
   Readers for the contributions' own content stay with the consumer.
 

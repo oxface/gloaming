@@ -32,7 +32,8 @@ and Commitlint also checks the shape of a breaking footer.
 
 - Never use `feat`, `fix` or `perf` for work that does not change a shipped package.
 - Mark a commit breaking, with `!` or a `BREAKING CHANGE:` footer, only when a consumer of a
-  package must act.
+  package must act. For additions to the public API,
+  [package compatibility](../compatibility.md#pre-10-versions) says which ones count.
 - A breaking entry is one line that says what a consumer changes; the detail belongs in the
   pull request. Commitlint accepts one footer of one paragraph, which starts on the marker's line
   and may wrap, and refuses a blank line, an indent, a `-` or `*` list or a `####` heading in it.

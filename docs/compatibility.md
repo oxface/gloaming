@@ -36,6 +36,19 @@ follow [Upgrading](upgrading.md). Pin exact package versions and retain dependen
 Published versions claim no compatibility with unpublished development snapshots. CLR
 AssemblyVersion remains 1.0.0.0 for the reasons below; it does not promise product maturity.
 
+Two kinds of addition to the public API have a rule of their own:
+
+- **A new member of an interface that Gloaming implements and an application only uses** can come
+  in any release, also a patch release, and is not recorded as a breaking change, as long as its
+  name is new to the interface. If you implement such an interface yourself, for example as a test
+  double, add the member there. An interface that the documentation lets you implement, such as a
+  calendar or a transaction source of your own, is not one of these.
+- **An overload beside an existing method or constructor, a new optional parameter, or a required
+  parameter that becomes optional** is recorded as a breaking change when code that compiled can
+  stop compiling: for example a `var` that takes its type from the call, a method group without a
+  delegate type, or a call that becomes ambiguous. The release notes and [Upgrading](upgrading.md)
+  then say what to write instead.
+
 Before 1.0, Gloaming does not guarantee that a release reads data stored by an earlier Gloaming
 version. Gloaming-owned stored formats (technical rows, columns, JSON envelopes and ledgers,
 lock framing) may change in a minor release without a retained-data fixture, conversion or
@@ -86,7 +99,7 @@ that, and the difference is listed below the table.
 | [`Gloaming.EntityFrameworkCore`](../src/Gloaming.EntityFrameworkCore/tests/Behaviour) | The save coordinator runs a model-selected capability before the write, and a refusing one writes nothing and leaves the transaction usable. `CallerTransaction.FindOpen` returns the context's open transaction, begun at ReadCommitted or Serializable, and null without one, after a commit through EF and, while EF still holds it as current, after a native commit, rollback or dispose or after its connection closed or reopened. `CallerTransaction.JoinAsync` refuses a transaction that was natively committed, rolled back or disposed and leaves the context on its own connection. `CreateContextAsync` disposes the new context and throws when the transaction was committed or rolled back while the factory ran. | — |
 | [`Gloaming.Tenancy.EntityFrameworkCore`](../src/Gloaming.Tenancy/tests/Behaviour) | Ownership filtering of reads and protected-write validation for GUID, relational and JSON complex-value owners, saves and rollback; supported and rejected mappings under each provider's model conventions. | PostgreSQL only: column types and lengths in `information_schema`; row-level security (`.Postgres`). |
 | [`Gloaming.Auditing.EntityFrameworkCore`](../src/Gloaming.Auditing/tests/Behaviour) | Staging, explicit commit and rollback, the guard's refusal of an edited or deleted audit and of an unsaved audit outside its staging transaction, staging in a natively ended transaction, details at the admission limits and text at the length bound. | PostgreSQL only: index definition, JSONB rendering size and a retry after the server ends the session. SQL Server only: columns that round the audit's values. |
-| [`Gloaming.Agents.EntityFrameworkCore`, `Gloaming.Agents.Workflows.EntityFrameworkCore`, `Gloaming.Conversations.EntityFrameworkCore`](../src/Gloaming.Agents/tests/Behaviour) | History, checkpoint and transcript persistence, restoration, branches and isolation, byte budgets, atomic rollback, the unique sequence index, coordinated adoption, lifecycle boundaries and the refusal of a store read or write after the transaction ended underneath EF. | PostgreSQL only: append-only grants on the runtime role. PostgreSQL and SQL Server only: concurrent unlocked appends colliding on a sequence, consumer lock acquisition, and cancelling a store call while its statement waits on a lock. SQLite only: a cancelled history store that waits for the write lock ends at the command timeout, and the refusal of a restored session key that is blank or too long, which depends on nothing the database does. |
+| [`Gloaming.Agents.EntityFrameworkCore`, `Gloaming.Agents.Workflows.EntityFrameworkCore`, `Gloaming.Conversations.EntityFrameworkCore`](../src/Gloaming.Agents/tests/Behaviour) | History, checkpoint and transcript persistence, restoration, branches and isolation, byte budgets, atomic rollback, the unique sequence index, coordinated adoption, lifecycle boundaries and the refusal of a store read or write after the transaction ended underneath EF. | PostgreSQL only: append-only grants on the runtime role. PostgreSQL and SQL Server only: concurrent unlocked appends colliding on a sequence, consumer lock acquisition, and cancelling a store call while its statement waits on a lock. SQLite only: a cancelled history store that waits for the write lock ends at the command timeout, and the refusal of a restored session key that is blank, too long or ends in a space, which depends on nothing the database does. |
 | [`Gloaming.EventReactions.EntityFrameworkCore`](../src/Gloaming.EventReactions/tests/EventReactionsSqlite.Tests) | None: the package runs no SQL. | SQLite only: ordered capture, source selection, registration, saves with their rollback, a save that stays in the caller's uncommitted transaction, and the refusal of pending events after the transaction ended underneath EF. |
 | [`Gloaming.EventSourcing.EntityFrameworkCore`](../src/Gloaming.EventSourcing/tests/Behaviour/EventStore) | Appends and payload admission, constraint names and key queries, history reads, inline state, rebuilding and its save, and regeneration. | The committed feed is not an EF package: see **Committed feed** below. On SQLite only, because the outcome depends on nothing the database does: registration, a second storage configuration of one row type, key mappings the model rejects, a stream key with a null component, the navigations and owned types of an inline state row, and refused appends, history reads, rebuilds and regenerations. Also on SQLite only: the refusal of a load, an append, a rebuild, and a history or inline state read after the transaction ended underneath EF, and an append in a transaction begun outside the context. PostgreSQL and SQL Server prove the refusal after such an ending only for an inline state read with a cancelled token. PostgreSQL only: faults that only PL/pgSQL can raise with SQLSTATE 40001 or 40P01. PostgreSQL and SQL Server only: competing writers, conflict classification and retries, and cancelling a load, a history or inline state read or a rebuild while a statement of its waits on a lock. |
 | [`Gloaming.Messaging.EntityFrameworkCore`](../src/Gloaming.Messaging/tests/Behaviour/Storage/CallerBehaviour.cs) | What the outbox and inbox do on a context's transaction and on the connection the adapter opens, with the database's storage package: enqueue, intake, a processing step, dead letters and retention that commit or roll back with the context's transaction and its business write; dispatch, a recorded failure, and a claim that other dispatchers contest. [The hosted inbox worker with a batch size above 1](../src/Gloaming.Messaging/tests/Behaviour/Workflow/EfInboxWorkerBehaviour.cs): a context for each delivery joins the step's transaction, and a failed delivery's rows are not stored with the others'. What the EF inbox handler base saves with its delivery, and its refusal to save after its handler ended the transaction underneath EF. The other storage behaviours are proven with the plain driver only (**Messaging storage** below). | On SQLite only, because the outcome depends on nothing the database does: each context dispatches on a connection of its own, and a dispatch on a context whose connection is open is refused. On PostgreSQL and SQLite only: a failed save takes the writes of the scheduling stores back with it. On PostgreSQL and SQL Server only: a caller who cancels while the adapter opens a connection receives the cancellation. On SQL Server only: a delivery on another transaction than the context's is refused, and a handler's own save on a context without a transaction is not stored. |
@@ -220,15 +233,15 @@ database with the same budget ([size budget](../src/Gloaming.Json/README.md#size
 
 **SQL Server limits:**
 
-- Text keys compare under the column collation, and `=` ignores trailing spaces under every
-  collation. With SQL Server's default case-insensitive collation, agent, checkpoint and transcript
-  scopes, text tenant owners and other text keys that differ only in case or trailing spaces match
-  each other; the suites prove this for transcript keys and for the ownership read filter, whose
-  matched row the save guard, comparing exactly, then refuses to change as foreign. A case-sensitive
-  collation on those columns keeps keys that differ in case apart; keys that differ only in trailing
-  spaces stay the consumer's to reject or normalize. Messaging's shared key rule refuses a trailing
-  space, and a character below U+0020, because SQL Server compares text of different length as if
-  spaces followed the shorter one.
+- Text keys compare under the column collation. With SQL Server's default case-insensitive
+  collation, keys in a table written through EF match when they differ only in case: agent,
+  checkpoint and transcript scopes, text tenant owners, audit subject keys and others. A
+  case-sensitive collation keeps them apart. The suites show the match for transcript keys and for
+  the ownership read filter. The ownership save guard compares exactly and refuses to change the
+  matched row as foreign. Under every collation, `=` pads the shorter text with spaces. Messaging's
+  shared key rule and the agent, checkpoint and transcript stores refuse a trailing space and
+  characters below U+0020. Command receipt keys also refuse a trailing space. For text tenant owners
+  and other keys whose rules allow trailing spaces, reject or normalize them yourself.
 - SqlClient leaves `DbException.SqlState` null. `EventStreamConflicts.IsStreamConflict(failure)`
   recognizes a lost concurrency-token update there, but not a lost insert, which arrives as error
   2627 or 2601. Pass an `IUniqueViolationClassifier` that checks those numbers to
@@ -249,8 +262,9 @@ database with the same budget ([size budget](../src/Gloaming.Json/README.md#size
   with `SQLITE_BUSY`. Proofs that need a losing concurrent writer instead assert that the
   competitor's `BEGIN` fails with `SQLITE_BUSY` while the first transaction is open, so conflict
   classification and retries are not exercised on SQLite.
-- Every string, `Guid` and `DateTimeOffset` column is `TEXT` with no declared length; the key
-  length limits hold only through the packages' own checks.
+- Every string and `Guid` column is `TEXT` with no declared length, so the key length limits hold
+  only through the packages' own checks. A time is `TEXT` in a table written through EF and
+  `INTEGER` in a table that Gloaming writes with SQL.
 - EF's SQLite provider ignores a configured schema (EF provider behaviour; the suites drop the
   schema rather than prove it), so two mappings with one table name in different schemas would
   share a table.

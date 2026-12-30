@@ -15,7 +15,8 @@ Recurrence is an optional operation over the module's `IDueIntents<TStore>`. Its
 contract are in `Gloaming.Messaging`, its storage is in the PostgreSQL and SQLite packages, and only
 `Gloaming.Messaging.Cronos` references Cronos. There is
 [no SQL Server store](0050-messaging-storage-seam.md#scope). The consumer registers, plans and stops a
-generation on its own transaction and passes the current instant; there is no scheduler and no hidden clock.
+generation on its own transaction and passes the current instant for planning; there is no scheduler. The
+database clock records when a generation stops, and no plan depends on it.
 
 **The progress and its occurrences are written at once, with SQL on the caller's transaction.** They
 therefore commit or roll back together, also at a savepoint. Leaving the progress in the EF change tracker
