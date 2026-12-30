@@ -61,6 +61,8 @@ public static class PostgresCommandReceiptsModelBuilderExtensions
         Column<int>(row, "FormatVersion", "format_version", "integer");
         Column<string>(row, "Input", "input", "text");
         Column<string>(row, "Result", "result", "text");
+        Column<DateTimeOffset>(row, "RetainedAt", "retained_at", "timestamp with time zone")
+            .HasDefaultValueSql("clock_timestamp()");
         row.HasKey("ScopeKey", "Operation", "OperationId")
             .HasName(PostgresDefaultName.Of(table, "", "pkey"));
         return model;

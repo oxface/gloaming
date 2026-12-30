@@ -139,10 +139,11 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
             transaction,
             $"""
             RELEASE SAVEPOINT {MethodSavepoint};
-            INSERT INTO {_table} ({Columns})
+            INSERT INTO {_table} ({Columns}, completed_at)
             SELECT @type, @id, @tenant, @definition, @version, @status, @continuation,
                    CAST(@command AS uuid), CAST(@input AS jsonb), CAST(@state AS jsonb),
-                   CAST(@operations AS jsonb)
+                   CAST(@operations AS jsonb),
+                   CASE WHEN @status = 2 THEN clock_timestamp() END
             FROM {StartLock}
             ON CONFLICT (workflow_type, id) DO NOTHING
             """
@@ -168,7 +169,8 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
             RELEASE SAVEPOINT {MethodSavepoint};
             UPDATE {_table} SET version = @version, status = @status,
               continuation_name = @continuation, pending_command_id = CAST(@command AS uuid),
-              state = CAST(@state AS jsonb), operations = CAST(@operations AS jsonb)
+              state = CAST(@state AS jsonb), operations = CAST(@operations AS jsonb),
+              completed_at = CASE WHEN @status = 2 THEN clock_timestamp() END
             WHERE {Identity} AND version = @version - 1
             """
         );

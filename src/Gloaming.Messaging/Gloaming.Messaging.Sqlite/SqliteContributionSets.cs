@@ -197,7 +197,7 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
     {
         await using var command = SqliteSql.Command(
             transaction,
-            $"UPDATE {_sets} SET state = @state WHERE {Identity}"
+            $"UPDATE {_sets} SET state = @state, closed_at = {SqliteSql.Now} WHERE {Identity}"
         );
         KeyParameters(command, key);
         SqliteSql.Parameter(command, "state", (int)state);

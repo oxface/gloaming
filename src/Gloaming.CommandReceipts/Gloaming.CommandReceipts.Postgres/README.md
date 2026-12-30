@@ -56,6 +56,7 @@ CREATE TABLE "orders"."command_results" (
     format_version integer NOT NULL,
     input text NOT NULL,
     result text NOT NULL,
+    retained_at timestamp with time zone NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (scope_key, operation, operation_id),
     CONSTRAINT ck_command_receipt_format_version CHECK (format_version > 0)
 );

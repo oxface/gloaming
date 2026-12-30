@@ -112,6 +112,12 @@ partial class InitialSales
 
             b.Property<string>("Result").IsRequired().HasColumnType("text").HasColumnName("result");
 
+            b.Property<DateTimeOffset>("RetainedAt")
+                .ValueGeneratedOnAdd()
+                .HasColumnType("timestamp with time zone")
+                .HasColumnName("retained_at")
+                .HasDefaultValueSql("clock_timestamp()");
+
             b.HasKey("ScopeKey", "Operation", "OperationId").HasName("command_receipts_pkey");
 
             b.ToTable("command_receipts", "sales", t =>

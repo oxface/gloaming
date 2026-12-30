@@ -219,6 +219,7 @@ public static class SqlServerMessagingModelBuilderExtensions
         mapped.Required<string>("InitialInput", "initial_input", Text);
         mapped.Required<string>("State", "state", Text);
         mapped.Required<string>("Operations", "operations", Text);
+        mapped.Optional<DateTimeOffset?>("CompletedAt", "completed_at", Time);
 
         mapped.Key("WorkflowType", "Id");
         mapped.Check("versions", "definition_version > 0 AND version > 0");

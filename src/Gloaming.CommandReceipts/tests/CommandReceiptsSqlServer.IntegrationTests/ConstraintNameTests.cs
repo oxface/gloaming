@@ -31,7 +31,10 @@ public sealed class ConstraintNameTests(SqlServerFixture sqlServer)
             new SqlServerCommandReceipts("dbo", "work").CreateTableSql()
         );
 
-        Assert.Equal(["ck_work_format_version", "pk_work"], await NamesAsync(connection));
+        Assert.Equal(
+            ["ck_work_format_version", "df_work_retained_at", "pk_work"],
+            await NamesAsync(connection)
+        );
     }
 
     // SQL Server keeps constraint names unique in a schema and at most 128 UTF-16 code units long.
@@ -71,12 +74,20 @@ public sealed class ConstraintNameTests(SqlServerFixture sqlServer)
         }
 
         Assert.Equal(
-            ["ck_work)_format_version", "ck_work_format_version", "pk_work", "pk_work)"],
+            [
+                "ck_work)_format_version",
+                "ck_work_format_version",
+                "df_work)_retained_at",
+                "df_work_retained_at",
+                "pk_work",
+                "pk_work)",
+            ],
             await NamesAsync(connection)
         );
     }
 
-    // The DDL text and the migration write the name into the names of the key and the check.
+    // The DDL text and the migration write the name into the names of the key, the check
+    // and the default.
     [Fact]
     public async Task TableName_WrittenToRunAsSql_StaysAName()
     {
@@ -131,6 +142,7 @@ public sealed class ConstraintNameTests(SqlServerFixture sqlServer)
         command.CommandText = """
             SELECT name FROM sys.key_constraints WHERE is_system_named = 0
             UNION ALL SELECT name FROM sys.check_constraints WHERE is_system_named = 0
+            UNION ALL SELECT name FROM sys.default_constraints WHERE is_system_named = 0
             """;
         await using var reader = await command.ExecuteReaderAsync(Token);
         var names = new List<string>();

@@ -274,6 +274,8 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
 
     /// <summary>Inserts the row unless its type and ID exist under any tenant, waiting for a
     /// transaction that has inserted them.</summary>
+    /// <remarks>A row that is completed also gets the database's time as the time it
+    /// completed.</remarks>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="workflow">The new row.</param>
     /// <param name="cancellationToken">The caller's token.</param>
@@ -286,6 +288,8 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
 
     /// <summary>Writes the values a turn changes, if the stored version is the one before the
     /// row's.</summary>
+    /// <remarks>A row that is completed also gets the database's time as the time it
+    /// completed.</remarks>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="workflow">The row after the turn.</param>
     /// <param name="cancellationToken">The caller's token.</param>

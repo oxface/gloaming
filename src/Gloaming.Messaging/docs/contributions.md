@@ -92,9 +92,9 @@ is due. It closes nothing by itself. Its receiver checks that the work is still 
 
 A set without a timeout throws `InvalidOperationException`.
 
-A last contribution and a due timeout have one winner, whichever locks the set first. `AddAsync` reads no
-clock, so a contribution can still complete the set after the due instant as long as no timeout closed it.
-Check a strict deadline before you call it.
+A last contribution and a due timeout have one winner, whichever locks the set first. `AddAsync` does
+not check the deadline. A contribution can still complete the set after the due instant if no timeout
+has closed it. Check a strict deadline before you call `AddAsync`.
 
 Closing a set doesn't need the signal's row. A signal that someone deletes while it is pending is never
 released, so nothing then prompts the timeout.
@@ -125,4 +125,5 @@ tables; `SELECT` and `INSERT` on the contribution table; and `INSERT` on the out
 tenant.
 
 There is no retention for sets. Keep the rows for the module's lifetime: without them, a repeat is no longer
-recognized.
+recognized. A set's `closed_at` records the database's time in the call that completed it or timed it out,
+and is empty while the set is open.

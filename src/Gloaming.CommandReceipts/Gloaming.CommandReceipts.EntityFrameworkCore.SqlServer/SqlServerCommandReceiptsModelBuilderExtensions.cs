@@ -12,7 +12,7 @@ namespace Gloaming.CommandReceipts.EntityFrameworkCore.SqlServer;
 /// The mapping is for migrations only. It has no row class and no <c>DbSet</c>, and Gloaming keeps
 /// writing the rows with SQL on the caller's transaction. It describes the table that
 /// <c>SqlServerCommandReceipts.CreateTableSql()</c> of <c>Gloaming.CommandReceipts.SqlServer</c>
-/// returns as DDL text, down to the names of its key and check.
+/// returns as DDL text, down to the names of its key, check and default.
 /// </para>
 /// <para>
 /// To add another setting to the table, take its entity from the model by name, as in
@@ -72,6 +72,11 @@ public static class SqlServerCommandReceiptsModelBuilderExtensions
         Column<int>(row, "FormatVersion", "format_version", "int");
         Column<string>(row, "Input", "input", "nvarchar(max)");
         Column<string>(row, "Result", "result", "nvarchar(max)");
+        Column<DateTimeOffset>(row, "RetainedAt", "retained_at", "datetimeoffset(7)")
+            .HasDefaultValueSql("SWITCHOFFSET(SYSDATETIMEOFFSET(), '+00:00')")
+            .Metadata.SetDefaultConstraintName(
+                SqlServerConstraintName.Of("df_", table, "_retained_at")
+            );
         row.HasKey("ScopeKey", "Operation", "OperationId")
             .HasName(SqlServerConstraintName.Of("pk_", table));
         return model;

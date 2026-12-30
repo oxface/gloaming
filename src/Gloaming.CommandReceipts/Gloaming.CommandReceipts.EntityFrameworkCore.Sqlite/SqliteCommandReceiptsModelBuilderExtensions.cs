@@ -59,7 +59,7 @@ public static class SqliteCommandReceiptsModelBuilderExtensions
         var row = model.SharedTypeEntity<Dictionary<string, object>>(
             $"Gloaming.CommandReceipt:main.{table}"
         );
-        // The checks in the words of the DDL text.
+        // The checks and the default in the words of the DDL text.
         row.ToTable(table, mapped =>
         {
             mapped.HasCheckConstraint("ck_command_receipt_format_version", "format_version > 0");
@@ -74,6 +74,10 @@ public static class SqliteCommandReceiptsModelBuilderExtensions
         Column<int>(row, "FormatVersion", "format_version", "INTEGER");
         Column<string>(row, "Input", "input", Text);
         Column<string>(row, "Result", "result", Text);
+        Column<long>(row, "RetainedAt", "retained_at", "INTEGER")
+            .HasDefaultValueSql(
+                "CAST(ROUND((julianday('now') - 2440587.5) * 86400000.0) AS INTEGER)"
+            );
         row.HasKey("ScopeKey", "Operation", "OperationId");
         row.HasSqliteStrictTable();
         return model;
@@ -82,7 +86,7 @@ public static class SqliteCommandReceiptsModelBuilderExtensions
     // A collation that the consumer's context gives every property of a type is taken off again. The
     // column type does not override it, and a later change of it would rebuild the table. A converter
     // changes nothing in the table, because the column type is given.
-    private static void Column<T>(
+    private static PropertyBuilder<T> Column<T>(
         EntityTypeBuilder<Dictionary<string, object>> row,
         string property,
         string column,

@@ -11,6 +11,9 @@ public abstract class ReceiptHarness
     /// <summary>The quoted receipt table.</summary>
     public abstract string ReceiptTable { get; }
 
+    /// <summary>The database's clock as SQL, in the form of the table's time column.</summary>
+    public abstract string ClockSql { get; }
+
     /// <summary>Creates a fresh database with the store's published DDL and the effect table.</summary>
     public abstract Task CreateDatabaseAsync(CancellationToken cancellationToken);
 
