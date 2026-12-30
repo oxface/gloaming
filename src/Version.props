@@ -2,7 +2,7 @@
   <!-- The NuGet package version. Release Please bumps only the marked line. -->
   <PropertyGroup>
     <!-- x-release-please-start-version -->
-    <VersionPrefix>0.3.0</VersionPrefix>
+    <VersionPrefix>0.4.0</VersionPrefix>
     <!-- x-release-please-end -->
   </PropertyGroup>
 </Project>
