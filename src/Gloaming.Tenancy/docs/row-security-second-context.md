@@ -40,8 +40,8 @@ await notes.SaveChangesAsync(cancellationToken);
 
 // Options on the owner's connection, then UseRls with the same operation's provider.
 var options = new DbContextOptionsBuilder<JournalContext>()
-    .UseNpgsql(notes.Database.GetDbConnection());
-options.UseRls<JournalContext>(provider);
+    .UseNpgsql(notes.Database.GetDbConnection())
+    .UseRls<JournalContext>(provider);
 await using var journal = new JournalContext(options.Options, tenancy);
 await journal.Database.UseTransactionAsync(transaction.GetDbTransaction(), cancellationToken);
 

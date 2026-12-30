@@ -25,7 +25,7 @@ It brings EF Core Relational, [`Gloaming.ActorIdentity`](../../Gloaming.ActorIde
 
 ```csharp
 // In the context:
-var audit = modelBuilder.ConfigureAudit("operations", "accepted_log");
+var audit = modelBuilder.ConfigureAudit("operations"); // The table is audit_entries.
 audit.Property(row => row.Details).HasColumnType("jsonb"); // PostgreSQL
 
 // In the registration:
