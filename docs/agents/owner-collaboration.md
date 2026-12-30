@@ -37,8 +37,7 @@ or a recorded decision is not an ask.
 - Stuck work. For CI on a pull request, ask after two failed fixes, without further condition. For
   other work, ask when retries are exhausted, or two distinct fix attempts failed, and no agent can
   resolve it.
-- A request to or from another project, such as a consumer capability request. The maintainer
-  routes it.
+- An issue that needs an [approval](issue-process.md#labels), and a decision to decline one.
 
 Unfinished agent work is a dependency between changes, not a maintainer block.
 

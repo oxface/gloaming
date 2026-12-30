@@ -15,7 +15,8 @@ repository-wide review.
 
 ## Work intake and review
 
-- Before assessing a report or finding, writing a brief, or starting work, read
+- Before assessing a report or finding, writing a brief, starting work, or changing an issue's
+  labels, read the [Issue process](docs/agents/issue-process.md) and
   [Work intake and delivery](docs/agents/issue-tracker.md).
 - For shared terminology, domain modeling or architecture decisions, read
   [Domain docs](docs/agents/domain.md).
