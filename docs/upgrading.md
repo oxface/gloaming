@@ -391,7 +391,9 @@ grants and policies that name a column, a key or an index:
 
 - The columns have names in `snake_case`, and every ID and key that is text is bounded to 200 characters.
 - History snapshots and checkpoints have a new required column, `recorded_at`, with the time when the row
-  was written.
+  was written. The migration that EF scaffolds gives the rows that you keep the earliest time, which
+  Npgsql writes as `-infinity`, and on PostgreSQL and SQL Server leaves that default on the column. Set
+  another value in the migration if you read the column, for example to delete old rows.
 - The primary keys are named `pk_<table>` and the unique indexes `ix_<table>_sequence`. By default these
   are `pk_agent_history`, `pk_agent_checkpoints`, `pk_conversation_entries`,
   `ix_agent_checkpoints_sequence` and `ix_conversation_entries_sequence`. Shorten history table
