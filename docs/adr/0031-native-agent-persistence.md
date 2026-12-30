@@ -28,7 +28,7 @@ caller's own changes. The transcript requires the caller's transaction. The hist
 work without one: a turn then holds no transaction and no row locks across the calls to a model, and the
 consumer serializes turns with a lock or a lease that outlives one save.
 
-**One save guard covers all three.** Their records share the partition rule and the key bound, which are
+**One save guard covers all three.** Their records share the partition rule and the key rule, which are
 public in `Gloaming.EntityFrameworkCore`
 ([0049](0049-package-boundaries-without-friend-access.md)), so a context accepts one partition for all of
 them, through one registration.
