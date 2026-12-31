@@ -113,6 +113,7 @@ public sealed class DueIntentTransactionTests(SqlServerFixture sqlServer)
             (transaction, token) => intents.ReleaseAsync(transaction, Scope, Due, 1, token),
             (transaction, token) =>
                 harness.DeleteClosedAsync(transaction, Scope, Due.AddYears(100), 1, token),
+            (transaction, token) => harness.BacklogAsync(transaction, token),
         ];
     }
 }

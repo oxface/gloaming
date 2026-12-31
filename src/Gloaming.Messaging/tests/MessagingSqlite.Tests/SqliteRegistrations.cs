@@ -72,6 +72,16 @@ internal sealed class SqliteRegistrations : StorageRegistrations
                 $"outbox table {table("outbox")}"
             ),
             new(
+                nameof(SqliteOutboxServiceCollectionExtensions.AddSqliteOutboxBacklog),
+                services => services.AddSqliteOutboxBacklog<TStore>(table("outbox")),
+                $"outbox table {table("outbox")}"
+            ),
+            new(
+                nameof(SqliteOutboxServiceCollectionExtensions.AddSqliteOutboxRetention),
+                services => services.AddSqliteOutboxRetention<TStore>(table("outbox")),
+                $"outbox table {table("outbox")}"
+            ),
+            new(
                 nameof(SqliteInboxServiceCollectionExtensions.AddSqliteInbox),
                 services => services.AddSqliteInbox<TStore>(table("inbox")),
                 $"inbox table {table("inbox")}"
@@ -85,6 +95,26 @@ internal sealed class SqliteRegistrations : StorageRegistrations
                 nameof(SqliteInboxServiceCollectionExtensions.AddSqliteInboxProcessor),
                 services => services.AddSqliteInboxProcessor<TStore>(table("inbox"), TimeSpan.Zero),
                 $"inbox table {table("inbox")}"
+            ),
+            new(
+                nameof(SqliteInboxServiceCollectionExtensions.AddSqliteInboxBacklog),
+                services => services.AddSqliteInboxBacklog<TStore>(table("inbox")),
+                $"inbox table {table("inbox")}"
+            ),
+            new(
+                nameof(SqliteInboxServiceCollectionExtensions.AddSqliteInboxRetention),
+                services => services.AddSqliteInboxRetention<TStore>(table("inbox")),
+                $"inbox table {table("inbox")}"
+            ),
+            new(
+                nameof(SqliteDueIntentServiceCollectionExtensions.AddSqliteDueIntentBacklog),
+                services => services.AddSqliteDueIntentBacklog<TStore>(table("due")),
+                $"due-intent table {table("due")}"
+            ),
+            new(
+                nameof(SqliteDueIntentServiceCollectionExtensions.AddSqliteDueIntentRetention),
+                services => services.AddSqliteDueIntentRetention<TStore>(table("due")),
+                $"due-intent table {table("due")}"
             ),
             new(
                 nameof(SqliteDueIntentServiceCollectionExtensions.AddSqliteDueIntents),

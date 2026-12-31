@@ -19,6 +19,7 @@ public static class CancelledDriverCall
             "discard inbox",
             "discard outbox",
             "backlog",
+            "inbox backlog",
             "read workflow",
             "verify"
         );

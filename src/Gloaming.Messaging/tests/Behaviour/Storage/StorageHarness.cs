@@ -46,7 +46,8 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
     public IInbox<TStore> RegisteredInbox(int maxPayloadBytes) =>
         Registered<IInbox<TStore>>(services => RegisterInbox(services, maxPayloadBytes));
 
-    private static TService Registered<TService>(Action<IServiceCollection> register)
+    // The service that a registration adds, resolved in a scope of its own.
+    internal static TService Registered<TService>(Action<IServiceCollection> register)
         where TService : notnull
     {
         var services = new ServiceCollection();
@@ -161,31 +162,65 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
             harness.InsertInvoiceAsync(delivery.Transaction, delivery.Message.MessageId);
     }
 
-    public abstract Task<OutboxBacklogSnapshot> BacklogAsync(
+    // The same tables' backlog and retention registrations. The operations below resolve the role that
+    // each registers, which calls the package's static method.
+    protected abstract void RegisterBacklogAndRetention(IServiceCollection services);
+
+    public Task<OutboxBacklogSnapshot> BacklogAsync(
         DbTransaction transaction,
         string routeKey,
         CancellationToken? token = null
-    );
+    ) =>
+        Registered<IOutboxBacklog<TStore>>(RegisterBacklogAndRetention)
+            .ReadBacklogAsync(
+                transaction,
+                routeKey,
+                token ?? TestContext.Current.CancellationToken
+            );
 
     public async Task<long> PendingAsync(DbTransaction transaction, string routeKey) =>
         (await BacklogAsync(transaction, routeKey)).Pending;
 
-    public abstract Task<int> DeleteCompletedAsync(
+    public Task<InboxBacklogSnapshot> InboxBacklogAsync(
+        DbTransaction transaction,
+        CancellationToken? token = null
+    ) =>
+        Registered<IInboxBacklog<TStore>>(RegisterBacklogAndRetention)
+            .ReadBacklogAsync(transaction, token ?? TestContext.Current.CancellationToken);
+
+    public Task<int> DeleteCompletedAsync(
         DbTransaction transaction,
         string routeKey,
         DateTimeOffset completedBefore,
         int batchSize = 10,
         CancellationToken? token = null
-    );
+    ) =>
+        Registered<IOutboxRetention<TStore>>(RegisterBacklogAndRetention)
+            .DeleteDispatchedBatchAsync(
+                transaction,
+                routeKey,
+                completedBefore,
+                batchSize,
+                token ?? TestContext.Current.CancellationToken
+            );
 
-    public abstract Task<int> DeleteProcessedAsync(
+    public Task<int> DeleteProcessedAsync(
         DbTransaction transaction,
         string subscriptionKey,
         string producerKey,
         DateTimeOffset processedBefore,
         CancellationToken? token = null,
         int batchSize = 10
-    );
+    ) =>
+        Registered<IInboxRetention<TStore>>(RegisterBacklogAndRetention)
+            .DeleteProcessedBatchAsync(
+                transaction,
+                subscriptionKey,
+                producerKey,
+                processedBefore,
+                batchSize,
+                token ?? TestContext.Current.CancellationToken
+            );
 
     // The database's current time.
     public abstract Task<DateTimeOffset> DatabaseNowAsync();

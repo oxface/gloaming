@@ -68,6 +68,16 @@ internal sealed class PostgresRegistrations : StorageRegistrations
                 $"outbox table {table("outbox")}"
             ),
             new(
+                nameof(PostgresOutboxServiceCollectionExtensions.AddPostgresOutboxBacklog),
+                services => services.AddPostgresOutboxBacklog<TStore>(table("outbox")),
+                $"outbox table {table("outbox")}"
+            ),
+            new(
+                nameof(PostgresOutboxServiceCollectionExtensions.AddPostgresOutboxRetention),
+                services => services.AddPostgresOutboxRetention<TStore>(table("outbox")),
+                $"outbox table {table("outbox")}"
+            ),
+            new(
                 nameof(PostgresInboxServiceCollectionExtensions.AddPostgresInbox),
                 services => services.AddPostgresInbox<TStore>(table("inbox")),
                 $"inbox table {table("inbox")}"
@@ -82,6 +92,26 @@ internal sealed class PostgresRegistrations : StorageRegistrations
                 services =>
                     services.AddPostgresInboxProcessor<TStore>(table("inbox"), TimeSpan.Zero),
                 $"inbox table {table("inbox")}"
+            ),
+            new(
+                nameof(PostgresInboxServiceCollectionExtensions.AddPostgresInboxBacklog),
+                services => services.AddPostgresInboxBacklog<TStore>(table("inbox")),
+                $"inbox table {table("inbox")}"
+            ),
+            new(
+                nameof(PostgresInboxServiceCollectionExtensions.AddPostgresInboxRetention),
+                services => services.AddPostgresInboxRetention<TStore>(table("inbox")),
+                $"inbox table {table("inbox")}"
+            ),
+            new(
+                nameof(PostgresDueIntentServiceCollectionExtensions.AddPostgresDueIntentBacklog),
+                services => services.AddPostgresDueIntentBacklog<TStore>(table("due")),
+                $"due-intent table {table("due")}"
+            ),
+            new(
+                nameof(PostgresDueIntentServiceCollectionExtensions.AddPostgresDueIntentRetention),
+                services => services.AddPostgresDueIntentRetention<TStore>(table("due")),
+                $"due-intent table {table("due")}"
             ),
             new(
                 nameof(PostgresDueIntentServiceCollectionExtensions.AddPostgresDueIntents),

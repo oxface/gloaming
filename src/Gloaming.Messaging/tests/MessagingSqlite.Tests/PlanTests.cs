@@ -61,6 +61,48 @@ public sealed class PlanTests : IAsyncLifetime
         Assert.DoesNotContain(steps, step => step == $"SCAN {table}");
     }
 
+    // The same for the reads of the inbox and the due intents, over every subscription and scope.
+    // Processed deliveries and closed occurrences are the retained history here.
+    [Fact]
+    public async Task InboxAndDueIntentBacklogReads_BySqliteQueryPlan_ReadOnlyTheIndexesOfUnfinishedWork()
+    {
+        var session = await OpenAsync();
+        await ExecuteAsync(session, SqliteScheduling.Ddl);
+        var inbox = await TraceAsync(session, transaction =>
+            SqliteInboxDiagnostics.ReadBacklogAsync(transaction, SqliteBilling.Inbox, Token)
+        );
+        var intents = await TraceAsync(session, transaction =>
+            SqliteDueIntentDiagnostics.ReadBacklogAsync(
+                transaction,
+                SqliteScheduling.DueIntents,
+                Token
+            )
+        );
+
+        Assert.Equal(
+            [
+                $"SCAN main.{SqliteBilling.Inbox.Name} USING INDEX {SqliteBilling.Inbox.Name}_pending",
+                $"SCAN main.{SqliteBilling.Inbox.Name} USING INDEX {SqliteBilling.Inbox.Name}_dead_letters",
+            ],
+            await ReadsAsync(inbox, SqliteBilling.Inbox)
+        );
+        Assert.Equal(
+            [
+                $"SCAN main.{SqliteScheduling.DueIntents.Name} USING COVERING INDEX {SqliteScheduling.DueIntents.Name}_pending",
+            ],
+            await ReadsAsync(intents, SqliteScheduling.DueIntents)
+        );
+
+        // The steps that read the table or one of its indexes.
+        async Task<IEnumerable<string>> ReadsAsync(List<string> traced, StorageTable table) =>
+            (
+                await PlanAsync(
+                    session,
+                    Assert.Single(traced, text => text.StartsWith("WITH", StringComparison.Ordinal))
+                )
+            ).Where(step => step.Contains(table.Name, StringComparison.Ordinal));
+    }
+
     // Each claim takes the first eligible row of the pending index, in that index's order, and sorts
     // nothing: a sort would cost the whole backlog on every message.
     [Theory]

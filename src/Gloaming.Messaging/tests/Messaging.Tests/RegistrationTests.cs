@@ -52,6 +52,7 @@ public sealed class RegistrationTests
         var populated = new ServiceCollection();
         MessagingStorageRules.BindOutboxTable<Billing>(populated, table, StringComparer.Ordinal);
         MessagingStorageRules.BindInboxTable<Billing>(populated, table, StringComparer.Ordinal);
+        MessagingStorageRules.BindDueIntentTable<Billing>(populated, table, StringComparer.Ordinal);
 
         foreach (var services in new[] { empty, populated })
         {
@@ -62,6 +63,9 @@ public sealed class RegistrationTests
             );
             Assert.Throws<ArgumentNullException>("nameComparer", () =>
                 MessagingStorageRules.BindInboxTable<Billing>(services, table, null!)
+            );
+            Assert.Throws<ArgumentNullException>("nameComparer", () =>
+                MessagingStorageRules.BindDueIntentTable<Billing>(services, table, null!)
             );
             Assert.Equal(registered, services);
         }

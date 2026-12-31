@@ -19,6 +19,8 @@ public sealed class SqliteStatementCancellationTests()
         ["redrive outbox"] = 1,
         ["discard outbox"] = 1,
         ["backlog"] = 1,
+        ["inbox backlog"] = 1,
+        ["due-intent backlog"] = 1,
         ["delete completed"] = 1,
         ["receive"] = 1,
         ["receive again"] = 2,

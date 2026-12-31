@@ -237,6 +237,8 @@ public abstract class CancelledStatementBehaviour<TStore>(
                 token
             ),
             "backlog" => storage.BacklogAsync(transaction, message.RouteKey, token),
+            "inbox backlog" => storage.InboxBacklogAsync(transaction, token),
+            "due-intent backlog" => harness.BacklogAsync(transaction, token),
             "delete completed" => storage.DeleteCompletedAsync(
                 transaction,
                 message.RouteKey,

@@ -1,8 +1,8 @@
-using System.Data.Common;
 using Gloaming.Json;
 using Gloaming.Messaging.StorageBehaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 
@@ -57,21 +57,11 @@ public static class SqlServerScheduling
                 ((SqlConnection)competitor.Transaction.Connection!).ServerProcessId
             );
 
-        public override Task<int> DeleteClosedAsync(
-            DbTransaction transaction,
-            string scopeKey,
-            DateTimeOffset closedBefore,
-            int batchSize,
-            CancellationToken? token = null
-        ) =>
-            SqlServerDueIntentRetention.DeleteClosedBatchAsync(
-                transaction,
-                SqlServerScheduling.DueIntents,
-                scopeKey,
-                closedBefore,
-                batchSize,
-                token ?? TestContext.Current.CancellationToken
-            );
+        protected override void RegisterBacklogAndRetention(IServiceCollection services)
+        {
+            services.AddSqlServerDueIntentBacklog<TStore>(SqlServerScheduling.DueIntents);
+            services.AddSqlServerDueIntentRetention<TStore>(SqlServerScheduling.DueIntents);
+        }
 
         // A transaction in which a lock wait fails by itself (error 1222), so that a slow run is not
         // taken for a blocked one.

@@ -107,6 +107,12 @@ public sealed class SqliteRetentionTests : RetentionBehaviour<BillingStore>
         await SqliteCaller.CreateAsync<BillingStore>();
 }
 
+public sealed class SqliteInboxBacklogTests : InboxBacklogBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqliteCaller.CreateAsync<BillingStore>();
+}
+
 public sealed class SqlitePayloadTests : PayloadBehaviour<BillingStore>
 {
     protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>

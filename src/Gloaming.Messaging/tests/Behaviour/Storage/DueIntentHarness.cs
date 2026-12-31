@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Gloaming.Json;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.StorageBehaviour;
 
@@ -16,13 +17,34 @@ public abstract class DueIntentHarness<TStore>(StorageHarness<TStore> storage) :
         int maxPayloadBytes = JsonAdmission.DefaultMaxBytes
     );
 
-    public abstract Task<int> DeleteClosedAsync(
+    // The due-intent table's backlog and retention registrations, whose roles the next two operations
+    // resolve.
+    protected abstract void RegisterBacklogAndRetention(IServiceCollection services);
+
+    public Task<DueIntentBacklogSnapshot> BacklogAsync(
+        DbTransaction transaction,
+        CancellationToken? token = null
+    ) =>
+        StorageHarness<TStore>
+            .Registered<IDueIntentBacklog<TStore>>(RegisterBacklogAndRetention)
+            .ReadBacklogAsync(transaction, token ?? TestContext.Current.CancellationToken);
+
+    public Task<int> DeleteClosedAsync(
         DbTransaction transaction,
         string scopeKey,
         DateTimeOffset closedBefore,
         int batchSize,
         CancellationToken? token = null
-    );
+    ) =>
+        StorageHarness<TStore>
+            .Registered<IDueIntentRetention<TStore>>(RegisterBacklogAndRetention)
+            .DeleteClosedBatchAsync(
+                transaction,
+                scopeKey,
+                closedBefore,
+                batchSize,
+                token ?? TestContext.Current.CancellationToken
+            );
 
     // Waits until the competitor waits for another operation's open transaction, where the database
     // shows it.
