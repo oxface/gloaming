@@ -9,7 +9,8 @@ namespace Gloaming.Agents.Workflows;
 /// <para>
 /// A checkpoint store's failure to write during the turn is reported this way too, also when it is
 /// an <see cref="OperationCanceledException"/> and the caller cancelled nothing. The store's
-/// exception is then the inner one, and <see cref="ExecutorId"/> is null. Argument,
+/// exception is then the inner one, and <see cref="ExecutorId"/> is null. A failed write in the
+/// superstep in which an executor halts the workflow is not reported. Argument,
 /// checkpoint-restore, request-selection, observer and disposal failures keep their own types.
 /// </para>
 /// <para>

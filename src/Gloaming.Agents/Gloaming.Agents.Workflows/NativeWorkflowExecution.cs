@@ -30,10 +30,11 @@ public static class NativeWorkflowExecution
     /// <para>
     /// A failure the workflow reports throws <see cref="WorkflowTurnFailedException"/>, and so does a
     /// checkpoint that the store could not write, also when the store ended the write with an
-    /// <see cref="OperationCanceledException"/> that is not the caller's. After the caller
-    /// cancelled, a reported <see cref="OperationCanceledException"/>, or a reported failure
-    /// that has a <see cref="System.Data.Common.DbException"/> in its chain, throws the caller's
-    /// cancellation instead. Its inner exception is the reported cancellation itself, or a
+    /// <see cref="OperationCanceledException"/> that is not the caller's. A failed write in the
+    /// superstep in which an executor halts the workflow is not reported: the turn returns its
+    /// events. After the caller cancelled, a reported <see cref="OperationCanceledException"/>, or a
+    /// reported failure that has a <see cref="System.Data.Common.DbException"/> in its chain,
+    /// throws the caller's cancellation instead. Its inner exception is the reported cancellation itself, or a
     /// <see cref="WorkflowTurnFailedException"/> that holds the reported failure and the executor's
     /// ID. The same two kinds of failure while a checkpoint is restored are the inner exception
     /// directly. Every other exception keeps its type, and so does everything that the observer or
@@ -97,7 +98,7 @@ public static class NativeWorkflowExecution
     /// <exception cref="InvalidOperationException">Another run holds the workflow
     /// instance.</exception>
     /// <exception cref="WorkflowTurnFailedException">The workflow reported a failure, or
-    /// the store could not write a checkpoint.</exception>
+    /// that the store could not write a checkpoint.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled before the turn
     /// returned its events. The remarks describe the inner exception, if there is one.</exception>
     public static async Task<IReadOnlyList<WorkflowEvent>> StartAsync<TInput>(
@@ -218,7 +219,7 @@ public static class NativeWorkflowExecution
     /// <exception cref="KeyNotFoundException">The checkpoint store has no such
     /// checkpoint.</exception>
     /// <exception cref="WorkflowTurnFailedException">The workflow reported a failure, or
-    /// the store could not write a checkpoint.</exception>
+    /// that the store could not write a checkpoint.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled before the turn
     /// returned its events. The remarks of <see cref="StartAsync{TInput}"/> describe the inner
     /// exception, if there is one.</exception>

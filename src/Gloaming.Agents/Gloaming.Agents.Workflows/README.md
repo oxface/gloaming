@@ -75,8 +75,8 @@ var events = await NativeWorkflowExecution.StartWithoutCheckpointsAsync(
   MAF alone would read stored JSON into an unrelated type of the same shape. When no pending request fits, the
   resume throws `InvalidOperationException`. Other requests stay pending.
 - **A turn ends when the workflow ends, waits for an answer or is halted by an executor.** In a turn with checkpoints,
-  each superstep that completes stores one. A halt ends the turn before its superstep completes, so what happened in
-  that superstep is in no checkpoint. A request event alone doesn't show that a checkpoint was stored.
+  each superstep that completes stores one. A halt ends the turn before its superstep completes, so the events name no
+  checkpoint of that superstep. A request event alone doesn't show that a checkpoint was stored.
 - **A start returns all events of its turn, a resume only those after the answer.** An `IWorkflowEventObserver` sees each
   event when it is read, for a resume also those of the restoration. It runs synchronously and must not block for
   long. An exception from it aborts the turn and reaches you unchanged.
@@ -97,11 +97,11 @@ earlier version of it wrote.
 
 - **A request matches as in `ResumeAsync`:** its port declares exactly `TRequest`. Only the resume checks the type of the
   answer.
-- **After a halt the method throws,** because the superstep in which an executor called `RequestHaltAsync` has no
-  checkpoint. If it is the superstep that raised the request, the request is lost: the last `SuperStepCompletedEvent`
-  has the checkpoint before it, from which it can't be answered. If it is a later one, the checkpoints from the
-  request's superstep on hold the request, but not what happened in the halted superstep. Whether to resume from one
-  of those is yours to decide.
+- **After a halt the method throws,** because the events name no checkpoint of the superstep in which an executor
+  called `RequestHaltAsync`. If it is the superstep that raised the request, the request is lost: the last
+  `SuperStepCompletedEvent` has the checkpoint before it, from which it can't be answered. If it is a later one, the
+  checkpoints from the request's superstep on hold the request, but not what happened in the halted superstep. Whether
+  to resume from one of those is yours to decide.
 - **A request of a sub-workflow needs a port in the outer workflow,** with an edge from the sub-workflow to the port
   and one back. Without it the events hold no request and the method returns `null`, although the request stays
   pending inside the sub-workflow, as `CompletionInfo.HasPendingRequests` of the last superstep shows.
@@ -137,7 +137,11 @@ var outcomes = events.OfType<WorkflowOutputEvent>().Select(x => x.Data).OfType<R
 
 A failure that the workflow reports, of itself or of an executor, throws `WorkflowTurnFailedException`. `InnerException`
 is the reported exception, or null when there was none, and `ExecutorId` names the executor when one failed. MAF
-reports a checkpoint that the store couldn't write in the same way.
+reports a checkpoint that the store couldn't write in the same way, with one exception.
+
+**A failed write in the superstep in which an executor halts the workflow is not reported.** The events of the turn end
+at the halt, so the turn returns them whatever the store threw. They end in the same way when the write succeeded, so
+they don't show whether that checkpoint was stored.
 
 ```csharp
 try
@@ -171,9 +175,9 @@ catch (WorkflowTurnFailedException failure)
 - **Without your cancellation,** one that an executor throws by itself, such as a timeout of a model
   client, is a failure of the workflow.
 - **The same holds for the checkpoint store.** When it ends a write with a cancellation that isn't yours, such as a
-  timeout of its own or the cancellation of another token, the turn fails. `InnerException` is the store's exception
-  and `ExecutorId` is null. An `IWorkflowEventObserver` gets a `WorkflowErrorEvent` whose exception has the store's as
-  its inner one.
+  timeout of its own or the cancellation of another token, the turn fails, except after a halt. `InnerException` is the
+  store's exception and `ExecutorId` is null. An `IWorkflowEventObserver` gets a `WorkflowErrorEvent` whose exception
+  has the store's as its inner one.
 - **After a failure or a cancellation, MAF is asked to cancel the run, and its disposal is awaited.** An executor or a
   tool that ignores its cancellation token delays the return.
 - **The first failure counts.** A failure while cancelling or disposing doesn't replace it. When the turn itself went
