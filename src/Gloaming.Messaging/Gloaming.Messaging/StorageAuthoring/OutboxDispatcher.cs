@@ -382,7 +382,13 @@ public abstract class OutboxDispatcher<TStore> : IOutboxDispatcher<TStore>
             // Acceptance can be ambiguous. Leave the claim to expire rather than rewriting it.
             throw;
         }
-        catch (OperationCanceledException timeout) when (deadline.IsCancellationRequested)
+        // The caller's cancellation cancels the deadline's token too. One that comes after the
+        // translation above must not turn a failure into a timeout.
+        catch (Exception timeout)
+            when (deadline.IsCancellationRequested
+                && !cancellationToken.IsCancellationRequested
+                && CanReportCancellation(timeout)
+            )
         {
             return new TimeoutException(
                 "Publication did not finish within three quarters of the outbox lease.",
@@ -396,6 +402,20 @@ public abstract class OutboxDispatcher<TStore> : IOutboxDispatcher<TStore>
 
         // A publisher can throw before it returns its task.
         async Task PublishBeforeDeadlineAsync() => await _publisher.PublishAsync(message, deadline);
+    }
+
+    // What DatabaseCancellation takes for the caller's cancellation: a driver can report a cancelled
+    // statement as its own exception, and EF can wrap that one.
+    private static bool CanReportCancellation(Exception failure)
+    {
+        if (failure is OperationCanceledException)
+            return true;
+
+        for (Exception? cause = failure; cause is not null; cause = cause.InnerException)
+            if (cause is DbException)
+                return true;
+
+        return false;
     }
 
     // Publication may use three quarters of the lease. The rest leaves time to record the outcome

@@ -437,6 +437,91 @@ public sealed class OutboxDispatchTests
         Assert.Equal(["slow"], storage.Recorded);
     }
 
+    // How a publisher that uses a database can report the statement that the deadline cancelled.
+    public static TheoryData<Exception> CancelledPublications =>
+        [
+            new StatementFailure(),
+            new IOException("The save failed.", new StatementFailure()),
+            new OperationCanceledException(),
+        ];
+
+    public static TheoryData<Exception> OtherFailures =>
+        [new IOException("refused"), new InvalidOperationException("the publisher's own")];
+
+    [Theory]
+    [MemberData(nameof(CancelledPublications))]
+    public async Task Publication_CancelledAtTheDeadline_ReachesThePolicyAsATimeout(
+        Exception failure
+    )
+    {
+        var timedOut = Assert.IsType<TimeoutException>(await ChargedAsync(failure, late: true));
+
+        Assert.Same(failure, timedOut.InnerException);
+    }
+
+    [Theory]
+    [MemberData(nameof(OtherFailures))]
+    public async Task OtherFailure_AfterTheDeadline_ReachesThePolicyUnchanged(Exception failure) =>
+        Assert.Same(failure, await ChargedAsync(failure, late: true));
+
+    [Theory]
+    [MemberData(nameof(CancelledPublications))]
+    public async Task Failure_BeforeTheDeadline_ReachesThePolicyUnchanged(Exception failure) =>
+        Assert.Same(failure, await ChargedAsync(failure, late: false));
+
+    [Fact]
+    public async Task Publication_CancelledByTheCallerAfterTheDeadline_ThrowsTheCallersCancellation()
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var clock = new FakeTimeProvider();
+        var failure = new StatementFailure();
+        var storage = new Storage("slow")
+        {
+            Clock = clock,
+            OnPublish = async (_, _) =>
+            {
+                clock.Advance(TimeSpan.FromSeconds(45));
+                await caller.CancelAsync();
+                throw failure;
+            },
+        };
+
+        var cancelled = await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            storage.DispatchAsync(1, caller.Token)
+        );
+
+        Assert.Equal(caller.Token, cancelled.CancellationToken);
+        Assert.Same(failure, cancelled.InnerException);
+        Assert.Empty(storage.Recorded);
+    }
+
+    // What the policy receives when the publisher fails with the exception, at the deadline or just
+    // before it.
+    private static async Task<Exception?> ChargedAsync(Exception failure, bool late)
+    {
+        Exception? charged = null;
+        var clock = new FakeTimeProvider();
+        var storage = new Storage("slow")
+        {
+            Clock = clock,
+            OnPublish = (_, token) =>
+            {
+                clock.Advance(TimeSpan.FromSeconds(late ? 45 : 44));
+                Assert.Equal(late, token.IsCancellationRequested);
+                return Task.FromException(failure);
+            },
+            Policy = failed =>
+            {
+                charged = failed.Exception;
+                return new FailureDecision.RetryAfter(TimeSpan.Zero, "slow");
+            },
+        };
+
+        Assert.Equal(new OutboxDispatchResult(0, 1, 0), await storage.DispatchAsync(1, Token));
+
+        return charged;
+    }
+
     // The longest lease that the options admit.
     [Fact]
     public async Task Publication_UnderAThirtyDayLease_IsCancelledAtThreeQuartersOfTheLease()
@@ -1219,6 +1304,8 @@ public sealed class OutboxDispatchTests
     }
 
     private sealed class Store;
+
+    private sealed class StatementFailure() : DbException("Operation cancelled by user.");
 
     private sealed class ThrowingLogger : ILogger
     {
