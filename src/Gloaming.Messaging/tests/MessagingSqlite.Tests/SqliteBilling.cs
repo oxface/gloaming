@@ -200,51 +200,13 @@ public static class SqliteBilling
             TimeSpan retryDelay = default
         ) => new SqliteInboxProcessor<TStore>(SqliteBilling.Inbox, retryDelay, failurePolicy);
 
-        public override Task<OutboxBacklogSnapshot> BacklogAsync(
-            DbTransaction transaction,
-            string routeKey,
-            CancellationToken? token = null
-        ) =>
-            SqliteOutboxDiagnostics.ReadBacklogAsync(
-                transaction,
-                SqliteBilling.Outbox,
-                routeKey,
-                token ?? TestContext.Current.CancellationToken
-            );
-
-        public override Task<int> DeleteCompletedAsync(
-            DbTransaction transaction,
-            string routeKey,
-            DateTimeOffset completedBefore,
-            int batchSize = 10,
-            CancellationToken? token = null
-        ) =>
-            SqliteOutboxRetention.DeleteDispatchedBatchAsync(
-                transaction,
-                SqliteBilling.Outbox,
-                routeKey,
-                completedBefore,
-                batchSize,
-                token ?? TestContext.Current.CancellationToken
-            );
-
-        public override Task<int> DeleteProcessedAsync(
-            DbTransaction transaction,
-            string subscriptionKey,
-            string producerKey,
-            DateTimeOffset processedBefore,
-            CancellationToken? token = null,
-            int batchSize = 10
-        ) =>
-            SqliteInboxRetention.DeleteProcessedBatchAsync(
-                transaction,
-                SqliteBilling.Inbox,
-                subscriptionKey,
-                producerKey,
-                processedBefore,
-                batchSize,
-                token ?? TestContext.Current.CancellationToken
-            );
+        protected override void RegisterBacklogAndRetention(IServiceCollection services)
+        {
+            services.AddSqliteOutboxBacklog<TStore>(SqliteBilling.Outbox);
+            services.AddSqliteOutboxRetention<TStore>(SqliteBilling.Outbox);
+            services.AddSqliteInboxBacklog<TStore>(SqliteBilling.Inbox);
+            services.AddSqliteInboxRetention<TStore>(SqliteBilling.Inbox);
+        }
 
         // The clock has whole milliseconds, so a row completed just before this call can share
         // the current one. Wait for the next millisecond: every earlier write is then strictly

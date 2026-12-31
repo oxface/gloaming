@@ -58,6 +58,7 @@ public abstract class RegistrationBehaviour(StorageRegistrations package)
     [Theory]
     [InlineData("outbox")]
     [InlineData("inbox")]
+    [InlineData("due-intent")]
     public void RolesOfOneStore_NamingDifferentTables_AreRefusedNamingTheStoreAndBothTables(
         string family
     )
@@ -100,6 +101,7 @@ public abstract class RegistrationBehaviour(StorageRegistrations package)
     [Theory]
     [InlineData("outbox")]
     [InlineData("inbox")]
+    [InlineData("due-intent")]
     public void RolesOfOneStore_NamingOneTable_AreRegistered(string family)
     {
         foreach (
@@ -125,6 +127,7 @@ public abstract class RegistrationBehaviour(StorageRegistrations package)
     [Theory]
     [InlineData("outbox")]
     [InlineData("inbox")]
+    [InlineData("due-intent")]
     public void RolesOfTwoStores_NamingDifferentTables_AreRegistered(string family)
     {
         var firsts = Roles<Billing>(family, new("billing", family));
@@ -230,15 +233,17 @@ public abstract class RegistrationBehaviour(StorageRegistrations package)
             Assert.Equal("options", Assert.IsType<ArgumentOutOfRangeException>(failure).ParamName);
     }
 
-    // Every registration that takes the family's table: the store itself, its dead letters, its
-    // dispatcher or processor, and for the outbox the due intents, where the package has them. The
-    // due-intent table has its own name, so that only the family's table differs.
+    // Every registration that takes the family's table: the store itself, its backlog and retention, the
+    // outbox's and inbox's dead letters, their dispatcher or processor, and for the outbox the due
+    // intents too, where the package has them. Every other table has a name of its own, so that only
+    // the family's table differs.
     private StorageRegistration[] Roles<TStore>(string family, StorageTable table)
     {
+        string named = family == "due-intent" ? "due" : family;
         StorageRegistration[] roles =
         [
             .. package
-                .Calls<TStore>(role => role == family ? table : new("billing", $"other_{role}"))
+                .Calls<TStore>(role => role == named ? table : new("billing", $"other_{role}"))
                 .Where(call => call.Tables.Contains($"{family} table {table}")),
         ];
         Assert.NotEmpty(roles);

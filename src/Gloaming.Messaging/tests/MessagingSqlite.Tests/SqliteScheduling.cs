@@ -1,4 +1,3 @@
-using System.Data.Common;
 using Gloaming.Messaging.StorageBehaviour;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -50,21 +49,11 @@ public static class SqliteScheduling
                 maxPayloadBytes
             );
 
-        public override Task<int> DeleteClosedAsync(
-            DbTransaction transaction,
-            string scopeKey,
-            DateTimeOffset closedBefore,
-            int batchSize,
-            CancellationToken? token = null
-        ) =>
-            SqliteDueIntentRetention.DeleteClosedBatchAsync(
-                transaction,
-                SqliteScheduling.DueIntents,
-                scopeKey,
-                closedBefore,
-                batchSize,
-                token ?? TestContext.Current.CancellationToken
-            );
+        protected override void RegisterBacklogAndRetention(IServiceCollection services)
+        {
+            services.AddSqliteDueIntentBacklog<TStore>(SqliteScheduling.DueIntents);
+            services.AddSqliteDueIntentRetention<TStore>(SqliteScheduling.DueIntents);
+        }
 
         public override IContributionSets<TStore> ContributionSets(
             IOutbox<TStore> outbox,

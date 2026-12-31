@@ -132,8 +132,9 @@ histograms suggest buckets from 5 milliseconds through 10 seconds and from 1 thr
 the host replaces them.
 
 They show how much is attempted, what fails and how long it takes. They don't show the backlog or the time
-from producer to receiver. For a backlog gauge or a health check, call the [outbox backlog
-read](outbox-observability.md); the inbox has no such read.
+from producer to receiver. For a backlog gauge or a health check, call the backlog
+read of the [outbox](outbox-observability.md), the [inbox](inbox-observability.md) or the [due
+intents](due-intents.md#backlog).
 
 ## Read a trace
 

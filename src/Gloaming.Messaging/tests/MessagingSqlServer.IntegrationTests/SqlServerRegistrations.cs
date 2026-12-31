@@ -65,6 +65,16 @@ internal sealed class SqlServerRegistrations : StorageRegistrations
                 $"outbox table {table("outbox")}"
             ),
             new(
+                nameof(SqlServerOutboxServiceCollectionExtensions.AddSqlServerOutboxBacklog),
+                services => services.AddSqlServerOutboxBacklog<TStore>(table("outbox")),
+                $"outbox table {table("outbox")}"
+            ),
+            new(
+                nameof(SqlServerOutboxServiceCollectionExtensions.AddSqlServerOutboxRetention),
+                services => services.AddSqlServerOutboxRetention<TStore>(table("outbox")),
+                $"outbox table {table("outbox")}"
+            ),
+            new(
                 nameof(SqlServerInboxServiceCollectionExtensions.AddSqlServerInbox),
                 services => services.AddSqlServerInbox<TStore>(table("inbox")),
                 $"inbox table {table("inbox")}"
@@ -79,6 +89,28 @@ internal sealed class SqlServerRegistrations : StorageRegistrations
                 services =>
                     services.AddSqlServerInboxProcessor<TStore>(table("inbox"), TimeSpan.Zero),
                 $"inbox table {table("inbox")}"
+            ),
+            new(
+                nameof(SqlServerInboxServiceCollectionExtensions.AddSqlServerInboxBacklog),
+                services => services.AddSqlServerInboxBacklog<TStore>(table("inbox")),
+                $"inbox table {table("inbox")}"
+            ),
+            new(
+                nameof(SqlServerInboxServiceCollectionExtensions.AddSqlServerInboxRetention),
+                services => services.AddSqlServerInboxRetention<TStore>(table("inbox")),
+                $"inbox table {table("inbox")}"
+            ),
+            new(
+                nameof(SqlServerDueIntentServiceCollectionExtensions.AddSqlServerDueIntentBacklog),
+                services => services.AddSqlServerDueIntentBacklog<TStore>(table("due")),
+                $"due-intent table {table("due")}"
+            ),
+            new(
+                nameof(
+                    SqlServerDueIntentServiceCollectionExtensions.AddSqlServerDueIntentRetention
+                ),
+                services => services.AddSqlServerDueIntentRetention<TStore>(table("due")),
+                $"due-intent table {table("due")}"
             ),
             new(
                 nameof(SqlServerDueIntentServiceCollectionExtensions.AddSqlServerDueIntents),

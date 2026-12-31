@@ -35,6 +35,27 @@ internal static class SqliteMessagingTables
         services.AddKeyedSingleton<IStorageVerification>(typeof(TStore), verification);
     }
 
+    // The same for a due-intent role, with the outbox table that the due intents also name.
+    internal static void AddDueIntents<TStore>(
+        IServiceCollection services,
+        StorageTable table,
+        StorageTable? outbox = null
+    )
+    {
+        var verification = DueIntent(table);
+        var outboxVerification = outbox is null ? null : Outbox(outbox);
+        MessagingStorageRules.BindDueIntentTable<TStore>(
+            services,
+            table,
+            SqliteNameComparer.Instance,
+            outbox
+        );
+
+        services.AddKeyedSingleton<IStorageVerification>(typeof(TStore), verification);
+        if (outboxVerification is not null)
+            services.AddKeyedSingleton<IStorageVerification>(typeof(TStore), outboxVerification);
+    }
+
     internal static IStorageVerification Outbox(StorageTable table) =>
         Verification("outbox", table, SqliteMessagingSchema.CreateOutboxTableSql(Expected));
 

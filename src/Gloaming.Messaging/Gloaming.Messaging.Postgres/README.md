@@ -147,9 +147,13 @@ Messaging's tables also accept a `tenant_key` tightened to `NOT NULL`. The
 | `PostgresWorkflow.StartAsync`, `HandleReplyAsync`, `SignalAsync` | The caller's transaction | ReadCommitted | The caller |
 | `PostgresWorkflow.ReadAsync` | The caller's transaction | Any isolation level | The caller |
 | Dead-letter `ListAsync`, `GetAsync`, `RedriveAsync`, `DiscardAsync` | The caller's transaction | Any isolation level | The caller |
-| `PostgresOutboxDiagnostics.ReadBacklogAsync` | The caller's transaction | ReadCommitted | The caller |
+| `PostgresOutboxDiagnostics.ReadBacklogAsync`, `PostgresInboxDiagnostics.ReadBacklogAsync`, `PostgresDueIntentDiagnostics.ReadBacklogAsync` | The caller's transaction | ReadCommitted | The caller |
 | `PostgresMessagingSchema.Verify…Async` | An open connection with no transaction on it | Begins its own transaction | Nobody; the method rolls it back |
 | `PostgresOutboxRetention.DeleteDispatchedBatchAsync`, `PostgresInboxRetention.DeleteProcessedBatchAsync`, `PostgresDueIntentRetention.DeleteClosedBatchAsync` | The caller's transaction | ReadCommitted | The caller |
+
+The backlog reads and retention are static methods that need no registration. `AddPostgresOutboxBacklog`,
+`AddPostgresOutboxRetention` and their `Inbox` and `DueIntent` counterparts register the same operations [as
+roles](../Gloaming.Messaging/README.md#role-contracts), for code that names no database.
 
 ReadCommitted is Npgsql's and EF's default. The ReadCommitted operations reject any other
 isolation level with `InvalidOperationException` before any SQL. So does every operation beside an ambient
@@ -259,10 +263,16 @@ await transaction.CommitAsync(CancellationToken.None);
 | `AddPostgresOutbox<TStore>(table, maxPayloadBytes)` | `IOutbox<TStore>` | Scoped |
 | `AddPostgresOutboxDeadLetters<TStore>(table)` | `IOutboxDeadLetters<TStore>` | Scoped |
 | `AddPostgresOutboxDispatcher<TStore, TPublisher>(table, options)` | `IOutboxDispatcher<TStore>` | Scoped |
+| `AddPostgresOutboxBacklog<TStore>(table)` | `IOutboxBacklog<TStore>` | Scoped |
+| `AddPostgresOutboxRetention<TStore>(table)` | `IOutboxRetention<TStore>` | Scoped |
 | `AddPostgresInbox<TStore>(table, maxPayloadBytes)` | `IInbox<TStore>` | Scoped |
 | `AddPostgresInboxDeadLetters<TStore>(table)` | `IInboxDeadLetters<TStore>` | Scoped |
 | `AddPostgresInboxProcessor<TStore>(table, retryDelay)` | `IInboxProcessor<TStore>` | Scoped |
+| `AddPostgresInboxBacklog<TStore>(table)` | `IInboxBacklog<TStore>` | Scoped |
+| `AddPostgresInboxRetention<TStore>(table)` | `IInboxRetention<TStore>` | Scoped |
 | `AddPostgresDueIntents<TStore>(table, outbox, maxPayloadBytes)` | `IDueIntents<TStore>` | Scoped |
+| `AddPostgresDueIntentBacklog<TStore>(table)` | `IDueIntentBacklog<TStore>` | Scoped |
+| `AddPostgresDueIntentRetention<TStore>(table)` | `IDueIntentRetention<TStore>` | Scoped |
 | `AddPostgresContributionSets<TStore>(sets, contributions, maxPayloadBytes, maxExpected)` | `IContributionSets<TStore>`, over the store's registered `IOutbox` and `IDueIntents` | Scoped |
 | `AddPostgresRecurringIntents<TStore>(table)` | `IRecurringIntents<TStore>`, over the store's registered `IDueIntents` | Scoped |
 | `AddPostgresWorkflow<TStore, TStart, TState>(table, definition)` | `IWorkflow<TStart, TState>`, over the store's registered `IOutbox` | Scoped |
@@ -275,8 +285,8 @@ Each method also records its tables under `TStore`, so that
 [one call](../../Gloaming.StorageVerification/README.md#verify-everything-that-is-registered)
 verifies the storage of everything registered.
 
-The outbox methods for one `TStore` name one table, and so do the inbox methods. The `outbox` of
-`AddPostgresDueIntents` is the table of the outbox methods. A different one [is
+The outbox methods for one `TStore` name one table, the inbox methods another, and the due-intent methods a
+third. The `outbox` of `AddPostgresDueIntents` is the table of the outbox methods. A different one [is
 refused](../Gloaming.Messaging/README.md#registration). Names are compared exactly, as PostgreSQL compares them.
 
 ## Outbox dispatch

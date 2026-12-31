@@ -174,51 +174,13 @@ public static class SqlServerBilling
             TimeSpan retryDelay = default
         ) => new SqlServerInboxProcessor<TStore>(SqlServerBilling.Inbox, retryDelay, failurePolicy);
 
-        public override Task<OutboxBacklogSnapshot> BacklogAsync(
-            DbTransaction transaction,
-            string routeKey,
-            CancellationToken? token = null
-        ) =>
-            SqlServerOutboxDiagnostics.ReadBacklogAsync(
-                transaction,
-                SqlServerBilling.Outbox,
-                routeKey,
-                token ?? TestContext.Current.CancellationToken
-            );
-
-        public override Task<int> DeleteCompletedAsync(
-            DbTransaction transaction,
-            string routeKey,
-            DateTimeOffset completedBefore,
-            int batchSize = 10,
-            CancellationToken? token = null
-        ) =>
-            SqlServerOutboxRetention.DeleteDispatchedBatchAsync(
-                transaction,
-                SqlServerBilling.Outbox,
-                routeKey,
-                completedBefore,
-                batchSize,
-                token ?? TestContext.Current.CancellationToken
-            );
-
-        public override Task<int> DeleteProcessedAsync(
-            DbTransaction transaction,
-            string subscriptionKey,
-            string producerKey,
-            DateTimeOffset processedBefore,
-            CancellationToken? token = null,
-            int batchSize = 10
-        ) =>
-            SqlServerInboxRetention.DeleteProcessedBatchAsync(
-                transaction,
-                SqlServerBilling.Inbox,
-                subscriptionKey,
-                producerKey,
-                processedBefore,
-                batchSize,
-                token ?? TestContext.Current.CancellationToken
-            );
+        protected override void RegisterBacklogAndRetention(IServiceCollection services)
+        {
+            services.AddSqlServerOutboxBacklog<TStore>(SqlServerBilling.Outbox);
+            services.AddSqlServerOutboxRetention<TStore>(SqlServerBilling.Outbox);
+            services.AddSqlServerInboxBacklog<TStore>(SqlServerBilling.Inbox);
+            services.AddSqlServerInboxRetention<TStore>(SqlServerBilling.Inbox);
+        }
 
         public override async Task<DateTimeOffset> DatabaseNowAsync()
         {

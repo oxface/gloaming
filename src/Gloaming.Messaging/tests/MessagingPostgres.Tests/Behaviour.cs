@@ -114,6 +114,20 @@ public sealed class NpgsqlRetentionTests(PostgreSqlFixture postgres)
         await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
 }
 
+public sealed class NpgsqlInboxBacklogTests(PostgreSqlFixture postgres)
+    : InboxBacklogBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
+}
+
+public sealed class NpgsqlDueIntentBacklogTests(PostgreSqlFixture postgres)
+    : DueIntentBacklogBehaviour<BillingStore>
+{
+    protected override async Task<DueIntentHarness<BillingStore>> HarnessAsync() =>
+        await PostgresScheduling.CreateAsync<BillingStore>(postgres);
+}
+
 public sealed class NpgsqlPayloadTests(PostgreSqlFixture postgres) : PayloadBehaviour<BillingStore>
 {
     protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
@@ -179,6 +193,7 @@ public sealed class NpgsqlDriverCallTests()
             ["discard inbox"] = [DriverCall.NonQuery],
             ["discard outbox"] = [DriverCall.NonQuery],
             ["backlog"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
+            ["inbox backlog"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
             ["read workflow"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
             ["verify"] =
             [
@@ -225,6 +240,8 @@ public sealed class NpgsqlStatementCancellationTests(PostgreSqlFixture postgres)
         ["redrive outbox"] = 1,
         ["discard outbox"] = 1,
         ["backlog"] = 1,
+        ["inbox backlog"] = 1,
+        ["due-intent backlog"] = 1,
         ["delete completed"] = 1,
         ["receive"] = 1,
         ["receive again"] = 2,
@@ -389,6 +406,12 @@ public sealed class IdentifierLimitTests()
             DueIntents
         ),
         table => new PostgresRecurringIntents<Billing>(table, DueIntents),
+        table => new PostgresOutboxBacklog<Billing>(table),
+        table => new PostgresOutboxRetention<Billing>(table),
+        table => new PostgresInboxBacklog<Billing>(table),
+        table => new PostgresInboxRetention<Billing>(table),
+        table => new PostgresDueIntentBacklog<Billing>(table),
+        table => new PostgresDueIntentRetention<Billing>(table),
         table => new PostgresWorkflow<Billing, Order, Order>(table, Outbox, Definition),
     ];
 
@@ -399,6 +422,14 @@ public sealed class IdentifierLimitTests()
                 new UntouchableTransaction(),
                 table,
                 "billing",
+                Token
+            ),
+        table =>
+            PostgresInboxDiagnostics.ReadBacklogAsync(new UntouchableTransaction(), table, Token),
+        table =>
+            PostgresDueIntentDiagnostics.ReadBacklogAsync(
+                new UntouchableTransaction(),
+                table,
                 Token
             ),
         table =>

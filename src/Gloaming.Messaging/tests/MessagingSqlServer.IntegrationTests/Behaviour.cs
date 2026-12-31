@@ -145,6 +145,24 @@ public sealed class SqlClientDueIntentTests(SqlServerFixture sqlServer)
         await SqlServerScheduling.CreateAsync<BillingStore>(sqlServer, readCommittedSnapshot: true);
 }
 
+public sealed class SqlClientInboxBacklogTests(SqlServerFixture sqlServer)
+    : InboxBacklogBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
+            sqlServer,
+            readCommittedSnapshot: true,
+            Token
+        );
+}
+
+public sealed class SqlClientDueIntentBacklogTests(SqlServerFixture sqlServer)
+    : DueIntentBacklogBehaviour<BillingStore>
+{
+    protected override async Task<DueIntentHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerScheduling.CreateAsync<BillingStore>(sqlServer, readCommittedSnapshot: true);
+}
+
 public sealed class SqlClientPayloadTests(SqlServerFixture sqlServer)
     : PayloadBehaviour<BillingStore>
 {
@@ -228,6 +246,7 @@ public sealed class SqlClientDriverCallTests()
             ["discard inbox"] = [DriverCall.NonQuery],
             ["discard outbox"] = [DriverCall.NonQuery],
             ["backlog"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
+            ["inbox backlog"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
             ["read workflow"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
             ["verify"] =
             [
@@ -446,6 +465,12 @@ public sealed class IdentifierLimitTests()
         table => new SqlServerInboxProcessor<Billing>(table, TimeSpan.Zero),
         table => new SqlServerDueIntents<Billing>(table, new("billing", "outbox")),
         table => new SqlServerDueIntents<Billing>(new("billing", "due_intents"), table),
+        table => new SqlServerOutboxBacklog<Billing>(table),
+        table => new SqlServerOutboxRetention<Billing>(table),
+        table => new SqlServerInboxBacklog<Billing>(table),
+        table => new SqlServerInboxRetention<Billing>(table),
+        table => new SqlServerDueIntentBacklog<Billing>(table),
+        table => new SqlServerDueIntentRetention<Billing>(table),
         table => new SqlServerRecurringIntents<Billing>(table, DueIntents),
         table => new SqlServerWorkflow<Billing, Order, Order>(table, Outbox, Definition),
     ];
@@ -457,6 +482,14 @@ public sealed class IdentifierLimitTests()
                 new UntouchableTransaction(),
                 table,
                 "billing",
+                Token
+            ),
+        table =>
+            SqlServerInboxDiagnostics.ReadBacklogAsync(new UntouchableTransaction(), table, Token),
+        table =>
+            SqlServerDueIntentDiagnostics.ReadBacklogAsync(
+                new UntouchableTransaction(),
+                table,
                 Token
             ),
         table =>

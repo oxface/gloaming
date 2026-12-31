@@ -205,6 +205,7 @@ public abstract class TransactionBehaviour<TStore> : StorageSuite<TStore>
                         harness
                             .Processor()
                             .ProcessAsync(tx, Subscription, handler, batchSize: 1, Token),
+                    () => harness.InboxBacklogAsync(tx),
                     () => harness.DeleteProcessedAsync(tx, Subscription, Producer, cutoff),
                     () => inbox.ListAsync(tx, Subscription, Producer, new(), Token),
                     () => inbox.GetAsync(tx, Subscription, Producer, id, Token),

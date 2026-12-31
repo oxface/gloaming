@@ -345,6 +345,13 @@ public sealed class PostgresSchedulingTests(PostgreSqlFixture postgres)
         await RefusedAsync(
             Intents.SuppressPendingAsync(transaction, Scope, key.ScheduleId, 1, Token)
         );
+        await RefusedAsync(
+            PostgresDueIntentDiagnostics.ReadBacklogAsync(
+                transaction,
+                PostgresScheduling.DueIntents,
+                Token
+            )
+        );
         await RefusedAsync(DeleteClosedAsync(transaction, DateTimeOffset.UnixEpoch, 1));
         await RefusedAsync(Sets.AddAsync(transaction, set, "ana", Value(), Token));
         await RefusedAsync(Sets.TimeoutAsync(transaction, set, Due.AddMinutes(-1), Token));

@@ -35,9 +35,9 @@ public sealed class ClockReadTests(SqlServerFixture sqlServer) : SqlServerProof(
         var commands = await ClockCommandsAsync(run);
 
         // Outbox: claim, completion, retry, dead letter, redrive and backlog. Inbox: lock, completion,
-        // retry, dead letter and redrive. Due intents: release, suppression by key and by schedule.
-        // Recurrence: the update of a generation.
-        Assert.Equal(15, commands.Count);
+        // retry, dead letter, redrive and backlog. Due intents: release, suppression by key and by
+        // schedule, and backlog. Recurrence: the update of a generation.
+        Assert.Equal(17, commands.Count);
         Assert.All(commands, text => Assert.Single(Regex.Matches(text, "SYSDATETIMEOFFSET")));
     }
 
@@ -148,6 +148,7 @@ public sealed class ClockReadTests(SqlServerFixture sqlServer) : SqlServerProof(
                 Token
             )
         );
+        await SqlServerInboxDiagnostics.ReadBacklogAsync(redrive.Transaction, table, Token);
         await redrive.CommitAsync();
     }
 
@@ -195,6 +196,7 @@ public sealed class ClockReadTests(SqlServerFixture sqlServer) : SqlServerProof(
         Assert.Single(
             await intents.ReleaseAsync(transaction.Transaction, "billing", due, 10, Token)
         );
+        await SqlServerDueIntentDiagnostics.ReadBacklogAsync(transaction.Transaction, table, Token);
         await transaction.CommitAsync();
     }
 

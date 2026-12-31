@@ -11,14 +11,23 @@ OutboxBacklogSnapshot backlog = await PostgresOutboxDiagnostics.ReadBacklogAsync
 await transaction.CommitAsync(cancellationToken);
 ```
 
-`SqlServerOutboxDiagnostics` and `SqliteOutboxDiagnostics` take the same arguments. The read needs no
-registration. It runs on your transaction, at an isolation level that [your storage
+`SqlServerOutboxDiagnostics` and `SqliteOutboxDiagnostics` take the same arguments. This form needs no
+registration. For code that names no database and no table, register the read and take `IOutboxBacklog<TStore>`:
+
+```csharp
+services.AddPostgresOutboxBacklog<ExportDbContext>(ExportDbContext.Outbox);
+
+// Elsewhere, with an injected IOutboxBacklog<ExportDbContext>:
+var backlog = await outboxBacklog.ReadBacklogAsync(transaction, "exports.render", cancellationToken);
+```
+
+Both forms send the same statement. It runs on your transaction, at an isolation level that [your storage
 package](../Gloaming.Messaging/README.md#role-contracts) accepts, and throws when it fails: an error never
 looks like an empty backlog.
 
 ## What the numbers mean
 
-One database time classifies every row:
+Every row is compared with one database time:
 
 | Property | Meaning |
 | --- | --- |
@@ -35,8 +44,12 @@ One database time classifies every row:
 - An eligible message can still be locked by another transaction, so the next dispatch may not get it.
 - The numbers can be out of date at once, and two reads share no snapshot.
 - The read sees your own uncommitted writes, so give monitoring a transaction of its own.
-- Dispatched messages aren't read, so the cost follows the pending messages of all routes and the dead
-  letters of this one.
+- The read goes through the pending messages of all routes and the dead letters of this one. While they are
+  few beside the dispatched ones, the indexes on them let the database pass over the dispatched ones. With a
+  large backlog, or another plan, it can read the whole table, the retained history included.
+- On SQL Server with `READ_COMMITTED_SNAPSHOT` off, a message that changes during the read can be counted twice
+  or not at all, so [don't alert on one
+  reading](../Gloaming.Messaging.SqlServer/README.md#row-versioning-timeouts-and-counts).
 
 ## Authority
 
@@ -52,15 +65,16 @@ On PostgreSQL a login needs `USAGE` on the schema and `SELECT` on `route_key`, `
 The package registers no health check and no gauge. Call the read from your own:
 
 ```csharp
-public sealed class ExportOutboxHealthCheck(NpgsqlDataSource dataSource) : IHealthCheck
+public sealed class ExportOutboxHealthCheck(
+    DbDataSource dataSource, IOutboxBacklog<ExportDbContext> outboxBacklog) : IHealthCheck
 {
     public async Task<HealthCheckResult> CheckHealthAsync(
         HealthCheckContext context, CancellationToken cancellationToken)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-        var backlog = await PostgresOutboxDiagnostics.ReadBacklogAsync(
-            transaction, ExportDbContext.Outbox, "exports.render", cancellationToken);
+        var backlog = await outboxBacklog.ReadBacklogAsync(
+            transaction, "exports.render", cancellationToken);
         return backlog.DeadLetters == 0
             ? HealthCheckResult.Healthy()
             : HealthCheckResult.Degraded();
@@ -73,5 +87,6 @@ public sealed class ExportOutboxHealthCheck(NpgsqlDataSource dataSource) : IHeal
 - Replicas that each read the same route count the same messages, so don't add up their gauges.
 - Report a failed read as unknown. Delayed messages alone are no outage.
 
+The [inbox](inbox-observability.md) and the [due intents](due-intents.md#backlog) have a read of their own.
 [Wholesale's backlog command](../../../samples/Wholesale/Worker/Broker/README.md#backlog-inspection) reads
 its routes this way.

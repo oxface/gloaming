@@ -12,6 +12,9 @@ public sealed class PlanTests : IAsyncLifetime
     private readonly string _connection = SqliteBilling.NewDatabase();
     private readonly List<SqliteConnection> _opened = [];
 
+    private const string RandomId =
+        "lower(printf('%s-%s-%s-%s-%s', hex(randomblob(4)), hex(randomblob(2)), hex(randomblob(2)), hex(randomblob(2)), hex(randomblob(6))))";
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     public async ValueTask InitializeAsync()
@@ -61,6 +64,61 @@ public sealed class PlanTests : IAsyncLifetime
         Assert.DoesNotContain(steps, step => step == $"SCAN {table}");
     }
 
+    // The same for the reads of the inbox and the due intents, over every subscription and scope.
+    // Processed deliveries and closed occurrences are the retained history here: 20,000 rows in each
+    // table, with few others. ANALYZE tells the planner so.
+    [Fact]
+    public async Task InboxAndDueIntentBacklogReads_BySqliteQueryPlan_ReadOnlyTheIndexesOfUnfinishedWork()
+    {
+        var session = await OpenAsync();
+        await ExecuteAsync(session, SqliteScheduling.Ddl);
+        await SeedHistoryAsync(session);
+        var inbox = await TraceAsync(session, async transaction =>
+        {
+            var backlog = await SqliteInboxDiagnostics.ReadBacklogAsync(
+                transaction,
+                SqliteBilling.Inbox,
+                Token
+            );
+            Assert.Equal(10, backlog.Subscriptions.Count);
+            Assert.Equal(200, backlog.Subscriptions.Sum(each => each.Waiting));
+            Assert.Equal(30, backlog.Subscriptions.Sum(each => each.DeadLetters));
+        });
+        var intents = await TraceAsync(session, async transaction =>
+        {
+            var backlog = await SqliteDueIntentDiagnostics.ReadBacklogAsync(
+                transaction,
+                SqliteScheduling.DueIntents,
+                Token
+            );
+            Assert.Equal(10, backlog.Scopes.Count);
+            Assert.Equal(200, backlog.Scopes.Sum(each => each.Pending));
+        });
+
+        Assert.Equal(
+            [
+                $"SCAN main.{SqliteBilling.Inbox.Name} USING INDEX {SqliteBilling.Inbox.Name}_pending",
+                $"SCAN main.{SqliteBilling.Inbox.Name} USING INDEX {SqliteBilling.Inbox.Name}_dead_letters",
+            ],
+            await ReadsAsync(inbox, SqliteBilling.Inbox)
+        );
+        Assert.Equal(
+            [
+                $"SCAN main.{SqliteScheduling.DueIntents.Name} USING COVERING INDEX {SqliteScheduling.DueIntents.Name}_pending",
+            ],
+            await ReadsAsync(intents, SqliteScheduling.DueIntents)
+        );
+
+        // The steps that read the table or one of its indexes.
+        async Task<IEnumerable<string>> ReadsAsync(List<string> traced, StorageTable table) =>
+            (
+                await PlanAsync(
+                    session,
+                    Assert.Single(traced, text => text.StartsWith("WITH", StringComparison.Ordinal))
+                )
+            ).Where(step => step.Contains(table.Name, StringComparison.Ordinal));
+    }
+
     // Each claim takes the first eligible row of the pending index, in that index's order, and sorts
     // nothing: a sort would cost the whole backlog on every message.
     [Theory]
@@ -104,15 +162,13 @@ public sealed class PlanTests : IAsyncLifetime
     public async Task DispatchStatements_BySqliteQueryPlan_WalkThePendingIndexAndFindRowsByKey()
     {
         var session = await OpenAsync();
-        const string id =
-            "lower(printf('%s-%s-%s-%s-%s', hex(randomblob(4)), hex(randomblob(2)), hex(randomblob(2)), hex(randomblob(2)), hex(randomblob(6))))";
         await ExecuteAsync(
             session,
             $$"""
             WITH RECURSIVE numbers (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < 2000)
             INSERT INTO "main"."billing""outbox"
               (message_id, route_key, message_name, schema_version, payload, attempts, available_at, queued_at)
-            SELECT {{id}}, 'route', 'name', 1, '{}', 0, 2000 - n / 10, 10 - n % 10 / 5 FROM numbers
+            SELECT {{RandomId}}, 'route', 'name', 1, '{}', 0, 2000 - n / 10, 10 - n % 10 / 5 FROM numbers
             """
         );
         var publisher = new RecordingPublisher();
@@ -231,6 +287,32 @@ public sealed class PlanTests : IAsyncLifetime
             );
         }
     }
+
+    // In the inbox 30 dead letters, 200 waiting and 20,000 processed deliveries, and 200 pending and
+    // 20,000 closed occurrences.
+    private static Task SeedHistoryAsync(SqliteConnection session) =>
+        ExecuteAsync(
+            session,
+            $$"""
+            WITH RECURSIVE numbers (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < 20230)
+            INSERT INTO "main"."{{Quoted(SqliteBilling.Inbox)}}"
+              (subscription_key, producer_key, message_id, receipt_id, message_name, schema_version, payload, processed_at,
+               failure_count, failures_since_redrive, last_failed_at, last_failure_code, dead_lettered_at)
+            SELECT 'subscription-' || (n % 10), 'orders', {{RandomId}}, {{RandomId}}, 'name', 1, '{}', iif(n > 230, 1, NULL),
+              n <= 30, n <= 30, iif(n <= 30, 1, NULL), iif(n <= 30, 'failed', NULL), iif(n <= 30, 1, NULL)
+            FROM numbers;
+            WITH RECURSIVE numbers (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < 20200)
+            INSERT INTO "main"."{{Quoted(SqliteScheduling.DueIntents)}}"
+              (scope_key, schedule_id, occurrence_id, due_at, state, closed_at, message_id, route_key, message_name, schema_version, payload)
+            SELECT 'scope-' || (n % 10), {{RandomId}}, {{RandomId}}, n, iif(n > 200, 2, 1), iif(n > 200, 1, NULL),
+              {{RandomId}}, 'route', 'name', 1, '{}'
+            FROM numbers;
+            ANALYZE;
+            """
+        );
+
+    private static string Quoted(StorageTable table) =>
+        table.Name.Replace("\"", "\"\"", StringComparison.Ordinal);
 
     // The statements one operation sends, with their values, captured with SQLite's trace hook.
     private static Task<List<string>> TraceAsync(

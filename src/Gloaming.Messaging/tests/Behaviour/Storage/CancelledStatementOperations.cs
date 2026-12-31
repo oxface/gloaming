@@ -13,6 +13,8 @@ public static class CancelledStatementOperations
             "redrive outbox",
             "discard outbox",
             "backlog",
+            "inbox backlog",
+            "due-intent backlog",
             "delete completed",
             "receive",
             "receive again",

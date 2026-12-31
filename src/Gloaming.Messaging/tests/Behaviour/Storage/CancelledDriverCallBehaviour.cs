@@ -137,6 +137,7 @@ public abstract class CancelledDriverCallBehaviour<TStore>(
                     1,
                     caller
                 ),
+                "inbox backlog" => unopened.InboxBacklogAsync(transaction, caller),
                 "read workflow" => ReadWorkflowAsync(transaction, caller),
                 _ => (Task)unopened.BacklogAsync(transaction, Route, caller),
             }
