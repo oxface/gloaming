@@ -180,8 +180,8 @@ progress, so it still works.
 - Planning and stopping lock the generation until the transaction ends. A second caller waits, then decides
   on what the first committed. PostgreSQL and SQL Server lock no other generation; SQLite holds its one write
   lock.
-- A key with no visible generation throws `InvalidOperationException`. SQL Server first waits for an open
-  registration of the key.
+- A key with no visible generation throws `InvalidOperationException`. SQL Server and SQLite first wait for an
+  open registration of the key.
 - After a lost commit response, plan again: it continues from whatever was committed and stages nothing
   twice. Stable IDs don't make external effects happen exactly once.
 - On PostgreSQL and SQL Server the planner's login needs `SELECT`, `INSERT` and `UPDATE` on the generation and
