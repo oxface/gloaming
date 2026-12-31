@@ -11,18 +11,30 @@ namespace Gloaming.EntityFrameworkCore;
 // One interceptor serves every context built from its options, so it keeps each context
 // lease's operation apart: a factory or pool shares the options of all its contexts.
 internal sealed class CapabilityInterceptor<TContext>(IServiceProvider provider)
-    : SaveChangesInterceptor
+    : SaveChangesInterceptor,
+        ISaveCoordinator
     where TContext : DbContext
 {
     private readonly ConditionalWeakTable<DbContext, Operation> _operations = new();
     private Plan? _plan;
+
+    public IReadOnlyList<string> FindMissing(DbContext context)
+    {
+        var model = Saving(context).Model;
+        var required = model.RequiredSaveCapabilities();
+        if (required.Length == 0)
+            return [];
+
+        Select(model, required, out var missing);
+        return missing;
+    }
 
     public override InterceptionResult<int> SavingChanges(
         DbContextEventData eventData,
         InterceptionResult<int> result
     )
     {
-        var context = Saving(eventData);
+        var context = Saving(eventData.Context!);
         var operation = Enter(context);
         try
         {
@@ -65,7 +77,7 @@ internal sealed class CapabilityInterceptor<TContext>(IServiceProvider provider)
         CancellationToken cancellationToken = default
     )
     {
-        var context = Saving(eventData);
+        var context = Saving(eventData.Context!);
         var operation = Enter(context);
         try
         {
@@ -118,10 +130,10 @@ internal sealed class CapabilityInterceptor<TContext>(IServiceProvider provider)
         async Task StartAsync() => await capability.RunAsync(context, cancellationToken);
     }
 
-    private static TContext Saving(DbContextEventData eventData) =>
-        eventData.Context as TContext
+    private static TContext Saving(DbContext context) =>
+        context as TContext
         ?? throw new InvalidOperationException(
-            $"Call {nameof(SaveCoordinatorDbContextOptionsBuilderExtensions.UseGloamingSaveCoordinator)}<{eventData.Context!.GetType().Name}> on the options of {eventData.Context.GetType().Name}, not {nameof(SaveCoordinatorDbContextOptionsBuilderExtensions.UseGloamingSaveCoordinator)}<{typeof(TContext).Name}>."
+            $"Call {nameof(SaveCoordinatorDbContextOptionsBuilderExtensions.UseGloamingSaveCoordinator)}<{context.GetType().Name}> on the options of {context.GetType().Name}, not {nameof(SaveCoordinatorDbContextOptionsBuilderExtensions.UseGloamingSaveCoordinator)}<{typeof(TContext).Name}>."
         );
 
     // With automatic detection on, detect once here and suspend it for the validators, so that
@@ -148,6 +160,19 @@ internal sealed class CapabilityInterceptor<TContext>(IServiceProvider provider)
             throw new InvalidOperationException(
                 "Suppressed saving cannot execute required Gloaming capabilities."
             );
+
+        return Select(model, required, out var missing)
+            ?? throw new InvalidOperationException(missing[0]);
+    }
+
+    // Returns null when a declared capability has no registration, with one line for each of them.
+    private Plan? Select(
+        IModel model,
+        KeyValuePair<string, string>[] required,
+        out IReadOnlyList<string> missing
+    )
+    {
+        missing = [];
 
         // Contexts saving concurrently may each build the plan; any one of them is the same.
         var plan = Volatile.Read(ref _plan);
@@ -176,13 +201,14 @@ internal sealed class CapabilityInterceptor<TContext>(IServiceProvider provider)
                 );
         }
 
-        foreach (var (key, registration) in required)
-        {
-            if (!available.Any(capability => capability.Key == key))
-                throw new InvalidOperationException(
-                    $"Register the '{key}' capability for {typeof(TContext).Name} with services.{registration}."
-                );
-        }
+        missing =
+        [
+            .. required
+                .Where(item => !available.Any(capability => capability.Key == item.Key))
+                .Select(item => item.DescribeMissing(typeof(TContext))),
+        ];
+        if (missing.Count > 0)
+            return null;
 
         var selected = available
             .Where(capability => required.Any(item => item.Key == capability.Key))

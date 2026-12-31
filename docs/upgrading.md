@@ -59,6 +59,20 @@ one, with the sections that they link to. These steps catch what a reading can m
 | --- | --- |
 | After the [publication's deadline](../src/Gloaming.Messaging/docs/outbox.md#the-time-a-publication-has), an exception of the publisher that is or contains a `DbException`, as it was thrown | A `TimeoutException` with that exception inside, also for a database error that has nothing to do with the deadline. An `IOutboxFailurePolicy` that matches the driver's type, for example to dead-letter a duplicate, also reads `InnerException` of a `TimeoutException`. `PublicationFailure` of an `OutboxFailureAccountingException` changes in the same way |
 
+### A check of the save guards
+
+`VerifySaveCapabilities()` of `Gloaming.EntityFrameworkCore` is new, and nothing calls it for you. It
+throws when a context lacks a capability that its model declares, and lists every missing registration:
+
+```csharp
+IReadOnlyList<string> verified = db.VerifySaveCapabilities();
+```
+
+It checks the one instance that you call it on, for example
+[in a test or at startup](../src/Gloaming.EntityFrameworkCore/README.md#verify-a-context). To make every
+unguarded save of a context fail, let the context
+[install the save coordinator itself](../src/Gloaming.EntityFrameworkCore/README.md#make-a-missing-registration-fail).
+
 ## From 0.3.0 to 0.4.0
 
 0.4.0 needs .NET 11, EF Core 11 and Npgsql 11. Do the [packages](#packages) and [what reaches every
@@ -236,7 +250,9 @@ What the compiler doesn't tell you:
   registration. **With none registered, nothing is checked and nothing tells you.** The same goes for
   [options built by hand](../src/Gloaming.EntityFrameworkCore/README.md#options-that-you-build-yourself)
   without `UseGloamingSaveCoordinator`, such as those of a test or of a context on another context's
-  connection. So check every context and every place that builds options.
+  connection. So let each context
+  [install the save coordinator itself](../src/Gloaming.EntityFrameworkCore/README.md#make-a-missing-registration-fail):
+  a save without its guards then fails, wherever the options were built.
 - **A save from inside a capability or a reaction fails,** on the context being saved, and so
   does every later save of it. Continue with a fresh context. After any other failure of a guard the
   same context can save again. With event reactions, take a fresh scope after any failure: the events

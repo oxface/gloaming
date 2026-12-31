@@ -13,7 +13,9 @@ coordinator. Read this page:
 
 - to register the capabilities of [your contexts](#registration), or to use them in a context that
   EF's dependency injection doesn't build;
-- to know [which saves no guard checks](#saves-that-no-guard-checks);
+- to make a save without its guards [fail](#make-a-missing-registration-fail), and to know [which
+  saves no guard checks](#saves-that-no-guard-checks);
+- to [verify in a test or at startup](#verify-a-context) that a context runs what its model declares;
 - to register [the context factory of a store](#the-context-factory-of-a-store), such as the agent
   history or the conversation transcript;
 - to write [a capability of your own](#execution-and-extension).
@@ -67,7 +69,8 @@ Where the save coordinator is installed, a save fails when the model declares a 
 registered: it throws before any capability runs, and names the registration to add. **Where it is not
 installed, nothing reports a missing registration**, and the save succeeds unchecked. That is so for a
 context with no registered capability at all, and for
-[hand-built options or a wrong type argument](#saves-that-no-guard-checks).
+[hand-built options or a wrong type argument](#saves-that-no-guard-checks). To make such saves fail too,
+let the context [install the save coordinator itself](#make-a-missing-registration-fail).
 
 EF applies a context's configurations in registration order, so the save coordinator runs among the
 context's interceptors where its first capability registration stands. Register the capabilities
@@ -115,12 +118,79 @@ public sealed class LedgerContext(DbContextOptions<LedgerContext> options) : DbC
 }
 ```
 
+### Make a missing registration fail
+
+A context can install the save coordinator itself, with a provider that holds no registration:
+
+```csharp
+public sealed class SalesDbContext(DbContextOptions<SalesDbContext> options) : DbContext(options)
+{
+    // Holds no registration. A context whose options already have the save coordinator keeps that one.
+    private static readonly ServiceProvider NoCapabilities =
+        new ServiceCollection().BuildServiceProvider();
+
+    protected override void OnConfiguring(DbContextOptionsBuilder options) =>
+        options.UseGloamingSaveCoordinator<SalesDbContext>(NoCapabilities);
+}
+```
+
+Every save of a `SalesDbContext` then runs the capabilities that its model declares, or throws, for
+example, `Register the 'audit' capability for SalesDbContext with services.AddAuditSaveGuard.` That holds
+wherever the context was built, in tests too, and nobody has to remember a call. Do this in each context
+whose model declares a save capability. The registrations stay as they are, and so does the place of
+the save coordinator among the interceptors.
+
+A context that is meant to save without guards, such as one that writes setup data, fails too and needs
+its registrations. The pattern has these limits:
+
+- **Name the type that the registrations name.** When `OnConfiguring` stands in a base class and names
+  that class, a context registered as the derived type gets a second save coordinator, and every save
+  fails.
+- **A pooled context without any registration fails on its first use,** with EF's message that
+  `OnConfiguring` cannot modify the options. That message doesn't name the registration.
+  [`VerifySaveCapabilities`](#verify-a-context) ends with the same message there. With one capability
+  registered, pooling works.
+- **On options built by hand, the message still says to register.** The repair there is
+  `UseGloamingSaveCoordinator<TContext>(provider)` on those options, with the provider that holds the
+  registrations, or `UseRls<TContext>(provider)` for
+  [row security](../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md).
+- **It doesn't see everything:** a declaration that the model lacks, a write that doesn't go through
+  `SaveChanges`, an interceptor that adds rows after the guards ran, options with the save coordinator
+  but without `UseRls`, and the policies in the database, which `TenantRls.VerifyAsync` checks.
+
+### Verify a context
+
+`VerifySaveCapabilities` checks one context instance before its first save, in a test or at startup:
+
+```csharp
+IReadOnlyList<string> verified = db.VerifySaveCapabilities();
+```
+
+It returns the keys of the capabilities that the model declares, in ordinal order, and an empty list when
+it declares none, so a test can also notice a missing declaration. When any is not registered, it throws
+one `InvalidOperationException` that lists every missing registration, where a save names only the first.
+When the model declares at least one capability and the context has no save coordinator, the message says
+that too.
+
+It selects the capabilities as a save does and constructs them, but runs none. So it uses no database, and
+needs no tenant and no transaction beyond what the context's own constructor and model need. A save
+coordinator for an unrelated context type, a blank or repeated key and an undefined phase are refused as
+in a save.
+
+When the model declares at least one capability, a pass says only that this instance has a save coordinator
+with a capability for each declared key. When it declares none, a context without a save coordinator passes.
+Another instance can have other options, and what the
+[pattern above](#make-a-missing-registration-fail) doesn't see, the call doesn't see either. So prefer the
+pattern, which covers every instance, and add the call where you want the whole list at once.
+
 ### Saves that no guard checks
 
 `ExecuteUpdate`, `ExecuteDelete`, SQL and bulk writes don't go through `SaveChanges`, so no guard sees
 them.
 
-These mistakes report nothing, and the save succeeds unchecked:
+These mistakes report nothing, and the save succeeds unchecked. When the context
+[installs the save coordinator itself](#make-a-missing-registration-fail), the first three fail the save;
+the last one still reports nothing:
 
 - Options built by hand, without `UseGloamingSaveCoordinator<TContext>(provider)`, have no save
   coordinator, even when the container holds the registrations.

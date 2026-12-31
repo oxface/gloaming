@@ -50,20 +50,28 @@ public static class SaveCapabilityModelExtensions
     internal static KeyValuePair<string, string>[] RequiredSaveCapabilities(this IModel model) =>
         model.GetOrAddRuntimeAnnotationValue(
             RequiredAnnotation,
-            static model =>
-                model!
-                    .GetAnnotations()
-                    .Where(annotation =>
-                        annotation.Name.StartsWith(Prefix, StringComparison.Ordinal)
-                        && annotation.Value is string
-                    )
-                    .Select(annotation =>
-                        KeyValuePair.Create(
-                            annotation.Name[Prefix.Length..],
-                            (string)annotation.Value!
-                        )
-                    )
-                    .ToArray(),
+            static model => model!.ReadSaveCapabilities(),
             model
         );
+
+    // The same declarations, read without leaving anything on the model.
+    internal static KeyValuePair<string, string>[] ReadSaveCapabilities(this IModel model) =>
+        [
+            .. model
+                .GetAnnotations()
+                .Where(annotation =>
+                    annotation.Name.StartsWith(Prefix, StringComparison.Ordinal)
+                    && annotation.Value is string
+                )
+                .Select(annotation =>
+                    KeyValuePair.Create(annotation.Name[Prefix.Length..], (string)annotation.Value!)
+                ),
+        ];
+
+    // What a save and a verification say of a declaration whose capability is not registered.
+    internal static string DescribeMissing(
+        this KeyValuePair<string, string> declaration,
+        Type context
+    ) =>
+        $"Register the '{declaration.Key}' capability for {context.Name} with services.{declaration.Value}.";
 }

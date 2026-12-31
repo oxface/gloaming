@@ -56,7 +56,10 @@ Bind registrations and model/save configuration to the same typed context. Regis
 its model declares, which also installs the save coordinator on the options the container builds.
 Options you build by hand need `UseGloamingSaveCoordinator<TContext>(provider)`. Without the save
 coordinator no Gloaming guard runs, and
-[saves succeed without an error](https://github.com/oxface/gloaming/blob/main/src/Gloaming.EntityFrameworkCore/README.md#saves-that-no-guard-checks). For every selected capability, account
+[saves succeed without an error](https://github.com/oxface/gloaming/blob/main/src/Gloaming.EntityFrameworkCore/README.md#saves-that-no-guard-checks).
+Let each context whose model declares a capability
+[install the save coordinator itself](https://github.com/oxface/gloaming/blob/main/src/Gloaming.EntityFrameworkCore/README.md#make-a-missing-registration-fail),
+so that such a save fails wherever the options were built. For every selected capability, account
 for native sync and async saving, required transaction isolation, failure disposal and its
 supported mapping constraints. The save coordinator creates no generic transaction middleware
 and never commits.
