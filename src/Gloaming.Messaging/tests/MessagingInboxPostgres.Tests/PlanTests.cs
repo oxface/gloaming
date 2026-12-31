@@ -46,7 +46,8 @@ public sealed class PlanTests(PostgreSqlFixture postgres)
     }
 
     // The read counts every subscription's unfinished deliveries, so it reads both partial indexes
-    // whole. It must not read the processed deliveries, which retention keeps.
+    // whole. While those are few, it must not read the processed deliveries, which retention keeps. With
+    // many, PostgreSQL can choose to scan the table.
     [Fact]
     public async Task BacklogRead_OverAProcessedHistory_ReadsOnlyThePendingAndDeadLetterIndexes()
     {

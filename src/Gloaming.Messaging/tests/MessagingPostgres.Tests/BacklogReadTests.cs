@@ -9,7 +9,8 @@ namespace Gloaming.Messaging.Postgres.Tests;
 public sealed class BacklogReadTests(PostgreSqlFixture postgres) : DueIntentSuite<BillingStore>
 {
     // The read counts every scope's pending occurrences, those of the far future too, so it reads
-    // the partial index whole. It must not read the closed ones, which retention keeps.
+    // the partial index whole. While they are few, it must not read the closed ones, which retention
+    // keeps. With many, PostgreSQL can choose to scan the table.
     [Fact]
     public async Task DueIntentBacklogRead_OverAClosedHistory_ReadsOnlyThePendingIndex()
     {
