@@ -46,6 +46,8 @@ internal sealed class ApplicationActorResolver(UserDirectory users) : IHttpActor
 ## Guides
 
 - [Which actor a request gets](#which-actor-a-request-gets) and [your obligations](#your-obligations).
+- [One claim of your own session](#one-claim-of-your-own-session): a complete resolver for a session that
+  holds your user ID.
 - [Error pages that run the pipeline again](#error-pages-that-run-the-pipeline-again).
 - [Your own policy evaluator](#your-own-policy-evaluator).
 - [Wholesale Api](../../../samples/Wholesale/Api/README.md): cookie and OIDC authentication, a user
@@ -80,6 +82,42 @@ one fails. Only as an error page in the same scope can it find the actor of the
 | `HttpContext.User` was replaced after the actor was set, in the same scope | `InvalidOperationException` when the policy evaluator or the middleware runs next, instead of keeping an actor that may no longer fit. |
 
 Mapping a user grants no permission.
+
+## One claim of your own session
+
+When your application itself put its user ID into its session, the resolver needs no lookup. This one reads a
+claim named `user_id` and uses `UserId` and `ToActor` from
+[Your own ID type](../Gloaming.ActorIdentity/README.md#your-own-id-type):
+
+```csharp
+internal sealed class SessionActorResolver : IHttpActorContextResolver
+{
+    public ValueTask<ActorContext?> ResolveAsync(
+        HttpContext httpContext, CancellationToken cancellationToken)
+    {
+        ClaimsIdentity[] identities =
+            [.. httpContext.User.Identities.Where(identity => identity.IsAuthenticated)];
+        Claim[] claims = identities.Length == 1 ? [.. identities[0].FindAll("user_id")] : [];
+        ActorContext? actor =
+            claims.Length == 1 && Guid.TryParseExact(claims[0].Value, "D", out Guid id)
+                ? new ActorContext(new UserId(id).ToActor())
+                : null;
+        return ValueTask.FromResult(actor);
+    }
+}
+```
+
+Register it with `services.AddHttpActorContext<SessionActorResolver>()`.
+
+- **Use it only for a claim that your application put into its session.** A provider's `sub` is unique only
+  together with its issuer, so it needs a lookup of both, as
+  [Wholesale](../../../samples/Wholesale/Api/HttpIntegration/ApplicationActorResolver.cs) does.
+- **It returns null,** which ends in `HttpActorResolutionException`, for a missing, empty, blank, repeated or
+  malformed claim and for several authenticated identities.
+- **A request without an authenticated identity never reaches it** and gets `Actor.Anonymous`. A claim on an
+  identity that is not authenticated counts for nothing.
+- **Look for the claim type that the principal has.** With their default `MapInboundClaims = true`, the JWT
+  bearer and OpenID Connect handlers rename some claim types of a token, `sub` to `ClaimTypes.NameIdentifier`.
 
 ## Your obligations
 
