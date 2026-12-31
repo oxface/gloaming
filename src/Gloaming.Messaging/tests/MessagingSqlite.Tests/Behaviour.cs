@@ -184,6 +184,14 @@ public sealed class EfContextStorageTests : CallerBehaviour<EfContextStorageTest
     }
 }
 
+// Caller transactions begin deferred, the hardest case: planning and stopping must take the write
+// lock themselves.
+public sealed class SqliteRecurrenceCompetitionTests : RecurrenceCompetitionBehaviour<BillingStore>
+{
+    protected override async Task<RecurrenceHarness<BillingStore>> HarnessAsync() =>
+        await SqliteScheduling.CreateAsync<BillingStore>();
+}
+
 // Nobody opens these harnesses.
 public sealed class ArgumentTests()
     : ArgumentBehaviour<ArgumentTests.Billing>(
