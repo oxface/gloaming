@@ -122,6 +122,9 @@ The statements depend on the indexes of the DDL text:
   (error 307), and retention while the unique index on `message_id` is missing or disabled (error 8622).
 - **The included columns of the outbox's pending and dead-letter indexes.** The backlog read counts from
   these two indexes. Without the columns SQL Server scans the clustered index, dispatched rows included.
+- **The inbox's `ix_dead_letters`.** The inbox backlog read counts dead letters from it with `FORCESEEK`, and
+  looks each one up in the table, because the index doesn't hold `processed_at`. Without the index it looks up
+  every delivery instead, processed ones included.
 
 ### Columns
 
@@ -179,11 +182,15 @@ On SQL Server the login needs `VIEW DEFINITION` on each table. Messaging's own r
 | `SqlServerWorkflow.StartAsync`, `HandleReplyAsync`, `SignalAsync` | The caller's transaction | ReadCommitted | The caller |
 | `SqlServerWorkflow.ReadAsync` | The caller's transaction | Any isolation level | The caller |
 | Dead-letter `ListAsync`, `GetAsync`, `RedriveAsync`, `DiscardAsync` | The caller's transaction | Any isolation level | The caller |
-| `SqlServerOutboxDiagnostics.ReadBacklogAsync` | The caller's transaction | ReadCommitted | The caller |
+| `SqlServerOutboxDiagnostics.ReadBacklogAsync`, `SqlServerInboxDiagnostics.ReadBacklogAsync`, `SqlServerDueIntentDiagnostics.ReadBacklogAsync` | The caller's transaction | ReadCommitted | The caller |
 | `SqlServerMessagingSchema.Verify…Async` | An open connection with no transaction on it | Begins its own transaction | Nobody; the method rolls it back |
 | `SqlServerDueIntents.StageAsync` | The caller's transaction | Any isolation level | The caller |
 | `SqlServerDueIntents.SuppressAsync`, `SuppressPendingAsync`, `ReleaseAsync` | The caller's transaction | ReadCommitted | The caller |
 | `SqlServerOutboxRetention.DeleteDispatchedBatchAsync`, `SqlServerInboxRetention.DeleteProcessedBatchAsync`, `SqlServerDueIntentRetention.DeleteClosedBatchAsync` | The caller's transaction | ReadCommitted | The caller |
+
+The backlog reads and retention are static methods that need no registration. `AddSqlServerOutboxBacklog`,
+`AddSqlServerOutboxRetention` and their `Inbox` and `DueIntent` counterparts register the same operations [as
+roles](../Gloaming.Messaging/README.md#role-contracts), for code that names no database.
 
 ReadCommitted is SqlClient's and EF's default. The ReadCommitted operations reject any other
 isolation level with `InvalidOperationException` before any SQL. Every operation rejects in the same way a
@@ -384,7 +391,8 @@ for the copy's transaction. The copy can deadlock with every transaction that ha
 pages of the outbox: retention, a transaction with several enqueues or another bulk insert.
 
 **`RedriveAsync` and `DiscardAsync`.** They change a row before the row's entry in `ix_dead_letters`. An
-operation that locks the two in the other order, as `ListAsync` does, can deadlock with them. They can also
+operation that locks the two in the other order, as `ListAsync` and the inbox backlog read do, can deadlock
+with them. They can also
 deadlock with an open processing step when their transaction already read the dead letters under
 `SERIALIZABLE`: the read's locks stay until the transaction ends, so the step waits for them while the
 redrive or discard waits for the step. To avoid that one, read in a transaction of its own.
@@ -397,6 +405,7 @@ Take this table as a caution, not as a complete list:
 | --- | --- | --- |
 | Outbox retention, or a transaction with several enqueues | `SqlBulkCopy` of your own, for any messages | On or off |
 | `RedriveAsync` or `DiscardAsync`, inbox or outbox | `ListAsync` of the same role | Off |
+| `RedriveAsync` or `DiscardAsync`, inbox | The inbox backlog read | Off |
 | Inbox processing step | `GetAsync` or `ListAsync`, then `RedriveAsync` or `DiscardAsync`, in one `SERIALIZABLE` transaction | On or off |
 
 ## Due intents
@@ -466,7 +475,7 @@ The number isn't fixed and differs from run to run. On SQL Server 2022:
 A batch of retention is too small for it.
 
 The runtime login needs `SELECT`, `INSERT` and `UPDATE` on the table and `INSERT` on the outbox. Retention
-needs `SELECT` and `DELETE` on the table.
+needs `SELECT` and `DELETE` on the table, and the backlog read `SELECT`.
 
 ## Workflows
 

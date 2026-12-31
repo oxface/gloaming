@@ -147,9 +147,13 @@ Messaging's tables also accept a `tenant_key` tightened to `NOT NULL`. The
 | `PostgresWorkflow.StartAsync`, `HandleReplyAsync`, `SignalAsync` | The caller's transaction | ReadCommitted | The caller |
 | `PostgresWorkflow.ReadAsync` | The caller's transaction | Any isolation level | The caller |
 | Dead-letter `ListAsync`, `GetAsync`, `RedriveAsync`, `DiscardAsync` | The caller's transaction | Any isolation level | The caller |
-| `PostgresOutboxDiagnostics.ReadBacklogAsync` | The caller's transaction | ReadCommitted | The caller |
+| `PostgresOutboxDiagnostics.ReadBacklogAsync`, `PostgresInboxDiagnostics.ReadBacklogAsync`, `PostgresDueIntentDiagnostics.ReadBacklogAsync` | The caller's transaction | ReadCommitted | The caller |
 | `PostgresMessagingSchema.Verify…Async` | An open connection with no transaction on it | Begins its own transaction | Nobody; the method rolls it back |
 | `PostgresOutboxRetention.DeleteDispatchedBatchAsync`, `PostgresInboxRetention.DeleteProcessedBatchAsync`, `PostgresDueIntentRetention.DeleteClosedBatchAsync` | The caller's transaction | ReadCommitted | The caller |
+
+The backlog reads and retention are static methods that need no registration. `AddPostgresOutboxBacklog`,
+`AddPostgresOutboxRetention` and their `Inbox` and `DueIntent` counterparts register the same operations [as
+roles](../Gloaming.Messaging/README.md#role-contracts), for code that names no database.
 
 ReadCommitted is Npgsql's and EF's default. The ReadCommitted operations reject any other
 isolation level with `InvalidOperationException` before any SQL. So does every operation beside an ambient

@@ -146,9 +146,13 @@ Messaging's tables also accept a `tenant_key` tightened to `NOT NULL`.
 | `SqliteWorkflow.ReadAsync` | The caller's transaction | Reads only | The caller |
 | Dead-letter `ListAsync`, `GetAsync` | The caller's transaction | Reads only | The caller |
 | Dead-letter `RedriveAsync`, `DiscardAsync` | The caller's transaction | Its update or delete takes the write lock | The caller |
-| `SqliteOutboxDiagnostics.ReadBacklogAsync` | The caller's transaction | Reads only | The caller |
+| `SqliteOutboxDiagnostics.ReadBacklogAsync`, `SqliteInboxDiagnostics.ReadBacklogAsync`, `SqliteDueIntentDiagnostics.ReadBacklogAsync` | The caller's transaction | Reads only | The caller |
 | `SqliteMessagingSchema.Verify…Async` | An open connection with no transaction on it | Takes no write lock on the table's database | Nobody; the method rolls it back |
 | `SqliteOutboxRetention.DeleteDispatchedBatchAsync`, `SqliteInboxRetention.DeleteProcessedBatchAsync`, `SqliteDueIntentRetention.DeleteClosedBatchAsync` | The caller's transaction | Its delete takes the write lock | The caller |
+
+The backlog reads and retention are static methods that need no registration. `AddSqliteOutboxBacklog`,
+`AddSqliteOutboxRetention` and their `Inbox` and `DueIntent` counterparts register the same operations [as
+roles](../Gloaming.Messaging/README.md#role-contracts), for code that names no database.
 
 Microsoft.Data.Sqlite's `BeginTransaction()` and EF's `BeginTransaction` begin `IMMEDIATE`: the caller
 holds the write lock from `BEGIN`. `BeginTransaction(deferred: true)` leaves the lock to the first write,

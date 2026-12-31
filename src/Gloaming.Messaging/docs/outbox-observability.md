@@ -11,8 +11,17 @@ OutboxBacklogSnapshot backlog = await PostgresOutboxDiagnostics.ReadBacklogAsync
 await transaction.CommitAsync(cancellationToken);
 ```
 
-`SqlServerOutboxDiagnostics` and `SqliteOutboxDiagnostics` take the same arguments. The read needs no
-registration. It runs on your transaction, at an isolation level that [your storage
+`SqlServerOutboxDiagnostics` and `SqliteOutboxDiagnostics` take the same arguments. This form needs no
+registration. For code that names no database and no table, register the read and take `IOutboxBacklog<TStore>`:
+
+```csharp
+services.AddPostgresOutboxBacklog<ExportDbContext>(ExportDbContext.Outbox);
+
+// Elsewhere, with an injected IOutboxBacklog<ExportDbContext>:
+var backlog = await outboxBacklog.ReadBacklogAsync(transaction, "exports.render", cancellationToken);
+```
+
+Both forms send the same statement. It runs on your transaction, at an isolation level that [your storage
 package](../Gloaming.Messaging/README.md#role-contracts) accepts, and throws when it fails: an error never
 looks like an empty backlog.
 
@@ -52,15 +61,16 @@ On PostgreSQL a login needs `USAGE` on the schema and `SELECT` on `route_key`, `
 The package registers no health check and no gauge. Call the read from your own:
 
 ```csharp
-public sealed class ExportOutboxHealthCheck(NpgsqlDataSource dataSource) : IHealthCheck
+public sealed class ExportOutboxHealthCheck(
+    DbDataSource dataSource, IOutboxBacklog<ExportDbContext> outboxBacklog) : IHealthCheck
 {
     public async Task<HealthCheckResult> CheckHealthAsync(
         HealthCheckContext context, CancellationToken cancellationToken)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-        var backlog = await PostgresOutboxDiagnostics.ReadBacklogAsync(
-            transaction, ExportDbContext.Outbox, "exports.render", cancellationToken);
+        var backlog = await outboxBacklog.ReadBacklogAsync(
+            transaction, "exports.render", cancellationToken);
         return backlog.DeadLetters == 0
             ? HealthCheckResult.Healthy()
             : HealthCheckResult.Degraded();
@@ -73,5 +83,6 @@ public sealed class ExportOutboxHealthCheck(NpgsqlDataSource dataSource) : IHeal
 - Replicas that each read the same route count the same messages, so don't add up their gauges.
 - Report a failed read as unknown. Delayed messages alone are no outage.
 
+The [inbox](inbox-observability.md) and the [due intents](due-intents.md#backlog) have a read of their own.
 [Wholesale's backlog command](../../../samples/Wholesale/Worker/Broker/README.md#backlog-inspection) reads
 its routes this way.

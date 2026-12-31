@@ -37,8 +37,9 @@ worker](../../samples/Wholesale/Worker/Broker/README.md) has request and reply o
 | [Outbox retention](docs/outbox-retention.md) | delete dispatched messages |
 | [Inbox](docs/inbox.md) | store a delivery before you acknowledge it, and process it once per receipt |
 | [Inbox recovery](docs/inbox-recovery.md) | decide on failed deliveries, and inspect, redrive and discard dead letters |
+| [Inbox backlog](docs/inbox-observability.md) | count what each subscription still has to process, and its dead letters |
 | [Inbox retention](docs/inbox-retention.md) | delete processed receipts, and know what can then run again |
-| [Due intents](docs/due-intents.md) | send a message at a later time, or suppress it |
+| [Due intents](docs/due-intents.md) | send a message at a later time, or suppress it, and count what is pending or late |
 | [Contribution sets](docs/contributions.md) | wait for several named results, or a timeout |
 | [Recurring intents](docs/recurrence.md) | repeat work on a schedule |
 | [Workflows](docs/workflows.md) and [their deployments](docs/workflow-deployments.md) | continue on a reply or a signal, and change a workflow that is running |

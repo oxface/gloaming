@@ -122,6 +122,8 @@ convention the EF context type or a marker class; Gloaming never resolves it.
 | `IContributionSets<TStore>` | `RegisterAsync`, `AddAsync` and `TimeoutAsync` for one set. | Your transaction. | [Contribution sets](../docs/contributions.md) |
 | `IRecurringIntents<TStore>` | `RegisterAsync`, `PlanAsync` and `StopAsync` for a recurring schedule. | Your transaction. | [Recurrence](../docs/recurrence.md) |
 | `IOutboxDeadLetters<TStore>`, `IInboxDeadLetters<TStore>` | `ListAsync`, `GetAsync`, `RedriveAsync` and `DiscardAsync`. | Your transaction. | [Outbox](../docs/outbox-recovery.md#authorized-inspection-and-redrive) and [inbox](../docs/inbox-recovery.md#authorized-redrive-of-retained-work) recovery |
+| `IOutboxBacklog<TStore>`, `IInboxBacklog<TStore>`, `IDueIntentBacklog<TStore>` | `ReadBacklogAsync` counts unfinished work: of one route, or of every subscription or scope. | Your transaction. | [Outbox](../docs/outbox-observability.md), [inbox](../docs/inbox-observability.md) and [due-intent](../docs/due-intents.md#backlog) backlog |
+| `IOutboxRetention<TStore>`, `IInboxRetention<TStore>`, `IDueIntentRetention<TStore>` | `DeleteDispatchedBatchAsync`, `DeleteProcessedBatchAsync` and `DeleteClosedBatchAsync` delete one batch of old work. | Your transaction. | [Outbox](../docs/outbox-retention.md), [inbox](../docs/inbox-retention.md) and [due-intent](../docs/due-intents.md#retention) retention |
 | `IOutboxFailurePolicy<TStore>`, `IInboxFailurePolicy<TStore>` | `Decide` chooses a retry or a dead letter. | No transaction. | [Outbox](../docs/outbox-recovery.md#consumer-failure-policy) and [inbox](../docs/inbox-recovery.md#consumer-classification-and-stop-policy) recovery |
 | `IOutboxConnectionSource<TStore>`, `IInboxTransactionSource<TStore>` | Open what one attempt of a hosted worker runs on. | | [Hosting](../Gloaming.Messaging.Hosting/README.md#select-a-worker) |
 | `IInboxTransactionJoin<TStore>` | `JoinAsync` lets the scope of one delivery work in the step's transaction. | The step's transaction, in `InboxDelivery.Transaction`. | [Hosting](../Gloaming.Messaging.Hosting/README.md#process-several-deliveries-in-one-step) |
@@ -164,11 +166,12 @@ throws `InvalidOperationException`.
 A role is registered once per store, and a workflow once per start input and state. A second call throws
 `InvalidOperationException`, whether or not its arguments differ.
 
-The outbox, its dispatcher, its dead letters and the due intents, which release into the outbox, name one
-outbox table for one store, in whatever order you register them. So do the inbox, its processor and its dead
-letters with one inbox table. A different table throws
+The outbox, its dispatcher, dead letters, backlog read and retention, and the due intents, which release into
+the outbox, name one outbox table for one store, in whatever order you register them. So do the inbox, its
+processor, dead letters, backlog read and retention with one inbox table, and the due intents, their backlog
+read and their retention with one due-intent table. A different table throws
 `InvalidOperationException` with the store key and both tables, because messages would be stored in a table
-that nothing reads. To use a second table on purpose, for example to drain an old one, register its roles
+that nothing reads, or counted in one that nothing writes. To use a second table on purpose, for example to drain an old one, register its roles
 under a second store key. Only registrations in one service collection are compared, so give every host of a
 module the same tables. Register the roles of one store from one storage package, because each package
 compares names by the rule of its own database.
