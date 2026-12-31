@@ -59,6 +59,25 @@ one, with the sections that they link to. These steps catch what a reading can m
 | --- | --- |
 | After the [publication's deadline](../src/Gloaming.Messaging/docs/outbox.md#the-time-a-publication-has), an exception of the publisher that is or contains a `DbException`, as it was thrown | A `TimeoutException` with that exception inside, also for a database error that has nothing to do with the deadline. An `IOutboxFailurePolicy` that matches the driver's type, for example to dead-letter a duplicate, also reads `InnerException` of a `TimeoutException`. `PublicationFailure` of an `OutboxFailureAccountingException` changes in the same way |
 
+### Agent workflow turns
+
+`StartAsync` and `ResumeAsync` of `NativeWorkflowExecution` take the checkpoint store instead of a
+`CheckpointManager`, and `Checkpoints` is removed. Stored checkpoints stay readable.
+
+| 0.4.0 | 0.5.0 |
+| --- | --- |
+| `StartAsync(graph, input, NativeWorkflowExecution.Checkpoints(store))`, and the same for `ResumeAsync` | `StartAsync(graph, input, store)` |
+| `Checkpoints(store, options)` | `serializerOptions: options` in each start and resume |
+| A `cancellationToken` passed by position, after `observer` | `cancellationToken: token`, because `serializerOptions` now stands before it |
+| `CheckpointManager.CreateJson(store)` passed to a turn | The store, with the options that you gave to `CreateJson`. Without any, compare the [defaults](../src/Gloaming.Agents/Gloaming.Agents.Workflows/README.md#serializer-options-of-checkpoints): Gloaming's are not MAF's |
+| `CheckpointManager.CreateInMemory()` passed to a turn | `StartWithoutCheckpointsAsync`, or a store |
+| `Checkpoints(store)` passed to MAF directly | `CheckpointManager.CreateJson(store, options)` |
+
+**A turn whose checkpoint was not written now fails.** When the store ended a write with an
+`OperationCanceledException` that wasn't your cancellation, 0.4.0 returned the events as if the turn had
+succeeded. Now the turn throws `WorkflowTurnFailedException` with the store's exception inside, as for
+every other failed write.
+
 ### A check of the save guards
 
 `VerifySaveCapabilities()` of `Gloaming.EntityFrameworkCore` is new, and nothing calls it for you. It

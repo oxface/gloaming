@@ -84,7 +84,7 @@ public abstract class CheckpointBudgetBehaviour(TestDatabase provider) : Persist
             NativeWorkflowExecution.StartAsync(
                 DemoWorkflow.Build(database, new RecordingClient()),
                 new DraftInput("budget"),
-                NativeWorkflowExecution.Checkpoints(store),
+                store,
                 cancellationToken: Token
             )
         );

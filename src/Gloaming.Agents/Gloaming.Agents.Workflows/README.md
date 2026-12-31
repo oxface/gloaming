@@ -24,9 +24,9 @@ It brings MAF's workflows ([version](../../../docs/compatibility.md#dependency-b
 ## Example
 
 ```csharp
-var checkpoints = NativeWorkflowExecution.Checkpoints(store);
+// store is any ICheckpointStore<JsonElement>.
 var events = await NativeWorkflowExecution.StartAsync(
-    graph, new DraftInput("Annual report"), checkpoints, cancellationToken: cancellationToken);
+    graph, new DraftInput("Annual report"), store, cancellationToken: cancellationToken);
 
 // Null when the turn raised no ReviewRequest. Store the three IDs in a row of your own:
 if (events.PendingRequest<ReviewRequest>() is { } pending)
@@ -39,7 +39,7 @@ if (events.PendingRequest<ReviewRequest>() is { } pending)
 
 // Later, perhaps in another process, with a new graph and a new store:
 var continued = await NativeWorkflowExecution.ResumeAsync<ReviewRequest, ReviewResponse>(
-    graph, new CheckpointInfo(conversation.SessionId, conversation.CheckpointId), checkpoints,
+    graph, new CheckpointInfo(conversation.SessionId, conversation.CheckpointId), store,
     conversation.RequestId, new ReviewResponse(true), cancellationToken: cancellationToken);
 
 // Null when the turn yielded no ReviewOutcome, for example because it waits again:
@@ -143,7 +143,7 @@ reports a checkpoint that the store couldn't write in the same way.
 try
 {
     events = await NativeWorkflowExecution.StartAsync(
-        graph, input, checkpoints, cancellationToken: cancellationToken);
+        graph, input, store, cancellationToken: cancellationToken);
 }
 catch (WorkflowTurnFailedException failure)
     when (failure.InnerException?.GetBaseException() is QuotaExceededException)
@@ -170,6 +170,10 @@ catch (WorkflowTurnFailedException failure)
   `DbException` stays in a `WorkflowTurnFailedException`, also after you cancelled.
 - **Without your cancellation,** one that an executor throws by itself, such as a timeout of a model
   client, is a failure of the workflow.
+- **The same holds for the checkpoint store.** When it ends a write with a cancellation that isn't yours, such as a
+  timeout of its own or the cancellation of another token, the turn fails. `InnerException` is the store's exception
+  and `ExecutorId` is null. An `IWorkflowEventObserver` gets a `WorkflowErrorEvent` whose exception has the store's as
+  its inner one.
 - **After a failure or a cancellation, MAF is asked to cancel the run, and its disposal is awaited.** An executor or a
   tool that ignores its cancellation token delays the return.
 - **The first failure counts.** A failure while cancelling or disposing doesn't replace it. When the turn itself went
@@ -182,8 +186,9 @@ you run the turn again.
 
 ## Serializer options of checkpoints
 
-`Checkpoints(store, serializerOptions)` creates MAF's JSON checkpoint manager. MAF writes with options of its own:
-camelCase names, names read in any case, no null values, and numbers also read from strings.
+`StartAsync` and `ResumeAsync` take the store and create MAF's JSON checkpoint manager over it. Their optional
+`serializerOptions` are passed to MAF, which writes with options of its own: camelCase names, names read in any case, no
+null values, and numbers also read from strings.
 
 - **They usually cover your types too:** messages, requests, responses and the state of executors. The names in a
   stored checkpoint then stay camelCase, whatever naming policy you pass.
@@ -191,10 +196,10 @@ camelCase names, names read in any case, no null values, and numbers also read f
   serialization off. There a changed naming policy or converter changes the stored form.
 - **`AllowOutOfOrderMetadataProperties` is taken from your options.** Without it, MAF refuses a checkpoint whose
   `$type` property is no longer first, for example because a store changed the order.
-- **Without options of your own,** the method passes `JsonSerializerDefaults.Web` with reflection and with
+- **Without options of your own,** the methods pass `JsonSerializerDefaults.Web` with reflection and with
   out-of-order metadata allowed.
 - **Metadata for your own types is yours to supply** where reflection is off, and so is making an application work that
   is compiled ahead of time (AOT).
 
-Read stored checkpoints with options that fit those they were written with. What else a stored checkpoint depends on is
+Pass the same options to a start and to each resume, or options that fit those the checkpoint was written with. What else a stored checkpoint depends on is
 in [compatibility](../../../docs/compatibility.md#four-separate-obligations).

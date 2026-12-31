@@ -30,7 +30,7 @@ public abstract class SampleDocumentBehaviour(TestDatabase provider) : Persisten
             var events = await NativeWorkflowExecution.StartAsync(
                 DemoWorkflow.Build(database, new RecordingClient()),
                 new DraftInput("uncommitted"),
-                DemoProgram.Manager(database, Token),
+                DemoProgram.Checkpoints(database, Token),
                 cancellationToken: Token
             );
             DemoWorkflow.Capture(head, events);

@@ -50,7 +50,7 @@ public sealed class WorkflowInputTests
             NativeWorkflowExecution.StartAsync(
                 new WorkflowBuilder(new HandlingExecutor<string>()).Build(),
                 1,
-                NativeWorkflowExecution.Checkpoints(store),
+                store,
                 cancellationToken: TestContext.Current.CancellationToken
             )
         );
@@ -101,9 +101,9 @@ public sealed class WorkflowInputTests
             "start" => NativeWorkflowExecution.StartAsync(
                 graph,
                 input,
-                CheckpointManager.CreateInMemory(),
+                new MemoryCheckpointStore(),
                 observer,
-                token
+                cancellationToken: token
             ),
             _ => throw new ArgumentOutOfRangeException(nameof(start)),
         };

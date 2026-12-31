@@ -60,7 +60,7 @@ public sealed class ReviewedAgentTests
                 NativeWorkflowExecution.ResumeAsync<OtherRequest, Response>(
                     Build(client),
                     Pending(first).Checkpoint,
-                    NativeWorkflowExecution.Checkpoints(store),
+                    store,
                     Pending(first).RequestId,
                     new("accept"),
                     cancellationToken: Token
@@ -96,7 +96,8 @@ public sealed class ReviewedAgentTests
             var events = await NativeWorkflowExecution.StartAsync(
                 Build(new ScriptedClient()),
                 new Input("original"),
-                NativeWorkflowExecution.Checkpoints(store, options),
+                store,
+                serializerOptions: options,
                 cancellationToken: Token
             );
 
@@ -133,7 +134,7 @@ public sealed class ReviewedAgentTests
             var first = await NativeWorkflowExecution.StartAsync(
                 Build(client),
                 new Input("original"),
-                NativeWorkflowExecution.Checkpoints(store),
+                store,
                 cancellationToken: Token
             );
 
@@ -152,9 +153,10 @@ public sealed class ReviewedAgentTests
                 NativeWorkflowExecution.ResumeAsync<Review, Response>(
                     Build(client),
                     head,
-                    NativeWorkflowExecution.Checkpoints(store, strictOrder),
+                    store,
                     Pending(first).RequestId,
                     new("accept"),
+                    serializerOptions: strictOrder,
                     cancellationToken: Token
                 )
             );
@@ -164,7 +166,7 @@ public sealed class ReviewedAgentTests
             var accepted = await NativeWorkflowExecution.ResumeAsync<Review, Response>(
                 Build(client),
                 head,
-                NativeWorkflowExecution.Checkpoints(store),
+                store,
                 Pending(first).RequestId,
                 new("accept"),
                 cancellationToken: Token
@@ -188,7 +190,7 @@ public sealed class ReviewedAgentTests
         return await NativeWorkflowExecution.StartAsync(
             Build(client),
             new Input("original"),
-            NativeWorkflowExecution.Checkpoints(store),
+            store,
             cancellationToken: token
         );
     }
@@ -205,7 +207,7 @@ public sealed class ReviewedAgentTests
         return await NativeWorkflowExecution.ResumeAsync<Review, Response>(
             Build(client),
             Pending(events).Checkpoint,
-            NativeWorkflowExecution.Checkpoints(store),
+            store,
             Pending(events).RequestId,
             response,
             cancellationToken: token
