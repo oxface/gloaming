@@ -30,11 +30,12 @@ rollback therefore decides the row and the request together, and a turn needs no
 **A competing operation waits** for the open turn's transaction and then answers as a later call does: an
 equal start or reply returns the committed progress, and other input or a signal that the workflow doesn't
 wait for is refused. After a rollback it takes the turn itself, or finds no workflow if the start was rolled
-back. A reply or signal waits before its handler runs. A start waits at the latest at its insert, which can
-come after its handler: on PostgreSQL when the other start hasn't committed as this one reads, on SQL Server
-only when both read before either inserted, and on SQLite never. What fails before the insert fails at once,
-for its own reason, such as a handler that throws or a turn that is refused. Repeated with equal input after
-the other start commits, it returns the progress.
+back. A reply or signal waits before its handler runs. A start waits no later than its insert. Its handler
+can run before that wait: on PostgreSQL when the other start hasn't committed as this one reads, and on SQL
+Server only when both read before either inserted. SQLite takes the write lock before it reads, so there the
+later start has waited before its handler runs. If a handler that runs before the wait throws, or its turn
+is refused, the start fails at once, for its own reason. Repeated with equal input after the other start
+commits, it returns the progress.
 
 **PostgreSQL needs a lock of its own for a start**, because its locking read can't see a row that another
 transaction has inserted and not committed. A start takes an advisory lock inside its insert, and a reply or
