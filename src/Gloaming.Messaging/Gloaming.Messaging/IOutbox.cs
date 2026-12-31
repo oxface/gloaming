@@ -36,4 +36,27 @@ public interface IOutbox<TStore>
         OutgoingMessage message,
         CancellationToken cancellationToken = default
     );
+
+    /// <summary>Checks that the outbox accepts the message, without storing it.</summary>
+    /// <remarks>
+    /// <para>
+    /// A caller that writes other rows before it enqueues calls this first, so that a refused
+    /// message leaves nothing behind. A workflow does so before it writes its row. Gloaming's
+    /// outboxes check the payload's size here, with the same budget as
+    /// <see cref="EnqueueAsync"/>, which checks it again.
+    /// </para>
+    /// <para>
+    /// The check is not a promise: the enqueue can still fail for what only the database knows,
+    /// such as a duplicate message identity.
+    /// </para>
+    /// <para>
+    /// The default body accepts every message, so an outbox that doesn't implement this member
+    /// refuses a message only when it is enqueued. An outbox that passes its messages to another
+    /// one passes this call on too. An implementation uses no database and changes nothing.
+    /// </para>
+    /// </remarks>
+    /// <param name="message">The message to check.</param>
+    /// <exception cref="System.Text.Json.JsonException">The payload's JSON text is longer than the
+    /// store's budget.</exception>
+    void Admit(OutgoingMessage message) { }
 }

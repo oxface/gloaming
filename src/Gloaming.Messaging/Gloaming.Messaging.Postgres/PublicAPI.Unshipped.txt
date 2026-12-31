@@ -20,6 +20,7 @@ Gloaming.Messaging.Postgres.PostgresInboxRetention
 Gloaming.Messaging.Postgres.PostgresInboxServiceCollectionExtensions
 Gloaming.Messaging.Postgres.PostgresMessagingSchema
 Gloaming.Messaging.Postgres.PostgresOutbox<TStore>
+Gloaming.Messaging.Postgres.PostgresOutbox<TStore>.Admit(Gloaming.Messaging.OutgoingMessage! message) -> void
 Gloaming.Messaging.Postgres.PostgresOutbox<TStore>.EnqueueAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.OutgoingMessage! message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Gloaming.Messaging.Postgres.PostgresOutbox<TStore>.PostgresOutbox(Gloaming.Messaging.StorageTable! table, int maxPayloadBytes = 1048576) -> void
 Gloaming.Messaging.Postgres.PostgresOutboxDeadLetters<TStore>

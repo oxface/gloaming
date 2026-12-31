@@ -20,6 +20,7 @@ Gloaming.Messaging.Sqlite.SqliteInboxRetention
 Gloaming.Messaging.Sqlite.SqliteInboxServiceCollectionExtensions
 Gloaming.Messaging.Sqlite.SqliteMessagingSchema
 Gloaming.Messaging.Sqlite.SqliteOutbox<TStore>
+Gloaming.Messaging.Sqlite.SqliteOutbox<TStore>.Admit(Gloaming.Messaging.OutgoingMessage! message) -> void
 Gloaming.Messaging.Sqlite.SqliteOutbox<TStore>.EnqueueAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.OutgoingMessage! message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Gloaming.Messaging.Sqlite.SqliteOutbox<TStore>.SqliteOutbox(Gloaming.Messaging.StorageTable! table, int maxPayloadBytes = 1048576) -> void
 Gloaming.Messaging.Sqlite.SqliteOutboxDeadLetters<TStore>

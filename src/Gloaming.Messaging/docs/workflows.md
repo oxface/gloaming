@@ -154,11 +154,12 @@ name, version and JSON value returns the current progress, also when it answers 
 delivery ID and trace context don't matter. A different outcome for the same request throws
 `InvalidDataException`, so a late refusal can't replace the result of a newer retry.
 
-**What a turn writes.** The returned instruction is checked and the state serialized before the first write.
-The turn then writes the workflow row, and after it the request. **When an operation throws, roll the
-transaction back:** the outbox can refuse the request, for example with `JsonException` for a payload over
-its budget, when the row is already written, and a commit would store a workflow that waits for a request
-nobody sent.
+**What a turn writes.** Before the first write, the returned instruction is checked, the state serialized and
+the request's payload measured against the outbox's budget. The turn then writes the workflow row, and after
+it the request. **When an operation throws, roll the transaction back:** the enqueue can still fail when the
+row is already written, for example because the database refuses the insert or the call is cancelled, and a
+commit would store a workflow that waits for a request nobody sent. An outbox of your own that doesn't
+implement [`Admit`](outbox.md#enqueue) refuses a payload only then, too.
 
 **Competing operations** on one workflow run one after the other. The later one waits until the other's
 transaction ends, and then answers as if it had been called after it. When two equal starts compete, the
@@ -185,7 +186,7 @@ Server](../Gloaming.Messaging.SqlServer/README.md#transactions-and-isolation) an
 | --- | --- |
 | `InvalidOperationException` | The transaction is refused; other start input; an ID of another tenant, or of a row that the login can't see; no workflow for a reply or signal; a workflow that doesn't wait for this signal; a handler that returned null or an invalid instruction |
 | `InvalidDataException` | A reply that answers no request, conflicts with a stored outcome, or doesn't match its binding or type; a stored definition version other than the registered one; stored input, state or operations that can't be read |
-| `JsonException` | The input or the new state breaks the [admission rule](../../Gloaming.Json/README.md#admission-rule), for example with more than 64 nested containers; the new state can't be written and read back with your options; or a request over the outbox's budget, after the row was written |
+| `JsonException` | The input or the new state breaks the [admission rule](../../Gloaming.Json/README.md#admission-rule), for example with more than 64 nested containers; the new state can't be written and read back with your options; or the request's payload is over the outbox's budget |
 | `System.Data.DBConcurrencyException` | The turn's own transaction changed the workflow row while the handler ran |
 
 For a stored value that can't be read, the message names the workflow type and ID. **The inner exception can

@@ -34,6 +34,10 @@ await transaction.CommitAsync(cancellationToken);
   projection sends nothing.
 - A message ID that is already in the table fails with the driver's unique violation, and a payload over the
   [budget](../Gloaming.Messaging/README.md#payload-admission) with `JsonException`.
+- **`Admit(message)` makes the size check alone,** and stores nothing. Call it first when you write with SQL
+  before you enqueue and want a refusal before those writes; a workflow does. When you implement
+  `IOutbox<TStore>` yourself, `Admit` accepts every message unless you write it, so an outbox that wraps
+  another one passes the call on.
 
 ## Dispatch
 

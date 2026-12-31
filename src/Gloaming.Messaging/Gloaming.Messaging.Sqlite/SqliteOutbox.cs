@@ -41,8 +41,7 @@ public sealed class SqliteOutbox<TStore> : IOutbox<TStore>
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        ArgumentNullException.ThrowIfNull(message);
-        JsonAdmission.AdmitSize(message.Payload, "message payload", _maxPayloadBytes);
+        Admit(message);
         DriverTransaction.RequireOpen(transaction, "Enqueue");
 
         await using var insert = SqliteSql.Command(
@@ -57,5 +56,13 @@ public sealed class SqliteOutbox<TStore> : IOutbox<TStore>
         );
         SqliteSql.EnvelopeParameters(insert, message);
         await DatabaseCancellation.ExecuteNonQueryAsync(insert, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public void Admit(OutgoingMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        JsonAdmission.AdmitSize(message.Payload, "message payload", _maxPayloadBytes);
     }
 }
