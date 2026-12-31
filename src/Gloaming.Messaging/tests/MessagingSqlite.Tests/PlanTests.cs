@@ -80,6 +80,7 @@ public sealed class PlanTests : IAsyncLifetime
                 SqliteBilling.Inbox,
                 Token
             );
+            Assert.Equal(10, backlog.Subscriptions.Count);
             Assert.Equal(200, backlog.Subscriptions.Sum(each => each.Waiting));
             Assert.Equal(30, backlog.Subscriptions.Sum(each => each.DeadLetters));
         });
@@ -90,6 +91,7 @@ public sealed class PlanTests : IAsyncLifetime
                 SqliteScheduling.DueIntents,
                 Token
             );
+            Assert.Equal(10, backlog.Scopes.Count);
             Assert.Equal(200, backlog.Scopes.Sum(each => each.Pending));
         });
 
@@ -296,13 +298,13 @@ public sealed class PlanTests : IAsyncLifetime
             INSERT INTO "main"."{{Quoted(SqliteBilling.Inbox)}}"
               (subscription_key, producer_key, message_id, receipt_id, message_name, schema_version, payload, processed_at,
                failure_count, failures_since_redrive, last_failed_at, last_failure_code, dead_lettered_at)
-            SELECT 'subscription-' || n % 10, 'orders', {{RandomId}}, {{RandomId}}, 'name', 1, '{}', iif(n > 230, 1, NULL),
+            SELECT 'subscription-' || (n % 10), 'orders', {{RandomId}}, {{RandomId}}, 'name', 1, '{}', iif(n > 230, 1, NULL),
               n <= 30, n <= 30, iif(n <= 30, 1, NULL), iif(n <= 30, 'failed', NULL), iif(n <= 30, 1, NULL)
             FROM numbers;
             WITH RECURSIVE numbers (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < 20200)
             INSERT INTO "main"."{{Quoted(SqliteScheduling.DueIntents)}}"
               (scope_key, schedule_id, occurrence_id, due_at, state, closed_at, message_id, route_key, message_name, schema_version, payload)
-            SELECT 'scope-' || n % 10, {{RandomId}}, {{RandomId}}, n, iif(n > 200, 2, 1), iif(n > 200, 1, NULL),
+            SELECT 'scope-' || (n % 10), {{RandomId}}, {{RandomId}}, n, iif(n > 200, 2, 1), iif(n > 200, 1, NULL),
               {{RandomId}}, 'route', 'name', 1, '{}'
             FROM numbers;
             ANALYZE;
