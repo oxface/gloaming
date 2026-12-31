@@ -1,8 +1,11 @@
 namespace Gloaming.Messaging;
 
-/// <summary>Counts of one route's outbox work at one moment, as far as the reader can see
-/// it.</summary>
-/// <param name="ObservedAt">The database time by which every row was counted.</param>
+/// <summary>Counts of one route's outbox work, compared with one database time, as far as the reader can
+/// see it.</summary>
+/// <remarks>The counts are one committed state only where the database reads one: on PostgreSQL, on SQLite
+/// and on SQL Server with <c>READ_COMMITTED_SNAPSHOT</c> on. With it off, a message that
+/// changes during the read can be counted twice or not at all.</remarks>
+/// <param name="ObservedAt">The one database time that every row was compared with.</param>
 /// <param name="Pending">Undispatched work that is not dead-lettered: the sum of
 /// <paramref name="Eligible"/>, <paramref name="Delayed"/> and <paramref name="Leased"/>.</param>
 /// <param name="Eligible">Pending work that is available and has no unexpired lease.</param>

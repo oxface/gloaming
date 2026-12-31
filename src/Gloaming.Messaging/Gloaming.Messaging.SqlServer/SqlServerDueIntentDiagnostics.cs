@@ -13,8 +13,12 @@ public static class SqlServerDueIntentDiagnostics
     /// <c>READ_COMMITTED_SNAPSHOT</c> off, the read can wait for other transactions' uncommitted writes
     /// to the table. For committed-only monitoring, use a separate ReadCommitted transaction
     /// with no pending writes. SQL Server permissions apply; EF query filters do not.
-    /// Its cost follows the pending occurrences of the whole table, those of the far future included;
-    /// closed ones are not read.
+    /// With <c>READ_COMMITTED_SNAPSHOT</c> off, the counts also don't belong to one committed state:
+    /// some of the occurrences that are staged, released or suppressed during the read can be counted
+    /// as before that and others as after it. With it on, they do.
+    /// Counts the pending occurrences of the whole table, those of the far future included. The filtered
+    /// index on them lets the database pass over the closed ones while the pending ones are few; with
+    /// another distribution or plan it can read the whole table.
     /// </remarks>
     /// <param name="transaction">The caller's open ReadCommitted transaction.</param>
     /// <param name="table">The due-intent table.</param>
@@ -38,8 +42,9 @@ public static class SqlServerDueIntentDiagnostics
         string quoted = SqlServerSql.Quote(table);
         DriverTransaction.RequireReadCommitted(transaction, "Due-intent diagnostics");
 
-        // The predicate is that of the filtered index on pending occurrences, so the read never reads the
-        // closed ones that retention keeps. The outer join gives the time also when nothing is pending:
+        // The predicate is that of the filtered index on pending occurrences, so the planner can pass
+        // over the closed ones that retention keeps. With many pending ones it can still choose a scan of
+        // the table. The outer join gives the time also when nothing is pending:
         // one row without a scope.
         await using var command = SqlServerSql.Command(
             transaction,

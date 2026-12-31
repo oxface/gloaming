@@ -263,10 +263,16 @@ await transaction.CommitAsync(CancellationToken.None);
 | `AddPostgresOutbox<TStore>(table, maxPayloadBytes)` | `IOutbox<TStore>` | Scoped |
 | `AddPostgresOutboxDeadLetters<TStore>(table)` | `IOutboxDeadLetters<TStore>` | Scoped |
 | `AddPostgresOutboxDispatcher<TStore, TPublisher>(table, options)` | `IOutboxDispatcher<TStore>` | Scoped |
+| `AddPostgresOutboxBacklog<TStore>(table)` | `IOutboxBacklog<TStore>` | Scoped |
+| `AddPostgresOutboxRetention<TStore>(table)` | `IOutboxRetention<TStore>` | Scoped |
 | `AddPostgresInbox<TStore>(table, maxPayloadBytes)` | `IInbox<TStore>` | Scoped |
 | `AddPostgresInboxDeadLetters<TStore>(table)` | `IInboxDeadLetters<TStore>` | Scoped |
 | `AddPostgresInboxProcessor<TStore>(table, retryDelay)` | `IInboxProcessor<TStore>` | Scoped |
+| `AddPostgresInboxBacklog<TStore>(table)` | `IInboxBacklog<TStore>` | Scoped |
+| `AddPostgresInboxRetention<TStore>(table)` | `IInboxRetention<TStore>` | Scoped |
 | `AddPostgresDueIntents<TStore>(table, outbox, maxPayloadBytes)` | `IDueIntents<TStore>` | Scoped |
+| `AddPostgresDueIntentBacklog<TStore>(table)` | `IDueIntentBacklog<TStore>` | Scoped |
+| `AddPostgresDueIntentRetention<TStore>(table)` | `IDueIntentRetention<TStore>` | Scoped |
 | `AddPostgresContributionSets<TStore>(sets, contributions, maxPayloadBytes, maxExpected)` | `IContributionSets<TStore>`, over the store's registered `IOutbox` and `IDueIntents` | Scoped |
 | `AddPostgresRecurringIntents<TStore>(table)` | `IRecurringIntents<TStore>`, over the store's registered `IDueIntents` | Scoped |
 | `AddPostgresWorkflow<TStore, TStart, TState>(table, definition)` | `IWorkflow<TStart, TState>`, over the store's registered `IOutbox` | Scoped |
@@ -279,8 +285,8 @@ Each method also records its tables under `TStore`, so that
 [one call](../../Gloaming.StorageVerification/README.md#verify-everything-that-is-registered)
 verifies the storage of everything registered.
 
-The outbox methods for one `TStore` name one table, and so do the inbox methods. The `outbox` of
-`AddPostgresDueIntents` is the table of the outbox methods. A different one [is
+The outbox methods for one `TStore` name one table, the inbox methods another, and the due-intent methods a
+third. The `outbox` of `AddPostgresDueIntents` is the table of the outbox methods. A different one [is
 refused](../Gloaming.Messaging/README.md#registration). Names are compared exactly, as PostgreSQL compares them.
 
 ## Outbox dispatch

@@ -12,8 +12,9 @@ public static class PostgresDueIntentDiagnostics
     /// Reads rows visible to the statement, including the caller's own uncommitted changes.
     /// For committed-only monitoring, use a separate ReadCommitted transaction with no pending writes.
     /// PostgreSQL grants and row-level security apply; EF query filters do not.
-    /// Its cost follows the pending occurrences of the whole table, those of the far future included;
-    /// closed ones are not read.
+    /// Counts the pending occurrences of the whole table, those of the far future included. The partial
+    /// index on them lets the database pass over the closed ones while the pending ones are few; with
+    /// another distribution or plan it can read the whole table.
     /// </remarks>
     /// <param name="transaction">The caller's open ReadCommitted transaction.</param>
     /// <param name="table">The due-intent table.</param>
@@ -37,8 +38,9 @@ public static class PostgresDueIntentDiagnostics
         string quoted = PostgresSql.Quote(table);
         DriverTransaction.RequireReadCommitted(transaction, "Due-intent diagnostics");
 
-        // The predicate is that of the partial index on pending occurrences, so the read never reads the
-        // closed ones that retention keeps. The outer join gives the time also when nothing is pending:
+        // The predicate is that of the partial index on pending occurrences, so the planner can pass
+        // over the closed ones that retention keeps. With many pending ones it can still choose a scan of
+        // the table. The outer join gives the time also when nothing is pending:
         // one row without a scope.
         await using var command = PostgresSql.Command(
             transaction,

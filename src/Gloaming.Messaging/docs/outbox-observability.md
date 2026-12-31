@@ -27,7 +27,7 @@ looks like an empty backlog.
 
 ## What the numbers mean
 
-One database time classifies every row:
+Every row is compared with one database time:
 
 | Property | Meaning |
 | --- | --- |
@@ -44,8 +44,12 @@ One database time classifies every row:
 - An eligible message can still be locked by another transaction, so the next dispatch may not get it.
 - The numbers can be out of date at once, and two reads share no snapshot.
 - The read sees your own uncommitted writes, so give monitoring a transaction of its own.
-- Dispatched messages aren't read, so the cost follows the pending messages of all routes and the dead
-  letters of this one.
+- The read goes through the pending messages of all routes and the dead letters of this one. While they are
+  few beside the dispatched ones, the indexes on them let the database pass over the dispatched ones. With a
+  large backlog, or another plan, it can read the whole table, the retained history included.
+- On SQL Server with `READ_COMMITTED_SNAPSHOT` off, a message that changes during the read can be counted twice
+  or not at all, so [don't alert on one
+  reading](../Gloaming.Messaging.SqlServer/README.md#row-versioning-timeouts-and-counts).
 
 ## Authority
 

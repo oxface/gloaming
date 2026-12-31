@@ -224,6 +224,10 @@ outcome isn't recorded, and the dispatcher throws `OutboxOutcomeNotConfirmedExce
 - **`READ_COMMITTED_SNAPSHOT`** can be on or off. With it on, plain reads see the last
   committed rows. With it off, SQL Server's default for a new database, plain reads (dead-letter
   reads, backlog diagnostics) can wait for other transactions' uncommitted writes to the table.
+  A backlog read then also sees no single committed state. `ObservedAt` is the one time that it compares
+  with, but a row that another transaction moves during the read, for example from waiting to dead-lettered,
+  can be counted twice or not at all. Such an error is gone from a later read, so don't alert on one reading
+  and don't expect counts to add up exactly. With the option on, a backlog read counts one committed state.
   Claims, processing steps and intake take their own locks either way.
 - **Timeouts.** Commands set no `CommandTimeout`, so each inherits the connection string's
   `Command Timeout` (SqlClient's default is 30 seconds). EF's command timeout setting doesn't apply to
@@ -611,10 +615,16 @@ The runtime login needs `SELECT` and `UPDATE`, and `INSERT` to start workflows.
 | `AddSqlServerOutbox<TStore>(table, maxPayloadBytes)` | `IOutbox<TStore>` | Scoped |
 | `AddSqlServerOutboxDeadLetters<TStore>(table)` | `IOutboxDeadLetters<TStore>` | Scoped |
 | `AddSqlServerOutboxDispatcher<TStore, TPublisher>(table, options)` | `IOutboxDispatcher<TStore>` | Scoped |
+| `AddSqlServerOutboxBacklog<TStore>(table)` | `IOutboxBacklog<TStore>` | Scoped |
+| `AddSqlServerOutboxRetention<TStore>(table)` | `IOutboxRetention<TStore>` | Scoped |
 | `AddSqlServerInbox<TStore>(table, maxPayloadBytes)` | `IInbox<TStore>` | Scoped |
 | `AddSqlServerInboxDeadLetters<TStore>(table)` | `IInboxDeadLetters<TStore>` | Scoped |
 | `AddSqlServerInboxProcessor<TStore>(table, retryDelay)` | `IInboxProcessor<TStore>` | Scoped |
+| `AddSqlServerInboxBacklog<TStore>(table)` | `IInboxBacklog<TStore>` | Scoped |
+| `AddSqlServerInboxRetention<TStore>(table)` | `IInboxRetention<TStore>` | Scoped |
 | `AddSqlServerDueIntents<TStore>(table, outbox, maxPayloadBytes)` | `IDueIntents<TStore>` | Scoped |
+| `AddSqlServerDueIntentBacklog<TStore>(table)` | `IDueIntentBacklog<TStore>` | Scoped |
+| `AddSqlServerDueIntentRetention<TStore>(table)` | `IDueIntentRetention<TStore>` | Scoped |
 | `AddSqlServerRecurringIntents<TStore>(table)` | `IRecurringIntents<TStore>`, over the store's registered `IDueIntents` | Scoped |
 | `AddSqlServerWorkflow<TStore, TStart, TState>(table, definition)` | `IWorkflow<TStart, TState>`, over the store's registered `IOutbox` | Scoped |
 
@@ -626,8 +636,8 @@ Each method also records its tables under `TStore`, so that
 [one call](../../Gloaming.StorageVerification/README.md#verify-everything-that-is-registered)
 verifies the storage of everything registered.
 
-The outbox methods for one `TStore` name one table, and so do the inbox methods. The `outbox` of
-`AddSqlServerDueIntents` is the table of the outbox methods. A different one [is
+The outbox methods for one `TStore` name one table, the inbox methods another, and the due-intent methods a
+third. The `outbox` of `AddSqlServerDueIntents` is the table of the outbox methods. A different one [is
 refused](../Gloaming.Messaging/README.md#registration). Names that differ only in
 case or in trailing spaces count as one table. SQL Server ignores the trailing spaces in every database, and
 the case where the collation does, so two tables that only a case-sensitive database tells apart are not

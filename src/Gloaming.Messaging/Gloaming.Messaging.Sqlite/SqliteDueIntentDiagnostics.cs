@@ -11,8 +11,9 @@ public static class SqliteDueIntentDiagnostics
     /// <remarks>
     /// Reads the transaction's snapshot, including its own uncommitted changes; it takes no write lock.
     /// For committed-only monitoring, use a separate transaction with no pending writes.
-    /// Its cost follows the pending occurrences of the whole table, those of the far future included;
-    /// closed ones are not read.
+    /// Counts the pending occurrences of the whole table, those of the far future included. The partial
+    /// index on them lets the database pass over the closed ones while the pending ones are few; with
+    /// another distribution or plan it can read the whole table.
     /// </remarks>
     /// <param name="transaction">The caller's open transaction.</param>
     /// <param name="table">The due-intent table.</param>
@@ -34,8 +35,9 @@ public static class SqliteDueIntentDiagnostics
         string quoted = SqliteSql.Quote(table);
         DriverTransaction.RequireOpen(transaction, "Due-intent diagnostics");
 
-        // The predicate is that of the partial index on pending occurrences, so the read never reads the
-        // closed ones that retention keeps. The outer join gives the time also when nothing is pending:
+        // The predicate is that of the partial index on pending occurrences, so the planner can pass
+        // over the closed ones that retention keeps. With many pending ones it can still choose a scan of
+        // the table. The outer join gives the time also when nothing is pending:
         // one row without a scope.
         //
         // SQLite promises one 'now' for one step of a statement, and each row of the result is a step,

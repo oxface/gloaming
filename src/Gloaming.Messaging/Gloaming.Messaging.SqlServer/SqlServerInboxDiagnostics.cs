@@ -13,8 +13,12 @@ public static class SqlServerInboxDiagnostics
     /// <c>READ_COMMITTED_SNAPSHOT</c> off, the read can wait for other transactions' uncommitted writes
     /// to the table. For committed-only monitoring, use a separate ReadCommitted transaction
     /// with no pending writes. SQL Server permissions apply; EF query filters do not.
-    /// Its cost follows the waiting and dead-lettered deliveries of the whole table; processed ones are
-    /// not read.
+    /// With <c>READ_COMMITTED_SNAPSHOT</c> off, the counts also don't belong to one committed state: a
+    /// delivery that a retry, a dead letter or a redrive moves during the read can be counted twice or
+    /// not at all. With it on, they do.
+    /// Counts the waiting and dead-lettered deliveries of the whole table. The filtered indexes on them let
+    /// the database pass over the processed ones while the counted ones are few; with another
+    /// distribution or plan it can read the whole table.
     /// </remarks>
     /// <param name="transaction">The caller's open ReadCommitted transaction.</param>
     /// <param name="table">The inbox table.</param>
@@ -38,11 +42,12 @@ public static class SqlServerInboxDiagnostics
         string quoted = SqlServerSql.Quote(table);
         DriverTransaction.RequireReadCommitted(transaction, "Inbox diagnostics");
 
-        // Each subquery repeats one filtered index's predicate, so the read uses the pending and
-        // dead-letter indexes and never reads the processed rows that retention keeps. The dead-letter
-        // index doesn't hold processed_at, so SQL Server looks each dead letter up in the table. From
-        // some hundred of them it would scan the whole table instead: the range that every key is in
-        // and FORCESEEK keep it to the index. The outer join gives the time also when there is no work:
+        // Each subquery repeats one filtered index's predicate, so the planner can use the pending and
+        // dead-letter indexes and pass over the processed rows that retention keeps. With many waiting
+        // rows it can still choose a scan of the table for them. The dead-letter index doesn't hold
+        // processed_at, so SQL Server looks each dead letter up in the table. From some hundred of them it
+        // would scan the whole table instead: the range that every key is in and FORCESEEK keep it from
+        // that. The outer join gives the time also when there is no work:
         // one row without a subscription.
         await using var command = SqlServerSql.Command(
             transaction,

@@ -11,8 +11,9 @@ public static class SqliteInboxDiagnostics
     /// <remarks>
     /// Reads the transaction's snapshot, including its own uncommitted changes; it takes no write lock.
     /// For committed-only monitoring, use a separate transaction with no pending writes.
-    /// Its cost follows the waiting and dead-lettered deliveries of the whole table; processed ones are
-    /// not read.
+    /// Counts the waiting and dead-lettered deliveries of the whole table. The partial indexes on them let
+    /// the database pass over the processed ones while the counted ones are few; with another
+    /// distribution or plan it can read the whole table.
     /// </remarks>
     /// <param name="transaction">The caller's open transaction.</param>
     /// <param name="table">The inbox table.</param>
@@ -34,8 +35,9 @@ public static class SqliteInboxDiagnostics
         string quoted = SqliteSql.Quote(table);
         DriverTransaction.RequireOpen(transaction, "Inbox diagnostics");
 
-        // Each subquery repeats one partial index's predicate, so the read uses the pending and
-        // dead-letter indexes and never reads the processed rows that retention keeps. The outer join
+        // Each subquery repeats one partial index's predicate, so the planner can use the pending and
+        // dead-letter indexes and pass over the processed rows that retention keeps. With many counted
+        // rows it can still choose a scan of the table. The outer join
         // gives the time also when there is no work: one row without a subscription.
         //
         // SQLite promises one 'now' for one step of a statement, and each row of the result is a step,

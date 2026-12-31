@@ -21,7 +21,7 @@ error never looks like an empty backlog.
 
 ## What the numbers mean
 
-`ObservedAt` is the one database time that every count and age is taken at. `Subscriptions` has an entry for
+`ObservedAt` is the one database time that every row is compared with. `Subscriptions` has an entry for
 each subscription with a waiting or dead-lettered delivery, in the database's order of the keys:
 
 | Property | Meaning |
@@ -38,9 +38,15 @@ each subscription with a waiting or dead-lettered delivery, in the database's or
   delivery that keeps failing therefore shows in the age before it is dead-lettered.
 - An overdue delivery can be in work at this moment: the row says nothing about an open step.
 - The numbers can be out of date at once, and two reads share no snapshot.
+- **On SQL Server with `READ_COMMITTED_SNAPSHOT` off, the counts aren't one committed state.** A delivery that
+  moves during the read, for example from waiting to dead-lettered, can be counted twice or not at all. A
+  later read corrects it, so [don't alert on one
+  reading](../Gloaming.Messaging.SqlServer/README.md#row-versioning-timeouts-and-counts).
 - The read sees your own uncommitted writes, so give monitoring a transaction of its own.
-- Processed deliveries aren't read, so the cost follows the waiting and dead-lettered deliveries of the whole
-  table. On SQL Server each dead letter costs [a lookup
+- The read counts the waiting and dead-lettered deliveries of the whole table. While they are few beside the
+  processed ones, the indexes on them let the database pass over the processed ones. With a large backlog, or
+  another plan, it can read the whole table, the retained history included. So choose the interval by the size
+  of the table, and keep [retention](inbox-retention.md) running. On SQL Server each dead letter costs [a lookup
   more](../Gloaming.Messaging.SqlServer/README.md#keep-these-indexes).
 
 ## Authority
