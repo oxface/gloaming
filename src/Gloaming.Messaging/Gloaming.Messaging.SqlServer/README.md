@@ -115,7 +115,7 @@ The statements depend on the indexes of the DDL text:
 - **The inbox's primary key.** Retention also seeks each receipt's primary key entry, with `FORCESEEK` and
   no index name, so every call fails with error 8622 while the key is missing or disabled.
 - **The due intents' `ix_pending`, `ix_closed`, `ix_message` and clustered primary key.** A release reads
-  `ix_pending` by name, seeking `scope_key` and `due_at`, and retention `ix_closed`, seeking `scope_key` and
+  `ix_pending` by name, seeking all four of its keys, and retention `ix_closed`, seeking `scope_key` and
   `closed_at`. Suppression, release and retention lock through the primary key, whatever its name. A call
   fails while an index that it names is missing or renamed (error 308), disabled (error 315) or doesn't start
   with those keys (error 362 or 365). A release and both suppressions fail while there is no clustered index
@@ -411,10 +411,16 @@ suppresses, until your transaction ends. A release passes them meanwhile. Becaus
 too, it also waits, with the snapshot on or off, for an open transaction that has staged an occurrence into
 the schedule and for an open retention batch that deletes from it.
 
-**A release** lists the due occurrences without keeping locks, locks each by its key, and skips those that
-another transaction holds, also one that only reads them under a lock (`REPEATABLE READ`, `HOLDLOCK`). It
-keeps the locks of its batch and of no other occurrence. It then copies the messages into the outbox, where
-each gets a `queued_at` 100 ns after the one before it, so that dispatch follows the order of the release.
+**A release** lists the due occurrences without keeping locks and locks each one's row and then its entry in
+`ix_pending` (`XLOCK, READPAST, ROWLOCK`). It passes an occurrence when another transaction holds one of the
+two. When only the entry is held, the row stays locked until your transaction ends, although the occurrence
+isn't released. It locks nothing else in the table before it marks the batch.
+
+It then copies the messages into the outbox, where each gets a `queued_at` 100 ns after the one before it, so
+that dispatch follows the order of the release. An occurrence that it passed goes out with a later release,
+and so after younger ones. **A reader is enough for that:** one that keeps its locks (`REPEATABLE READ`,
+`HOLDLOCK`), or, with `READ_COMMITTED_SNAPSHOT` off, any plain `SELECT` that is reading the row at that
+moment.
 
 **When a release throws, roll the transaction back.** What a commit would store instead depends on the
 failure:

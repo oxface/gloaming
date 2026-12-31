@@ -21,6 +21,8 @@ public sealed class SqlServerDueIntents<TStore> : DueIntents<TStore>
 {
     // The clustered index always has ID 1, so its name is the consumer's.
     private const string ByKey = "FORCESEEK(1(scope_key, schedule_id, occurrence_id))";
+    private const string ByPendingEntry =
+        "FORCESEEK(ix_pending(scope_key, due_at, schedule_id, occurrence_id))";
     private const string BySchedule = "FORCESEEK(1(scope_key, schedule_id))";
 
     // A caller's savepoint of the same name would no longer be the one that its name finds.
@@ -217,9 +219,14 @@ public sealed class SqlServerDueIntents<TStore> : DueIntents<TStore>
         // lists the due rows in release order without keeping locks, and "claimed" locks each by its
         // key, or skips a locked one, and checks it again. The inner TOP keeps a sort below the locking
         // read, which would otherwise lock the whole backlog. ix_pending is named because the primary
-        // key starts with the scope too and holds the closed rows. XLOCK also passes a row that a reader
-        // holds with a shared lock: an update lock would be granted beside it, and the third statement
-        // would wait for the reader.
+        // key starts with the scope too and holds the closed rows.
+        //
+        // The subquery then locks the row's entry in ix_pending, which the third statement removes, or
+        // passes the row if the entry is held. Otherwise a reader that holds the entry and waits for the
+        // row would deadlock with that statement. It compares with "claimed", because with "due" it also
+        // locks the entries of rows that the claim skipped. Its TOP is there, as in retention, so that SQL
+        // Server can't make it a join in another order. XLOCK also passes what a reader holds with a
+        // shared lock: an update lock would be granted beside it, and the third statement would wait.
         //
         // The second copies the messages. The outbox's defaults would give all of them one time, and
         // dispatch would follow the message IDs, so queued_at rises by 100 ns, the smallest step of its
@@ -256,6 +263,12 @@ public sealed class SqlServerDueIntents<TStore> : DueIntents<TStore>
                 ON claimed.scope_key = @scope AND claimed.schedule_id = due.schedule_id
                 AND claimed.occurrence_id = due.occurrence_id
             WHERE claimed.state = 1
+                AND EXISTS (
+                    SELECT TOP (@maxCount) 1 FROM {_table} AS entry WITH (XLOCK, READPAST, ROWLOCK, {ByPendingEntry})
+                    WHERE entry.scope_key = @scope AND entry.due_at = claimed.due_at
+                        AND entry.schedule_id = claimed.schedule_id
+                        AND entry.occurrence_id = claimed.occurrence_id AND entry.state = 1
+                )
             ORDER BY due.due_at, due.schedule_id, due.occurrence_id
             OPTION (MAXDOP 1);
             IF @@ERROR <> 0 RETURN;

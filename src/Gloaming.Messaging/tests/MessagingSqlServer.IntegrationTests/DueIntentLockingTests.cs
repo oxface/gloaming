@@ -123,12 +123,16 @@ public sealed class DueIntentLockingTests(SqlServerFixture sqlServer) : DueInten
         Assert.Equal(enqueueCommits ? 1L : 0L, await OutboxAsync(harness));
     }
 
-    // The marking of a released occurrence would wait for the reader, with the message copied already.
+    // The marking of a released occurrence changes its row and its entry in ix_pending, and would wait
+    // for a reader of either, with the message copied already.
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
     public async Task Release_BesideAReaderThatHoldsAnOccurrence_PassesItWithoutWaiting(
-        bool readCommittedSnapshot
+        bool readCommittedSnapshot,
+        bool onlyItsEntry
     )
     {
         await using var harness = await HarnessAsync(readCommittedSnapshot);
@@ -138,8 +142,8 @@ public sealed class DueIntentLockingTests(SqlServerFixture sqlServer) : DueInten
         await using var reader = await harness.Storage.BeginAsync();
         await harness.HoldAsync(
             reader,
-            "[pk_due)intents]",
-            $"scope_key = N'{Scope}' AND schedule_id = '{schedule}' AND occurrence_id = '{Id(1)}'"
+            onlyItsEntry ? "ix_pending" : "[pk_due)intents]",
+            $"scope_key = N'{Scope}' AND due_at <= '2031-01-01' AND schedule_id = '{schedule}' AND occurrence_id = '{Id(1)}' AND state = 1"
         );
 
         await using (var release = await harness.BeginBoundedAsync())
@@ -147,6 +151,13 @@ public sealed class DueIntentLockingTests(SqlServerFixture sqlServer) : DueInten
             Assert.Equal(
                 [free.MessageId],
                 await harness.DueIntents().ReleaseAsync(release.Transaction, Scope, Due, 10, Token)
+            );
+            // The row is locked before the entry, and stays locked when the entry is held.
+            await harness.AssertLocksAsync(
+                release,
+                (PrimaryKey, onlyItsEntry ? 2 : 1),
+                ("ix_pending", 1),
+                ("ix_closed", 1)
             );
             await release.CommitAsync();
         }
@@ -156,8 +167,41 @@ public sealed class DueIntentLockingTests(SqlServerFixture sqlServer) : DueInten
         Assert.Equal(2L, await OutboxAsync(harness));
     }
 
-    // The claim doesn't lock the entry in ix_pending, so the marking can still wait for a reader of
-    // that entry. The copies must not stay in the outbox: a later release would copy them again.
+    // A plain read with the snapshot off keeps the entry in ix_pending while it waits for the row. The
+    // release has locked its occurrence and waits before it marks it, for an enqueue of the same
+    // message ID.
+    [Fact]
+    public async Task Release_BesideAPlainReadThroughThePendingIndex_FinishesWithoutADeadlock()
+    {
+        await using var harness = await HarnessAsync(readCommittedSnapshot: false);
+        var released = await StageAsync(harness, Occurrence(), Due);
+        await using var enqueue = await harness.Storage.BeginAsync();
+        await harness.Storage.Outbox.EnqueueAsync(enqueue.Transaction, released, Token);
+        await using var release = await harness.Storage.BeginAsync();
+        var releasing = harness
+            .DueIntents()
+            .ReleaseAsync(release.Transaction, Scope, Due, 1, Token);
+        await harness.WaitUntilBlockedAsync(release);
+        await using var reader = await harness.Storage.BeginAsync();
+        var reading = harness.ExecuteAsync(
+            $"""
+            DECLARE @name nvarchar(max);
+            SELECT @name = message_name FROM {harness.DueIntentTable} WITH (FORCESEEK, INDEX(ix_pending))
+            WHERE scope_key = N'{Scope}' AND due_at <= '2031-01-01' AND state = 1
+            """,
+            reader
+        );
+        await harness.WaitUntilBlockedAsync(reader);
+
+        await enqueue.RollbackAsync();
+        Assert.Equal([released.MessageId], await releasing.WaitAsync(Bound, Token));
+        await release.CommitAsync();
+        await reading.WaitAsync(Bound, Token);
+    }
+
+    // The claim can't lock the entry that the marking adds to ix_closed, so the marking can still wait
+    // for a reader that holds its range. The copies must not stay in the outbox: a later release would
+    // copy them again.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -166,7 +210,7 @@ public sealed class DueIntentLockingTests(SqlServerFixture sqlServer) : DueInten
     )
     {
         await using var harness = await HarnessAsync(readCommittedSnapshot);
-        await using var reader = await HoldPendingEntryAsync(harness);
+        await using var reader = await HoldClosedRangeAsync(harness);
 
         await using (var release = await harness.Storage.BeginAsync())
         {
@@ -186,7 +230,7 @@ public sealed class DueIntentLockingTests(SqlServerFixture sqlServer) : DueInten
     public async Task Release_CancelledWhileItMarks_LeavesNoMessageAfterTheCallersRollback()
     {
         await using var harness = await HarnessAsync(readCommittedSnapshot: true);
-        await using var reader = await HoldPendingEntryAsync(harness);
+        await using var reader = await HoldClosedRangeAsync(harness);
 
         await using (var release = await harness.Storage.BeginAsync())
         {
@@ -261,17 +305,21 @@ public sealed class DueIntentLockingTests(SqlServerFixture sqlServer) : DueInten
         Assert.Equal(expected, (await DispatchAsync(harness)).Select(message => message.MessageId));
     }
 
-    // Stages one due occurrence, whose entry in ix_pending the returned transaction holds.
-    private static async Task<StorageTransaction> HoldPendingEntryAsync(
+    // Stages one due occurrence. The returned transaction holds the range of ix_closed into which its
+    // marking adds an entry.
+    private static async Task<StorageTransaction> HoldClosedRangeAsync(
         SqlServerScheduling.Harness<BillingStore> harness
     )
     {
         await StageAsync(harness, Occurrence(), Due);
         var reader = await harness.Storage.BeginAsync();
-        await harness.HoldAsync(
-            reader,
-            "ix_pending",
-            $"scope_key = N'{Scope}' AND due_at <= '2031-01-01' AND state = 1"
+        await harness.ExecuteAsync(
+            $"""
+            DECLARE @count int;
+            SELECT @count = COUNT(*) FROM {harness.DueIntentTable} WITH (HOLDLOCK, ROWLOCK, FORCESEEK, INDEX(ix_closed))
+            WHERE scope_key = N'{Scope}' AND closed_at >= '2001-01-01'
+            """,
+            reader
         );
         return reader;
     }

@@ -59,6 +59,7 @@ public sealed class DueIntentPlanTests(SqlServerFixture sqlServer) : DueIntentSu
                 release,
                 size,
                 "[ix_pending]",
+                indexReads: 2, // the list of the due occurrences, and the claim of each one's entry
                 (PrimaryKey, size),
                 ("ix_pending", size),
                 ("ix_closed", size)
@@ -71,6 +72,7 @@ public sealed class DueIntentPlanTests(SqlServerFixture sqlServer) : DueIntentSu
                 retention,
                 size,
                 "[ix_closed]",
+                indexReads: 1,
                 (PrimaryKey, size),
                 ("ix_closed", size),
                 ("ix_message", size)
@@ -103,6 +105,7 @@ public sealed class DueIntentPlanTests(SqlServerFixture sqlServer) : DueIntentSu
         SqlCommand command,
         int size,
         string index,
+        int indexReads,
         params (string Index, int Keys)[] locks
     )
     {
@@ -118,14 +121,14 @@ public sealed class DueIntentPlanTests(SqlServerFixture sqlServer) : DueIntentSu
             while (await reader.NextResultAsync(Token));
 
         await harness.ExecuteAsync("SET STATISTICS XML OFF", transaction);
-        AssertSeeks(plans, size, index);
+        AssertSeeks(plans, size, index, indexReads);
         await harness.AssertLocksAsync(transaction, locks);
         await transaction.RollbackAsync();
     }
 
     // Every read of the table is a seek that returns no more rows than the batch, and the named index
-    // is read once, in its order.
-    private static void AssertSeeks(List<XElement> plans, int size, string index)
+    // is read as often as expected, in its order.
+    private static void AssertSeeks(List<XElement> plans, int size, string index, int indexReads)
     {
         var reads = plans
             .SelectMany(plan => plan.Descendants(Plans + "RelOp"))
@@ -144,10 +147,11 @@ public sealed class DueIntentPlanTests(SqlServerFixture sqlServer) : DueIntentSu
             );
             Assert.InRange(RowsRead(read.Step), 0, size);
         });
-        var (_, order) = Assert.Single(reads, read =>
-            read.Read!.Element(Plans + "Object")!.Attribute("Index")!.Value == index
-        );
-        Assert.True((bool)order!.Attribute("Ordered")!);
+        var ofIndex = reads
+            .Where(read => read.Read!.Element(Plans + "Object")!.Attribute("Index")!.Value == index)
+            .ToArray();
+        Assert.Equal(indexReads, ofIndex.Length);
+        Assert.All(ofIndex, read => Assert.True((bool)read.Read!.Attribute("Ordered")!));
     }
 
     private static long RowsRead(XElement step) =>
