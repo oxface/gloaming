@@ -19,8 +19,16 @@ public static class WorkflowEventListExtensions
     /// still pending. Keep the ID of each request when it is raised.
     /// </para>
     /// <para>
-    /// No checkpoint of the turn holds the request when the turn ran without checkpoints, or when
-    /// an executor halted the workflow in the superstep that raised it.
+    /// The checkpoint is that of the turn's last superstep. There is none when the turn ran without
+    /// checkpoints, or when an executor halted the workflow, because a halt ends the turn before
+    /// its superstep completes. After a halt in the superstep that raised the request, no
+    /// checkpoint holds it. After a halt in a later one, earlier checkpoints can hold it, but they
+    /// lack what happened since.
+    /// </para>
+    /// <para>
+    /// A request of a sub-workflow is only among the events when a port of the outer workflow takes
+    /// it. Without one it stays pending inside the sub-workflow, and the result is
+    /// <see langword="null"/>.
     /// </para>
     /// </remarks>
     /// <typeparam name="TRequest">The data type of the request, as its port declares it.</typeparam>
@@ -30,8 +38,8 @@ public static class WorkflowEventListExtensions
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="events"/> is null.</exception>
     /// <exception cref="InvalidOperationException">
-    /// The turn raised several requests of this type, or no checkpoint of the turn holds the
-    /// request.
+    /// The turn raised several requests of this type, or its last superstep did not complete with a
+    /// checkpoint.
     /// </exception>
     public static PendingWorkflowRequest<TRequest>? PendingRequest<TRequest>(
         this IReadOnlyList<WorkflowEvent> events
@@ -54,14 +62,14 @@ public static class WorkflowEventListExtensions
                 $"The turn raised {requests.Length} requests of type {typeof(TRequest)}, not one. Read them from its events."
             );
 
-        // A halt ends the events inside a superstep. The last completed one is then an earlier
-        // one, whose checkpoint does not hold the request.
+        // A halt ends the events inside a superstep. The checkpoint of the last completed one is
+        // then not where the turn ended, and may be older than the request.
         if (
             events.OfType<SuperStepEvent>().LastOrDefault()
             is not SuperStepCompletedEvent { CompletionInfo.Checkpoint: { } checkpoint }
         )
             throw new InvalidOperationException(
-                $"No checkpoint of this turn holds its request of type {typeof(TRequest)}. The turn ran without checkpoints, or its last superstep did not complete."
+                $"The last superstep of the turn did not complete with a checkpoint, so there is none to return for its request of type {typeof(TRequest)}. The turn ran without checkpoints, or an executor halted it."
             );
 
         return new(requests[0].RequestId, checkpoint, requests[0].Data.As<TRequest>()!);
