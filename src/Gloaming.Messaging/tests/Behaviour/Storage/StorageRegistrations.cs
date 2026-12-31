@@ -27,6 +27,18 @@ public abstract class StorageRegistrations
     // the database has one.
     public abstract IReadOnlyList<StorageTable?> InvalidTables { get; }
 
+    // Two names each that the database takes for one table.
+    public abstract IReadOnlyList<(
+        StorageTable First,
+        StorageTable Second
+    )> SpellingsOfOneTable { get; }
+
+    // Two names each that look like one table by another database's rule, and are two on this one.
+    public abstract IReadOnlyList<(
+        StorageTable First,
+        StorageTable Second
+    )> DifferentTables { get; }
+
     // The DDL text of the module's tables.
     public string CreateSql(string prefix) => CreateSql(role => Table(prefix, role));
 

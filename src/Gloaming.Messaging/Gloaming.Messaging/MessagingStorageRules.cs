@@ -7,7 +7,7 @@ namespace Gloaming.Messaging;
 /// <summary>
 /// The rules every outbox and inbox store applies before it touches the database: route,
 /// subscription and producer keys, dispatcher options, the batch sizes of dispatch, processing and
-/// retention, and one registration per service.
+/// retention, one registration per service, and one table per store for the outbox and for the inbox.
 /// </summary>
 /// <remarks>
 /// <see cref="StorageAuthoring.OutboxDispatcher{TStore}"/> applies the option rules when it is
@@ -145,6 +145,89 @@ public static class MessagingStorageRules
                     ? $"{typeof(TService)} is already registered; register it once."
                     : $"{typeof(TService)} is already registered for '{serviceKey}'; register it once."
             );
+    }
+
+    /// <summary>Checks that the outbox roles of one store name one table, and records the table for the
+    /// roles registered after this one.</summary>
+    /// <remarks>The outbox roles are the outbox, its dispatcher and its dead letters. With two
+    /// tables under one store key, messages would be stored in one that nothing reads. A storage
+    /// package calls this when it registers one of the roles, always with the same comparer, because
+    /// the roles of one store are on one database.</remarks>
+    /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <param name="table">The table that the role names.</param>
+    /// <param name="nameComparer">Decides as the database does whether two names of a schema, or of a
+    /// table, are one.</param>
+    /// <exception cref="ArgumentNullException">An argument is null; nothing is recorded.</exception>
+    /// <exception cref="InvalidOperationException">An outbox role of <typeparamref name="TStore"/> is
+    /// registered with another table; the message names the store key and both tables, with
+    /// the schema and the name of each in quotes.</exception>
+    public static void BindOutboxTable<TStore>(
+        IServiceCollection services,
+        StorageTable table,
+        IEqualityComparer<string> nameComparer
+    ) => BindTable<TStore>(services, "outbox", table, nameComparer);
+
+    /// <summary>Checks that the inbox roles of one store name one table, and records the table for the
+    /// roles registered after this one.</summary>
+    /// <remarks>The inbox roles are the inbox, its processor and its dead letters. With two
+    /// tables under one store key, messages would be stored in one that nothing reads. A storage
+    /// package calls this when it registers one of the roles, always with the same comparer, because
+    /// the roles of one store are on one database.</remarks>
+    /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <param name="table">The table that the role names.</param>
+    /// <param name="nameComparer">Decides as the database does whether two names of a schema, or of a
+    /// table, are one.</param>
+    /// <exception cref="ArgumentNullException">An argument is null; nothing is recorded.</exception>
+    /// <exception cref="InvalidOperationException">An inbox role of <typeparamref name="TStore"/> is
+    /// registered with another table; the message names the store key and both tables, with
+    /// the schema and the name of each in quotes.</exception>
+    public static void BindInboxTable<TStore>(
+        IServiceCollection services,
+        StorageTable table,
+        IEqualityComparer<string> nameComparer
+    ) => BindTable<TStore>(services, "inbox", table, nameComparer);
+
+    private static void BindTable<TStore>(
+        IServiceCollection services,
+        string family,
+        StorageTable table,
+        IEqualityComparer<string> nameComparer
+    )
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(table);
+        ArgumentNullException.ThrowIfNull(nameComparer);
+
+        var bound = services
+            .Where(item =>
+                item.ServiceType == typeof(StoreTable) && Equals(item.ServiceKey, typeof(TStore))
+            )
+            .Select(item => (StoreTable)item.KeyedImplementationInstance!)
+            .FirstOrDefault(item => item.Family == family);
+        if (bound is null)
+        {
+            services.AddKeyedSingleton<StoreTable>(typeof(TStore), new StoreTable(family, table));
+            return;
+        }
+
+        if (
+            !nameComparer.Equals(bound.Table.Schema, table.Schema)
+            || !nameComparer.Equals(bound.Table.Name, table.Name)
+        )
+            throw new InvalidOperationException(
+                $"The {family} of {typeof(TStore)} is registered with the table {Quoted(bound.Table)} and cannot also use {Quoted(table)}; name one table, or use a second store key."
+            );
+    }
+
+    // A period can be part of a name, so StorageTable.ToString can write two tables alike.
+    private static string Quoted(StorageTable table)
+    {
+        return $"{Quote(table.Schema)}.{Quote(table.Name)}";
+
+        static string Quote(string name) =>
+            $"\"{name.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
     }
 
     /// <summary>Checks a dispatch's batch size.</summary>

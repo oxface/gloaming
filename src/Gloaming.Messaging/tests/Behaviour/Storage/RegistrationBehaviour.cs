@@ -52,6 +52,94 @@ public abstract class RegistrationBehaviour(StorageRegistrations package)
         }
     }
 
+    // Every role of a family against every other, in both orders. Were two tables admitted, one role
+    // would write to a table that the others never read. The last pair reads alike with a period
+    // between the names.
+    [Theory]
+    [InlineData("outbox")]
+    [InlineData("inbox")]
+    public void RolesOfOneStore_NamingDifferentTables_AreRefusedNamingTheStoreAndBothTables(
+        string family
+    )
+    {
+        foreach (
+            var (table, other) in InBothOrders([
+                .. package.DifferentTables,
+                (new("billing", "messages"), new("archive", "messages")),
+                (new("billing", "messages"), new("billing", "other")),
+                (new("a.b", "c"), new("a", "b.c")),
+            ])
+        )
+        {
+            var firsts = Roles<Billing>(family, table);
+            var others = Roles<Billing>(family, other);
+            foreach (var (first, second) in Pairs(firsts, others))
+            {
+                var services = new ServiceCollection();
+                first.Register(services);
+                var registered = services.ToArray();
+
+                var refusal = Assert.Throws<InvalidOperationException>(() =>
+                    second.Register(services)
+                );
+
+                foreach (
+                    string named in new[]
+                    {
+                        typeof(Billing).ToString(),
+                        $"\"{table.Schema}\".\"{table.Name}\"",
+                        $"\"{other.Schema}\".\"{other.Name}\"",
+                    }
+                )
+                    Assert.Contains(named, refusal.Message, StringComparison.Ordinal);
+                Assert.Equal(registered, services);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("outbox")]
+    [InlineData("inbox")]
+    public void RolesOfOneStore_NamingOneTable_AreRegistered(string family)
+    {
+        foreach (
+            var (table, respelled) in InBothOrders([
+                .. package.SpellingsOfOneTable,
+                (new("billing", "messages"), new("billing", "messages")),
+            ])
+        )
+        {
+            var firsts = Roles<Billing>(family, table);
+            var others = Roles<Billing>(family, respelled);
+            foreach (var (first, second) in Pairs(firsts, others))
+            {
+                var services = new ServiceCollection();
+                first.Register(services);
+                second.Register(services);
+
+                Assert.Equal(2, services.Count(item => item.ServiceType.IsGenericType));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("outbox")]
+    [InlineData("inbox")]
+    public void RolesOfTwoStores_NamingDifferentTables_AreRegistered(string family)
+    {
+        var firsts = Roles<Billing>(family, new("billing", family));
+        var others = Roles<Shipping>(family, new("shipping", family));
+
+        foreach (var (first, second) in Pairs(firsts, others))
+        {
+            var services = new ServiceCollection();
+            first.Register(services);
+            second.Register(services);
+
+            Assert.Equal(2, services.Count(item => item.ServiceType.IsGenericType));
+        }
+    }
+
     // The other way round for a method that constructs its object first: a repeat whose table is
     // invalid too is refused for the table.
     [Fact]
@@ -142,6 +230,33 @@ public abstract class RegistrationBehaviour(StorageRegistrations package)
             Assert.Equal("options", Assert.IsType<ArgumentOutOfRangeException>(failure).ParamName);
     }
 
+    // The registrations whose one table is the family's: the store itself, its dead letters, and its
+    // dispatcher or processor.
+    private StorageRegistration[] Roles<TStore>(string family, StorageTable table)
+    {
+        StorageRegistration[] roles =
+        [
+            .. package
+                .Calls<TStore>(_ => table)
+                .Where(call => call.Tables is [var only] && only == $"{family} table {table}"),
+        ];
+        Assert.Equal(3, roles.Length);
+        return roles;
+    }
+
+    private static IEnumerable<(StorageTable First, StorageTable Second)> InBothOrders(
+        (StorageTable First, StorageTable Second)[] tables
+    ) => tables.SelectMany(pair => new[] { pair, (pair.Second, pair.First) });
+
+    private static IEnumerable<(StorageRegistration First, StorageRegistration Second)> Pairs(
+        StorageRegistration[] firsts,
+        StorageRegistration[] others
+    ) =>
+        from first in firsts
+        from second in others
+        where first.Method != second.Method
+        select (first, second);
+
     private static OutboxDispatchOptions Options() =>
         new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero };
 
@@ -159,4 +274,6 @@ public abstract class RegistrationBehaviour(StorageRegistrations package)
         );
 
     private sealed class Billing;
+
+    private sealed class Shipping;
 }

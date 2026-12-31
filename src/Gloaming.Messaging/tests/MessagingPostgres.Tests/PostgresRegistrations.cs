@@ -14,6 +14,22 @@ internal sealed class PostgresRegistrations : StorageRegistrations
     public override IReadOnlyList<StorageTable?> InvalidTables { get; } =
     [null, new(new string('s', 64), "inbox"), new("billing", new string('t', 64))];
 
+    public override IReadOnlyList<(
+        StorageTable First,
+        StorageTable Second
+    )> SpellingsOfOneTable { get; } = [];
+
+    // PostgreSQL compares every character.
+    public override IReadOnlyList<(
+        StorageTable First,
+        StorageTable Second
+    )> DifferentTables { get; } =
+    [
+        (new("billing", "messages"), new("billing", "MESSAGES")),
+        (new("billing", "messages"), new("BILLING", "messages")),
+        (new("billing", "messages"), new("billing", "messages ")),
+    ];
+
     protected override string CreateSql(Func<string, StorageTable> table) =>
         string.Join(
             '\n',

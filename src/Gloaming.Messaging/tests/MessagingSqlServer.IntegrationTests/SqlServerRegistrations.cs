@@ -14,6 +14,23 @@ internal sealed class SqlServerRegistrations : StorageRegistrations
     public override IReadOnlyList<StorageTable?> InvalidTables { get; } =
     [null, new(new string('s', 129), "inbox"), new("billing", new string('t', 129))];
 
+    // SQL Server compares names as if spaces followed the shorter one.
+    public override IReadOnlyList<(
+        StorageTable First,
+        StorageTable Second
+    )> SpellingsOfOneTable { get; } =
+    [
+        (new("dbo", "Results"), new("DBO", "RESULTS")),
+        (new("dbo", "Results"), new("dbo", "Results ")),
+        (new("dbo", "Results"), new("dbo ", "Results")),
+        (new("dbo", "Results  "), new("DBO ", "RESULTS")),
+    ];
+
+    public override IReadOnlyList<(
+        StorageTable First,
+        StorageTable Second
+    )> DifferentTables { get; } = [(new("dbo", "Results"), new("dbo", " Results"))];
+
     protected override string CreateSql(Func<string, StorageTable> table) =>
         string.Join(
             '\n',

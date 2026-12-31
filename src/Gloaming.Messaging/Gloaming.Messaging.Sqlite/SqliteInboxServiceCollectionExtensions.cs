@@ -1,5 +1,4 @@
 using Gloaming.Json;
-using Gloaming.StorageVerification.StorageAuthoring;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -8,7 +7,7 @@ namespace Gloaming.Messaging.Sqlite;
 /// <summary>Optional registration of the SQLite inbox roles under a store key.</summary>
 /// <remarks>Each method binds an object that can also be constructed directly to its role under
 /// <c>TStore</c>, and records its table there for <c>VerifyGloamingStorageAsync</c>; none starts a
-/// worker or creates a table.</remarks>
+/// worker or creates a table. The methods for one <c>TStore</c> name one table.</remarks>
 public static class SqliteInboxServiceCollectionExtensions
 {
     /// <summary>Registers scoped intake into one inbox table.</summary>
@@ -21,7 +20,8 @@ public static class SqliteInboxServiceCollectionExtensions
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPayloadBytes"/> is not
     /// positive.</exception>
     /// <exception cref="InvalidOperationException">An inbox is already registered for
-    /// <typeparamref name="TStore"/>.</exception>
+    /// <typeparamref name="TStore"/>, or another inbox role of the store is
+    /// registered with a different table.</exception>
     public static IServiceCollection AddSqliteInbox<TStore>(
         this IServiceCollection services,
         StorageTable table,
@@ -33,10 +33,7 @@ public static class SqliteInboxServiceCollectionExtensions
 
         MessagingStorageRules.AdmitRegistration<IInbox<TStore>>(services);
 
-        services.AddKeyedSingleton<IStorageVerification>(
-            typeof(TStore),
-            SqliteMessagingTables.Inbox(table)
-        );
+        SqliteMessagingTables.AddInbox<TStore>(services, table);
         services.AddScoped<IInbox<TStore>>(_ => new SqliteInbox<TStore>(table, maxPayloadBytes));
         return services;
     }
@@ -49,7 +46,8 @@ public static class SqliteInboxServiceCollectionExtensions
     /// <param name="table">The inbox table.</param>
     /// <returns>The same service collection.</returns>
     /// <exception cref="InvalidOperationException">A dead-letter reader is already registered for
-    /// <typeparamref name="TStore"/>.</exception>
+    /// <typeparamref name="TStore"/>, or another inbox role of the store is
+    /// registered with a different table.</exception>
     public static IServiceCollection AddSqliteInboxDeadLetters<TStore>(
         this IServiceCollection services,
         StorageTable table
@@ -59,10 +57,7 @@ public static class SqliteInboxServiceCollectionExtensions
 
         MessagingStorageRules.AdmitRegistration<IInboxDeadLetters<TStore>>(services);
 
-        services.AddKeyedSingleton<IStorageVerification>(
-            typeof(TStore),
-            SqliteMessagingTables.Inbox(table)
-        );
+        SqliteMessagingTables.AddInbox<TStore>(services, table);
         services.AddScoped<IInboxDeadLetters<TStore>>(_ => new SqliteInboxDeadLetters<TStore>(
             table
         ));
@@ -88,7 +83,8 @@ public static class SqliteInboxServiceCollectionExtensions
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="retryDelay"/> is
     /// negative.</exception>
     /// <exception cref="InvalidOperationException">A processor is already registered for
-    /// <typeparamref name="TStore"/>.</exception>
+    /// <typeparamref name="TStore"/>, or another inbox role of the store is
+    /// registered with a different table.</exception>
     public static IServiceCollection AddSqliteInboxProcessor<TStore>(
         this IServiceCollection services,
         StorageTable table,
@@ -101,10 +97,7 @@ public static class SqliteInboxServiceCollectionExtensions
         _ = new SqliteInboxProcessor<TStore>(table, retryDelay);
         MessagingStorageRules.AdmitRegistration<IInboxProcessor<TStore>>(services);
 
-        services.AddKeyedSingleton<IStorageVerification>(
-            typeof(TStore),
-            SqliteMessagingTables.Inbox(table)
-        );
+        SqliteMessagingTables.AddInbox<TStore>(services, table);
 
         services.AddScoped<IInboxProcessor<TStore>>(provider => new SqliteInboxProcessor<TStore>(
             table,

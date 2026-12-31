@@ -574,3 +574,9 @@ They resolve their dependencies as the
 Each method also records its tables under `TStore`, so that
 [one call](../../Gloaming.StorageVerification/README.md#verify-everything-that-is-registered)
 verifies the storage of everything registered.
+
+The outbox methods for one `TStore` name one table, and so do the inbox methods; a different one [is
+refused](../Gloaming.Messaging/README.md#registration). Names that differ only in
+case or in trailing spaces count as one table. SQL Server ignores the trailing spaces in every database, and
+the case where the collation does, so two tables that only a case-sensitive database tells apart are not
+refused.

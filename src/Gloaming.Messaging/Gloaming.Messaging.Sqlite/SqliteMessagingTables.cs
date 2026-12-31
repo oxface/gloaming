@@ -1,5 +1,6 @@
 using Gloaming.StorageVerification.Sqlite.StorageAuthoring;
 using Gloaming.StorageVerification.StorageAuthoring;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Sqlite;
 
@@ -14,6 +15,25 @@ internal static class SqliteMessagingTables
         SqliteTableVerification.ExpectedSchema,
         "gloaming_expected_sets"
     );
+
+    // What each registration of an outbox role adds beside the role.
+    internal static void AddOutbox<TStore>(IServiceCollection services, StorageTable table)
+    {
+        // Creating the verification checks the names, so an invalid table is not recorded.
+        var verification = Outbox(table);
+        MessagingStorageRules.BindOutboxTable<TStore>(services, table, SqliteNameComparer.Instance);
+
+        services.AddKeyedSingleton<IStorageVerification>(typeof(TStore), verification);
+    }
+
+    // The same for an inbox role.
+    internal static void AddInbox<TStore>(IServiceCollection services, StorageTable table)
+    {
+        var verification = Inbox(table);
+        MessagingStorageRules.BindInboxTable<TStore>(services, table, SqliteNameComparer.Instance);
+
+        services.AddKeyedSingleton<IStorageVerification>(typeof(TStore), verification);
+    }
 
     internal static IStorageVerification Outbox(StorageTable table) =>
         Verification("outbox", table, SqliteMessagingSchema.CreateOutboxTableSql(Expected));
