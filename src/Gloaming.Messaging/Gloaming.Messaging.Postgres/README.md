@@ -275,7 +275,8 @@ Each method also records its tables under `TStore`, so that
 [one call](../../Gloaming.StorageVerification/README.md#verify-everything-that-is-registered)
 verifies the storage of everything registered.
 
-The outbox methods for one `TStore` name one table, and so do the inbox methods; a different one [is
+The outbox methods for one `TStore` name one table, and so do the inbox methods. The `outbox` of
+`AddPostgresDueIntents` is the table of the outbox methods. A different one [is
 refused](../Gloaming.Messaging/README.md#registration). Names are compared exactly, as PostgreSQL compares them.
 
 ## Outbox dispatch

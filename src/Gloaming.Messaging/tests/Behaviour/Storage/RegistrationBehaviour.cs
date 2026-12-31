@@ -230,17 +230,18 @@ public abstract class RegistrationBehaviour(StorageRegistrations package)
             Assert.Equal("options", Assert.IsType<ArgumentOutOfRangeException>(failure).ParamName);
     }
 
-    // The registrations whose one table is the family's: the store itself, its dead letters, and its
-    // dispatcher or processor.
+    // Every registration that takes the family's table: the store itself, its dead letters, its
+    // dispatcher or processor, and for the outbox the due intents, where the package has them. The
+    // due-intent table has its own name, so that only the family's table differs.
     private StorageRegistration[] Roles<TStore>(string family, StorageTable table)
     {
         StorageRegistration[] roles =
         [
             .. package
-                .Calls<TStore>(_ => table)
-                .Where(call => call.Tables is [var only] && only == $"{family} table {table}"),
+                .Calls<TStore>(role => role == family ? table : new("billing", $"other_{role}"))
+                .Where(call => call.Tables.Contains($"{family} table {table}")),
         ];
-        Assert.Equal(3, roles.Length);
+        Assert.NotEmpty(roles);
         return roles;
     }
 
