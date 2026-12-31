@@ -46,4 +46,22 @@ public sealed class CommittedOutboxDeadLetters<TContext>(
                 ),
             cancellationToken
         );
+
+    public Task<DeadLetterDiscardResult> DiscardAsync(
+        string routeKey,
+        Guid messageId,
+        long expectedRevision,
+        CancellationToken cancellationToken = default
+    ) =>
+        database.InTransactionAsync(
+            transaction =>
+                letters.DiscardAsync(
+                    transaction,
+                    routeKey,
+                    messageId,
+                    expectedRevision,
+                    cancellationToken
+                ),
+            cancellationToken
+        );
 }

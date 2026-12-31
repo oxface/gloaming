@@ -4,7 +4,7 @@ using Gloaming.Messaging.StorageAuthoring;
 
 namespace Gloaming.Messaging.Postgres;
 
-/// <summary>PostgreSQL dead-letter inspection and operator redrive for one inbox table.</summary>
+/// <summary>PostgreSQL dead-letter inspection, operator redrive and discard for one inbox table.</summary>
 /// <remarks>
 /// Every operation runs SQL on the caller's transaction; the caller commits. Reads see the rows the
 /// connection's login can see under PostgreSQL grants and row-level security; EF query filters don't
@@ -92,6 +92,61 @@ public sealed class PostgresInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
         CancellationToken cancellationToken = default
     )
     {
+        await using var command = OnObserved(
+            transaction,
+            $"""
+            UPDATE {_table}
+            SET dead_lettered_at = NULL, available_at = statement_timestamp(), failures_since_redrive = 0,
+                revision = revision + 1, redrive_count = redrive_count + 1, last_redriven_at = statement_timestamp()
+            """,
+            subscriptionKey,
+            producerKey,
+            messageId,
+            expectedReceiptId,
+            expectedRevision
+        );
+        int changed = await DriverCallCancellation.ExecuteNonQueryAsync(command, cancellationToken);
+        return changed == 1 ? DeadLetterRedriveResult.Redriven : DeadLetterRedriveResult.NotApplied;
+    }
+
+    /// <inheritdoc />
+    public async Task<DeadLetterDiscardResult> DiscardAsync(
+        DbTransaction transaction,
+        string subscriptionKey,
+        string producerKey,
+        Guid messageId,
+        Guid expectedReceiptId,
+        long expectedRevision,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await using var command = OnObserved(
+            transaction,
+            $"DELETE FROM {_table}",
+            subscriptionKey,
+            producerKey,
+            messageId,
+            expectedReceiptId,
+            expectedRevision
+        );
+        int changed = await DriverCallCancellation.ExecuteNonQueryAsync(command, cancellationToken);
+        return changed == 1
+            ? DeadLetterDiscardResult.Discarded
+            : DeadLetterDiscardResult.NotApplied;
+    }
+
+    // The statement on the one dead letter that is still as the operator observed it: a redrive and a
+    // discard apply under the same condition.
+    private static DbCommand OnObserved(
+        DbTransaction transaction,
+        string statement,
+        string subscriptionKey,
+        string producerKey,
+        Guid messageId,
+        Guid expectedReceiptId,
+        long expectedRevision
+    )
+    {
         ArgumentNullException.ThrowIfNull(transaction);
         MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
         MessagingStorageRules.AdmitKey(producerKey, nameof(producerKey));
@@ -100,12 +155,10 @@ public sealed class PostgresInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
         ArgumentOutOfRangeException.ThrowIfNegative(expectedRevision);
         DriverTransaction.RequireOpen(transaction, Operation);
 
-        await using var command = PostgresSql.Command(
+        var command = PostgresSql.Command(
             transaction,
             $"""
-            UPDATE {_table}
-            SET dead_lettered_at = NULL, available_at = statement_timestamp(), failures_since_redrive = 0,
-                revision = revision + 1, redrive_count = redrive_count + 1, last_redriven_at = statement_timestamp()
+            {statement}
             WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id
                 AND receipt_id = @receipt AND revision = @revision AND processed_at IS NULL AND dead_lettered_at IS NOT NULL
             """
@@ -115,8 +168,7 @@ public sealed class PostgresInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
         PostgresSql.Parameter(command, "id", messageId);
         PostgresSql.Parameter(command, "receipt", expectedReceiptId);
         PostgresSql.Parameter(command, "revision", expectedRevision);
-        int changed = await DriverCallCancellation.ExecuteNonQueryAsync(command, cancellationToken);
-        return changed == 1 ? DeadLetterRedriveResult.Redriven : DeadLetterRedriveResult.NotApplied;
+        return command;
     }
 
     private DbCommand DeadLetters(

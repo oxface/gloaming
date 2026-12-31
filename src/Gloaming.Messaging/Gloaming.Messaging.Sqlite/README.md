@@ -145,7 +145,7 @@ Messaging's tables also accept a `tenant_key` tightened to `NOT NULL`.
 | `SqliteWorkflow.StartAsync`, `HandleReplyAsync`, `SignalAsync` | The caller's transaction | Takes the write lock with its first statement | The caller |
 | `SqliteWorkflow.ReadAsync` | The caller's transaction | Reads only | The caller |
 | Dead-letter `ListAsync`, `GetAsync` | The caller's transaction | Reads only | The caller |
-| Dead-letter `RedriveAsync` | The caller's transaction | Its update takes the write lock | The caller |
+| Dead-letter `RedriveAsync`, `DiscardAsync` | The caller's transaction | Its update or delete takes the write lock | The caller |
 | `SqliteOutboxDiagnostics.ReadBacklogAsync` | The caller's transaction | Reads only | The caller |
 | `SqliteMessagingSchema.Verify…Async` | An open connection with no transaction on it | Takes no write lock on the table's database | Nobody; the method rolls it back |
 | `SqliteOutboxRetention.DeleteDispatchedBatchAsync`, `SqliteInboxRetention.DeleteProcessedBatchAsync`, `SqliteDueIntentRetention.DeleteClosedBatchAsync` | The caller's transaction | Its delete takes the write lock | The caller |
@@ -182,7 +182,7 @@ released before the timeout passes, a cancelled call does this:
 | `DispatchAsync` that waits to claim, `ProcessAsync` | It throws `OperationCanceledException` |
 | `EfInboxTransactionSource<TContext>` | It returns the transaction, and the processing step throws `OperationCanceledException` |
 | `ReleaseAsync` | The cancellation no longer stops it, because it doesn't pass the token on once it has the lock: it releases the batch and returns the IDs |
-| Any other operation | It goes on to its next statement that takes the token, which throws `OperationCanceledException`. With none left, the cancellation doesn't stop it, as with an enqueue, `RedriveAsync` or a retention batch |
+| Any other operation | It goes on to its next statement that takes the token, which throws `OperationCanceledException`. With none left, the cancellation doesn't stop it, as with an enqueue, `RedriveAsync`, `DiscardAsync` or a retention batch |
 
 So a call can return normally although its token was cancelled while it waited. Go by the result, not by the
 token. A worker that is stopped while it waits to claim or to begin a step ends without an error.

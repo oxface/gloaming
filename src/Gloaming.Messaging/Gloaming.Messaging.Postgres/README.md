@@ -146,7 +146,7 @@ Messaging's tables also accept a `tenant_key` tightened to `NOT NULL`. The
 | `PostgresRecurringIntents.PlanAsync`, `StopAsync` | The caller's transaction | ReadCommitted | The caller |
 | `PostgresWorkflow.StartAsync`, `HandleReplyAsync`, `SignalAsync` | The caller's transaction | ReadCommitted | The caller |
 | `PostgresWorkflow.ReadAsync` | The caller's transaction | Any isolation level | The caller |
-| Dead-letter `ListAsync`, `GetAsync`, `RedriveAsync` | The caller's transaction | Any isolation level | The caller |
+| Dead-letter `ListAsync`, `GetAsync`, `RedriveAsync`, `DiscardAsync` | The caller's transaction | Any isolation level | The caller |
 | `PostgresOutboxDiagnostics.ReadBacklogAsync` | The caller's transaction | ReadCommitted | The caller |
 | `PostgresMessagingSchema.Verify…Async` | An open connection with no transaction on it | Begins its own transaction | Nobody; the method rolls it back |
 | `PostgresOutboxRetention.DeleteDispatchedBatchAsync`, `PostgresInboxRetention.DeleteProcessedBatchAsync`, `PostgresDueIntentRetention.DeleteClosedBatchAsync` | The caller's transaction | ReadCommitted | The caller |
@@ -351,9 +351,9 @@ The result counts the receipts deleted in this transaction. A batch can return f
 when it reaches it. Commit each batch and repeat while the batch is full. After a short batch,
 try again on the next scheduled run.
 
-An open batch holds processed receipts only, so processing and redrive don't wait for it. The intake of a
-delivery whose receipt the batch deletes waits until the batch ends. Once the batch commits, the delivery is
-queued again.
+An open batch holds processed receipts only, so processing, redrive and discard don't wait for it. The
+intake of a delivery whose receipt the batch deletes waits until the batch ends. Once the batch commits, the
+delivery is queued again.
 
 The login needs these grants:
 

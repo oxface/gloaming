@@ -813,25 +813,6 @@ public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
             )
         );
 
-    private static async Task DeadLetterAsync(
-        StorageHarness<TStore> harness,
-        string code,
-        params OutgoingMessage[] messages
-    )
-    {
-        await EnqueueCommittedAsync(harness, messages);
-        var dispatcher = harness.Dispatcher(
-            new RecordingPublisher { Failing = true },
-            new OutboxPolicy<TStore>(code)
-        );
-        var connection = await harness.DispatchConnectionAsync();
-        foreach (var _ in messages)
-            Assert.Equal(
-                new OutboxDispatchResult(0, 1, 0),
-                await dispatcher.DispatchAsync(connection, 1, Token)
-            );
-    }
-
     // Each table pages its three letters. The tables hold the same rows, so only the table that a
     // continuation was issued for can make another table refuse it.
     private static async Task AssertContinuationBelongsToItsTableAsync<TReader, TLetter>(

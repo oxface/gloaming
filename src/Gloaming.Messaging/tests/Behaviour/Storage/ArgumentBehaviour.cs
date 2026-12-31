@@ -45,6 +45,7 @@ public abstract class ArgumentBehaviour<TStore>(
             ("routeKey", () => outgoing.ListAsync(untouchable, key, new(), Token)),
             ("routeKey", () => outgoing.GetAsync(untouchable, key, id, Token)),
             ("routeKey", () => outgoing.RedriveAsync(untouchable, key, id, 1, Token)),
+            ("routeKey", () => outgoing.DiscardAsync(untouchable, key, id, 1, Token)),
             ("failureCode", () =>
                 outgoing.ListAsync(untouchable, Route, new() { FailureCode = code }, Token)
             ),
@@ -72,6 +73,12 @@ public abstract class ArgumentBehaviour<TStore>(
             ("producerKey", () => incoming.GetAsync(untouchable, Subscription, key, id, Token)),
             ("producerKey", () =>
                 incoming.RedriveAsync(untouchable, Subscription, key, id, id, 1, Token)
+            ),
+            ("subscriptionKey", () =>
+                incoming.DiscardAsync(untouchable, key, Producer, id, id, 1, Token)
+            ),
+            ("producerKey", () =>
+                incoming.DiscardAsync(untouchable, Subscription, key, id, id, 1, Token)
             ),
             ("failureCode", () =>
                 incoming.ListAsync(
@@ -104,6 +111,8 @@ public abstract class ArgumentBehaviour<TStore>(
             ("messageId", () => outgoing.GetAsync(untouchable, Route, none, Token)),
             ("messageId", () => outgoing.RedriveAsync(untouchable, Route, none, 0, Token)),
             ("expectedRevision", () => outgoing.RedriveAsync(untouchable, Route, id, -1, Token)),
+            ("messageId", () => outgoing.DiscardAsync(untouchable, Route, none, 0, Token)),
+            ("expectedRevision", () => outgoing.DiscardAsync(untouchable, Route, id, -1, Token)),
             ("messageId", () =>
                 incoming.GetAsync(untouchable, Subscription, Producer, none, Token)
             ),
@@ -115,6 +124,15 @@ public abstract class ArgumentBehaviour<TStore>(
             ),
             ("expectedRevision", () =>
                 incoming.RedriveAsync(untouchable, Subscription, Producer, id, id, -1, Token)
+            ),
+            ("messageId", () =>
+                incoming.DiscardAsync(untouchable, Subscription, Producer, none, id, 0, Token)
+            ),
+            ("expectedReceiptId", () =>
+                incoming.DiscardAsync(untouchable, Subscription, Producer, id, none, 0, Token)
+            ),
+            ("expectedRevision", () =>
+                incoming.DiscardAsync(untouchable, Subscription, Producer, id, id, -1, Token)
             ),
         ];
 
