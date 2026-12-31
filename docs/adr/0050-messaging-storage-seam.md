@@ -236,12 +236,12 @@ which each database's own suite derives with a harness. The body never asks whic
 
 ### Scope
 
-The decision covers the outbox, the inbox, command receipts and workflows on PostgreSQL, SQL Server and
-SQLite, and due intents, contribution sets and recurrence on PostgreSQL and SQLite, all with and without
-EF. SQLite is the second database that proves the contracts of those three.
+The decision covers the outbox, the inbox, command receipts, due intents and workflows on PostgreSQL, SQL
+Server and SQLite, and contribution sets and recurrence on PostgreSQL and SQLite, all with and without EF.
+SQLite is the second database that proves the contracts of those two.
 
-It doesn't cover a SQL Server store for due intents, contribution sets and recurrence, or row security on
-another database than PostgreSQL. [0023](0023-logical-command-receipts.md) owns the receipt contract,
+It doesn't cover a SQL Server store for contribution sets and recurrence, or row security on another
+database than PostgreSQL. [0023](0023-logical-command-receipts.md) owns the receipt contract,
 [0014](0014-bounded-durable-continuations.md) the workflow contract, and
 [0028](0028-committed-feed-and-projection-generations.md) applies the same seam to the event feed.
 
@@ -263,8 +263,9 @@ another database than PostgreSQL. [0023](0023-logical-command-receipts.md) owns 
   processing step therefore read the pending index without keeping locks and lock only the rows they take.
   They fail or slow down when [an index they use](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md#keep-these-indexes)
   is missing or has other keys. Retention finds its batch only through the index of the finished rows, and
-  inbox retention also seeks each receipt in the primary key, so that neither locks a pending row. A call
-  fails while an index that it reads is missing.
+  inbox retention also seeks each receipt in the primary key, so that neither locks a pending row. A release
+  of due intents and their retention work the same way. A call fails while an index that it reads is
+  missing.
 - **A SQL Server processing step locks through the clustered index** and not through the primary key,
   because it holds its lock while the handler runs, and intake, which locks key ranges of the primary key,
   would wait for it. That index is unique on the arrival time and the receipt ID, which adds the receipt ID

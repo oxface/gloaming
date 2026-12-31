@@ -2,7 +2,6 @@ using System.Text.Json;
 using Gloaming.Agents.Workflows;
 using Gloaming.Agents.Workflows.EntityFrameworkCore;
 using Gloaming.Conversations.EntityFrameworkCore;
-using Microsoft.Agents.AI.Workflows;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Samples.AgentPersistenceDemo;
@@ -35,7 +34,7 @@ public static class AdoptionJourney
             var events = await NativeWorkflowExecution.StartAsync(
                 DemoWorkflow.Build(database, client),
                 new DraftInput("Original context"),
-                Manager(database, cancellationToken),
+                Checkpoints(database, cancellationToken),
                 cancellationToken: cancellationToken
             );
             DemoWorkflow.Capture(head, events);
@@ -62,7 +61,7 @@ public static class AdoptionJourney
             var events = await NativeWorkflowExecution.ResumeAsync<ReviewRequest, ReviewResponse>(
                 DemoWorkflow.Build(database, client),
                 new(head.SessionId, head.CheckpointId),
-                Manager(database, cancellationToken),
+                Checkpoints(database, cancellationToken),
                 head.RequestId,
                 new(false, "Refine the document"),
                 cancellationToken: cancellationToken
@@ -92,7 +91,7 @@ public static class AdoptionJourney
             var events = await NativeWorkflowExecution.ResumeAsync<ReviewRequest, ReviewResponse>(
                 DemoWorkflow.Build(database, client),
                 new(head.SessionId, head.CheckpointId),
-                Manager(database, cancellationToken),
+                Checkpoints(database, cancellationToken),
                 head.RequestId,
                 new(true),
                 cancellationToken: cancellationToken
@@ -117,18 +116,16 @@ public static class AdoptionJourney
             );
     }
 
-    public static CheckpointManager Manager(
+    public static EfCheckpointStore<DemoContext> Checkpoints(
         DemoContext database,
         CancellationToken cancellationToken = default
     ) =>
-        NativeWorkflowExecution.Checkpoints(
-            new EfCheckpointStore<DemoContext>(
-                database,
-                database.Contexts,
-                database.Partition,
-                "document",
-                cancellationToken: cancellationToken
-            )
+        new(
+            database,
+            database.Contexts,
+            database.Partition,
+            "document",
+            cancellationToken: cancellationToken
         );
 
     public static EfConversationTranscript<DemoContext> Transcript(DemoContext database) =>

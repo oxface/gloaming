@@ -79,7 +79,7 @@ public sealed class PendingRequestTests
         var events = await NativeWorkflowExecution.StartAsync(
             new WorkflowBuilder(new Relay("only")).Build(),
             "input",
-            CheckpointManager.CreateInMemory(),
+            new MemoryCheckpointStore(),
             cancellationToken: Token
         );
 
@@ -144,11 +144,11 @@ public sealed class PendingRequestTests
     [Fact]
     public async Task Request_WhenAnExecutorHaltsInItsSuperstep_IsRefusedInsteadOfGivenAnEarlierCheckpoint()
     {
-        var checkpoints = CheckpointManager.CreateInMemory();
+        var store = new MemoryCheckpointStore();
         var events = await NativeWorkflowExecution.StartAsync(
             Graph(),
             "input",
-            checkpoints,
+            store,
             cancellationToken: Token
         );
         var request = Assert.Single(events.OfType<RequestInfoEvent>()).Request;
@@ -158,7 +158,7 @@ public sealed class PendingRequestTests
             NativeWorkflowExecution.ResumeAsync<Question, string>(
                 Graph(),
                 earlier,
-                checkpoints,
+                store,
                 request.RequestId,
                 "yes",
                 cancellationToken: Token
@@ -191,11 +191,11 @@ public sealed class PendingRequestTests
     [Fact]
     public async Task Request_WhenAnExecutorHaltsInALaterSuperstep_IsRefusedAlthoughEarlierCheckpointsHoldIt()
     {
-        var checkpoints = CheckpointManager.CreateInMemory();
+        var store = new MemoryCheckpointStore();
         var events = await NativeWorkflowExecution.StartAsync(
             Branching(new Halt()),
             "input",
-            checkpoints,
+            store,
             cancellationToken: Token
         );
         var request = Assert.Single(events.OfType<RequestInfoEvent>()).Request;
@@ -209,7 +209,7 @@ public sealed class PendingRequestTests
             await NativeWorkflowExecution.ResumeAsync<Question, string>(
                 Branching(new Halt()),
                 checkpoint,
-                checkpoints,
+                store,
                 request.RequestId,
                 "yes",
                 cancellationToken: Token
@@ -222,11 +222,11 @@ public sealed class PendingRequestTests
     [Fact]
     public async Task Request_LeftPendingByAResume_IsNotInItsEventsButStillPendingAtItsCheckpoint()
     {
-        var checkpoints = CheckpointManager.CreateInMemory();
+        var store = new MemoryCheckpointStore();
         var started = await NativeWorkflowExecution.StartAsync(
             Graph(),
             "input",
-            checkpoints,
+            store,
             cancellationToken: Token
         );
         var question = started.PendingRequest<Question>();
@@ -237,7 +237,7 @@ public sealed class PendingRequestTests
         var resumed = await NativeWorkflowExecution.ResumeAsync<Question, string>(
             Graph(),
             question.Checkpoint,
-            checkpoints,
+            store,
             question.RequestId,
             "yes",
             cancellationToken: Token
@@ -252,7 +252,7 @@ public sealed class PendingRequestTests
         var finished = await NativeWorkflowExecution.ResumeAsync<Approval, string>(
             Graph(),
             newest,
-            checkpoints,
+            store,
             approval.RequestId,
             "granted",
             cancellationToken: Token
@@ -279,11 +279,11 @@ public sealed class PendingRequestTests
 
     private static async Task<IReadOnlyList<WorkflowEvent>> AssertResumesAsync(Func<Workflow> graph)
     {
-        var checkpoints = CheckpointManager.CreateInMemory();
+        var store = new MemoryCheckpointStore();
         var events = await NativeWorkflowExecution.StartAsync(
             graph(),
             "input",
-            checkpoints,
+            store,
             cancellationToken: Token
         );
 
@@ -299,7 +299,7 @@ public sealed class PendingRequestTests
         var resumed = await NativeWorkflowExecution.ResumeAsync<Question, string>(
             graph(),
             pending.Checkpoint,
-            checkpoints,
+            store,
             pending.RequestId,
             "yes",
             cancellationToken: Token
@@ -312,7 +312,7 @@ public sealed class PendingRequestTests
         NativeWorkflowExecution.StartAsync(
             graph,
             "input",
-            CheckpointManager.CreateInMemory(),
+            new MemoryCheckpointStore(),
             cancellationToken: Token
         );
 

@@ -40,7 +40,8 @@ The seam does not model these broker features:
 - **Order, partitions and sessions.** The outbox promises no order, so the envelope has no ordering
   key. The consumer's publisher chooses the broker's key, and the Kafka mapping takes the record key
   from the caller. A receiver compares the entity's version.
-- **Delayed delivery.** Due intents hold the message in the database, on PostgreSQL and SQLite.
+- **Delayed delivery.** Due intents hold the message in the database, on PostgreSQL, SQL Server and
+  SQLite.
 - **Request and reply.** Workflows match a reply to its request.
 
 ### RabbitMQ

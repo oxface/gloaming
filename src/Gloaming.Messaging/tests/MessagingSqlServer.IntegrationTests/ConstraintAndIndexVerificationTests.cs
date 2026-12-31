@@ -12,29 +12,34 @@ public sealed class ConstraintAndIndexVerificationTests(SqlServerFixture sqlServ
 {
     private static readonly StorageTable Outbox = new("dbo", "outbox");
     private static readonly StorageTable Inbox = new("dbo", "inbox");
+    private static readonly StorageTable Work = new("dbo", "work");
 
     protected override async Task<TableVerificationHarness> HarnessAsync() =>
         await SqlServerTableVerificationHarness.CreateAsync(sqlServer);
 
-    // The processing step names the inbox's pending index in a hint, and retention the processed one,
-    // and each fails without its index. No statement names another index, so an application may name
-    // that one as it likes.
+    // The processing step names the inbox's pending index in a hint, and retention the processed one;
+    // a release names the due intents' pending index, and retention the closed one. Each fails without
+    // its index. No statement names another index, so an application may name that one as it likes.
     [Theory]
-    [InlineData("ix_pending", 1)]
-    [InlineData("ix_processed", 1)]
-    [InlineData("ix_dead_letters", 0)]
-    public async Task InboxIndex_UnderAnotherName_FailsVerificationOnlyIfAStatementNamesIt(
+    [InlineData("inbox", "ix_pending", 1)]
+    [InlineData("inbox", "ix_processed", 1)]
+    [InlineData("inbox", "ix_dead_letters", 0)]
+    [InlineData("due intents", "ix_pending", 1)]
+    [InlineData("due intents", "ix_closed", 1)]
+    [InlineData("due intents", "ix_message", 0)]
+    public async Task Index_UnderAnotherName_FailsVerificationOnlyIfAStatementNamesIt(
+        string role,
         string index,
         int differences
     )
     {
         await using var harness = await SqlServerTableVerificationHarness.CreateAsync(sqlServer);
-        var ddl = harness.Texts.Single(text => text.Role == "inbox");
+        var ddl = harness.Texts.Single(text => text.Role == role);
 
         var found = await harness.DifferencesAsync(
             ddl,
-            [Inbox],
-            ddl.Create([Inbox]) + $"EXEC sp_rename 'dbo.inbox.{index}', 'own', 'INDEX';"
+            [Work],
+            ddl.Create([Work]) + $"EXEC sp_rename 'dbo.work.{index}', 'own', 'INDEX';"
         );
 
         Assert.Equal(differences, found.Length);
@@ -127,6 +132,10 @@ public sealed class ConstraintAndIndexVerificationTests(SqlServerFixture sqlServ
     [InlineData(
         "inbox",
         "ck_work_failure_metadata ck_work_payload ck_work_receipt ck_work_recovery_counts ck_work_recovery_state ck_work_redrive_metadata ck_work_schema df_work_available_at df_work_failure_count df_work_failures_since_redrive df_work_receipt_id df_work_received_at df_work_redrive_count df_work_revision pk_work"
+    )]
+    [InlineData(
+        "due intents",
+        "ck_work_closed ck_work_payload ck_work_schema ck_work_state pk_work"
     )]
     [InlineData(
         "workflows",

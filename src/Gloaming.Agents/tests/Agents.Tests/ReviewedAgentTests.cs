@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Gloaming.Agents.Workflows;
 using Microsoft.Agents.AI;
@@ -60,7 +61,7 @@ public sealed class ReviewedAgentTests
                 NativeWorkflowExecution.ResumeAsync<OtherRequest, Response>(
                     Build(client),
                     Pending(first).Checkpoint,
-                    NativeWorkflowExecution.Checkpoints(store),
+                    store,
                     Pending(first).RequestId,
                     new("accept"),
                     cancellationToken: Token
@@ -96,7 +97,8 @@ public sealed class ReviewedAgentTests
             var events = await NativeWorkflowExecution.StartAsync(
                 Build(new ScriptedClient()),
                 new Input("original"),
-                NativeWorkflowExecution.Checkpoints(store, options),
+                store,
+                serializerOptions: options,
                 cancellationToken: Token
             );
 
@@ -117,6 +119,48 @@ public sealed class ReviewedAgentTests
         }
     }
 
+    // MAF writes with options of its own, and takes this one setting from those of the turn.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StoredCheckpoint_OfAStart_IsWrittenWithTheOutOfOrderSettingOfItsOptions(
+        bool strictOrder
+    )
+    {
+        var store = new MemoryCheckpointStore();
+        var options = strictOrder
+            ? new JsonSerializerOptions(JsonSerializerDefaults.Web)
+            {
+                TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
+            }
+            : null;
+        var ask = new AskForSettings();
+        var port = RequestPort.Create<SettingsRequest, string>("settings");
+
+        var events = await NativeWorkflowExecution.StartAsync(
+            new WorkflowBuilder(ask).AddEdge(ask, port).Build(),
+            "input",
+            store,
+            serializerOptions: options,
+            cancellationToken: Token
+        );
+
+        var head = events.PendingRequest<SettingsRequest>()?.Checkpoint;
+        Assert.NotNull(head);
+        var stored = await store.RetrieveCheckpointAsync(head.SessionId, head);
+        var request = Assert.Single(
+            stored.GetProperty("runnerData").GetProperty("outstandingRequests").EnumerateArray()
+        );
+        Assert.Equal(
+            !strictOrder,
+            request
+                .GetProperty("data")
+                .GetProperty("value")
+                .GetProperty("allowsOutOfOrder")
+                .GetBoolean()
+        );
+    }
+
     [Fact]
     public async Task ReorderedCheckpointMetadata_OnResume_IsAcceptedOnlyIfOutOfOrderMetadataIsAllowed()
     {
@@ -133,7 +177,7 @@ public sealed class ReviewedAgentTests
             var first = await NativeWorkflowExecution.StartAsync(
                 Build(client),
                 new Input("original"),
-                NativeWorkflowExecution.Checkpoints(store),
+                store,
                 cancellationToken: Token
             );
 
@@ -152,9 +196,10 @@ public sealed class ReviewedAgentTests
                 NativeWorkflowExecution.ResumeAsync<Review, Response>(
                     Build(client),
                     head,
-                    NativeWorkflowExecution.Checkpoints(store, strictOrder),
+                    store,
                     Pending(first).RequestId,
                     new("accept"),
+                    serializerOptions: strictOrder,
                     cancellationToken: Token
                 )
             );
@@ -164,7 +209,7 @@ public sealed class ReviewedAgentTests
             var accepted = await NativeWorkflowExecution.ResumeAsync<Review, Response>(
                 Build(client),
                 head,
-                NativeWorkflowExecution.Checkpoints(store),
+                store,
                 Pending(first).RequestId,
                 new("accept"),
                 cancellationToken: Token
@@ -188,7 +233,7 @@ public sealed class ReviewedAgentTests
         return await NativeWorkflowExecution.StartAsync(
             Build(client),
             new Input("original"),
-            NativeWorkflowExecution.Checkpoints(store),
+            store,
             cancellationToken: token
         );
     }
@@ -205,7 +250,7 @@ public sealed class ReviewedAgentTests
         return await NativeWorkflowExecution.ResumeAsync<Review, Response>(
             Build(client),
             Pending(events).Checkpoint,
-            NativeWorkflowExecution.Checkpoints(store),
+            store,
             Pending(events).RequestId,
             response,
             cancellationToken: token
@@ -252,6 +297,40 @@ public sealed class ReviewedAgentTests
     public sealed record OtherRequest(string Proposal);
 
     public sealed record Response(string Decision, string Feedback = "");
+
+    [JsonConverter(typeof(SettingsConverter))]
+    private sealed record SettingsRequest;
+
+    // Stores the setting that it is called with.
+    private sealed class SettingsConverter : JsonConverter<SettingsRequest>
+    {
+        public override SettingsRequest Read(
+            ref Utf8JsonReader reader,
+            Type typeToConvert,
+            JsonSerializerOptions options
+        ) => throw new NotSupportedException();
+
+        public override void Write(
+            Utf8JsonWriter writer,
+            SettingsRequest value,
+            JsonSerializerOptions options
+        )
+        {
+            writer.WriteStartObject();
+            writer.WriteBoolean("allowsOutOfOrder", options.AllowOutOfOrderMetadataProperties);
+            writer.WriteEndObject();
+        }
+    }
+
+    [SendsMessage(typeof(SettingsRequest))]
+    private sealed class AskForSettings() : Executor<string>("ask-for-settings")
+    {
+        public override ValueTask HandleAsync(
+            string input,
+            IWorkflowContext context,
+            CancellationToken cancellationToken = default
+        ) => context.SendMessageAsync(new SettingsRequest(), cancellationToken: cancellationToken);
+    }
 
     [SendsMessage(typeof(List<ChatMessage>))]
     [SendsMessage(typeof(TurnToken))]

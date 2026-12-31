@@ -22,9 +22,10 @@ namespace Gloaming.Messaging.SqlServer;
 /// text to the live table: it reports what the text has and the table lacks or has differently, and
 /// of what the table has in addition only a column that is <c>NOT NULL</c> without a default. It
 /// accepts a <c>tenant_key</c> tightened to <c>NOT NULL</c> and compares no constraint or index name,
-/// except the inbox's <c>ix_pending</c> and <c>ix_processed</c>, which the processing step and
-/// retention name. It sees no grants, triggers or rows. It needs <c>VIEW DEFINITION</c> on the
-/// table: without it, SQL Server hides the text of checks, defaults and index filters.
+/// except those that a statement names: the inbox's <c>ix_pending</c> and <c>ix_processed</c>, and
+/// the due intents' <c>ix_pending</c> and <c>ix_closed</c>. It sees no grants, triggers or rows. It
+/// needs <c>VIEW DEFINITION</c> on the table: without it, SQL Server hides the text of checks,
+/// defaults and index filters.
 /// </para>
 /// </remarks>
 public static class SqlServerMessagingSchema
@@ -221,6 +222,71 @@ public static class SqlServerMessagingSchema
     ) =>
         StorageVerifications.VerifyAsync(
             [SqlServerMessagingTables.Inbox(table)],
+            connection,
+            cancellationToken
+        );
+
+    /// <summary>The DDL of one due-intent table.</summary>
+    /// <param name="table">The due-intent table.</param>
+    /// <returns>A CREATE TABLE statement followed by three CREATE INDEX statements.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units.</exception>
+    public static string CreateDueIntentTableSql(StorageTable table)
+    {
+        string quoted = SqlServerSql.Quote(table);
+        return $"""
+            CREATE TABLE {quoted} (
+                scope_key nvarchar(256) COLLATE {SqlServerSql.KeyCollation} NOT NULL,
+                schedule_id uniqueidentifier NOT NULL,
+                occurrence_id uniqueidentifier NOT NULL,
+                due_at datetimeoffset(7) NOT NULL,
+                state int NOT NULL,
+                closed_at datetimeoffset(7) NULL,
+                message_id uniqueidentifier NOT NULL,
+                route_key nvarchar(256) COLLATE {SqlServerSql.KeyCollation} NOT NULL,
+                message_name nvarchar(max) NOT NULL,
+                schema_version int NOT NULL,
+                payload nvarchar(max) NOT NULL,
+                tenant_key nvarchar(max) NULL,
+                correlation_id nvarchar(max) NULL,
+                causation_id nvarchar(max) NULL,
+                trace_parent nvarchar(max) NULL,
+                trace_state nvarchar(max) NULL,
+                {Key(table)}PRIMARY KEY (scope_key, schedule_id, occurrence_id),
+                {Check(
+                table,
+                "closed"
+            )}CHECK ((state = 1 AND closed_at IS NULL) OR (state <> 1 AND closed_at IS NOT NULL)),
+                {Check(table, "payload")}CHECK (ISJSON(payload, VALUE) = 1),
+                {Check(table, "schema")}CHECK (schema_version > 0),
+                {Check(table, "state")}CHECK (state IN (1, 2, 3))
+            );
+            CREATE UNIQUE INDEX [ix_message] ON {quoted} (message_id);
+            CREATE INDEX [ix_pending] ON {quoted} (scope_key, due_at, schedule_id, occurrence_id) WHERE state = 1;
+            CREATE INDEX [ix_closed] ON {quoted} (scope_key, closed_at, schedule_id, occurrence_id) WHERE closed_at IS NOT NULL;
+            """;
+    }
+
+    /// <summary>Verifies that a live due-intent table has everything the DDL of
+    /// <see cref="CreateDueIntentTableSql"/> gives it.</summary>
+    /// <param name="connection">An open connection with no transaction on it, neither one begun
+    /// through the driver nor one begun with SQL text.</param>
+    /// <param name="table">The live due-intent table.</param>
+    /// <param name="cancellationToken">Cancels the comparison.</param>
+    /// <returns>A task that completes when the table lacks nothing.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units.</exception>
+    /// <exception cref="InvalidOperationException">The table differs, and the message lists every
+    /// difference; or the connection has a transaction or is not open; or an ambient transaction is
+    /// current; or the login lacks <c>VIEW DEFINITION</c> on the table.</exception>
+    /// <exception cref="DbException">SQL Server refused a statement.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
+    /// completed.</exception>
+    public static Task VerifyDueIntentTableAsync(
+        DbConnection connection,
+        StorageTable table,
+        CancellationToken cancellationToken = default
+    ) =>
+        StorageVerifications.VerifyAsync(
+            [SqlServerMessagingTables.DueIntent(table)],
             connection,
             cancellationToken
         );

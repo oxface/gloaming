@@ -52,6 +52,16 @@ internal static class SqlServerMessagingTables
             "ix_processed"
         );
 
+    // The release names the first of these indexes in a hint, and retention the second.
+    internal static IStorageVerification DueIntent(StorageTable table) =>
+        Verification(
+            "due-intent",
+            table,
+            SqlServerMessagingSchema.CreateDueIntentTableSql(Expected),
+            "ix_pending",
+            "ix_closed"
+        );
+
     internal static IStorageVerification Workflow(StorageTable table) =>
         Verification("workflow", table, SqlServerMessagingSchema.CreateWorkflowTableSql(Expected));
 

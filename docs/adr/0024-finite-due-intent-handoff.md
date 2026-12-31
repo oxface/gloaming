@@ -12,9 +12,9 @@ message ID.
 
 ## Decision
 
-The contract `IDueIntents<TStore>` and the shared sequence live in `Gloaming.Messaging`, and the PostgreSQL
-and SQLite packages implement them without EF ([0050](0050-messaging-storage-seam.md)). There is
-[no SQL Server store](0050-messaging-storage-seam.md#scope).
+The contract `IDueIntents<TStore>` and the shared sequence live in `Gloaming.Messaging`, and the
+PostgreSQL, SQL Server and SQLite packages implement them without EF
+([0050](0050-messaging-storage-seam.md)).
 
 **Every operation writes at once on the caller's transaction and never commits.** The caller's change, once
 it is written, and the due intent commit or roll back together, and no save guard is needed. The caller
@@ -28,15 +28,17 @@ stored envelope that is no longer valid reaches the outbox, whose dispatcher dea
 ([0009](0009-transactional-outbox.md)), so it can't block the work behind it.
 
 **A message ID that the outbox already holds fails the release**, on every attempt, until an operator
-suppresses that occurrence by its key. Skipping it would hide a genuine reuse of the ID. Only a producer
-that enqueued the same ID itself causes it.
+suppresses that occurrence by its key. Skipping it would hide a genuine reuse of the ID. A producer that
+enqueued the same ID itself causes it. On SQL Server so does a caller that commits, instead of rolling back,
+after a release was cancelled or timed out.
 
 **Instants are whole microseconds in UTC**, and a finer one is refused rather than rounded.
 
-**On PostgreSQL, suppression, release and retention need `ReadCommitted`.** Suppression waits for a holder
-and decides on what it committed. Release and retention skip occurrences that another transaction holds, and
-at a stricter level they would fail on one that was changed after the transaction's snapshot. Staging is a
-plain insert and accepts any level.
+**On PostgreSQL and SQL Server, suppression, release and retention need `ReadCommitted`.** Suppression waits
+for a holder and decides on what it committed. Release and retention skip occurrences that another
+transaction holds. At a stricter level on PostgreSQL they would fail on one that was changed after the
+transaction's snapshot; SQL Server's `READPAST` isn't allowed at `Serializable`. Staging is a plain insert
+and accepts any level.
 
 **Retention compares the time of closing and not the due instant**, because an occurrence that was released
 late could otherwise be deleted at once. Until the consumer deletes closed rows, their keys and message IDs
@@ -57,8 +59,8 @@ stay refused.
 
 - A released occurrence can't be recalled, so the receiver checks whether the work is still wanted, under
   its own lock.
-- On PostgreSQL several releasers can share a scope and skip what another one holds. On SQLite they wait for
-  the one write lock.
+- On PostgreSQL and SQL Server several releasers can share a scope and skip what another one holds. On
+  SQLite they wait for the one write lock.
 - A scope selects what a release takes and isolates no tenant. On PostgreSQL the consumer can restrict
   occurrences with row security.
 - Consumers own calendars, recipients, polling and the commit. Recurrence

@@ -24,9 +24,9 @@ It brings MAF's workflows ([version](../../../docs/compatibility.md#dependency-b
 ## Example
 
 ```csharp
-var checkpoints = NativeWorkflowExecution.Checkpoints(store);
+// store is any ICheckpointStore<JsonElement>.
 var events = await NativeWorkflowExecution.StartAsync(
-    graph, new DraftInput("Annual report"), checkpoints, cancellationToken: cancellationToken);
+    graph, new DraftInput("Annual report"), store, cancellationToken: cancellationToken);
 
 // Null when the turn raised no ReviewRequest. Store the three IDs in a row of your own:
 if (events.PendingRequest<ReviewRequest>() is { } pending)
@@ -39,7 +39,7 @@ if (events.PendingRequest<ReviewRequest>() is { } pending)
 
 // Later, perhaps in another process, with a new graph and a new store:
 var continued = await NativeWorkflowExecution.ResumeAsync<ReviewRequest, ReviewResponse>(
-    graph, new CheckpointInfo(conversation.SessionId, conversation.CheckpointId), checkpoints,
+    graph, new CheckpointInfo(conversation.SessionId, conversation.CheckpointId), store,
     conversation.RequestId, new ReviewResponse(true), cancellationToken: cancellationToken);
 
 // Null when the turn yielded no ReviewOutcome, for example because it waits again:
@@ -75,8 +75,8 @@ var events = await NativeWorkflowExecution.StartWithoutCheckpointsAsync(
   MAF alone would read stored JSON into an unrelated type of the same shape. When no pending request fits, the
   resume throws `InvalidOperationException`. Other requests stay pending.
 - **A turn ends when the workflow ends, waits for an answer or is halted by an executor.** In a turn with checkpoints,
-  each superstep that completes stores one. A halt ends the turn before its superstep completes, so what happened in
-  that superstep is in no checkpoint. A request event alone doesn't show that a checkpoint was stored.
+  each superstep that completes stores one. A halt ends the turn before its superstep completes, so the events name no
+  checkpoint of that superstep. A request event alone doesn't show that a checkpoint was stored.
 - **A start returns all events of its turn, a resume only those after the answer.** An `IWorkflowEventObserver` sees each
   event when it is read, for a resume also those of the restoration. It runs synchronously and must not block for
   long. An exception from it aborts the turn and reaches you unchanged.
@@ -97,11 +97,12 @@ earlier version of it wrote.
 
 - **A request matches as in `ResumeAsync`:** its port declares exactly `TRequest`. Only the resume checks the type of the
   answer.
-- **After a halt the method throws,** because the superstep in which an executor called `RequestHaltAsync` has no
-  checkpoint. If it is the superstep that raised the request, the request is lost: the last `SuperStepCompletedEvent`
-  has the checkpoint before it, from which it can't be answered. If it is a later one, the checkpoints from the
-  request's superstep on hold the request, but not what happened in the halted superstep. Whether to resume from one
-  of those is yours to decide.
+- **After a halt the method throws,** because the events name no checkpoint of the superstep in which an executor
+  called `RequestHaltAsync`. MAF may still write one, which the events don't show.
+  - If the halted superstep raised the request, no checkpoint that the events name holds it: the last
+    `SuperStepCompletedEvent` has the checkpoint before it, from which the request can't be answered.
+  - If a later superstep halted, the checkpoints that the events name from the request's superstep on hold the request,
+    but not what happened in the halted superstep. Whether to resume from one of those is yours to decide.
 - **A request of a sub-workflow needs a port in the outer workflow,** with an edge from the sub-workflow to the port
   and one back. Without it the events hold no request and the method returns `null`, although the request stays
   pending inside the sub-workflow, as `CompletionInfo.HasPendingRequests` of the last superstep shows.
@@ -137,13 +138,17 @@ var outcomes = events.OfType<WorkflowOutputEvent>().Select(x => x.Data).OfType<R
 
 A failure that the workflow reports, of itself or of an executor, throws `WorkflowTurnFailedException`. `InnerException`
 is the reported exception, or null when there was none, and `ExecutorId` names the executor when one failed. MAF
-reports a checkpoint that the store couldn't write in the same way.
+reports a checkpoint that the store couldn't write in the same way, with one exception.
+
+**A failed write in the superstep in which an executor halts the workflow is not reported.** The events of the turn end
+at the halt, so the turn returns them whatever the store threw. They end in the same way when the write succeeded, so
+they don't show whether that checkpoint was stored.
 
 ```csharp
 try
 {
     events = await NativeWorkflowExecution.StartAsync(
-        graph, input, checkpoints, cancellationToken: cancellationToken);
+        graph, input, store, cancellationToken: cancellationToken);
 }
 catch (WorkflowTurnFailedException failure)
     when (failure.InnerException?.GetBaseException() is QuotaExceededException)
@@ -170,6 +175,10 @@ catch (WorkflowTurnFailedException failure)
   `DbException` stays in a `WorkflowTurnFailedException`, also after you cancelled.
 - **Without your cancellation,** one that an executor throws by itself, such as a timeout of a model
   client, is a failure of the workflow.
+- **The same holds for the checkpoint store.** When it ends a write with a cancellation that isn't yours, such as a
+  timeout of its own or the cancellation of another token, the turn fails, except after a halt. `InnerException` is the
+  store's exception and `ExecutorId` is null. An `IWorkflowEventObserver` gets a `WorkflowErrorEvent` whose exception
+  has the store's as its inner one.
 - **After a failure or a cancellation, MAF is asked to cancel the run, and its disposal is awaited.** An executor or a
   tool that ignores its cancellation token delays the return.
 - **The first failure counts.** A failure while cancelling or disposing doesn't replace it. When the turn itself went
@@ -182,8 +191,9 @@ you run the turn again.
 
 ## Serializer options of checkpoints
 
-`Checkpoints(store, serializerOptions)` creates MAF's JSON checkpoint manager. MAF writes with options of its own:
-camelCase names, names read in any case, no null values, and numbers also read from strings.
+`StartAsync` and `ResumeAsync` take the store and create MAF's JSON checkpoint manager over it. Their optional
+`serializerOptions` are passed to MAF, which writes with options of its own: camelCase names, names read in any case, no
+null values, and numbers also read from strings.
 
 - **They usually cover your types too:** messages, requests, responses and the state of executors. The names in a
   stored checkpoint then stay camelCase, whatever naming policy you pass.
@@ -191,10 +201,10 @@ camelCase names, names read in any case, no null values, and numbers also read f
   serialization off. There a changed naming policy or converter changes the stored form.
 - **`AllowOutOfOrderMetadataProperties` is taken from your options.** Without it, MAF refuses a checkpoint whose
   `$type` property is no longer first, for example because a store changed the order.
-- **Without options of your own,** the method passes `JsonSerializerDefaults.Web` with reflection and with
+- **Without options of your own,** the methods pass `JsonSerializerDefaults.Web` with reflection and with
   out-of-order metadata allowed.
 - **Metadata for your own types is yours to supply** where reflection is off, and so is making an application work that
   is compiled ahead of time (AOT).
 
-Read stored checkpoints with options that fit those they were written with. What else a stored checkpoint depends on is
+Pass the same options to a start and to each resume, or options that fit those the checkpoint was written with. What else a stored checkpoint depends on is
 in [compatibility](../../../docs/compatibility.md#four-separate-obligations).

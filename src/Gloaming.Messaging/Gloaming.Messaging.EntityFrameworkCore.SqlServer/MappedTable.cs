@@ -85,6 +85,10 @@ internal sealed class MappedTable
             index.IncludeProperties(included);
     }
 
+    // Without the filter that EF gives a unique index with a nullable column.
+    internal void UniqueIndex(string name, params string[] properties) =>
+        _row.HasIndex(properties).HasDatabaseName(name).IsUnique().HasFilter(null);
+
     internal void UniqueClusteredIndex(string name, string[] properties) =>
         _row.HasIndex(properties).HasDatabaseName(name).IsUnique().IsClustered();
 }

@@ -17,17 +17,20 @@ public sealed class ClockReadTests(SqlServerFixture sqlServer) : SqlServerProof(
         string run = Guid.NewGuid().ToString("N");
         var outboxTable = new StorageTable("billing", "clock_outbox_" + run);
         var inboxTable = new StorageTable("billing", "clock_inbox_" + run);
+        var dueIntentTable = new StorageTable("billing", "clock_due_intents_" + run);
+        await ExecuteAsync(SqlServerMessagingSchema.CreateDueIntentTableSql(dueIntentTable));
         await ExecuteAsync(SqlServerMessagingSchema.CreateOutboxTableSql(outboxTable));
         await ExecuteAsync(SqlServerMessagingSchema.CreateInboxTableSql(inboxTable));
 
         await UseOutboxAsync(outboxTable);
         await UseInboxAsync(inboxTable);
+        await UseDueIntentsAsync(dueIntentTable, outboxTable);
 
         var commands = await ClockCommandsAsync(run);
 
         // Outbox: claim, completion, retry, dead letter, redrive and backlog. Inbox: lock, completion,
-        // retry, dead letter and redrive.
-        Assert.Equal(11, commands.Count);
+        // retry, dead letter and redrive. Due intents: release, suppression by key and by schedule.
+        Assert.Equal(14, commands.Count);
         Assert.All(commands, text => Assert.Single(Regex.Matches(text, "SYSDATETIMEOFFSET")));
     }
 
@@ -154,6 +157,38 @@ public sealed class ClockReadTests(SqlServerFixture sqlServer) : SqlServerProof(
         await processor.ProcessAsync(step.Transaction, Subscription, handler, batchSize: 1, Token);
         await step.CommitAsync();
         return handler.MessageId;
+    }
+
+    private async Task UseDueIntentsAsync(StorageTable table, StorageTable outbox)
+    {
+        var intents = new SqlServerDueIntents<Billing>(table, outbox);
+        var due = new DateTimeOffset(2030, 3, 15, 9, 0, 0, TimeSpan.Zero);
+        var keys = Enumerable
+            .Range(0, 3)
+            .Select(_ => new DueIntentKey("billing", Guid.NewGuid(), Guid.NewGuid()))
+            .ToArray();
+        await using var transaction = await Harness.BeginAsync();
+        foreach (var key in keys)
+            await intents.StageAsync(transaction.Transaction, key, due, Message(), Token);
+
+        Assert.Equal(
+            DueIntentSuppression.Suppressed,
+            await intents.SuppressAsync(transaction.Transaction, keys[0], Token)
+        );
+        Assert.Equal(
+            new(1, false),
+            await intents.SuppressPendingAsync(
+                transaction.Transaction,
+                "billing",
+                keys[1].ScheduleId,
+                1,
+                Token
+            )
+        );
+        Assert.Single(
+            await intents.ReleaseAsync(transaction.Transaction, "billing", due, 10, Token)
+        );
+        await transaction.CommitAsync();
     }
 
     // The cached text of each command that names one of this test's tables and reads the clock.

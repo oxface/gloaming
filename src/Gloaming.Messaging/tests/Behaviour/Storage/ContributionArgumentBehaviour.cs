@@ -4,9 +4,9 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.StorageBehaviour;
 
-// ArgumentBehaviour for the scheduling stores: what they refuse before they use the caller's
-// transaction. Nobody opens the harness, and the transaction throws when a store uses it.
-public abstract class SchedulingArgumentBehaviour<TStore>(
+// ArgumentBehaviour for contribution sets: what they refuse before they use the caller's transaction.
+// Nobody opens the harness, and the transaction throws when a store uses it.
+public abstract class ContributionArgumentBehaviour<TStore>(
     SchedulingHarness<TStore> unopened,
     DbTransaction untouchable
 )
@@ -39,19 +39,6 @@ public abstract class SchedulingArgumentBehaviour<TStore>(
                 TestContext.Current.CancellationToken
             )
         );
-    }
-
-    [Fact]
-    public async Task ClosedIntentRetention_WithAnInvalidScopeOrBatchSize_IsRejectedBeforeUsingTheTransaction()
-    {
-        await Assert.ThrowsAsync<ArgumentException>("scopeKey", () => DeleteAsync(Scope + " ", 1));
-        foreach (int size in new[] { 0, MessagingStorageRules.MaxRetentionBatchSize + 1 })
-            await Assert.ThrowsAsync<ArgumentOutOfRangeException>("batchSize", () =>
-                DeleteAsync(Scope, size)
-            );
-
-        Task<int> DeleteAsync(string scope, int batchSize) =>
-            unopened.DeleteClosedAsync(untouchable, scope, DateTimeOffset.UnixEpoch, batchSize);
     }
 
     [Fact]
