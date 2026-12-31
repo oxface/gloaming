@@ -117,7 +117,8 @@ Register it with `services.AddHttpActorContext<SessionActorResolver>()`.
   [Your own ID type](../Gloaming.ActorIdentity/README.md#your-own-id-type) names what that format reads beyond
   the text that you write.
 - **It takes the one authenticated identity, whatever scheme made it.** If another scheme's identity can carry
-  this claim, check `AuthenticationType` too.
+  this claim, give your session's identity an `AuthenticationType` of its own and check it. It is not the
+  scheme's name: identities from JWT bearer and OpenID Connect tokens have the same one by default.
 - **A request without an authenticated identity never reaches it** and gets `Actor.Anonymous`. A claim on an
   identity that is not authenticated counts for nothing.
 - **Look for the claim type that the principal has.** With their default `MapInboundClaims = true`, the JWT

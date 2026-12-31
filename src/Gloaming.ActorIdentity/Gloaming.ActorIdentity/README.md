@@ -95,7 +95,7 @@ UserId user = actors.Current.RequireUser();
 - **Write and read one fixed format** that doesn't depend on the culture.
 - **Write one spelling.** `ActorId` compares text, while a parser can accept more than you write. In the `D`
   format `Guid` also reads upper-case digits and surrounding white space, which make another `ActorId` for
-  the same user, and `+` or `0x` in place of the leading digits of a group, which gives another GUID.
+  the same user, and `+` or `0x` in place of the leading digits of a group, which can give another GUID.
 - **Check `Kind`.** A system actor's ID can be a name or the text of a user's ID.
 - **Leave the ID out of the exception message,** as text and as an interpolated `ActorId`, `Actor`,
   `ActorContext` or `IdentifiedActor`, whose `ToString` prints it. An ID can be personal data.
