@@ -121,8 +121,8 @@ public sealed class EfConversationTranscript<TContext>
 
     /// <summary>Reads the newest entries that precede a sequence number, oldest first.</summary>
     /// <remarks>
-    /// To page backwards, pass the sequence of the first entry of the page before. An entry that is
-    /// appended meanwhile changes no earlier page.
+    /// To page backwards, pass the sequence of the first entry of the page that you read last. An
+    /// entry that is appended meanwhile changes no earlier page.
     /// </remarks>
     /// <param name="beforeSequence">
     /// Only entries with a lower sequence are returned; null starts at the end of the conversation.
@@ -171,13 +171,13 @@ public sealed class EfConversationTranscript<TContext>
     /// <summary>Reads every entry of the conversation, oldest first, one page at a time.</summary>
     /// <remarks>
     /// <para>
-    /// Nothing is read until the sequence is enumerated, and each enumeration starts at the first
+    /// Nothing is read until the stream is enumerated, and each enumeration starts at the first
     /// entry. Each page is a query of its own for at most 100 entries, and no reader stays open
-    /// between two entries, so the context can be used while an entry is handled. The sequence holds
+    /// between two entries, so the context can be used while an entry is handled. The stream holds
     /// one page in memory. Collecting a long conversation gives up that bound.
     /// </para>
     /// <para>
-    /// The sequence is no snapshot. It ends when a query finds no further entry, so it also returns
+    /// The stream is no snapshot. It ends when a query finds no further entry, so it also returns
     /// an entry that is committed while it runs. Entries that are deleted while it runs can be
     /// missing. For a snapshot, enumerate in a transaction with an isolation level that gives one.
     /// </para>
@@ -218,7 +218,7 @@ public sealed class EfConversationTranscript<TContext>
                 ),
                 enumeration
             );
-            // A page that is not full doesn't end the sequence: an entry can follow by now.
+            // A page that is not full doesn't end the stream: an entry can follow by now.
             if (page.Length == 0)
                 yield break;
 
