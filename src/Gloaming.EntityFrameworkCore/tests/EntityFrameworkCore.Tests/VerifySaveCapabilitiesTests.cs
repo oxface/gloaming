@@ -68,7 +68,7 @@ public sealed class VerifySaveCapabilitiesTests
         string message = Refused(database);
 
         AssertNamesAll(message);
-        AssertNamesTheInstallation(message);
+        AssertSaysThatNoneIsInstalled(message);
     }
 
     [Fact]
@@ -109,10 +109,26 @@ public sealed class VerifySaveCapabilitiesTests
         string message = Refused(database);
 
         AssertNamesAll(message);
-        AssertNamesTheInstallation(message);
+        AssertSaysThatNoneIsInstalled(message);
     }
 
-    // The two share one selection: what a save says is one line of what the call lists.
+    // Contexts share the model, and a save without the save coordinator leaves nothing on it.
+    [Fact]
+    public async Task SharedModel_AfterARefusalWithoutTheSaveCoordinator_HoldsNothingNew()
+    {
+        // An EF service provider of its own builds the model anew.
+        await using var database = new DeclaringContext(
+            HandBuilt<DeclaringContext>().EnableServiceProviderCaching(false).Options
+        );
+        string[] before = GloamingRuntimeAnnotations(database);
+
+        Refused(database);
+
+        Assert.Equal(before, GloamingRuntimeAnnotations(database));
+    }
+
+    // The two share one selection: a save names the first missing registration alone, with one line of
+    // what the call lists.
     [Fact]
     public async Task ContextWithThePattern_WithNoCapability_IsRefusedNamingAllAndTheSavesOwnLine()
     {
@@ -123,6 +139,9 @@ public sealed class VerifySaveCapabilitiesTests
         AssertNamesAll(message);
         var save = Assert.Throws<InvalidOperationException>(() => database.SaveChanges());
         Assert.Contains(save.Message, message, StringComparison.Ordinal);
+        Assert.Contains("AddZeta", save.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("AddAlpha", save.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("AddBeta", save.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -172,28 +191,34 @@ public sealed class VerifySaveCapabilitiesTests
         Assert.Equal(Keys, database.VerifySaveCapabilities());
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SaveCoordinatorOfABaseType_BesideACompleteOne_IsAskedToo(bool baseFirst)
+    [Fact]
+    public async Task SaveCoordinatorsOfABaseAndTheContextType_EachMissingAnother_AreBothReported()
     {
-        var services = new ServiceCollection();
-        AddAll<DerivedContext>(services);
-        await using var provider = services.BuildServiceProvider();
+        await using var provider = new ServiceCollection()
+            .AddSaveCapability<BaseContext, Alpha<BaseContext>>()
+            .AddSaveCapability<BaseContext, Beta<BaseContext>>()
+            .AddSaveCapability<DerivedContext, Beta<DerivedContext>>()
+            .AddSaveCapability<DerivedContext, Zeta<DerivedContext>>()
+            .BuildServiceProvider();
         var options = HandBuilt<DerivedContext>();
-        if (baseFirst)
-            options.UseGloamingSaveCoordinator<BaseContext>(provider);
-
-        options.UseGloamingSaveCoordinator<DerivedContext>(provider);
-        if (!baseFirst)
-            options.UseGloamingSaveCoordinator<BaseContext>(provider);
-
+        options
+            .UseGloamingSaveCoordinator<BaseContext>(provider)
+            .UseGloamingSaveCoordinator<DerivedContext>(provider);
         await using var database = new DerivedContext(options.Options);
 
-        string message = Refused(database);
+        string[] lines = Refused(database).Split('\n');
 
-        AssertNamesAll(message);
-        Assert.Contains(nameof(BaseContext), message, StringComparison.Ordinal);
+        Assert.Contains(
+            nameof(BaseContext),
+            Assert.Single(lines, line => line.Contains("AddZeta", StringComparison.Ordinal)),
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            nameof(DerivedContext),
+            Assert.Single(lines, line => line.Contains("AddAlpha", StringComparison.Ordinal)),
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain(lines, line => line.Contains("AddBeta", StringComparison.Ordinal));
     }
 
     // As in a save, also when the model declares nothing.
@@ -260,6 +285,14 @@ public sealed class VerifySaveCapabilitiesTests
     private static string Refused(DbContext database) =>
         Assert.Throws<InvalidOperationException>(() => database.VerifySaveCapabilities()).Message;
 
+    private static string[] GloamingRuntimeAnnotations(DbContext database) =>
+        [
+            .. database
+                .Model.GetRuntimeAnnotations()
+                .Select(annotation => annotation.Name)
+                .Where(name => name.StartsWith("Gloaming:", StringComparison.Ordinal)),
+        ];
+
     private static void AssertNamesAll(string message)
     {
         Assert.Contains("AddAlpha", message, StringComparison.Ordinal);
@@ -267,12 +300,15 @@ public sealed class VerifySaveCapabilitiesTests
         Assert.Contains("AddZeta", message, StringComparison.Ordinal);
     }
 
-    private static void AssertNamesTheInstallation(string message) =>
+    private static void AssertSaysThatNoneIsInstalled(string message)
+    {
+        Assert.Contains("no save coordinator", message, StringComparison.Ordinal);
         Assert.Contains(
             "UseGloamingSaveCoordinator<DeclaringContext>",
             message,
             StringComparison.Ordinal
         );
+    }
 
     private static DbContextOptionsBuilder<TContext> HandBuilt<TContext>()
         where TContext : DbContext =>
