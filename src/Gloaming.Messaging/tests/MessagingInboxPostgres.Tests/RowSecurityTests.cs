@@ -26,7 +26,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
 
     private const string DiscardGrants = """
         GRANT SELECT(subscription_key, producer_key, message_id, receipt_id, revision, processed_at,
-            dead_lettered_at, tenant_key), DELETE ON receiver.inbox TO proof_role;
+            dead_lettered_at), DELETE ON receiver.inbox TO proof_role;
         """;
 
     [Fact]

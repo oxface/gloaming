@@ -52,12 +52,13 @@ public abstract class DeadLetterDiscardBehaviour<TStore> : StorageSuite<TStore>
         var letter = await InboxLetterAsync(harness, message.MessageId);
 
         foreach (
-            var (subscription, producer, receipt, revision) in new[]
+            var (subscription, producer, id, receipt, revision) in new[]
             {
-                (Subscription, Producer, Guid.NewGuid(), letter.Revision),
-                (Subscription, Producer, letter.ReceiptId, letter.Revision + 1),
-                (Subscription, "returns", letter.ReceiptId, letter.Revision),
-                ("billing.audit", Producer, letter.ReceiptId, letter.Revision),
+                (Subscription, Producer, other.MessageId, letter.ReceiptId, letter.Revision),
+                (Subscription, Producer, message.MessageId, Guid.NewGuid(), letter.Revision),
+                (Subscription, Producer, message.MessageId, letter.ReceiptId, letter.Revision + 1),
+                (Subscription, "returns", message.MessageId, letter.ReceiptId, letter.Revision),
+                ("billing.audit", Producer, message.MessageId, letter.ReceiptId, letter.Revision),
             }
         )
             Assert.Equal(
@@ -67,7 +68,7 @@ public abstract class DeadLetterDiscardBehaviour<TStore> : StorageSuite<TStore>
                         transaction,
                         subscription,
                         producer,
-                        message.MessageId,
+                        id,
                         receipt,
                         revision,
                         Token

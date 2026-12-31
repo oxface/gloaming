@@ -215,6 +215,7 @@ saves the tracked changes.
   business row still need your constraint or version check.
 - **Honour the token.** A handler that ignores it holds the lock and delays shutdown.
 
-Rows stay until [retention](inbox-retention.md) deletes the processed ones. [Schema
+Rows stay until [retention](inbox-retention.md) deletes a processed one or an operator
+[discards](inbox-recovery.md#discard-a-dead-letter) a dead letter. [Schema
 compatibility](schema-compatibility.md) says how a handler reads older versions of a message. The [Delivery
 sample](../samples/Delivery/README.md) is a complete receiver and worker.

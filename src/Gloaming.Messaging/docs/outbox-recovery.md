@@ -249,7 +249,7 @@ One call discards one message, and nothing discards one unless you call it.
 What a discard loses is what [retention](outbox-retention.md#what-is-lost-with-the-row) loses, and the
 payload with it: the message ID can be enqueued again, so never reuse one. A discard takes back nothing that
 a transport has already accepted. To keep a record of what was discarded and by whom, write it in the same
-transaction.
+transaction when the result is `Discarded`.
 
 ## Schema, grants and deployment
 
