@@ -390,6 +390,7 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
                 );
 
             _outbox.Admit(command);
+
             operations.Add(
                 new(command.MessageId, turn.ContinuationName!, command.MessageName, null)
             );

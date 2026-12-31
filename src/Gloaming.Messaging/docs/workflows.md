@@ -163,8 +163,10 @@ implement [`Admit`](outbox.md#enqueue) refuses a payload only then, too.
 
 **Competing operations** on one workflow run one after the other. The later one waits until the other's
 transaction ends, and then answers as if it had been called after it. When two equal starts compete, the
-start handler can run for both, and only the stored one's request is sent. The storage package's README says
-what bounds the wait.
+start handler can run for both, and only the stored one's request is sent. A start whose own handler throws,
+or whose turn is refused, for example for a request over the outbox's budget, throws even when another start
+is storing the workflow. Repeated with equal input after that one commits, it returns the progress. The
+storage package's README says what bounds the wait.
 
 **Deadlocks.** A transaction that has started a workflow can deadlock with one that signals or replies to
 it, if the starter then needs something the other holds, such as another workflow or a command receipt.
