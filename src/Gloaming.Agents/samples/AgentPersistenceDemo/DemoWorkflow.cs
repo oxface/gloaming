@@ -1,4 +1,5 @@
 using Gloaming.Agents.EntityFrameworkCore;
+using Gloaming.Agents.Workflows;
 using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.AI;
@@ -53,16 +54,12 @@ public static class DemoWorkflow
 
     public static void Capture(DocumentHead head, IReadOnlyList<WorkflowEvent> events)
     {
-        var request = events.OfType<RequestInfoEvent>().Single().Request;
-        if (!request.TryGetDataAs<ReviewRequest>(out var data))
-            throw new InvalidOperationException("Unexpected review request.");
-
-        var checkpoint = events.OfType<SuperStepCompletedEvent>().Last().CompletionInfo?.Checkpoint
-            ?? throw new InvalidOperationException("No checkpoint completed.");
-        head.SessionId = checkpoint.SessionId;
-        head.CheckpointId = checkpoint.CheckpointId;
-        head.RequestId = request.RequestId;
-        head.Proposal = data.Proposal;
+        var pending = events.PendingRequest<ReviewRequest>()
+            ?? throw new InvalidOperationException("The turn asked for no review.");
+        head.SessionId = pending.Checkpoint.SessionId;
+        head.CheckpointId = pending.Checkpoint.CheckpointId;
+        head.RequestId = pending.RequestId;
+        head.Proposal = pending.Data.Proposal;
         head.Version++;
     }
 

@@ -1,5 +1,21 @@
 #nullable enable
 Gloaming.Agents.Workflows.NativeWorkflowExecution
+Gloaming.Agents.Workflows.PendingWorkflowRequest<TRequest>
+Gloaming.Agents.Workflows.PendingWorkflowRequest<TRequest>.<Clone>$() -> Gloaming.Agents.Workflows.PendingWorkflowRequest<TRequest>!
+Gloaming.Agents.Workflows.PendingWorkflowRequest<TRequest>.Checkpoint.get -> Microsoft.Agents.AI.Workflows.CheckpointInfo!
+Gloaming.Agents.Workflows.PendingWorkflowRequest<TRequest>.Checkpoint.init -> void
+Gloaming.Agents.Workflows.PendingWorkflowRequest<TRequest>.Data.get -> TRequest
+Gloaming.Agents.Workflows.PendingWorkflowRequest<TRequest>.Data.init -> void
+Gloaming.Agents.Workflows.PendingWorkflowRequest<TRequest>.Deconstruct(out string! RequestId, out Microsoft.Agents.AI.Workflows.CheckpointInfo! Checkpoint, out TRequest Data) -> void
+Gloaming.Agents.Workflows.PendingWorkflowRequest<TRequest>.Equals(Gloaming.Agents.Workflows.PendingWorkflowRequest<TRequest>? other) -> bool
+Gloaming.Agents.Workflows.PendingWorkflowRequest<TRequest>.PendingWorkflowRequest(string! RequestId, Microsoft.Agents.AI.Workflows.CheckpointInfo! Checkpoint, TRequest Data) -> void
+Gloaming.Agents.Workflows.PendingWorkflowRequest<TRequest>.RequestId.get -> string!
+Gloaming.Agents.Workflows.PendingWorkflowRequest<TRequest>.RequestId.init -> void
+Gloaming.Agents.Workflows.WorkflowEventListExtensions
+Gloaming.Agents.Workflows.WorkflowEventListValueExtensions
+override Gloaming.Agents.Workflows.PendingWorkflowRequest<TRequest>.Equals(object? obj) -> bool
+override Gloaming.Agents.Workflows.PendingWorkflowRequest<TRequest>.GetHashCode() -> int
+override Gloaming.Agents.Workflows.PendingWorkflowRequest<TRequest>.ToString() -> string!
 static Gloaming.Agents.Workflows.NativeWorkflowExecution.Checkpoints(Microsoft.Agents.AI.Workflows.Checkpointing.ICheckpointStore<System.Text.Json.JsonElement>! store, System.Text.Json.JsonSerializerOptions? serializerOptions = null) -> Microsoft.Agents.AI.Workflows.CheckpointManager!
 static Gloaming.Agents.Workflows.NativeWorkflowExecution.ResumeAsync<TRequest, TResponse>(Microsoft.Agents.AI.Workflows.Workflow! graph, Microsoft.Agents.AI.Workflows.CheckpointInfo! head, Microsoft.Agents.AI.Workflows.CheckpointManager! checkpoints, string! requestId, TResponse response, Gloaming.Agents.Workflows.IWorkflowEventObserver? observer = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Microsoft.Agents.AI.Workflows.WorkflowEvent!>!>!
 static Gloaming.Agents.Workflows.NativeWorkflowExecution.StartAsync<TInput>(Microsoft.Agents.AI.Workflows.Workflow! graph, TInput input, Microsoft.Agents.AI.Workflows.CheckpointManager! checkpoints, Gloaming.Agents.Workflows.IWorkflowEventObserver? observer = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Microsoft.Agents.AI.Workflows.WorkflowEvent!>!>!
@@ -9,3 +25,8 @@ Gloaming.Agents.Workflows.IWorkflowEventObserver.OnEvent(Microsoft.Agents.AI.Wor
 Gloaming.Agents.Workflows.WorkflowTurnFailedException
 Gloaming.Agents.Workflows.WorkflowTurnFailedException.ExecutorId.get -> string?
 Gloaming.Agents.Workflows.WorkflowTurnFailedException.WorkflowTurnFailedException(string? executorId, System.Exception? innerException) -> void
+static Gloaming.Agents.Workflows.PendingWorkflowRequest<TRequest>.operator !=(Gloaming.Agents.Workflows.PendingWorkflowRequest<TRequest>? left, Gloaming.Agents.Workflows.PendingWorkflowRequest<TRequest>? right) -> bool
+static Gloaming.Agents.Workflows.PendingWorkflowRequest<TRequest>.operator ==(Gloaming.Agents.Workflows.PendingWorkflowRequest<TRequest>? left, Gloaming.Agents.Workflows.PendingWorkflowRequest<TRequest>? right) -> bool
+static Gloaming.Agents.Workflows.WorkflowEventListExtensions.Output<TOutput>(this System.Collections.Generic.IReadOnlyList<Microsoft.Agents.AI.Workflows.WorkflowEvent!>! events) -> TOutput?
+static Gloaming.Agents.Workflows.WorkflowEventListExtensions.PendingRequest<TRequest>(this System.Collections.Generic.IReadOnlyList<Microsoft.Agents.AI.Workflows.WorkflowEvent!>! events) -> Gloaming.Agents.Workflows.PendingWorkflowRequest<TRequest>?
+static Gloaming.Agents.Workflows.WorkflowEventListValueExtensions.Output<TOutput>(this System.Collections.Generic.IReadOnlyList<Microsoft.Agents.AI.Workflows.WorkflowEvent!>! events) -> TOutput?

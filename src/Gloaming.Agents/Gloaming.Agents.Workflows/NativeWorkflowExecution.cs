@@ -268,9 +268,8 @@ public static class NativeWorkflowExecution
                 .Select(x => x.Request)
                 .SingleOrDefault(x =>
                     x.RequestId == requestId
-                    && x.PortInfo.RequestType.IsMatch<TRequest>()
                     && x.PortInfo.ResponseType.IsMatch<TResponse>()
-                    && x.IsDataOfType<TRequest>()
+                    && WorkflowEventListExtensions.IsRequestOf<TRequest>(x)
                 )
                 ?? throw new InvalidOperationException(
                     "The selected typed request is not pending at this checkpoint."
