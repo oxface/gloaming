@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
@@ -24,14 +23,14 @@ public sealed class ReviewedAgentTests
             var client = new ScriptedClient();
             var first = await StartAsync(directory, client, Token);
             Assert.Single(client.Inputs);
-            Assert.Equal("Draft: original", Pending(first).Proposal);
+            Assert.Equal("Draft: original", Pending(first).Data.Proposal);
             Assert.Single(first.OfType<AgentResponseEvent>());
             Assert.Empty(first.OfType<AgentResponseUpdateEvent>());
 
             // A freshly constructed graph, agent and store restore the selected earlier checkpoint.
             var later = await RespondAsync(directory, client, first, new("refine", "later"), Token);
             Assert.Equal(2, client.Inputs.Count);
-            Assert.Equal("Draft: later", Pending(later).Proposal);
+            Assert.Equal("Draft: later", Pending(later).Data.Proposal);
             Assert.Contains("original", client.Inputs[^1], StringComparison.Ordinal);
 
             var branch = await RespondAsync(
@@ -44,15 +43,15 @@ public sealed class ReviewedAgentTests
             Assert.Equal(3, client.Inputs.Count);
             Assert.Contains("original", client.Inputs[^1], StringComparison.Ordinal);
             Assert.DoesNotContain("later", client.Inputs[^1], StringComparison.Ordinal);
-            Assert.Equal("Draft: branch", Pending(branch).Proposal);
+            Assert.Equal("Draft: branch", Pending(branch).Data.Proposal);
 
             var accepted = await RespondAsync(directory, client, branch, new("accept"), Token);
-            Assert.Equal("accepted:Draft: branch", Output(accepted));
+            Assert.Equal("accepted:Draft: branch", accepted.Output<string>());
             Assert.Empty(accepted.OfType<RequestInfoEvent>());
             Assert.Equal(3, client.Inputs.Count);
 
             var discarded = await RespondAsync(directory, client, later, new("discard"), Token);
-            Assert.Equal("discarded", Output(discarded));
+            Assert.Equal("discarded", discarded.Output<string>());
             Assert.Empty(discarded.OfType<RequestInfoEvent>());
             Assert.Equal(3, client.Inputs.Count);
 
@@ -60,9 +59,9 @@ public sealed class ReviewedAgentTests
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 NativeWorkflowExecution.ResumeAsync<OtherRequest, Response>(
                     Build(client),
-                    Head(first),
+                    Pending(first).Checkpoint,
                     NativeWorkflowExecution.Checkpoints(store),
-                    Request(first).RequestId,
+                    Pending(first).RequestId,
                     new("accept"),
                     cancellationToken: Token
                 )
@@ -101,12 +100,12 @@ public sealed class ReviewedAgentTests
                 cancellationToken: Token
             );
 
-            var head = Head(events);
+            var head = Pending(events).Checkpoint;
             var stored = await store.RetrieveCheckpointAsync(head.SessionId, head);
             var pending = Assert.Single(
                 stored.GetProperty("runnerData").GetProperty("outstandingRequests").EnumerateArray()
             );
-            Assert.Equal(Request(events).RequestId, pending.GetProperty("requestId").GetString());
+            Assert.Equal(Pending(events).RequestId, pending.GetProperty("requestId").GetString());
             Assert.Equal(
                 """{"proposal":"Draft: original"}""",
                 pending.GetProperty("data").GetProperty("value").GetRawText()
@@ -138,7 +137,7 @@ public sealed class ReviewedAgentTests
                 cancellationToken: Token
             );
 
-            var head = Head(first);
+            var head = Pending(first).Checkpoint;
             var edge = (await files.RetrieveCheckpointAsync(head.SessionId, head))
                 .GetProperty("workflow")
                 .GetProperty("edges")
@@ -154,7 +153,7 @@ public sealed class ReviewedAgentTests
                     Build(client),
                     head,
                     NativeWorkflowExecution.Checkpoints(store, strictOrder),
-                    Request(first).RequestId,
+                    Pending(first).RequestId,
                     new("accept"),
                     cancellationToken: Token
                 )
@@ -166,11 +165,11 @@ public sealed class ReviewedAgentTests
                 Build(client),
                 head,
                 NativeWorkflowExecution.Checkpoints(store),
-                Request(first).RequestId,
+                Pending(first).RequestId,
                 new("accept"),
                 cancellationToken: Token
             );
-            Assert.Equal("accepted:Draft: original", Output(accepted));
+            Assert.Equal("accepted:Draft: original", accepted.Output<string>());
             Assert.Single(client.Inputs);
         }
         finally
@@ -205,31 +204,16 @@ public sealed class ReviewedAgentTests
         using var store = new FileSystemJsonCheckpointStore(new DirectoryInfo(directory));
         return await NativeWorkflowExecution.ResumeAsync<Review, Response>(
             Build(client),
-            Head(events),
+            Pending(events).Checkpoint,
             NativeWorkflowExecution.Checkpoints(store),
-            Request(events).RequestId,
+            Pending(events).RequestId,
             response,
             cancellationToken: token
         );
     }
 
-    private static CheckpointInfo Head(IReadOnlyList<WorkflowEvent> events) =>
-        events.OfType<SuperStepCompletedEvent>().Last().CompletionInfo!.Checkpoint!;
-
-    private static ExternalRequest Request(IReadOnlyList<WorkflowEvent> events) =>
-        Assert.Single(events.OfType<RequestInfoEvent>()).Request;
-
-    private static Review Pending(IReadOnlyList<WorkflowEvent> events)
-    {
-        Assert.True(
-            Request(events).TryGetDataAs<Review>(out var review),
-            "Expected a typed review request."
-        );
-        return review!;
-    }
-
-    private static string Output(IReadOnlyList<WorkflowEvent> events) =>
-        Assert.IsType<string>(Assert.Single(events.OfType<WorkflowOutputEvent>()).Data);
+    private static PendingWorkflowRequest<Review> Pending(IReadOnlyList<WorkflowEvent> events) =>
+        Assert.IsType<PendingWorkflowRequest<Review>>(events.PendingRequest<Review>());
 
     private static Workflow Build(ScriptedClient client)
     {
@@ -403,48 +387,5 @@ public sealed class ReviewedAgentTests
                     break;
             }
         }
-    }
-
-    private sealed class ScriptedClient : IChatClient
-    {
-        public List<string> Inputs { get; } = [];
-
-        public Task<ChatResponse> GetResponseAsync(
-            IEnumerable<ChatMessage> messages,
-            ChatOptions? options = null,
-            CancellationToken cancellationToken = default
-        )
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            var values = messages.ToArray();
-            Inputs.Add(string.Join("\n", values.Select(x => x.Text)));
-            return Task.FromResult(
-                new ChatResponse(
-                    new ChatMessage(ChatRole.Assistant, "Draft: " + values.Last().Text)
-                )
-                {
-                    FinishReason = ChatFinishReason.Stop,
-                }
-            );
-        }
-
-        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
-            IEnumerable<ChatMessage> messages,
-            ChatOptions? options = null,
-            [EnumeratorCancellation] CancellationToken cancellationToken = default
-        )
-        {
-            foreach (
-                var update in (
-                    await GetResponseAsync(messages, options, cancellationToken)
-                ).ToChatResponseUpdates()
-            )
-                yield return update;
-        }
-
-        public object? GetService(Type serviceType, object? serviceKey = null) => null;
-
-        public void Dispose() { }
     }
 }

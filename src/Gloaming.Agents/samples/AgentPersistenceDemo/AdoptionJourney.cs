@@ -97,7 +97,8 @@ public static class AdoptionJourney
                 new(true),
                 cancellationToken: cancellationToken
             );
-            head.Accepted = (string)events.OfType<WorkflowOutputEvent>().Single().Data!;
+            head.Accepted = events.Output<string>()
+                ?? throw new InvalidOperationException("The turn accepted no document.");
             await database.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }

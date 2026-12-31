@@ -438,12 +438,13 @@ public sealed class WorkflowExecutionTests
             checkpoints,
             cancellationToken: token
         );
-        var head = waiting.OfType<SuperStepCompletedEvent>().Last().CompletionInfo!.Checkpoint!;
+        var pending = waiting.PendingRequest<string>();
+        Assert.NotNull(pending);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             NativeWorkflowExecution.ResumeAsync<string, string>(
                 Pending(new LifecycleExecutor(null)),
-                head,
+                pending.Checkpoint,
                 checkpoints,
                 "unknown-request",
                 "input",
@@ -486,17 +487,13 @@ public sealed class WorkflowExecutionTests
                     checkpoints,
                     cancellationToken: TestContext.Current.CancellationToken
                 );
-                var request = waiting.OfType<RequestInfoEvent>().Single().Request;
-                var head = waiting
-                    .OfType<SuperStepCompletedEvent>()
-                    .Last()
-                    .CompletionInfo?.Checkpoint
-                    ?? throw new InvalidOperationException("No checkpoint completed.");
+                var pending = waiting.PendingRequest<string>();
+                Assert.NotNull(pending);
                 return await NativeWorkflowExecution.ResumeAsync<string, string>(
                     Pending(executor),
-                    head,
+                    pending.Checkpoint,
                     checkpoints,
-                    request.RequestId,
+                    pending.RequestId,
                     "input",
                     observer,
                     cancellationToken
