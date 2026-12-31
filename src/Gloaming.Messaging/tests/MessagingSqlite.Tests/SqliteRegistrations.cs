@@ -13,11 +13,26 @@ internal sealed class SqliteRegistrations : StorageRegistrations
 
     public override IReadOnlyList<StorageTable?> InvalidTables { get; } = [null];
 
-    public override StorageTable Respelled(StorageTable table) =>
-        new(table.Schema.ToUpperInvariant(), table.Name.ToUpperInvariant());
+    // SQLite folds the case of the ASCII letters, beside others too, and of no other letter.
+    public override IReadOnlyList<(
+        StorageTable First,
+        StorageTable Second
+    )> SpellingsOfOneTable { get; } =
+    [
+        (new("main", "messages"), new("main", "MESSAGES")),
+        (new("main", "messages"), new("MAIN", "messages")),
+        (new("main", "Ångström"), new("main", "ÅNGSTRöM")),
+    ];
 
-    public override StorageTable Another(StorageTable table) =>
-        new(table.Schema, $"other_{table.Name}");
+    public override IReadOnlyList<(
+        StorageTable First,
+        StorageTable Second
+    )> DifferentTables { get; } =
+    [
+        (new("main", "Å"), new("main", "å")),
+        (new("Å", "messages"), new("å", "messages")),
+        (new("main", "messages"), new("main", "messages ")),
+    ];
 
     protected override string CreateSql(Func<string, StorageTable> table) =>
         string.Join(

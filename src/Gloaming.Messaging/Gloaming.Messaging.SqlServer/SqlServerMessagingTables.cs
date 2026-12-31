@@ -12,15 +12,16 @@ internal static class SqlServerMessagingTables
         "#gloaming_expected_table"
     );
 
-    // The database's collation decides whether case matters to SQL Server, and by default it doesn't.
-    private const StringComparison NameComparison = StringComparison.OrdinalIgnoreCase;
-
     // What each registration of an outbox role adds beside the role.
     internal static void AddOutbox<TStore>(IServiceCollection services, StorageTable table)
     {
         // Creating the verification checks the names, so an invalid table is not recorded.
         var verification = Outbox(table);
-        MessagingStorageRules.BindOutboxTable<TStore>(services, table, NameComparison);
+        MessagingStorageRules.BindOutboxTable<TStore>(
+            services,
+            table,
+            SqlServerNameComparer.Instance
+        );
 
         services.AddKeyedSingleton<IStorageVerification>(typeof(TStore), verification);
     }
@@ -29,7 +30,11 @@ internal static class SqlServerMessagingTables
     internal static void AddInbox<TStore>(IServiceCollection services, StorageTable table)
     {
         var verification = Inbox(table);
-        MessagingStorageRules.BindInboxTable<TStore>(services, table, NameComparison);
+        MessagingStorageRules.BindInboxTable<TStore>(
+            services,
+            table,
+            SqlServerNameComparer.Instance
+        );
 
         services.AddKeyedSingleton<IStorageVerification>(typeof(TStore), verification);
     }

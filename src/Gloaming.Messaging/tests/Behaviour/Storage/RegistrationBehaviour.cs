@@ -53,7 +53,8 @@ public abstract class RegistrationBehaviour(StorageRegistrations package)
     }
 
     // Every role of a family against every other, in both orders. Were two tables admitted, one role
-    // would write to a table that the others never read.
+    // would write to a table that the others never read. The last pair reads alike with a period
+    // between the names.
     [Theory]
     [InlineData("outbox")]
     [InlineData("inbox")]
@@ -61,8 +62,14 @@ public abstract class RegistrationBehaviour(StorageRegistrations package)
         string family
     )
     {
-        StorageTable table = new("billing", family);
-        foreach (var other in new[] { new("archive", family), package.Another(table) })
+        foreach (
+            var (table, other) in InBothOrders([
+                .. package.DifferentTables,
+                (new("billing", "messages"), new("archive", "messages")),
+                (new("billing", "messages"), new("billing", "other")),
+                (new("a.b", "c"), new("a", "b.c")),
+            ])
+        )
         {
             var firsts = Roles<Billing>(family, table);
             var others = Roles<Billing>(family, other);
@@ -76,8 +83,15 @@ public abstract class RegistrationBehaviour(StorageRegistrations package)
                     second.Register(services)
                 );
 
-                foreach (object named in new object[] { typeof(Billing), table, other })
-                    Assert.Contains(named.ToString()!, refusal.Message, StringComparison.Ordinal);
+                foreach (
+                    string named in new[]
+                    {
+                        typeof(Billing).ToString(),
+                        $"\"{table.Schema}\".\"{table.Name}\"",
+                        $"\"{other.Schema}\".\"{other.Name}\"",
+                    }
+                )
+                    Assert.Contains(named, refusal.Message, StringComparison.Ordinal);
                 Assert.Equal(registered, services);
             }
         }
@@ -88,17 +102,23 @@ public abstract class RegistrationBehaviour(StorageRegistrations package)
     [InlineData("inbox")]
     public void RolesOfOneStore_NamingOneTable_AreRegistered(string family)
     {
-        StorageTable table = new("billing", family);
-        var firsts = Roles<Billing>(family, table);
-        var others = Roles<Billing>(family, package.Respelled(table));
-
-        foreach (var (first, second) in Pairs(firsts, others))
+        foreach (
+            var (table, respelled) in InBothOrders([
+                .. package.SpellingsOfOneTable,
+                (new("billing", "messages"), new("billing", "messages")),
+            ])
+        )
         {
-            var services = new ServiceCollection();
-            first.Register(services);
-            second.Register(services);
+            var firsts = Roles<Billing>(family, table);
+            var others = Roles<Billing>(family, respelled);
+            foreach (var (first, second) in Pairs(firsts, others))
+            {
+                var services = new ServiceCollection();
+                first.Register(services);
+                second.Register(services);
 
-            Assert.Equal(2, services.Count(item => item.ServiceType.IsGenericType));
+                Assert.Equal(2, services.Count(item => item.ServiceType.IsGenericType));
+            }
         }
     }
 
@@ -223,6 +243,10 @@ public abstract class RegistrationBehaviour(StorageRegistrations package)
         Assert.Equal(3, roles.Length);
         return roles;
     }
+
+    private static IEnumerable<(StorageTable First, StorageTable Second)> InBothOrders(
+        (StorageTable First, StorageTable Second)[] tables
+    ) => tables.SelectMany(pair => new[] { pair, (pair.Second, pair.First) });
 
     private static IEnumerable<(StorageRegistration First, StorageRegistration Second)> Pairs(
         StorageRegistration[] firsts,

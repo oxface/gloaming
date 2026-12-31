@@ -16,15 +16,12 @@ internal static class SqliteMessagingTables
         "gloaming_expected_sets"
     );
 
-    // SQLite matches names without regard to case.
-    private const StringComparison NameComparison = StringComparison.OrdinalIgnoreCase;
-
     // What each registration of an outbox role adds beside the role.
     internal static void AddOutbox<TStore>(IServiceCollection services, StorageTable table)
     {
         // Creating the verification checks the names, so an invalid table is not recorded.
         var verification = Outbox(table);
-        MessagingStorageRules.BindOutboxTable<TStore>(services, table, NameComparison);
+        MessagingStorageRules.BindOutboxTable<TStore>(services, table, SqliteNameComparer.Instance);
 
         services.AddKeyedSingleton<IStorageVerification>(typeof(TStore), verification);
     }
@@ -33,7 +30,7 @@ internal static class SqliteMessagingTables
     internal static void AddInbox<TStore>(IServiceCollection services, StorageTable table)
     {
         var verification = Inbox(table);
-        MessagingStorageRules.BindInboxTable<TStore>(services, table, NameComparison);
+        MessagingStorageRules.BindInboxTable<TStore>(services, table, SqliteNameComparer.Instance);
 
         services.AddKeyedSingleton<IStorageVerification>(typeof(TStore), verification);
     }
