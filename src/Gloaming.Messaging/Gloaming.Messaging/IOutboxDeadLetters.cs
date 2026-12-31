@@ -98,6 +98,8 @@ public interface IOutboxDeadLetters<TStore>
     /// can also complete normally.</exception>
     /// <exception cref="ArgumentException">A key is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses; nothing is read or written.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="messageId"/> is empty
+    /// or <paramref name="expectedRevision"/> is negative; nothing is read or written.</exception>
     /// <exception cref="InvalidOperationException">An ambient transaction is current or the
     /// transaction has ended.</exception>
     /// <exception cref="NotSupportedException">The implementation doesn't override this member. The

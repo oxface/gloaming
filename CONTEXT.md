@@ -131,8 +131,8 @@ and a redrive keep it. After the row is deleted, the same message can be stored 
 _Avoid_: Message ID, command receipt
 
 **Dead letter**:
-An inbox delivery or outbox message that stays stored and isn't selected again until it is redriven. The
-consumer's failure policy decides it, or Gloaming when the stored row no longer forms an envelope. It takes
+An inbox delivery or outbox message that isn't selected again until it is redriven, and stays stored until
+it is discarded. The consumer's failure policy decides it, or Gloaming when the stored row no longer forms an envelope. It takes
 nothing back that a transport has already accepted.
 
 **Redrive**:

@@ -176,6 +176,8 @@ public sealed class NpgsqlDriverCallTests()
             ["list"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
             ["get inbox"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
             ["get outbox"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
+            ["discard inbox"] = [DriverCall.NonQuery],
+            ["discard outbox"] = [DriverCall.NonQuery],
             ["backlog"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
             ["read workflow"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
             ["verify"] =

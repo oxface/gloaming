@@ -189,14 +189,14 @@ that the row is deleted in your transaction, for good when you commit. `NotAppli
 changed, for the same reasons as with a redrive. One call discards one delivery, and nothing discards one
 unless you call it.
 
-**After a discard, a redelivery of the message is queued again and its handler runs again.** Intake
+**After a discard, a redelivery of the message is queued again, and its handler can run again.** Intake
 recognizes a repeat by the stored row, as [retention](inbox-retention.md#what-expiry-means) explains. So
-discard a delivery when the transport no longer redelivers it, or when running it again does no harm. The new
+discard a delivery when the transport no longer redelivers it, or when running its handler does no harm. The new
 receipt has another receipt ID, so a repeated discard with the old one doesn't reach it. That also makes the
 discard safe to repeat after a lost response to your commit.
 
 The payload, the failure counts and the last failure are gone with the row. To keep a record of what was
-discarded and by whom, write it in the same transaction.
+discarded and by whom, write it in the same transaction when the result is `Discarded`.
 
 ## Schema and grants
 
