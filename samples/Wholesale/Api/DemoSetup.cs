@@ -60,7 +60,8 @@ public static class DemoSetup
         DemoAccessIdentities? identities = null
     )
     {
-        // The finite setup saves through the save coordinator, as the HTTP host's contexts do.
+        // Every context comes from its module's registration, as in the HTTP host, so each save runs
+        // the guards that its model declares.
         await using var accessServices = new ServiceCollection()
             .AddAccessDatabase(owner)
             .BuildServiceProvider(validateScopes: true);
@@ -79,15 +80,20 @@ public static class DemoSetup
             await transaction.CommitAsync(cancellationToken);
         }
 
-        var options = new DbContextOptionsBuilder<InventoryDbContext>();
-        InventoryDatabase.Configure(options, owner);
+        await using var services = new ServiceCollection()
+            .AddTenantContext()
+            .AddInventoryDatabase(owner)
+            .AddSalesHttpDatabase(owner)
+            .BuildServiceProvider(validateScopes: true);
         foreach (
             var (organization, quantity) in new[] { ("wholesale-alpha", 42), ("wholesale-beta", 7) }
         )
         {
-            using var tenant = new TenantContextAccessor();
-            tenant.Initialize(TenantContext.ForTenant(new TenantId(organization)));
-            await using var inventory = new InventoryDbContext(options.Options, tenant);
+            await using var scope = services.CreateAsyncScope();
+            scope
+                .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
+                .Initialize(TenantContext.ForTenant(new TenantId(organization)));
+            var inventory = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
             await using var transaction = await inventory.Database.BeginTransactionAsync(
                 cancellationToken
             );
@@ -98,15 +104,8 @@ public static class DemoSetup
             }
 
             await transaction.CommitAsync(cancellationToken);
-            var salesOptions = new DbContextOptionsBuilder<SalesDbContext>();
-            SalesDatabase.Configure(salesOptions, owner);
-            await using var sales = new SalesDbContext(salesOptions.Options, tenant);
+            var sales = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
             await using var salesTransaction = await sales.Database.BeginTransactionAsync(
-                cancellationToken
-            );
-            // An earlier run forced the Sales policies on the owner too.
-            await sales.Database.ExecuteSqlAsync(
-                $"SELECT set_config({SalesRowSecurityPolicies.TenantSetting}, {organization}, true)",
                 cancellationToken
             );
             if (!await SalesDemoSeed.IsStagedAsync(sales, cancellationToken))
