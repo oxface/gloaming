@@ -47,7 +47,8 @@ Actor and Organization come from the established operation context, never from a
 profiles and addresses, drafts, draft lines, draft grants, order allowances, audit entries and
 command receipts. Every EF command, including queries, then needs a transaction: the module's
 commands and reads begin one. The [API](../../Api/README.md#restricted-logins-and-sales-row-security) uses it with its
-restricted Sales login. The Worker's one-Organization operator roles call
+restricted Sales login, and its finite setup uses it to seed on the table owner's connection. The
+Worker's one-Organization operator roles call
 `AddSalesOperatorDatabase(connection)`: the same model registered with
 `RlsScope.TransactionOrConnection`, so connections EF opens for reads outside a transaction also
 carry the Organization. `AddSalesDatabase`, without row security, is for trusted hosts that rely on
