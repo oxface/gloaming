@@ -21,7 +21,9 @@ The [document editor](samples/AgentPersistenceDemo/README.md) uses all three pac
 
 ## What both stores share
 
-The history provider and the checkpoint store follow the same rules. `db` is the context that you pass to them.
+The history provider and the checkpoint store follow the same rules. Each package registers a scoped service that opens
+its store on the context of the operation, `db` below: `AddAgentHistory<TContext>()` and
+`AddAgentCheckpoints<TContext>()`. The constructors take `db` and its context factory themselves.
 
 - **A write saves its one row and nothing else.** It goes through
   [a context of its own](../Gloaming.EntityFrameworkCore/README.md#the-context-factory-of-a-store), on the
