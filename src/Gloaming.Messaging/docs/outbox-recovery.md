@@ -22,7 +22,9 @@ Without a policy, a failed publication is retried after `RetryDelay`, with the c
 often as it fails.
 
 A store has one policy, for all its routes. `Decide(OutboxFailure)` gets the message, the publisher's
-exception and the failure counts, this failure included. It returns
+exception and the failure counts, this failure included. After [the publication's
+deadline](outbox.md#the-time-a-publication-has) a cancellation or a database error arrives as a
+`TimeoutException`, with the publisher's exception inside. The policy returns
 `FailureDecision.RetryAfter(delay, code)` or `FailureDecision.DeadLetter(code)`. This one, for an HTTP
 publisher, stops at the third failure since the last redrive:
 
@@ -125,7 +127,7 @@ such message with an exception of its own:
 
 | In the list | When | What it carries |
 | --- | --- | --- |
-| `AccountingFailures`: `OutboxFailureAccountingException` | The publication failed, and then the policy or the recording failed. A policy that throws gives this also when the claim was lost. Or the stored row doesn't form an envelope, and recording that failed: then nothing was published, `RetainedEnvelopeUnreadable` is true, and `PublicationFailure` is the error of reading the row | `MessageId`, `PublicationFailure` (also the inner exception) and `AccountingFailure` |
+| `AccountingFailures`: `OutboxFailureAccountingException` | The publication failed, and then the policy or the recording failed. A policy that throws gives this also when the claim was lost. Or the stored row doesn't form an envelope, and recording that failed: then nothing was published, `RetainedEnvelopeUnreadable` is true, and `PublicationFailure` is the error of reading the row | `MessageId`, `PublicationFailure` (also the inner exception) and `AccountingFailure`. `PublicationFailure` is the exception that the policy gets, so after [the deadline](outbox.md#the-time-a-publication-has) it can be a `TimeoutException` with the publisher's exception inside |
 | `CompletionFailures`: `OutboxCompletionException` | The publisher returned, and recording the completion failed | `MessageId` and the inner exception. The policy isn't asked, and no failure is counted |
 
 - `Confirmed` counts confirmed completions, recorded failures and lost claims.
