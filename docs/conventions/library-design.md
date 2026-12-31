@@ -259,10 +259,10 @@ PostgreSQL-only, and the SQL Server packages need SQL Server 2022 or later. See 
 
 ### Due and recurring work comes to three databases
 
-Due intents, contribution sets and recurrence are meant for all three databases. PostgreSQL and SQLite
-have them, and SQLite is the second implementation that proves their contracts
-([ADR 0050](../adr/0050-messaging-storage-seam.md#scope)). SQL Server has due intents, and does not have
-the other two.
+Due intents, contribution sets and recurrence are meant for all three databases. PostgreSQL and
+SQLite have them, and SQLite is the second implementation that proves their contracts ([ADR
+0050](../adr/0050-messaging-storage-seam.md#scope)). SQL Server has due intents and recurrence, and
+does not have contribution sets.
 
 ### A capability may await its first consumer
 

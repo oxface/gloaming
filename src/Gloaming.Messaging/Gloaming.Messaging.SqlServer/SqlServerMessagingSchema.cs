@@ -291,6 +291,54 @@ public static class SqlServerMessagingSchema
             cancellationToken
         );
 
+    /// <summary>The DDL of one table of recurring generations.</summary>
+    /// <param name="table">The generation table.</param>
+    /// <returns>A CREATE TABLE statement.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units.</exception>
+    public static string CreateRecurringIntentTableSql(StorageTable table) =>
+        $"""
+        CREATE TABLE {SqlServerSql.Quote(table)} (
+            scope_key nvarchar(256) COLLATE {SqlServerSql.KeyCollation} NOT NULL,
+            schedule_id uniqueidentifier NOT NULL,
+            generation_id uniqueidentifier NOT NULL,
+            definition nvarchar(max) NOT NULL,
+            progress nvarchar(max) NOT NULL,
+            state int NOT NULL,
+            stopped_at datetimeoffset(7) NULL,
+            {Key(table)}PRIMARY KEY (scope_key, schedule_id, generation_id),
+            {Check(
+            table,
+            "json"
+        )}CHECK (ISJSON(definition, VALUE) = 1 AND ISJSON(progress, VALUE) = 1),
+            {Check(table, "state")}CHECK (state IN (1, 2, 3))
+        );
+        """;
+
+    /// <summary>Verifies that a live recurring-generation table has everything the DDL of
+    /// <see cref="CreateRecurringIntentTableSql"/> gives it.</summary>
+    /// <param name="connection">An open connection with no transaction on it, neither one begun
+    /// through the driver nor one begun with SQL text.</param>
+    /// <param name="table">The live recurring-generation table.</param>
+    /// <param name="cancellationToken">Cancels the comparison.</param>
+    /// <returns>A task that completes when the table lacks nothing.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units.</exception>
+    /// <exception cref="InvalidOperationException">The table differs, and the message lists every
+    /// difference; or the connection has a transaction or is not open; or an ambient transaction is
+    /// current; or the login lacks <c>VIEW DEFINITION</c> on the table.</exception>
+    /// <exception cref="DbException">SQL Server refused a statement.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
+    /// completed.</exception>
+    public static Task VerifyRecurringIntentTableAsync(
+        DbConnection connection,
+        StorageTable table,
+        CancellationToken cancellationToken = default
+    ) =>
+        StorageVerifications.VerifyAsync(
+            [SqlServerMessagingTables.RecurringIntent(table)],
+            connection,
+            cancellationToken
+        );
+
     /// <summary>The DDL of one workflow table.</summary>
     /// <param name="table">The workflow table.</param>
     /// <returns>A CREATE TABLE statement.</returns>

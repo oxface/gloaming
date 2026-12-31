@@ -32,6 +32,12 @@ internal sealed class SqlServerMappedTableHarness(SqlServerFixture sqlServer)
                 SqlServerMessagingSchema.VerifyDueIntentTableAsync
             ),
             new(
+                MappedDdl.RecurringIntents,
+                SqlServerMessagingSchema.CreateRecurringIntentTableSql,
+                SqlServerMessagingModelBuilderExtensions.ConfigureSqlServerRecurringIntentTable,
+                SqlServerMessagingSchema.VerifyRecurringIntentTableAsync
+            ),
+            new(
                 MappedDdl.Workflows,
                 SqlServerMessagingSchema.CreateWorkflowTableSql,
                 SqlServerMessagingModelBuilderExtensions.ConfigureSqlServerWorkflowTable,
