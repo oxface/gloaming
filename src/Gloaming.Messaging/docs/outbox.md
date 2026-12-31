@@ -86,8 +86,8 @@ throws an `OperationCanceledException`, or an exception that is or contains a `D
 policy receives a `TimeoutException` with that exception inside. A driver can report a cancelled statement as
 a `DbException`, as SqlClient does, so a database error with another cause becomes a `TimeoutException` too
 when it arrives that late: read the inner exception to tell them apart. Any other exception reaches the policy
-as it is. When you have cancelled the dispatch as well, [your cancellation](outbox-recovery.md#what-is-counted)
-comes first.
+as it is. When you have cancelled the dispatch as well, these same exceptions count as [your
+cancellation](outbox-recovery.md#what-is-counted) and not as a timeout.
 
 `LeaseDuration` is at most 30 days, `MessagingStorageRules.MaxLeaseDuration`. A longer one throws
 `ArgumentOutOfRangeException` when the dispatcher is registered or constructed.
