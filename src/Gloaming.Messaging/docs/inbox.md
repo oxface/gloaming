@@ -72,8 +72,9 @@ number written as `1.0` for `1` make no difference; the order of an array does. 
 compared.
 
 Each stored delivery has a `ReceiptId`, generated at intake. A repeat and a redrive keep it. Repeats are
-recognized only as long as the row exists: after [retention](inbox-retention.md) deletes it, the same
-message can be stored again, with a new `ReceiptId`.
+recognized only as long as the row exists: after [retention](inbox-retention.md) or an operator's
+[discard](inbox-recovery.md#discard-a-dead-letter) deletes it, the same message can be stored again, with a
+new `ReceiptId`.
 
 ## Store several deliveries in one transaction
 

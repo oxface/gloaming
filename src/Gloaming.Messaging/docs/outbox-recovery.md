@@ -1,12 +1,13 @@
 # Outbox recovery
 
 This guide is for whoever decides what happens to a message that can't be published. It covers the failure
-policy, what is counted, exceptions that leave an outcome open, inspecting and redriving dead letters, and
-the database grants. [Dispatch](outbox.md#dispatch) describes an attempt.
+policy, what is counted, exceptions that leave an outcome open, inspecting, redriving and discarding dead
+letters, and the database grants. [Dispatch](outbox.md#dispatch) describes an attempt.
 
 - A failed publication is **retried** after a delay, without an end, unless a policy dead-letters it.
-- A **dead letter** is never claimed again until an operator redrives it. Dead-lettering doesn't take back
-  what a transport has already accepted, or stop a slow publisher that is still running.
+- A **dead letter** is never claimed again until an operator redrives it, and stays stored until an operator
+  [discards](#operator-discard) it. Dead-lettering doesn't take back what a transport has already accepted,
+  or stop a slow publisher that is still running.
 - A stored row that no longer forms an envelope is dead-lettered at once.
 
 ## Consumer failure policy
@@ -148,7 +149,7 @@ Then repair what failed and read the row again:
 - **Neither completed nor dead-lettered:** the message is published again, with the same ID. If its failure
   was recorded after all, the lease is gone and the retry delay counts; otherwise it waits for the lease to
   expire. No command is needed, and a redrive doesn't apply.
-- **Dead-lettered:** a redrive starts it again.
+- **Dead-lettered:** a redrive starts it again, and a discard deletes it.
 
 Don't write these columns yourself.
 
@@ -210,7 +211,7 @@ These rules hold for the outbox and the inbox:
 - The order is the time of the dead letter, then the message ID in the database's own order.
 - A route, subscription or producer that isn't a [valid
   key](../Gloaming.Messaging/README.md#shared-storage-rules) throws `ArgumentException`. The stores write no
-  row with such a key. If a table holds one, no query or redrive reaches it, except on SQL Server, where a key
+  row with such a key. If a table holds one, no operation here reaches it, except on SQL Server, where a key
   without the trailing space finds one that has it. Repair the row with SQL: a row with such a
   route or producer doesn't form an envelope, so a redrive alone only dead-letters it again.
 - Pages show the live state, without a total. A redriven message disappears; one that is dead-lettered again
@@ -232,6 +233,24 @@ completed, or was changed since you read it. Of two redrives with the same revis
 When the response to your commit is lost, repeat the redrive with the same revision. If the first one had
 committed, the repeat doesn't apply. Reading a new revision and redriving that is a new decision.
 
+### Operator discard
+
+```csharp
+var result = await deadLetters.DiscardAsync(transaction.GetDbTransaction(),
+    "exports.render", messageId, observedRevision, cancellationToken);
+```
+
+`DiscardAsync` deletes the row of a dead letter that nobody wants. It applies under the same condition as a
+redrive: only to a dead letter that still has the revision you pass. `Discarded` means that the row is
+deleted in your transaction, for good when you commit. `NotApplied` means that nothing changed, for the same
+reasons as with a redrive. After a lost response to your commit, repeat the discard with the same revision.
+One call discards one message, and nothing discards one unless you call it.
+
+What a discard loses is what [retention](outbox-retention.md#what-is-lost-with-the-row) loses, and the
+payload with it: the message ID can be enqueued again, so never reuse one. A discard takes back nothing that
+a transport has already accepted. To keep a record of what was discarded and by whom, write it in the same
+transaction.
+
 ## Schema, grants and deployment
 
 The storage package's README has the table for
@@ -249,6 +268,12 @@ On PostgreSQL, besides `USAGE` on the schema, a login needs on the outbox table:
 | A dispatcher | `SELECT`, and `UPDATE` on `lease_token`, `lease_until`, `attempts`, `available_at`, `dispatched_at`, `revision`, `failure_count`, `failures_since_redrive`, `last_failed_at`, `last_failure_code` and `dead_lettered_at` |
 | An operator who inspects | `SELECT` on the columns that a query returns or tests, without `payload` |
 | An operator who redrives | The same, with `lease_token` and `lease_until`, and `UPDATE` on `dead_lettered_at`, `available_at`, `failures_since_redrive`, `revision`, `redrive_count` and `last_redriven_at` |
+| An operator who discards | `DELETE` on the table, and `SELECT` on `route_key`, `message_id`, `revision`, `dispatched_at`, `dead_lettered_at`, `lease_token` and `lease_until`. No `UPDATE` |
+
+`DELETE` covers the whole table, so a login that has it can delete waiting messages with SQL of its own; row
+security can prevent that. Under row security a discard needs policies for `SELECT` and `DELETE` that admit
+the row, and returns `NotApplied` without them. On SQL Server the login needs `SELECT` and `DELETE` on the
+table; SQLite has no grants.
 
 Column grants don't enforce the protocol: a login that may update `dead_lettered_at` can clear it with SQL
 of its own. The library checks no grants, neither these nor those of `PUBLIC` or an inherited role.

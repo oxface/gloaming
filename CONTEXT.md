@@ -140,6 +140,11 @@ An operator's request that makes a dead letter eligible again, with the same ide
 failures since the redrive are counted anew.
 _Avoid_: Retry (an automatic further attempt), replay, resend
 
+**Discard**:
+An operator's request that deletes the stored row of a dead letter that nobody wants. Of a discarded
+delivery nothing is left to recognize a repeat by.
+_Avoid_: Purge, retention (the deletion of completed work by age)
+
 **Due intent**:
 A complete message for a later time, stored with the instant at which it becomes due. It can be suppressed
 while it is pending; a release copies it into the outbox.

@@ -116,6 +116,17 @@ public sealed class SqlClientDeadLetterTests(SqlServerFixture sqlServer)
         );
 }
 
+public sealed class SqlClientDeadLetterDiscardTests(SqlServerFixture sqlServer)
+    : DeadLetterDiscardBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
+            sqlServer,
+            readCommittedSnapshot: true,
+            Token
+        );
+}
+
 public sealed class SqlClientRetentionTests(SqlServerFixture sqlServer)
     : RetentionBehaviour<BillingStore>
 {
