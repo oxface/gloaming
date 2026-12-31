@@ -33,7 +33,8 @@ services.AddPartitionedRecordsSaveGuard<DocumentsDbContext>(db => db.AdmittedPar
 // In the operation, with the injected DocumentsDbContext and IDbContextFactory<DocumentsDbContext>:
 var store = new EfCheckpointStore<DocumentsDbContext>(
     db, contexts, partitionKey, conversationKey, cancellationToken: cancellationToken);
-var checkpoints = NativeWorkflowExecution.Checkpoints(store); // Gloaming.Agents.Workflows
+var events = await NativeWorkflowExecution.StartAsync( // Gloaming.Agents.Workflows
+    graph, input, store, cancellationToken: cancellationToken);
 ```
 
 Register the guard once for each context: agent history and conversation transcripts share it. Without it,
@@ -66,6 +67,9 @@ as [a failure of the turn](../Gloaming.Agents.Workflows/README.md#when-a-turn-fa
 - **A cancellation that stops a call throws `OperationCanceledException` with the store's token.** MAF's
   interface has none, so the store uses the one from its constructor for every call. Create a store for each operation.
   Without a transaction, the checkpoint can have been stored all the same.
+- **Give the store the token of the turn.** The turn can't see another one. When that is cancelled during a write and
+  yours isn't, `NativeWorkflowExecution` throws `WorkflowTurnFailedException` with the store's cancellation inside, not
+  an `OperationCanceledException`. A store without a token doesn't stop its calls when you cancel the turn.
 - **Your context factory** can end, after you cancelled, with a cancellation of another token or
   with an exception that has a `DbException` in its chain. You then get your cancellation with that
   exception inside. Any other failure of the factory is thrown as it is.

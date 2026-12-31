@@ -22,47 +22,16 @@ public static class NativeWorkflowExecution
         AllowOutOfOrderMetadataProperties = true,
     };
 
-    /// <summary>Creates MAF's JSON checkpoint manager over a checkpoint store.</summary>
-    /// <remarks>
-    /// <para>
-    /// The options are passed to MAF as its custom serializer options. MAF decides which values
-    /// they serialize, so they need not change the stored property names. See the
-    /// <see href="https://learn.microsoft.com/agent-framework/workflows/checkpoints">MAF checkpoint
-    /// documentation</see>
-    /// and this package's README.
-    /// </para>
-    /// <para>
-    /// Allow out-of-order metadata in options you pass: a checkpoint whose <c>$type</c> property a
-    /// store has moved from first place is otherwise refused. Restore stored checkpoints with
-    /// options compatible with those that wrote them.
-    /// </para>
-    /// </remarks>
-    /// <param name="store">The store that keeps the checkpoints.</param>
-    /// <param name="serializerOptions">
-    /// MAF's custom serializer options, or <see langword="null"/> for
-    /// <see cref="JsonSerializerDefaults.Web"/> with <see cref="DefaultJsonTypeInfoResolver"/>
-    /// metadata and out-of-order metadata allowed.
-    /// </param>
-    /// <returns>A MAF checkpoint manager.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="store"/> is null.</exception>
-    public static CheckpointManager Checkpoints(
-        ICheckpointStore<JsonElement> store,
-        JsonSerializerOptions? serializerOptions = null
-    )
-    {
-        ArgumentNullException.ThrowIfNull(store);
-
-        return CheckpointManager.CreateJson(store, serializerOptions ?? DefaultSerializerOptions);
-    }
-
     /// <summary>
     /// Starts a workflow with checkpoints and returns its events once it has a pending request or
     /// ends.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// A failure the workflow reports throws <see cref="WorkflowTurnFailedException"/>. After the
-    /// caller cancelled, a reported <see cref="OperationCanceledException"/>, or a reported failure
+    /// A failure the workflow reports throws <see cref="WorkflowTurnFailedException"/>, and so does a
+    /// checkpoint that the store could not write, also when the store ended the write with an
+    /// <see cref="OperationCanceledException"/> that is not the caller's. After the caller
+    /// cancelled, a reported <see cref="OperationCanceledException"/>, or a reported failure
     /// that has a <see cref="System.Data.Common.DbException"/> in its chain, throws the caller's
     /// cancellation instead. Its inner exception is the reported cancellation itself, or a
     /// <see cref="WorkflowTurnFailedException"/> that holds the reported failure and the executor's
@@ -93,6 +62,15 @@ public static class NativeWorkflowExecution
     /// <see cref="IResettableExecutor"/> cannot be started again, unless the instance is declared
     /// shareable across runs. Build the graph anew.
     /// </para>
+    /// <para>
+    /// The serializer options are passed to MAF as its custom serializer options. MAF decides which
+    /// values they serialize, so they need not change the stored property names. See the
+    /// <see href="https://learn.microsoft.com/agent-framework/workflows/checkpoints">MAF checkpoint
+    /// documentation</see>
+    /// and this package's README. Allow out-of-order metadata in options you pass: a checkpoint
+    /// whose <c>$type</c> property a store has moved from first place is otherwise refused. Resume
+    /// with options compatible with those that wrote the checkpoint.
+    /// </para>
     /// </remarks>
     /// <typeparam name="TInput">
     /// The declared type of the input. Unless the start executor takes every type, it must handle
@@ -100,12 +78,17 @@ public static class NativeWorkflowExecution
     /// </typeparam>
     /// <param name="graph">The workflow to run.</param>
     /// <param name="input">The workflow's input.</param>
-    /// <param name="checkpoints">Saves the checkpoints of the run.</param>
+    /// <param name="store">Keeps the checkpoints of the run.</param>
     /// <param name="observer">Optionally receives each event as it is read.</param>
+    /// <param name="serializerOptions">
+    /// MAF's custom serializer options for the checkpoints, or <see langword="null"/> for
+    /// <see cref="JsonSerializerDefaults.Web"/> with <see cref="DefaultJsonTypeInfoResolver"/>
+    /// metadata and out-of-order metadata allowed.
+    /// </param>
     /// <param name="cancellationToken">Cancels the turn.</param>
     /// <returns>The turn's events, in order.</returns>
     /// <exception cref="ArgumentNullException">
-    /// <paramref name="graph"/>, <paramref name="input"/> or <paramref name="checkpoints"/> is
+    /// <paramref name="graph"/>, <paramref name="input"/> or <paramref name="store"/> is
     /// null.
     /// </exception>
     /// <exception cref="ArgumentException">
@@ -113,21 +96,23 @@ public static class NativeWorkflowExecution
     /// </exception>
     /// <exception cref="InvalidOperationException">Another run holds the workflow
     /// instance.</exception>
-    /// <exception cref="WorkflowTurnFailedException">The workflow reported a failure.</exception>
+    /// <exception cref="WorkflowTurnFailedException">The workflow reported a failure, or
+    /// the store could not write a checkpoint.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled before the turn
     /// returned its events. The remarks describe the inner exception, if there is one.</exception>
     public static async Task<IReadOnlyList<WorkflowEvent>> StartAsync<TInput>(
         Workflow graph,
         TInput input,
-        CheckpointManager checkpoints,
+        ICheckpointStore<JsonElement> store,
         IWorkflowEventObserver? observer = null,
+        JsonSerializerOptions? serializerOptions = null,
         CancellationToken cancellationToken = default
     )
         where TInput : notnull
     {
         ArgumentNullException.ThrowIfNull(graph);
         ArgumentNullException.ThrowIfNull(input);
-        ArgumentNullException.ThrowIfNull(checkpoints);
+        ArgumentNullException.ThrowIfNull(store);
         cancellationToken.ThrowIfCancellationRequested();
 
         return await Turn(
@@ -135,7 +120,7 @@ public static class NativeWorkflowExecution
                 InProcessExecution.RunStreamingAsync(
                     graph,
                     input,
-                    checkpoints,
+                    Checkpoints(store, serializerOptions),
                     cancellationToken: token
                 ),
             (run, token) => DrainStart(run, graph, input, observer, stored: true, token),
@@ -201,21 +186,26 @@ public static class NativeWorkflowExecution
     /// </summary>
     /// <remarks>
     /// Only a pending request with this ID and with exactly these request and response types is
-    /// answered. The returned events leave out those of the restoration. Failure, cancellation and
-    /// disposal follow the same rule as <see cref="StartAsync{TInput}"/>.
+    /// answered. The returned events leave out those of the restoration. Failure, cancellation,
+    /// disposal and the serializer options follow the same rule as <see cref="StartAsync{TInput}"/>.
     /// </remarks>
     /// <typeparam name="TRequest">The data type of the pending request.</typeparam>
     /// <typeparam name="TResponse">The type of the answer that the request expects.</typeparam>
     /// <param name="graph">The workflow that wrote the checkpoint.</param>
     /// <param name="head">The checkpoint to resume from, which the caller chose.</param>
-    /// <param name="checkpoints">Reads the checkpoint and saves the following ones.</param>
+    /// <param name="store">Has the checkpoint and keeps the following ones.</param>
     /// <param name="requestId">The ID of the pending request.</param>
     /// <param name="response">The answer to the request.</param>
     /// <param name="observer">Optionally receives each event as it is read.</param>
+    /// <param name="serializerOptions">
+    /// MAF's custom serializer options for the checkpoints, compatible with those that wrote
+    /// <paramref name="head"/>, or <see langword="null"/> for the default of
+    /// <see cref="StartAsync{TInput}"/>.
+    /// </param>
     /// <param name="cancellationToken">Cancels the turn.</param>
     /// <returns>The events after the answer, in order.</returns>
     /// <exception cref="ArgumentNullException">
-    /// <paramref name="graph"/>, <paramref name="head"/>, <paramref name="checkpoints"/> or
+    /// <paramref name="graph"/>, <paramref name="head"/>, <paramref name="store"/> or
     /// <paramref name="requestId"/> is null.
     /// </exception>
     /// <exception cref="ArgumentException"><paramref name="requestId"/> is blank.</exception>
@@ -227,23 +217,25 @@ public static class NativeWorkflowExecution
     /// </exception>
     /// <exception cref="KeyNotFoundException">The checkpoint store has no such
     /// checkpoint.</exception>
-    /// <exception cref="WorkflowTurnFailedException">The workflow reported a failure.</exception>
+    /// <exception cref="WorkflowTurnFailedException">The workflow reported a failure, or
+    /// the store could not write a checkpoint.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled before the turn
     /// returned its events. The remarks of <see cref="StartAsync{TInput}"/> describe the inner
     /// exception, if there is one.</exception>
     public static async Task<IReadOnlyList<WorkflowEvent>> ResumeAsync<TRequest, TResponse>(
         Workflow graph,
         CheckpointInfo head,
-        CheckpointManager checkpoints,
+        ICheckpointStore<JsonElement> store,
         string requestId,
         TResponse response,
         IWorkflowEventObserver? observer = null,
+        JsonSerializerOptions? serializerOptions = null,
         CancellationToken cancellationToken = default
     )
     {
         ArgumentNullException.ThrowIfNull(graph);
         ArgumentNullException.ThrowIfNull(head);
-        ArgumentNullException.ThrowIfNull(checkpoints);
+        ArgumentNullException.ThrowIfNull(store);
         ArgumentException.ThrowIfNullOrWhiteSpace(requestId);
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -252,7 +244,7 @@ public static class NativeWorkflowExecution
                 InProcessExecution.ResumeStreamingAsync(
                     graph,
                     head,
-                    checkpoints,
+                    Checkpoints(store, serializerOptions),
                     cancellationToken: token
                 ),
             Continue,
@@ -278,6 +270,15 @@ public static class NativeWorkflowExecution
             return await Drain(run, observer, stored: true, token);
         }
     }
+
+    private static CheckpointManager Checkpoints(
+        ICheckpointStore<JsonElement> store,
+        JsonSerializerOptions? serializerOptions
+    ) =>
+        CheckpointManager.CreateJson(
+            new TurnCheckpointStore(store),
+            serializerOptions ?? DefaultSerializerOptions
+        );
 
     // The turn's own failure stays primary over cancellation and disposal failures, and a
     // cancellation observed during disposal still prevents a successful return.
@@ -414,12 +415,18 @@ public static class NativeWorkflowExecution
         string? executorId,
         Exception? native,
         CancellationToken cancellationToken
-    ) =>
-        native is OperationCanceledException && cancellationToken.IsCancellationRequested
+    )
+    {
+        // The store's own exception decides, not the one that brought it through MAF.
+        var reported = native is CheckpointWriteCancelledException write
+            ? write.Cancellation
+            : native;
+        return reported is OperationCanceledException && cancellationToken.IsCancellationRequested
             ? new OperationCanceledException(
                 "The caller cancelled the operation.",
-                native,
+                reported,
                 cancellationToken
             )
-            : new WorkflowTurnFailedException(executorId, native);
+            : new WorkflowTurnFailedException(executorId, reported);
+    }
 }

@@ -209,7 +209,7 @@ public sealed class WorkflowExecutionTests
             NativeWorkflowExecution.ResumeAsync<string, string>(
                 Pending(new LifecycleExecutor(null)),
                 new("session", "checkpoint"),
-                NativeWorkflowExecution.Checkpoints(new FailingStore(caller, failure)),
+                new FailingStore(caller, failure),
                 "request",
                 "input",
                 cancellationToken: caller.Token
@@ -218,6 +218,125 @@ public sealed class WorkflowExecutionTests
 
         Assert.Equal(caller.Token, cancelled.CancellationToken);
         Assert.Same(failure, cancelled.InnerException);
+    }
+
+    public static TheoryData<string, string> CheckpointWrites { get; } =
+        new MatrixTheoryData<string, string>(["start", "resume"], ["first", "middle", "last"]);
+
+    // MAF drops a cancellation that a superstep ends with, and a checkpoint is written in one.
+    [Theory]
+    [MemberData(nameof(CheckpointWrites))]
+    public async Task CheckpointWrite_CancelledWithoutTheCaller_IsATurnFailureWithTheStoresException(
+        string entry,
+        string write
+    )
+    {
+        var failure = new OperationCanceledException("store-owned timeout");
+
+        var thrown = await FailWriteAsync(
+            entry,
+            write,
+            () => Task.FromException(failure),
+            null,
+            TestContext.Current.CancellationToken
+        );
+
+        var turnFailure = Assert.IsType<WorkflowTurnFailedException>(thrown);
+        Assert.Same(failure, turnFailure.InnerException);
+        Assert.Null(turnFailure.ExecutorId);
+    }
+
+    [Theory]
+    [InlineData("start")]
+    [InlineData("resume")]
+    public async Task CheckpointWrite_CancelledBeforeTheStoreReturnsItsTask_IsATurnFailureWithTheStoresException(
+        string entry
+    )
+    {
+        var failure = new TaskCanceledException("store-owned timeout");
+
+        var thrown = await FailWriteAsync(
+            entry,
+            "last",
+            () => throw failure,
+            null,
+            TestContext.Current.CancellationToken
+        );
+
+        var turnFailure = Assert.IsType<WorkflowTurnFailedException>(thrown);
+        Assert.Same(failure, turnFailure.InnerException);
+        Assert.Null(turnFailure.ExecutorId);
+    }
+
+    // MAF can end the events before it reports the store's exception, so only the caller's
+    // cancellation is certain.
+    [Theory]
+    [MemberData(nameof(CheckpointWrites))]
+    public async Task CheckpointWrite_CancelledByTheCaller_SurfacesAsTheCallersCancellation(
+        string entry,
+        string write
+    )
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(
+            TestContext.Current.CancellationToken
+        );
+
+        var thrown = await FailWriteAsync(
+            entry,
+            write,
+            async () =>
+            {
+                await caller.CancelAsync();
+                throw new OperationCanceledException(caller.Token);
+            },
+            null,
+            caller.Token
+        );
+
+        var cancellation = Assert.IsAssignableFrom<OperationCanceledException>(thrown);
+        Assert.Equal(caller.Token, cancellation.CancellationToken);
+    }
+
+    [Theory]
+    [InlineData("start")]
+    [InlineData("resume")]
+    public async Task CheckpointWrite_ReportedCancelledAsTheCallerCancels_SurfacesAsTheCallersCancellation(
+        string entry
+    )
+    {
+        var failure = new OperationCanceledException("store-owned timeout");
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(
+            TestContext.Current.CancellationToken
+        );
+
+        var thrown = await FailWriteAsync(
+            entry,
+            "last",
+            () => Task.FromException(failure),
+            new CancellingObserver(caller),
+            caller.Token
+        );
+
+        var cancellation = Assert.IsType<OperationCanceledException>(thrown);
+        Assert.Equal(caller.Token, cancellation.CancellationToken);
+        Assert.Same(failure, cancellation.InnerException);
+    }
+
+    // The events of a halted turn end like those of a turn whose last checkpoint was lost.
+    [Theory]
+    [InlineData("start")]
+    [InlineData("resume")]
+    public async Task Halt_WithAWorkingStore_ReturnsTheEventsOfTheTurn(string entry)
+    {
+        var events = await Turn(
+            entry,
+            new HaltingExecutor(),
+            () => new HaltingExecutor(),
+            null,
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.IsType<SuperStepStartedEvent>(events.OfType<SuperStepEvent>().Last());
     }
 
     private static async Task<(
@@ -431,11 +550,11 @@ public sealed class WorkflowExecutionTests
     public async Task Resume_WithAnUnknownRequestIdOfThePendingType_IsRejected()
     {
         var token = TestContext.Current.CancellationToken;
-        var checkpoints = CheckpointManager.CreateInMemory();
+        var store = new MemoryCheckpointStore();
         var waiting = await NativeWorkflowExecution.StartAsync(
             Pending(new LifecycleExecutor(null)),
             "input",
-            checkpoints,
+            store,
             cancellationToken: token
         );
         var pending = waiting.PendingRequest<string>();
@@ -445,12 +564,99 @@ public sealed class WorkflowExecutionTests
             NativeWorkflowExecution.ResumeAsync<string, string>(
                 Pending(new LifecycleExecutor(null)),
                 pending.Checkpoint,
-                checkpoints,
+                store,
                 "unknown-request",
                 "input",
                 cancellationToken: token
             )
         );
+    }
+
+    // Runs a turn of several supersteps whose chosen checkpoint write ends as fail does. A first run
+    // with a working store counts the writes.
+    private static async Task<Exception?> FailWriteAsync(
+        string entry,
+        string write,
+        Func<Task> fail,
+        IWorkflowEventObserver? observer,
+        CancellationToken cancellationToken
+    )
+    {
+        var working = await PrepareAsync();
+        int before = working.Store.Writes;
+        await working.Run(null, TestContext.Current.CancellationToken);
+        int writes = working.Store.Writes - before;
+        Assert.True(writes >= 3);
+        int failing =
+            before
+            + write switch
+            {
+                "first" => 1,
+                "middle" => 2,
+                "last" => writes,
+                _ => throw new ArgumentOutOfRangeException(nameof(write)),
+            };
+
+        var (store, run) = await PrepareAsync();
+        store.BeforeWrite = number => number == failing ? fail() : Task.CompletedTask;
+        var thrown = await Record.ExceptionAsync(() => run(observer, cancellationToken));
+
+        Assert.True(store.Writes >= failing);
+        return thrown;
+
+        async Task<(
+            MemoryCheckpointStore Store,
+            Func<IWorkflowEventObserver?, CancellationToken, Task> Run
+        )> PrepareAsync()
+        {
+            var store = new MemoryCheckpointStore();
+            if (entry == "start")
+                return (store, (observer, token) => StartAsync(store, observer, token));
+
+            var waiting = await StartAsync(store, null, TestContext.Current.CancellationToken);
+            var pending = waiting.PendingRequest<string>();
+            Assert.NotNull(pending);
+            return (store, (observer, token) =>
+                NativeWorkflowExecution.ResumeAsync<string, string>(
+                    Steps(),
+                    pending.Checkpoint,
+                    store,
+                    pending.RequestId,
+                    "input",
+                    observer,
+                    cancellationToken: token
+                )
+            );
+        }
+
+        static Task<IReadOnlyList<WorkflowEvent>> StartAsync(
+            MemoryCheckpointStore store,
+            IWorkflowEventObserver? observer,
+            CancellationToken token
+        ) =>
+            NativeWorkflowExecution.StartAsync(
+                Steps(),
+                "input",
+                store,
+                observer,
+                cancellationToken: token
+            );
+
+        // Three supersteps up to the request, and at least three after the answer.
+        static Workflow Steps()
+        {
+            var first = new Relay("first");
+            var second = new Relay("second");
+            var port = RequestPort.Create<string, string>("answer");
+            var third = new Relay("third");
+            var fourth = new Relay("fourth");
+            return new WorkflowBuilder(first)
+                .AddEdge(first, second)
+                .AddEdge(second, port)
+                .AddEdge(port, third)
+                .AddEdge(third, fourth)
+                .Build();
+        }
     }
 
     private static async Task<IReadOnlyList<WorkflowEvent>> Turn<TExecutor>(
@@ -475,16 +681,16 @@ public sealed class WorkflowExecutionTests
                 return await NativeWorkflowExecution.StartAsync(
                     new WorkflowBuilder(executor).Build(),
                     "input",
-                    CheckpointManager.CreateInMemory(),
+                    new MemoryCheckpointStore(),
                     observer,
-                    cancellationToken
+                    cancellationToken: cancellationToken
                 );
             case "resume":
-                var checkpoints = CheckpointManager.CreateInMemory();
+                var store = new MemoryCheckpointStore();
                 var waiting = await NativeWorkflowExecution.StartAsync(
                     Pending(inert()),
                     "input",
-                    checkpoints,
+                    store,
                     cancellationToken: TestContext.Current.CancellationToken
                 );
                 var pending = waiting.PendingRequest<string>();
@@ -492,11 +698,11 @@ public sealed class WorkflowExecutionTests
                 return await NativeWorkflowExecution.ResumeAsync<string, string>(
                     Pending(executor),
                     pending.Checkpoint,
-                    checkpoints,
+                    store,
                     pending.RequestId,
                     "input",
                     observer,
-                    cancellationToken
+                    cancellationToken: cancellationToken
                 );
             default:
                 throw new ArgumentOutOfRangeException(nameof(entry));
@@ -518,6 +724,25 @@ public sealed class WorkflowExecutionTests
             IWorkflowContext context,
             CancellationToken cancellationToken = default
         ) => context.SendMessageAsync(input, cancellationToken: cancellationToken);
+    }
+
+    [SendsMessage(typeof(string))]
+    private sealed class Relay(string id) : Executor<string>(id)
+    {
+        public override ValueTask HandleAsync(
+            string input,
+            IWorkflowContext context,
+            CancellationToken cancellationToken = default
+        ) => context.SendMessageAsync(input, cancellationToken: cancellationToken);
+    }
+
+    private sealed class HaltingExecutor() : Executor<string>("halting")
+    {
+        public override ValueTask HandleAsync(
+            string input,
+            IWorkflowContext context,
+            CancellationToken cancellationToken = default
+        ) => context.RequestHaltAsync();
     }
 
     private sealed class FailureObserver(TaskCompletionSource<Exception> observed)
@@ -544,7 +769,7 @@ public sealed class WorkflowExecutionTests
     {
         public void OnEvent(WorkflowEvent workflowEvent)
         {
-            if (workflowEvent is ExecutorFailedEvent)
+            if (workflowEvent is ExecutorFailedEvent or WorkflowErrorEvent)
                 caller.Cancel();
         }
     }

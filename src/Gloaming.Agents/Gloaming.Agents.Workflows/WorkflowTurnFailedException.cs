@@ -7,7 +7,9 @@ namespace Gloaming.Agents.Workflows;
 /// exception, when it reported one, is the <see cref="Exception.InnerException"/>.
 /// </para>
 /// <para>
-/// MAF reports a checkpoint store's failure to write during the turn this way too. Argument,
+/// A checkpoint store's failure to write during the turn is reported this way too, also when it is
+/// an <see cref="OperationCanceledException"/> and the caller cancelled nothing. The store's
+/// exception is then the inner one, and <see cref="ExecutorId"/> is null. Argument,
 /// checkpoint-restore, request-selection, observer and disposal failures keep their own types.
 /// </para>
 /// <para>
