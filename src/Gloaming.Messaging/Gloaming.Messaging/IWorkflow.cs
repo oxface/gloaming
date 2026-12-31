@@ -53,8 +53,7 @@ public interface IWorkflow<TStart, TState>
     /// <exception cref="System.Text.Json.JsonException">The input or the state that the start
     /// handler returned breaks the rule of <see cref="Gloaming.Json.JsonAdmission.Admit"/>, or
     /// can't be written with the definition's JSON options; the state must also be read back with
-    /// them. Also when the request's payload is longer than the outbox's budget, which is found
-    /// after the row is written.</exception>
+    /// them. Also when the request's payload is longer than the outbox's budget.</exception>
     Task<WorkflowSnapshot<TState>> StartAsync(
         DbTransaction transaction,
         WorkflowKey key,
@@ -92,7 +91,7 @@ public interface IWorkflow<TStart, TState>
     /// <exception cref="System.Text.Json.JsonException">The state that the continuation returned
     /// breaks the rule of <see cref="Gloaming.Json.JsonAdmission.Admit"/>, or can't be written and
     /// read back with the definition's JSON options. Also when the request's payload is longer than
-    /// the outbox's budget, which is found after the row is written.</exception>
+    /// the outbox's budget.</exception>
     Task<WorkflowSnapshot<TState>> HandleReplyAsync(
         DbTransaction transaction,
         WorkflowKey key,
@@ -128,7 +127,7 @@ public interface IWorkflow<TStart, TState>
     /// <exception cref="System.Text.Json.JsonException">The state that the signal handler returned
     /// breaks the rule of <see cref="Gloaming.Json.JsonAdmission.Admit"/>, or can't be written and
     /// read back with the definition's JSON options. Also when the request's payload is longer than
-    /// the outbox's budget, which is found after the row is written.</exception>
+    /// the outbox's budget.</exception>
     Task<WorkflowSnapshot<TState>> SignalAsync<TSignal>(
         DbTransaction transaction,
         WorkflowKey key,

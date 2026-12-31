@@ -119,8 +119,9 @@ public abstract class PayloadBehaviour<TStore> : StorageSuite<TStore>
     // Each store bounds a payload by the UTF-8 bytes of its JSON text as given, so the measure is
     // the same on every database: whitespace and escapes count as written. A payload of exactly
     // the budget is written; one more byte is refused before any SQL, so the caller's
-    // transaction stays usable and commits only the admitted rows. A configured budget reaches
-    // the store through its constructor and through its registration.
+    // transaction stays usable and commits only the admitted rows. The outbox's check without a
+    // write has the same limit and stores nothing. A configured budget reaches the store through
+    // its constructor and through its registration.
     [Theory]
     [InlineData(null, false)]
     [InlineData(64, false)]
@@ -151,6 +152,8 @@ public abstract class PayloadBehaviour<TStore> : StorageSuite<TStore>
             await Assert.ThrowsAsync<JsonException>(() =>
                 outbox.EnqueueAsync(transaction.Transaction, Outgoing(budget + 1), Token)
             );
+            outbox.Admit(Outgoing(budget));
+            Assert.Throws<JsonException>(() => outbox.Admit(Outgoing(budget + 1)));
             Assert.Equal(
                 InboxReceiveResult.Queued,
                 await inbox.ReceiveAsync(transaction.Transaction, Subscription, In(budget), Token)

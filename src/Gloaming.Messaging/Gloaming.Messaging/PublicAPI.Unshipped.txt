@@ -274,6 +274,7 @@ Gloaming.Messaging.IntervalRecurrenceCalendar.Descriptor.get -> string!
 Gloaming.Messaging.IntervalRecurrenceCalendar.IntervalRecurrenceCalendar(string! version, System.DateTimeOffset anchor, System.TimeSpan interval) -> void
 Gloaming.Messaging.IntervalRecurrenceCalendar.NextAfter(System.DateTimeOffset after) -> System.DateTimeOffset?
 Gloaming.Messaging.IOutbox<TStore>
+Gloaming.Messaging.IOutbox<TStore>.Admit(Gloaming.Messaging.OutgoingMessage! message) -> void
 Gloaming.Messaging.IOutbox<TStore>.EnqueueAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.OutgoingMessage! message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Gloaming.Messaging.IOutboxConnectionSource<TStore>
 Gloaming.Messaging.IOutboxConnectionSource<TStore>.OpenAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Data.Common.DbConnection!>!
