@@ -91,11 +91,6 @@ public abstract class RecurrenceProof(PostgreSqlFixture postgres)
             )
         );
 
-    protected static Task<RecurrenceStop> StopAsync(string connection, int maxCount) =>
-        WriteAsync(connection, database =>
-            RecurrenceDatabase.Recurrence.StopAsync(database.Transaction, Key, maxCount, Token)
-        );
-
     // Commits without any SaveChanges: the operation has already written its rows.
     protected static async Task<T> WriteAsync<T>(
         string connection,

@@ -26,22 +26,6 @@ public sealed class RecurrenceDatabase(DbContextOptions<RecurrenceDatabase> opti
     {
         modelBuilder.MapOutboxRows(OutboxTable.Schema, OutboxTable.Name);
         modelBuilder.MapDueIntentRows(DueIntentTable.Schema, DueIntentTable.Name);
-        var row = modelBuilder.Entity<RecurringIntentRow>();
-        row.ToTable(GenerationTable.Name, GenerationTable.Schema, mapping =>
-            mapping.ExcludeFromMigrations()
-        );
-        row.HasKey(value => new
-        {
-            value.ScopeKey,
-            value.ScheduleId,
-            value.GenerationId,
-        });
-        row.Property(value => value.ScopeKey).HasColumnName("scope_key");
-        row.Property(value => value.ScheduleId).HasColumnName("schedule_id");
-        row.Property(value => value.GenerationId).HasColumnName("generation_id");
-        row.Property(value => value.Definition).HasColumnName("definition");
-        row.Property(value => value.Progress).HasColumnName("progress");
-        row.Property(value => value.State).HasColumnName("state");
     }
 
     public static RecurrenceDatabase Open(string connection, params IInterceptor[] interceptors) =>

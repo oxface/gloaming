@@ -137,6 +137,7 @@ public sealed class ConstraintAndIndexVerificationTests(SqlServerFixture sqlServ
         "due intents",
         "ck_work_closed ck_work_payload ck_work_schema ck_work_state pk_work"
     )]
+    [InlineData("recurrence", "ck_work_json ck_work_state pk_work")]
     [InlineData(
         "workflows",
         "ck_work_continuation ck_work_json ck_work_pending_command ck_work_versions pk_work"

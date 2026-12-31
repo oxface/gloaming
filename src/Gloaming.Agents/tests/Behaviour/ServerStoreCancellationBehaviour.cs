@@ -13,6 +13,8 @@ public abstract class ServerStoreCancellationBehaviour(TestDatabase provider)
     [InlineData("checkpoint append", "agent_checkpoints")]
     [InlineData("checkpoint append to a parent", "agent_checkpoints")]
     [InlineData("transcript read", "conversation_entries")]
+    [InlineData("transcript read backwards", "conversation_entries")]
+    [InlineData("transcript read whole", "conversation_entries")]
     [InlineData("transcript append", "conversation_entries")]
     [InlineData("history load", "agent_history")]
     [InlineData("history store", "agent_history")]

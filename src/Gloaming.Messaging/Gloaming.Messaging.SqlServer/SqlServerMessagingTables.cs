@@ -83,6 +83,13 @@ internal static class SqlServerMessagingTables
             "ix_closed"
         );
 
+    internal static IStorageVerification RecurringIntent(StorageTable table) =>
+        Verification(
+            "recurring-intent",
+            table,
+            SqlServerMessagingSchema.CreateRecurringIntentTableSql(Expected)
+        );
+
     internal static IStorageVerification Workflow(StorageTable table) =>
         Verification("workflow", table, SqlServerMessagingSchema.CreateWorkflowTableSql(Expected));
 

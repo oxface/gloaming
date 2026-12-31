@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>The SQL Server stores for Gloaming.Messaging, on the caller's Microsoft.Data.SqlClient connection and transaction: outbox, inbox, due intents and workflows.</Description>
-    <PackageTags>messaging;outbox;inbox;due-intents;workflows;sqlserver;ado.net</PackageTags>
+    <Description>The SQL Server stores for Gloaming.Messaging, on the caller's Microsoft.Data.SqlClient connection and transaction: outbox, inbox, due intents, recurring intents and workflows.</Description>
+    <PackageTags>messaging;outbox;inbox;due-intents;recurrence;workflows;sqlserver;ado.net</PackageTags>
   </PropertyGroup>
   <!-- Base ADO.NET types only: the caller's SqlClient connection supplies the driver. -->
   <ItemGroup>

@@ -48,6 +48,7 @@ protected override void OnModelCreating(ModelBuilder modelBuilder)
 | `ConfigureSqlServerOutboxTable(table)` | `CreateOutboxTableSql` | `Gloaming.Outbox:schema.name` |
 | `ConfigureSqlServerInboxTable(table)` | `CreateInboxTableSql` | `Gloaming.Inbox:schema.name` |
 | `ConfigureSqlServerDueIntentTable(table)` | `CreateDueIntentTableSql` | `Gloaming.DueIntent:schema.name` |
+| `ConfigureSqlServerRecurringIntentTable(table)` | `CreateRecurringIntentTableSql` | `Gloaming.RecurringIntent:schema.name` |
 | `ConfigureSqlServerWorkflowTable(table)` | `CreateWorkflowTableSql` | `Gloaming.Workflow:schema.name` |
 
 The migration creates the same columns, defaults, constraints and indexes as the DDL text, under the same
@@ -62,12 +63,9 @@ names.
 - **Names that clash.** A constraint's name holds the table's name, with a `)` for every `]`, cut where the
   whole would be longer than 128 UTF-16 code units, and never inside a surrogate pair. In one schema, the
   migration fails with error 2714 when the constraint names of two tables are equal. Compare the two table
-  names with every `]` read as `)`, as the database compares names. They clash if they are equal, if both name
-  an outbox or inbox and share their first 102 UTF-16 code units, if both name a workflow table and share
-  their first 109, if one names a due-intent table, the other a due-intent table, outbox or inbox, and they
-  share their first 117, or if one names a workflow table, the other any other table, and they share their
-  first 125, because every table has a `pk_` name. If the cut splits a surrogate pair in both names, one fewer
-  common unit is enough. Choose other names.
+  names with every `]` read as `)`, as the database compares names. They clash if they are equal, or if they begin
+  with the same 102 to 125 UTF-16 code units, depending on
+  [the kinds of the two tables](../Gloaming.Messaging.SqlServer/README.md#names). Choose other names.
 - **Your conventions.** A precision, length, collation or converter that your `ConfigureConventions`
   gives every property of a type doesn't change these tables, and neither does
   `UseNamedDefaultConstraints`. `HaveAnnotation` does, so set such an annotation per entity instead. A

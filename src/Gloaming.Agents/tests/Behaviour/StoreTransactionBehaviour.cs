@@ -119,6 +119,8 @@ public abstract class StoreTransactionBehaviour(TestDatabase provider) : Persist
     [InlineData("checkpoint")]
     [InlineData("checkpoints")]
     [InlineData("transcript")]
+    [InlineData("transcript backwards")]
+    [InlineData("whole transcript")]
     public async Task StoreRead_AfterTheTransactionEndedUnderneathEf_IsRejectedBeforeAnyCommand(
         string read
     )
@@ -132,6 +134,26 @@ public abstract class StoreTransactionBehaviour(TestDatabase provider) : Persist
         commands.Started = 0;
 
         await Assert.ThrowsAsync<InvalidOperationException>(store);
+
+        Assert.Equal(0, commands.Started);
+    }
+
+    // Each page is a read of its own, so the check of the first one says nothing about the next.
+    [Fact]
+    public async Task WholeTranscript_WithTheTransactionEndedUnderneathEfBetweenPages_IsRejectedBeforeAnyCommand()
+    {
+        var commands = new CommandCount();
+        await using var database = new DemoContext(Options(await DatabaseAsync(), commands));
+        await (await StoreReadAsync(database, "whole transcript"))();
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        await using var entries = Transcript(database)
+            .ReadAllAsync(Token)
+            .GetAsyncEnumerator(Token);
+        Assert.True(await entries.MoveNextAsync());
+        await transaction.GetDbTransaction().CommitAsync(Token);
+        commands.Started = 0;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => entries.MoveNextAsync().AsTask());
 
         Assert.Equal(0, commands.Started);
     }
@@ -207,7 +229,7 @@ public abstract class StoreTransactionBehaviour(TestDatabase provider) : Persist
                 : async () => (await checkpoints.RetrieveIndexAsync("session")).Count();
         }
 
-        if (read == "transcript")
+        if (read is "transcript" or "transcript backwards" or "whole transcript")
         {
             var transcript = new EfConversationTranscript<DemoContext>(
                 database,
@@ -225,7 +247,14 @@ public abstract class StoreTransactionBehaviour(TestDatabase provider) : Persist
                 Token
             );
             await writing.CommitAsync(Token);
-            return async () => (await transcript.ReadAsync(cancellationToken: Token)).Count;
+            return read switch
+            {
+                "transcript" => async () =>
+                    (await transcript.ReadAsync(cancellationToken: Token)).Count,
+                "transcript backwards" => async () =>
+                    (await transcript.ReadBeforeAsync(cancellationToken: Token)).Count,
+                _ => async () => await transcript.ReadAllAsync(Token).CountAsync(Token),
+            };
         }
 
         var agent = new ChatClientAgent(new RecordingClient());

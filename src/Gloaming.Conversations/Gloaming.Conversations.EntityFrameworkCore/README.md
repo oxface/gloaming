@@ -45,8 +45,8 @@ var entry = await transcript.AppendAsync(
     JsonSerializer.SerializeToElement(proposal), occurredAt, cancellationToken);
 await transaction.CommitAsync(cancellationToken);
 
-var page = await transcript.ReadAsync(
-    afterSequence: 0, maxCount: 100, cancellationToken: cancellationToken);
+var latest = await transcript.ReadBeforeAsync(
+    maxCount: 50, cancellationToken: cancellationToken);
 ```
 
 Register the guard once for each context: agent history and agent checkpoints share it. Without it,
@@ -129,9 +129,50 @@ After a failure, throw the context away and continue from what is committed. Not
 
 ## Reading
 
-`ReadAsync` returns the entries after `afterSequence`, oldest first, 100 unless you ask for another number from 1 to 1000.
-`afterSequence` is 0 or more. A value outside these ranges throws `ArgumentOutOfRangeException`. The order is that of the
-appends; the time of an entry plays no part in it.
+| Method | It returns |
+| --- | --- |
+| `ReadAsync(afterSequence, maxCount)` | The first entries after a sequence. 0, the default, starts at the first entry. |
+| `ReadBeforeAsync(beforeSequence, maxCount)` | The newest entries before a sequence. Null, the default, starts at the end. |
+| `ReadAllAsync()` | Every entry, as an async stream. |
+
+All of them return the oldest entry first. The order is that of the appends; the time of an entry plays no part in it. A
+page has at most 100 entries unless you ask for another number from 1 to 1000. An empty page means that no entry follows,
+or precedes, the sequence. A `maxCount` outside its range, an `afterSequence` below 0 and a `beforeSequence` below 1 throw
+`ArgumentOutOfRangeException`.
+
+```csharp
+// The newest page, then the page before it.
+var latest = await transcript.ReadBeforeAsync(maxCount: 50, cancellationToken: cancellationToken);
+if (latest.Count > 0)
+{
+    var earlier = await transcript.ReadBeforeAsync(latest[0].Sequence, 50, cancellationToken);
+}
+
+// The whole conversation, from the first entry to the last.
+await foreach (var entry in transcript.ReadAllAsync(cancellationToken))
+    Show(entry);
+```
+
+`ReadAllAsync` reads page by page:
+
+- **Each page is a query of its own,** for at most 100 entries. No reader stays open between two entries, so you can use
+  `db` while you handle one. Only one page is in memory, unless you collect the entries. Don't collect a conversation that
+  can be very long; page through it with `ReadAsync` or `ReadBeforeAsync` instead.
+- **It is no snapshot.** It ends when a query finds no further entry, so it also returns an entry that is committed while
+  it runs. Entries that are deleted while it runs can be missing. If you need a snapshot, read in a transaction with an
+  isolation level that gives one.
+
+For the last entry of one type, query the mapped table. The database then looks for it in one statement:
+
+```csharp
+var lastProposal = await db.Set<ConversationEntry>().AsNoTracking()
+    .Where(x => x.PartitionKey == partitionKey && x.ConversationKey == conversationKey
+        && x.Type == "document.proposed")
+    .OrderByDescending(x => x.Sequence)
+    .FirstOrDefaultAsync(cancellationToken);
+```
+
+`ReadBeforeAsync(maxCount: 1)` returns the last entry of any type.
 
 A read needs no transaction, unless your context needs one for another reason, such as PostgreSQL row security. When it
 can tell that the transaction of `db` was ended without EF, it throws `InvalidOperationException` before a query runs. A
@@ -168,6 +209,6 @@ logins go around it, so give the application's login only `SELECT` and `INSERT` 
 
 ## Not supported
 
-- Deleting old entries, reading only the latest, and building the input of a model from a transcript.
+- Deleting old entries, and building the input of a model from a transcript.
 - Recognizing a repeated call. Look the ID up first, or use
   [command receipts](../../Gloaming.CommandReceipts/README.md).

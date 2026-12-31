@@ -316,6 +316,20 @@ public sealed class SqlClientInboxCompetitionTests(SqlServerFixture sqlServer)
         );
 }
 
+public sealed class SqlClientRecurrenceTests(SqlServerFixture sqlServer)
+    : RecurrenceBehaviour<BillingStore>
+{
+    protected override async Task<RecurrenceHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerScheduling.CreateAsync<BillingStore>(sqlServer);
+}
+
+public sealed class SqlClientRecurrenceCompetitionTests(SqlServerFixture sqlServer)
+    : ServerRecurrenceCompetitionBehaviour<BillingStore>
+{
+    protected override async Task<RecurrenceHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerScheduling.CreateAsync<BillingStore>(sqlServer);
+}
+
 public sealed class SqlClientDueIntentCompetitionTests(SqlServerFixture sqlServer)
     : ServerDueIntentCompetitionBehaviour<BillingStore>
 {
@@ -374,6 +388,16 @@ public sealed class SqlClientLockingReadDueIntentTests(SqlServerFixture sqlServe
         );
 }
 
+public sealed class SqlClientLockingReadRecurrenceTests(SqlServerFixture sqlServer)
+    : ServerRecurrenceCompetitionBehaviour<BillingStore>
+{
+    protected override async Task<RecurrenceHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerScheduling.CreateAsync<BillingStore>(
+            sqlServer,
+            readCommittedSnapshot: false
+        );
+}
+
 // The second run through an EF context (EfContextHarness). What it is there for: EF begins, commits
 // and rolls back each transaction, and the adapter's OpenDispatchConnectionAsync opens each
 // dispatch connection. The stores get the same SqlClient objects as in the plain run, so no other
@@ -420,6 +444,10 @@ public sealed class IdentifierLimitTests()
     )
 {
     private static readonly SqlServerOutbox<Billing> Outbox = new(new("billing", "outbox"));
+    private static readonly SqlServerDueIntents<Billing> DueIntents = new(
+        new("billing", "due_intents"),
+        new("billing", "outbox")
+    );
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -443,6 +471,7 @@ public sealed class IdentifierLimitTests()
         table => new SqlServerInboxRetention<Billing>(table),
         table => new SqlServerDueIntentBacklog<Billing>(table),
         table => new SqlServerDueIntentRetention<Billing>(table),
+        table => new SqlServerRecurringIntents<Billing>(table, DueIntents),
         table => new SqlServerWorkflow<Billing, Order, Order>(table, Outbox, Definition),
     ];
 
@@ -531,7 +560,7 @@ public sealed class OpenCancellationTests(SqlServerFixture sqlServer)
 public sealed class MappedTableTests(SqlServerFixture sqlServer)
     : MappedTableBehaviour(new SqlServerMappedTableHarness(sqlServer));
 
-// What an EF module saves with its delivery and beside its due intents.
+// What an EF module saves with its delivery and beside its scheduling stores.
 public sealed class EfInboxHandlerTests(SqlServerFixture sqlServer)
     : EfInboxHandlerBehaviour(new SqlServerWorkflowHarness(sqlServer));
 
@@ -551,6 +580,23 @@ public sealed class EfDueIntentTests(SqlServerFixture sqlServer)
 
     protected override IDueIntents<WorkflowDatabase> DueIntents { get; } =
         new SqlServerDueIntents<WorkflowDatabase>(Intents, Outbox);
+}
+
+public sealed class EfRecurrenceTests(SqlServerFixture sqlServer)
+    : EfRecurrenceBehaviour(new SqlServerDatabase(sqlServer), Intents, Recurring)
+{
+    private static readonly StorageTable Intents = new("operations", "due_intents");
+    private static readonly StorageTable Recurring = new("operations", "recurring_intents");
+
+    protected override string SchedulingTablesSql =>
+        SqlServerMessagingSchema.CreateDueIntentTableSql(Intents)
+        + SqlServerMessagingSchema.CreateRecurringIntentTableSql(Recurring);
+
+    protected override IRecurringIntents<WorkflowDatabase> Recurrence { get; } =
+        new SqlServerRecurringIntents<WorkflowDatabase>(
+            Recurring,
+            new SqlServerDueIntents<WorkflowDatabase>(Intents, new("operations", "outbox"))
+        );
 }
 
 // The shared workflow classes. SqlServerWorkflowCompetitionTests and

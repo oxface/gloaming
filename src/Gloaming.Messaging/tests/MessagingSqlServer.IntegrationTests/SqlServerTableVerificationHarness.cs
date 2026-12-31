@@ -50,6 +50,11 @@ internal sealed partial class SqlServerTableVerificationHarness(
             SqlServerMessagingSchema.VerifyDueIntentTableAsync
         ),
         VerifiedDdl.One(
+            "recurrence",
+            SqlServerMessagingSchema.CreateRecurringIntentTableSql,
+            SqlServerMessagingSchema.VerifyRecurringIntentTableAsync
+        ),
+        VerifiedDdl.One(
             "workflows",
             SqlServerMessagingSchema.CreateWorkflowTableSql,
             SqlServerMessagingSchema.VerifyWorkflowTableAsync

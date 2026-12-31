@@ -6,13 +6,14 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 
-// The SQL Server part of a due-intent harness: the table beside SqlServerBilling's outbox and the
-// store bound to both. The table's name contains "]", which quoting must double.
+// The SQL Server part of a recurrence harness: the tables beside SqlServerBilling's outbox and the
+// stores bound to them. Each table's name contains "]", which quoting must double.
 public static class SqlServerScheduling
 {
     public static StorageTable DueIntents { get; } = new("billing", "due]intents");
+    public static StorageTable Generations { get; } = new("billing", "recurring]intents");
 
-    // A fresh database with this table.
+    // A fresh database with these tables.
     internal static async Task<Harness<TStore>> CreateAsync<TStore>(
         SqlServerFixture sqlServer,
         bool readCommittedSnapshot = true
@@ -26,15 +27,29 @@ public static class SqlServerScheduling
             )
         );
         await harness.ExecuteAsync(SqlServerMessagingSchema.CreateDueIntentTableSql(DueIntents));
+        await harness.ExecuteAsync(
+            SqlServerMessagingSchema.CreateRecurringIntentTableSql(Generations)
+        );
         return harness;
     }
 
     public sealed class Harness<TStore>(SqlClientHarness<TStore> storage)
-        : DueIntentHarness<TStore>(storage)
+        : RecurrenceHarness<TStore>(storage)
     {
         public SqlClientHarness<TStore> Server { get; } = storage;
 
         public override string DueIntentTable => "billing.[due]]intents]";
+        public override string GenerationTable => "billing.[recurring]]intents]";
+        public override string JsonCheck => "ck_recurring)intents_json";
+
+        public override IRecurringIntents<TStore> Recurrence { get; } =
+            new SqlServerRecurringIntents<TStore>(
+                Generations,
+                new SqlServerDueIntents<TStore>(
+                    SqlServerScheduling.DueIntents,
+                    SqlServerBilling.Outbox
+                )
+            );
 
         public override IDueIntents<TStore> DueIntents(
             int maxPayloadBytes = JsonAdmission.DefaultMaxBytes

@@ -310,6 +310,13 @@ public sealed class NpgsqlRecurrenceTests(PostgreSqlFixture postgres)
         await PostgresScheduling.CreateAsync<Billing>(postgres);
 }
 
+public sealed class NpgsqlRecurrenceCompetitionTests(PostgreSqlFixture postgres)
+    : ServerRecurrenceCompetitionBehaviour<BillingStore>
+{
+    protected override async Task<RecurrenceHarness<BillingStore>> HarnessAsync() =>
+        await PostgresScheduling.CreateAsync<BillingStore>(postgres);
+}
+
 // The second run through an EF context (EfContextHarness). What it is there for: EF begins, commits
 // and rolls back each transaction, and the adapter's OpenDispatchConnectionAsync opens each
 // dispatch connection. The stores get the same Npgsql objects as in the plain run, so no other case
