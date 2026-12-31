@@ -58,6 +58,52 @@ public sealed class InnerTransactionTests(SqlServerFixture sqlServer) : SqlServe
         Assert.Equal(0, await CountAsync("billing.invoices"));
     }
 
+    // The handler's own step on the same processor and transaction starts with the raised count, which
+    // must not become the count that the outer step compares with.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ProcessingStep_WhoseHandlerRunsAnotherStepInItsOpenInnerTransaction_ChargesNone(
+        bool throws
+    )
+    {
+        var message = Incoming();
+        await ReceiveAsync(message);
+        var processor = Harness.Processor();
+        var refused = new IOException("refused");
+        var handler = new InvoiceHandler<Billing>(Harness)
+        {
+            AfterWrite = async (delivery, token) =>
+            {
+                await ExecuteAsync("BEGIN TRANSACTION", delivery.Transaction);
+                Assert.Equal(
+                    new InboxProcessingResult(0, 0),
+                    await processor.ProcessAsync(
+                        delivery.Transaction,
+                        "another-subscription",
+                        new RecordingHandler<Billing>(),
+                        batchSize: 1,
+                        token
+                    )
+                );
+                if (throws)
+                    throw refused;
+            },
+        };
+
+        var failure = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
+            ProcessAsync(handler, processor: processor)
+        );
+
+        Assert.Equal(message.MessageId, failure.MessageId);
+        if (throws)
+            Assert.Same(refused, failure.ProcessingFailure);
+        else
+            Assert.IsType<InvalidOperationException>(failure.ProcessingFailure);
+        Assert.Equal(1, await CountAsync("billing.inbox", PendingAndUncharged));
+        Assert.Equal(0, await CountAsync("billing.invoices"));
+    }
+
     // The step compares the count with the one it started with, so a caller may have raised it too.
     [Theory]
     [InlineData(1, false)]
@@ -112,7 +158,8 @@ public sealed class InnerTransactionTests(SqlServerFixture sqlServer) : SqlServe
     // One step on a connection of its own, which commits when the step returns and then closes.
     private async Task<InboxProcessingResult> ProcessAsync(
         IInboxHandler<Billing> handler,
-        bool insideAnInnerTransaction = false
+        bool insideAnInnerTransaction = false,
+        IInboxProcessor<Billing>? processor = null
     )
     {
         await using var session = await Harness.OpenAsync();
@@ -122,9 +169,13 @@ public sealed class InnerTransactionTests(SqlServerFixture sqlServer) : SqlServe
         );
         if (insideAnInnerTransaction)
             await ExecuteAsync("BEGIN TRANSACTION", transaction);
-        var result = await Harness
-            .Processor()
-            .ProcessAsync(transaction, Subscription, handler, batchSize: 10, Token);
+        var result = await (processor ?? Harness.Processor()).ProcessAsync(
+            transaction,
+            Subscription,
+            handler,
+            batchSize: 10,
+            Token
+        );
         if (insideAnInnerTransaction)
             await ExecuteAsync("COMMIT", transaction);
         await transaction.CommitAsync(Token);
