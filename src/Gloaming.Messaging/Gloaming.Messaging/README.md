@@ -164,14 +164,14 @@ throws `InvalidOperationException`.
 A role is registered once per store, and a workflow once per start input and state. A second call throws
 `InvalidOperationException`, whether or not its arguments differ.
 
-The outbox, its dispatcher and its dead letters name one table for one store, in whatever order you register
-them, and so do the inbox, its processor and its dead letters. A different table throws
+The outbox, its dispatcher, its dead letters and the due intents, which release into the outbox, name one
+outbox table for one store, in whatever order you register them. So do the inbox, its processor and its dead
+letters with one inbox table. A different table throws
 `InvalidOperationException` with the store key and both tables, because messages would be stored in a table
 that nothing reads. To use a second table on purpose, for example to drain an old one, register its roles
 under a second store key. Only registrations in one service collection are compared, so give every host of a
 module the same tables. Register the roles of one store from one storage package, because each package
-compares names by the rule of its own database. The outbox that due intents release into is not compared:
-pass the store's own.
+compares names by the rule of its own database.
 
 This package registers your own handlers and policies, each as scoped:
 

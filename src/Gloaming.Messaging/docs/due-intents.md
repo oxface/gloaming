@@ -24,6 +24,10 @@ var intents = new PostgresDueIntents<Personnel>(dueIntentTable, outboxTable);
 services.AddPostgresDueIntents<Personnel>(dueIntentTable, outboxTable);
 ```
 
+Name the outbox table that the module's outbox, dispatcher and dead letters name. A registration with
+another one [is refused](../Gloaming.Messaging/README.md#registration), because the module's dispatcher would
+never see the released messages.
+
 On SQLite the names start with `Sqlite`, and a table's schema is `main` or an attached database. `Personnel`
 is the module's [store key](../Gloaming.Messaging/README.md#role-contracts).
 
