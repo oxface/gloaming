@@ -103,6 +103,8 @@ public abstract class StoreCancellationBehaviour(TestDatabase provider) : Persis
     [InlineData("checkpoint index")]
     [InlineData("checkpoint append")]
     [InlineData("transcript read")]
+    [InlineData("transcript read backwards")]
+    [InlineData("transcript read whole")]
     [InlineData("transcript append")]
     [InlineData("history load")]
     [InlineData("history store")]
@@ -145,6 +147,11 @@ public abstract class StoreCancellationBehaviour(TestDatabase provider) : Persis
 
         if (operation == "transcript read")
             return caller => Transcript(database).ReadAsync(cancellationToken: caller);
+        if (operation == "transcript read backwards")
+            return caller => Transcript(database).ReadBeforeAsync(cancellationToken: caller);
+        if (operation == "transcript read whole")
+            return async caller =>
+                await Transcript(database).ReadAllAsync(caller).CountAsync(CancellationToken.None);
         if (operation == "transcript append")
             return caller =>
                 Transcript(database)

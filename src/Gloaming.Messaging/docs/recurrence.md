@@ -4,17 +4,18 @@ This guide is for a module that repeats work on a schedule. Recurrence keeps how
 and stages each occurrence as a [due intent](due-intents.md), in one transaction. Nothing runs by itself:
 your code polls, passes the current instant and owns the transaction.
 
-It needs the storage package of [PostgreSQL](../Gloaming.Messaging.Postgres/README.md) or
-[SQLite](../Gloaming.Messaging.Sqlite/README.md); the SQL Server package has no recurrence. A cron calendar
-is in [`Gloaming.Messaging.Cronos`](../Gloaming.Messaging.Cronos/README.md); the interval calendar needs no
-further package.
+It needs the storage package of [PostgreSQL](../Gloaming.Messaging.Postgres/README.md), [SQL
+Server](../Gloaming.Messaging.SqlServer/README.md#recurrence) or
+[SQLite](../Gloaming.Messaging.Sqlite/README.md). A cron calendar is in
+[`Gloaming.Messaging.Cronos`](../Gloaming.Messaging.Cronos/README.md); the interval calendar needs no further
+package.
 
 ## Setup
 
 Create the generation table in a migration you own, from
-`PostgresMessagingSchema.CreateRecurringIntentTableSql` or its SQLite counterpart, or from the EF mapping.
-It belongs in the same database as the module's due-intent and outbox tables. Then construct the store, or
-register it:
+`PostgresMessagingSchema.CreateRecurringIntentTableSql` or its SQL Server or SQLite counterpart, or from the
+EF mapping. It belongs in the same database as the module's due-intent and outbox tables. Then construct the
+store, or register it:
 
 ```csharp
 var generationTable = new StorageTable("maintenance", "recurring_intents");
@@ -26,8 +27,8 @@ services.AddPostgresDueIntents<Maintenance>(dueIntentTable, outboxTable);
 services.AddPostgresRecurringIntents<Maintenance>(generationTable);
 ```
 
-On SQLite the names start with `Sqlite`. `Maintenance` is the module's [store
-key](../Gloaming.Messaging/README.md#role-contracts).
+On SQL Server the names start with `SqlServer`, and on SQLite with `Sqlite`. `Maintenance` is the module's
+[store key](../Gloaming.Messaging/README.md#role-contracts).
 
 ## Register, plan and release
 
@@ -173,16 +174,20 @@ progress, so it still works.
 ## Transactions and storage
 
 - Planning and stopping refuse some isolation levels; the
-  [PostgreSQL](../Gloaming.Messaging.Postgres/README.md#transactions-and-isolation) and
+  [PostgreSQL](../Gloaming.Messaging.Postgres/README.md#transactions-and-isolation),
+  [SQL Server](../Gloaming.Messaging.SqlServer/README.md#transactions-and-isolation) and
   [SQLite](../Gloaming.Messaging.Sqlite/README.md#transactions) packages list them.
 - Planning and stopping lock the generation until the transaction ends. A second caller waits, then decides
-  on what the first committed. PostgreSQL locks no other generation; SQLite holds its one write lock.
-- A key with no visible generation throws `InvalidOperationException`.
+  on what the first committed. PostgreSQL and SQL Server lock no other generation; SQLite holds its one write
+  lock.
+- A key with no visible generation throws `InvalidOperationException`. SQL Server and SQLite first wait for an
+  open registration of the key.
 - After a lost commit response, plan again: it continues from whatever was committed and stages nothing
   twice. Stable IDs don't make external effects happen exactly once.
-- On PostgreSQL the planner's login needs schema `USAGE`, and `SELECT`, `INSERT` and `UPDATE` on the
-  generation and due-intent tables. Where row policies let it read pending occurrences but not update them,
-  `StopAsync` suppresses none of those and `MoreWork` stays true, so the loop never ends.
+- On PostgreSQL and SQL Server the planner's login needs `SELECT`, `INSERT` and `UPDATE` on the generation and
+  due-intent tables, and on PostgreSQL also `USAGE` on their schemas. Where PostgreSQL's row policies let it
+  read pending occurrences but not update them, `StopAsync` suppresses none of those and `MoreWork` stays
+  true, so the loop never ends.
 - Keep generations for the module's lifetime; there is no retention for them. [Due-intent
   retention](due-intents.md#retention) can delete their closed occurrences, because planning only moves
   forward and stages none of them again.

@@ -117,6 +117,9 @@ public sealed class StoreArgumentTests
             "negative-cursor",
             "zero-max-count",
             "large-max-count",
+            "zero-backward-cursor",
+            "zero-backward-max-count",
+            "large-backward-max-count",
         ];
 
     [Theory]
@@ -164,6 +167,15 @@ public sealed class StoreArgumentTests
             ),
             "large-max-count" => (typeof(ArgumentOutOfRangeException), "maxCount", () =>
                 transcript.ReadAsync(maxCount: 1001, cancellationToken: Token)
+            ),
+            "zero-backward-cursor" => (typeof(ArgumentOutOfRangeException), "beforeSequence", () =>
+                transcript.ReadBeforeAsync(0, cancellationToken: Token)
+            ),
+            "zero-backward-max-count" => (typeof(ArgumentOutOfRangeException), "maxCount", () =>
+                transcript.ReadBeforeAsync(maxCount: 0, cancellationToken: Token)
+            ),
+            "large-backward-max-count" => (typeof(ArgumentOutOfRangeException), "maxCount", () =>
+                transcript.ReadBeforeAsync(maxCount: 1001, cancellationToken: Token)
             ),
             _ => throw new ArgumentOutOfRangeException(nameof(name)),
         };

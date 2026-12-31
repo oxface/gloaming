@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Unicode;
@@ -17,6 +18,7 @@ namespace Gloaming.Conversations.EntityFrameworkCore;
 public sealed class EfConversationTranscript<TContext>
     where TContext : DbContext
 {
+    private const int DefaultPageSize = 100;
     private const int MaxPageSize = 1000;
 
     private readonly TContext _database;
@@ -101,7 +103,7 @@ public sealed class EfConversationTranscript<TContext>
     /// </exception>
     public async Task<IReadOnlyList<ConversationEntry>> ReadAsync(
         long afterSequence = 0,
-        int maxCount = 100,
+        int maxCount = DefaultPageSize,
         CancellationToken cancellationToken = default
     )
     {
@@ -109,17 +111,134 @@ public sealed class EfConversationTranscript<TContext>
         if (maxCount is < 1 or > MaxPageSize)
             throw new ArgumentOutOfRangeException(nameof(maxCount));
 
-        CallerTransaction.RequireOpenOrNone(_database, "A transcript read");
+        RequireReadable();
 
         return await CallerCancellation.AwaitAndTranslateAsync(
-            Query
-                .Where(x => x.Sequence > afterSequence)
-                .OrderBy(x => x.Sequence)
+            PageAfter(afterSequence, maxCount).ToArrayAsync(cancellationToken),
+            cancellationToken
+        );
+    }
+
+    /// <summary>Reads the newest entries that precede a sequence number, oldest first.</summary>
+    /// <remarks>
+    /// To page backwards, pass the sequence of the first entry of the page that you read last. An
+    /// entry that is appended meanwhile changes no earlier page.
+    /// </remarks>
+    /// <param name="beforeSequence">
+    /// Only entries with a lower sequence are returned; null starts at the end of the conversation.
+    /// </param>
+    /// <param name="maxCount">The most entries to return, from 1 to 1000.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The entries, not tracked by the context; empty when none precedes.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="beforeSequence"/> is below 1, or <paramref name="maxCount"/> is not from 1 to
+    /// 1000.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">The context's transaction was ended underneath
+    /// EF.</exception>
+    /// <exception cref="OperationCanceledException">
+    /// The token was cancelled before the read completed. The exception of EF or the driver, if
+    /// there was one, is the inner exception. SQLite doesn't interrupt a wait for a lock: there the
+    /// call ends only when the lock is released or the command timeout passes.
+    /// </exception>
+    public async Task<IReadOnlyList<ConversationEntry>> ReadBeforeAsync(
+        long? beforeSequence = null,
+        int maxCount = DefaultPageSize,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (beforeSequence < 1)
+            throw new ArgumentOutOfRangeException(nameof(beforeSequence));
+        if (maxCount is < 1 or > MaxPageSize)
+            throw new ArgumentOutOfRangeException(nameof(maxCount));
+
+        RequireReadable();
+
+        var preceding = beforeSequence is { } before
+            ? Query.Where(x => x.Sequence < before)
+            : Query;
+        var page = await CallerCancellation.AwaitAndTranslateAsync(
+            preceding
+                .OrderByDescending(x => x.Sequence)
                 .Take(maxCount)
                 .ToArrayAsync(cancellationToken),
             cancellationToken
         );
+        Array.Reverse(page);
+        return page;
     }
+
+    /// <summary>Reads every entry of the conversation, oldest first, one page at a time.</summary>
+    /// <remarks>
+    /// <para>
+    /// Nothing is read until the stream is enumerated, and each enumeration starts at the first
+    /// entry. Each page is a query of its own for at most 100 entries, and no reader stays open
+    /// between two entries, so the context can be used while an entry is handled. The stream holds
+    /// one page in memory. Collecting a long conversation gives up that bound.
+    /// </para>
+    /// <para>
+    /// The stream is no snapshot. It ends when a query finds no further entry, so it also returns
+    /// an entry that is committed while it runs. Entries that are deleted while it runs can be
+    /// missing. For a snapshot, enumerate in a transaction with an isolation level that gives one.
+    /// </para>
+    /// </remarks>
+    /// <param name="cancellationToken">Cancels the enumeration, as does the token that
+    /// <c>WithCancellation</c> gives to it.</param>
+    /// <returns>The entries, not tracked by the context; none when the conversation is
+    /// empty.</returns>
+    /// <exception cref="InvalidOperationException">Thrown by the enumeration, before a page is read:
+    /// the context's transaction was ended underneath EF.</exception>
+    /// <exception cref="OperationCanceledException">
+    /// Thrown by the enumeration, with the token that was cancelled before it reached the end. The
+    /// exception of EF or the driver, if there was one, is the inner exception. SQLite doesn't
+    /// interrupt a wait for a lock: there the enumeration ends only when the lock is released or the
+    /// command timeout passes.
+    /// </exception>
+    public IAsyncEnumerable<ConversationEntry> ReadAllAsync(
+        CancellationToken cancellationToken = default
+    ) => ReadPagesAsync(cancellationToken);
+
+    // Takes the two tokens apart. With the attribute on the public method's own token, the compiler
+    // would combine them into one that the caller doesn't have, and a cancellation would name that.
+    private async IAsyncEnumerable<ConversationEntry> ReadPagesAsync(
+        CancellationToken call,
+        [EnumeratorCancellation] CancellationToken enumeration = default
+    )
+    {
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(call, enumeration);
+        long last = 0;
+        while (true)
+        {
+            RequireReadable();
+
+            var page = await CallerCancellation.AwaitAndTranslateAsync(
+                CallerCancellation.AwaitAndTranslateAsync(
+                    PageAfter(last, DefaultPageSize).ToArrayAsync(either.Token),
+                    call
+                ),
+                enumeration
+            );
+            // A page that is not full doesn't end the stream: an entry can follow by now.
+            if (page.Length == 0)
+                yield break;
+
+            foreach (var entry in page)
+            {
+                call.ThrowIfCancellationRequested();
+                enumeration.ThrowIfCancellationRequested();
+
+                yield return entry;
+            }
+
+            last = page[^1].Sequence;
+        }
+    }
+
+    private void RequireReadable() =>
+        CallerTransaction.RequireOpenOrNone(_database, "A transcript read");
+
+    private IQueryable<ConversationEntry> PageAfter(long sequence, int maxCount) =>
+        Query.Where(x => x.Sequence > sequence).OrderBy(x => x.Sequence).Take(maxCount);
 
     /// <summary>
     /// Saves one entry after the last one, in the caller's transaction and without committing.

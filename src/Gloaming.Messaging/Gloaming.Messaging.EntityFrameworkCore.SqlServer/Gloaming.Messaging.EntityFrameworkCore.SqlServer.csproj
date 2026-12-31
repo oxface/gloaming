@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <Description>An EF Core mapping of the SQL Server Messaging tables, for migrations only: your EF migrations create and change the tables that Gloaming.Messaging.SqlServer writes.</Description>
-    <PackageTags>messaging;outbox;inbox;due-intents;workflows;sqlserver;efcore;migrations</PackageTags>
+    <PackageTags>messaging;outbox;inbox;due-intents;recurrence;workflows;sqlserver;efcore;migrations</PackageTags>
   </PropertyGroup>
   <!-- The provider, because EF's relational API has no clustered index, nonclustered key or included
        columns. -->
