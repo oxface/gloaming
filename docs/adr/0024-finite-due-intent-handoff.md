@@ -28,8 +28,9 @@ stored envelope that is no longer valid reaches the outbox, whose dispatcher dea
 ([0009](0009-transactional-outbox.md)), so it can't block the work behind it.
 
 **A message ID that the outbox already holds fails the release**, on every attempt, until an operator
-suppresses that occurrence by its key. Skipping it would hide a genuine reuse of the ID. Only a producer
-that enqueued the same ID itself causes it.
+suppresses that occurrence by its key. Skipping it would hide a genuine reuse of the ID. A producer that
+enqueued the same ID itself causes it. On SQL Server so does a caller that commits, instead of rolling back,
+after a release was cancelled or timed out.
 
 **Instants are whole microseconds in UTC**, and a finer one is refused rather than rounded.
 

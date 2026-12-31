@@ -118,8 +118,8 @@ The statements depend on the indexes of the DDL text:
   `ix_pending` by name, seeking `scope_key` and `due_at`, and retention `ix_closed`, seeking `scope_key` and
   `closed_at`. Suppression, release and retention lock through the primary key, whatever its name. A call
   fails while an index that it names is missing or renamed (error 308), disabled (error 315) or doesn't start
-  with those keys (error 362 or 365), and retention with error 8622 while the unique index on `message_id` is
-  missing or disabled.
+  with those keys (error 362 or 365). A release and both suppressions fail while there is no clustered index
+  (error 307), and retention while the unique index on `message_id` is missing or disabled (error 8622).
 - **The included columns of the outbox's pending and dead-letter indexes.** The backlog read counts from
   these two indexes. Without the columns SQL Server scans the clustered index, dispatched rows included.
 
@@ -406,16 +406,29 @@ occurrence is pending, 2 when it is suppressed and 3 when it is released. The ta
 
 **Suppression** reads its occurrence `WITH (UPDLOCK, ROWLOCK)`, so it waits for the transaction that holds it
 and decides on what that committed, with `READ_COMMITTED_SNAPSHOT` on or off. `SuppressPendingAsync` reads
-the pending occurrences of the schedule in the order of the key and locks all of them, not only those that it
-suppresses, until your transaction ends. A release passes them meanwhile. With the snapshot off it can also
-wait for other operations on the same schedule when it looks for more work.
+the occurrences of the schedule in the order of the key and locks all pending ones, not only those that it
+suppresses, until your transaction ends. A release passes them meanwhile. Because it reads the closed ones
+too, it also waits, with the snapshot on or off, for an open transaction that has staged an occurrence into
+the schedule and for an open retention batch that deletes from it.
 
 **A release** lists the due occurrences without keeping locks, locks each by its key, and skips those that
-another transaction holds. It keeps the locks of its batch and of no other occurrence. It then copies the
-messages into the outbox, where each gets a `queued_at` 100 ns after the one before it, so that dispatch
-follows the order of the release. If the copy fails, for example because the outbox has the message ID
-already, the release throws and marks nothing, so the occurrences stay pending even if you commit the
-transaction. An insert trigger on the outbox that leaves an error number behind makes the release throw too.
+another transaction holds, also one that only reads them under a lock (`REPEATABLE READ`, `HOLDLOCK`). It
+keeps the locks of its batch and of no other occurrence. It then copies the messages into the outbox, where
+each gets a `queued_at` 100 ns after the one before it, so that dispatch follows the order of the release.
+
+**When a release throws, roll the transaction back.** What a commit would store instead depends on the
+failure:
+
+- **After an error in the database**, such as a message ID that the outbox already has or a lock timeout, the
+  release has undone its own writes, by a savepoint: no message is in the outbox, and the occurrences are
+  pending. An insert trigger on the outbox that leaves an error number behind counts as such an error.
+- **After a cancellation or a command timeout**, SQL Server runs nothing more of the release and keeps the
+  transaction open, so nothing undoes a copy that was already made. **A commit can then store the messages in
+  the outbox with their occurrences still pending.** They are dispatched, and every later release that selects
+  one of them fails, or sends it again once the outbox row is deleted.
+
+With `MultipleActiveResultSets`, close every other result set of the transaction before a release. SQL Server
+sets no savepoint beside an open one: the release fails with error 3981, and the transaction is rolled back.
 
 **Retention** locks an occurrence's row, its entry in `ix_closed` and its entry in the unique index on
 `message_id` before it deletes any (`XLOCK, READPAST, ROWLOCK`), and passes an occurrence when another
@@ -424,22 +437,21 @@ transaction holds one of the three. It locks no pending occurrence. What
 
 - **Ties.** Occurrences that are due at the same instant follow the order of schedule and occurrence ID in
   which SQL Server compares `uniqueidentifier`, which is not PostgreSQL's order.
-- **A deadlock to expect.** A transaction that stages an occurrence into a schedule and then suppresses the
-  schedule's pending ones can deadlock with another that suppresses the same schedule. Suppress first, and
-  stage afterwards.
+- **A deadlock to expect.** A transaction that stages an occurrence into a schedule and then suppresses in the
+  same schedule, one older occurrence or all pending ones, can deadlock with another that suppresses the
+  schedule's pending ones. Suppress first, and stage afterwards.
 
 **Lock escalation.** From some thousand locks of one statement on one index, SQL Server can replace them with
 an exclusive lock on the whole table until your transaction ends. Every other operation on the table then
-waits, also a release. On SQL Server 2022, with no other session in the tables:
+waits, also a release. While another transaction holds locks in the table, SQL Server keeps the row locks.
+The number isn't fixed and differs from run to run. On SQL Server 2022:
 
-| Operation | Rows locked | Table locked |
-| --- | --- | --- |
-| `ReleaseAsync` | Up to 5,000 occurrences | From 6,000 occurrences, the due intents and the outbox |
-| `SuppressPendingAsync` | Up to 6,000 pending occurrences in the schedule | From 6,500 pending occurrences in the schedule, whatever `maxCount` is |
+- a release began to lock the due intents, and sometimes the outbox, somewhere between 5,000 and 6,000
+  occurrences. Keep its `maxCount` well below 5,000;
+- a batch suppression did so at roughly 6,000 or more pending occurrences in the schedule. It locks all of
+  them, so a smaller `maxCount` doesn't help.
 
-Between the two numbers either can happen. Keep the `maxCount` of a release well below 5,000. A batch of
-retention is too small for it. While another transaction holds locks in the table, SQL Server keeps the row
-locks.
+A batch of retention is too small for it.
 
 The runtime login needs `SELECT`, `INSERT` and `UPDATE` on the table and `INSERT` on the outbox. Retention
 needs `SELECT` and `DELETE` on the table.

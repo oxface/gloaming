@@ -90,6 +90,18 @@ public static class SqlServerScheduling
             await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         }
 
+        // A shared lock on one occurrence's entry in one index, and on nothing else, until the
+        // transaction ends: it selects only what every index has.
+        public Task HoldAsync(StorageTransaction reader, string index, string occurrence) =>
+            ExecuteAsync(
+                $"""
+                DECLARE @id uniqueidentifier;
+                SELECT @id = occurrence_id FROM {DueIntentTable} WITH (REPEATABLEREAD, ROWLOCK, FORCESEEK, INDEX({index}))
+                WHERE {occurrence}
+                """,
+                reader
+            );
+
         // Every row or index entry of the due-intent table that the transaction has locked, by index,
         // and nothing above it but the intent to lock rows.
         public async Task AssertLocksAsync(

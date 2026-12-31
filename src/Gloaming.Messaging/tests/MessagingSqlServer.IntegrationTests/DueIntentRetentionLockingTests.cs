@@ -46,29 +46,23 @@ public sealed class DueIntentRetentionLockingTests(SqlServerFixture sqlServer)
         await CloseAsync(harness, 4);
 
         await using var reader = await harness.Storage.BeginAsync();
-        await HoldAsync("ix_closed", $"scope_key = N'{Scope}' AND closed_at = '2001-01-01'");
-        await HoldAsync(
+        await harness.HoldAsync(
+            reader,
+            "ix_closed",
+            $"scope_key = N'{Scope}' AND closed_at = '2001-01-01'"
+        );
+        await harness.HoldAsync(
+            reader,
             "[pk_due)intents]",
             $"scope_key = N'{Scope}' AND schedule_id = '{Id(1)}' AND occurrence_id = '{Id(40)}'"
         );
-        await HoldAsync("ix_message", $"message_id = '{Id(30)}'");
+        await harness.HoldAsync(reader, "ix_message", $"message_id = '{Id(30)}'");
         await using var retention = await harness.BeginBoundedAsync();
         Assert.Equal(1, await DeleteAsync(harness, retention, beforeDay: 6, 1));
         Assert.Equal(0, await DeleteAsync(harness, retention, beforeDay: 6, 10));
         await retention.CommitAsync();
 
         Assert.Equal([Id(30), Id(40), Id(50)], await StoredAsync(harness));
-
-        // Selects only what every index has, so that it reads no other.
-        Task HoldAsync(string index, string occurrence) =>
-            harness.ExecuteAsync(
-                $"""
-                DECLARE @id uniqueidentifier;
-                SELECT @id = occurrence_id FROM {harness.DueIntentTable} WITH (REPEATABLEREAD, ROWLOCK, FORCESEEK, INDEX({index}))
-                WHERE {occurrence}
-                """,
-                reader
-            );
     }
 
     // The batch has room for the due occurrence, and must leave it to a releaser, which would pass

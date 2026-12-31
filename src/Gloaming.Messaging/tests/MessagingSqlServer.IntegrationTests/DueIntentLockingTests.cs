@@ -123,6 +123,121 @@ public sealed class DueIntentLockingTests(SqlServerFixture sqlServer) : DueInten
         Assert.Equal(enqueueCommits ? 1L : 0L, await OutboxAsync(harness));
     }
 
+    // The marking of a released occurrence would wait for the reader, with the message copied already.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Release_BesideAReaderThatHoldsAnOccurrence_PassesItWithoutWaiting(
+        bool readCommittedSnapshot
+    )
+    {
+        await using var harness = await HarnessAsync(readCommittedSnapshot);
+        var schedule = Guid.NewGuid();
+        var held = await StageAsync(harness, new(Scope, schedule, Id(1)), Due);
+        var free = await StageAsync(harness, new(Scope, schedule, Id(2)), Due);
+        await using var reader = await harness.Storage.BeginAsync();
+        await harness.HoldAsync(
+            reader,
+            "[pk_due)intents]",
+            $"scope_key = N'{Scope}' AND schedule_id = '{schedule}' AND occurrence_id = '{Id(1)}'"
+        );
+
+        await using (var release = await harness.BeginBoundedAsync())
+        {
+            Assert.Equal(
+                [free.MessageId],
+                await harness.DueIntents().ReleaseAsync(release.Transaction, Scope, Due, 10, Token)
+            );
+            await release.CommitAsync();
+        }
+
+        await reader.CommitAsync();
+        Assert.Equal([held.MessageId], await ReleaseAsync(harness, Due));
+        Assert.Equal(2L, await OutboxAsync(harness));
+    }
+
+    // The claim doesn't lock the entry in ix_pending, so the marking can still wait for a reader of
+    // that entry. The copies must not stay in the outbox: a later release would copy them again.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Release_WhoseMarkingFails_LeavesNoMessageInACommittedTransaction(
+        bool readCommittedSnapshot
+    )
+    {
+        await using var harness = await HarnessAsync(readCommittedSnapshot);
+        await using var reader = await HoldPendingEntryAsync(harness);
+
+        await using (var release = await harness.Storage.BeginAsync())
+        {
+            await harness.ExecuteAsync("SET LOCK_TIMEOUT 0", release);
+            var failure = await Assert.ThrowsAsync<SqlException>(() =>
+                harness.DueIntents().ReleaseAsync(release.Transaction, Scope, Due, 10, Token)
+            );
+            Assert.Equal(1222, failure.Number);
+            await release.CommitAsync();
+        }
+
+        await AssertReleasesOnceAsync(harness, reader);
+    }
+
+    // SQL Server doesn't run the rest of a cancelled command, so here the caller has to roll back.
+    [Fact]
+    public async Task Release_CancelledWhileItMarks_LeavesNoMessageAfterTheCallersRollback()
+    {
+        await using var harness = await HarnessAsync(readCommittedSnapshot: true);
+        await using var reader = await HoldPendingEntryAsync(harness);
+
+        await using (var release = await harness.Storage.BeginAsync())
+        {
+            using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
+            var releasing = harness
+                .DueIntents()
+                .ReleaseAsync(release.Transaction, Scope, Due, 10, caller.Token);
+            await harness.WaitUntilBlockedAsync(release);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                CancelledWait.CancelAsync(releasing, caller)
+            );
+            await release.RollbackAsync();
+        }
+
+        await AssertReleasesOnceAsync(harness, reader);
+    }
+
+    // With the snapshot off, the look for more work waits for every held row that it reads, and
+    // ix_pending has those of all schedules together.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BatchSuppression_BesideAnOpenWriteToAnotherSchedule_ReportsMoreWorkWithoutWaiting(
+        bool staging
+    )
+    {
+        await using var harness = await HarnessAsync(readCommittedSnapshot: false);
+        var schedule = Guid.NewGuid();
+        for (int day = 1; day <= 2; day++)
+            await StageAsync(harness, Occurrence(schedule: schedule), Due.AddDays(day));
+        var other = Occurrence();
+        if (!staging)
+            await StageAsync(harness, other, Due);
+
+        await using var writer = await harness.Storage.BeginAsync();
+        if (staging)
+            await harness.DueIntents().StageAsync(writer.Transaction, other, Due, Message(), Token);
+        else
+            Assert.Single(
+                await harness.DueIntents().ReleaseAsync(writer.Transaction, Scope, Due, 1, Token)
+            );
+
+        await using var suppression = await harness.BeginBoundedAsync();
+        Assert.Equal(
+            new(1, true),
+            await harness
+                .DueIntents()
+                .SuppressPendingAsync(suppression.Transaction, Scope, schedule, 1, Token)
+        );
+    }
+
     // One statement copies them all, and would give them all one time.
     [Fact]
     public async Task Release_OfManyOccurrences_IsDispatchedInDueOrder()
@@ -144,6 +259,35 @@ public sealed class DueIntentLockingTests(SqlServerFixture sqlServer) : DueInten
         Assert.Equal(expected, await ReleaseAsync(harness, Due.AddDays(1), maxCount: count));
 
         Assert.Equal(expected, (await DispatchAsync(harness)).Select(message => message.MessageId));
+    }
+
+    // Stages one due occurrence, whose entry in ix_pending the returned transaction holds.
+    private static async Task<StorageTransaction> HoldPendingEntryAsync(
+        SqlServerScheduling.Harness<BillingStore> harness
+    )
+    {
+        await StageAsync(harness, Occurrence(), Due);
+        var reader = await harness.Storage.BeginAsync();
+        await harness.HoldAsync(
+            reader,
+            "ix_pending",
+            $"scope_key = N'{Scope}' AND due_at <= '2031-01-01' AND state = 1"
+        );
+        return reader;
+    }
+
+    // The failed release left the occurrence pending and no message, so the next one succeeds.
+    private static async Task AssertReleasesOnceAsync(
+        SqlServerScheduling.Harness<BillingStore> harness,
+        StorageTransaction reader
+    )
+    {
+        Assert.Equal(1L, await IntentsAsync(harness, DueIntentState.Pending));
+        Assert.Equal(0L, await OutboxAsync(harness));
+
+        await reader.CommitAsync();
+        Assert.Single(await ReleaseAsync(harness, Due));
+        Assert.Equal(1L, await OutboxAsync(harness));
     }
 
     // SQL Server orders these IDs as their numbers.

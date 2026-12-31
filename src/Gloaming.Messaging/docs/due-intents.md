@@ -6,13 +6,14 @@ pending, and release what is due into the [outbox](outbox.md), which publishes i
 
 It needs the storage package of [PostgreSQL](../Gloaming.Messaging.Postgres/README.md),
 [SQL Server](../Gloaming.Messaging.SqlServer/README.md#due-intents) or
-[SQLite](../Gloaming.Messaging.Sqlite/README.md#due-intents-and-contribution-sets). Nothing runs by itself: your code passes the instants and repeats the release.
+[SQLite](../Gloaming.Messaging.Sqlite/README.md#due-intents-and-contribution-sets). Nothing runs by itself:
+your code passes the instants and repeats the release.
 
 ## Setup
 
 Create the table in a migration you own, from `PostgresMessagingSchema.CreateDueIntentTableSql` or its
-SQL Server or SQLite counterpart, or from the EF mapping. It belongs in the same database as the module's outbox. Then
-construct the store, or register it:
+SQL Server or SQLite counterpart, or from the EF mapping. It belongs in the same database as the module's
+outbox. Then construct the store, or register it:
 
 ```csharp
 var dueIntentTable = new StorageTable("personnel", "due_intents");
@@ -24,8 +25,9 @@ var intents = new PostgresDueIntents<Personnel>(dueIntentTable, outboxTable);
 services.AddPostgresDueIntents<Personnel>(dueIntentTable, outboxTable);
 ```
 
-On SQL Server the names start with `SqlServer`. On SQLite they start with `Sqlite`, and a table's schema is `main` or an attached database. `Personnel`
-is the module's [store key](../Gloaming.Messaging/README.md#role-contracts).
+On SQL Server the names start with `SqlServer`. On SQLite they start with `Sqlite`, and a table's schema is
+`main` or an attached database. `Personnel` is the module's
+[store key](../Gloaming.Messaging/README.md#role-contracts).
 
 ## Stage and suppress
 
@@ -84,16 +86,18 @@ their messages into the outbox and marks them released, in the order of due inst
 occurrence. `maxCount` is at least 1; a larger batch holds its locks for longer. The payload never leaves
 the database, and the outbox's budget isn't applied to it.
 
-- On PostgreSQL and SQL Server several releasers can share a scope. An occurrence that another transaction holds is
-  skipped, so an empty result doesn't prove that none is left, and releasers together keep no order. On
-  SQLite they wait for the one write lock, as every other writer does
+- On PostgreSQL and SQL Server several releasers can share a scope. An occurrence that another transaction
+  holds is skipped, so an empty result doesn't prove that none is left, and releasers together keep no order.
+  On SQLite they wait for the one write lock, as every other writer does
   ([limits](../Gloaming.Messaging.Sqlite/README.md#limits)).
 - A stored message that no longer forms an envelope, which only other SQL can leave, is released like any
   other. The [dispatcher](outbox-recovery.md#what-is-counted) dead-letters it, so it doesn't hold up its
   scope.
 - **A message ID that is already in the outbox does hold up its scope.** The release fails with the driver's
   unique violation, and the next one selects the same occurrence. This happens when a producer enqueued the
-  same ID itself. Suppress the occurrence by its key, and the rest is released.
+  same ID itself, and on SQL Server when a caller [committed after a cancelled or timed-out
+  release](../Gloaming.Messaging.SqlServer/README.md#due-intents). Suppress the occurrence by its key, and the
+  rest is released.
 - On SQLite, a stored message ID that can't be read holds up its scope too: the release throws
   `InvalidDataException`. Only other SQL can leave one, and the table's own checks refuse nearly every such
   write.
@@ -150,15 +154,16 @@ do
 ```
 
 - A batch takes at most `batchSize` (1 through 1000) occurrences of the exact scope that were released or
-  suppressed before `closedBefore`, the earliest closed first. PostgreSQL and SQL Server skip those that they can't lock. A
-  pending occurrence is never deleted, however overdue.
+  suppressed before `closedBefore`, the earliest closed first. PostgreSQL and SQL Server skip those that they
+  can't lock. A pending occurrence is never deleted, however overdue.
 - **A cutoff in the future isn't refused.** It makes every closed occurrence of the scope eligible for
   deletion.
 - The cutoff is compared with the time of the release or suppression, on the database's clock, and not with
   the due instant.
 - The result counts the rows deleted in your transaction. On PostgreSQL and SQL Server a batch can skip locked
-  occurrences and return fewer than `batchSize`, even zero, while eligible ones remain. Commit each batch and repeat while
-  the batch is full. After a short batch, try again on the next scheduled run. See what can make it wait on
+  occurrences and return fewer than `batchSize`, even zero, while eligible ones remain. Commit each batch and
+  repeat while the batch is full. After a short batch, try again on the next scheduled run. See what can make
+  it wait on
   [PostgreSQL](../Gloaming.Messaging.Postgres/README.md#due-intent-retention),
   [SQL Server](../Gloaming.Messaging.SqlServer/README.md#due-intents) and
   [SQLite](../Gloaming.Messaging.Sqlite/README.md#pauses-for-other-writers).

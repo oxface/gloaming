@@ -23,6 +23,9 @@ public sealed class SqlServerDueIntents<TStore> : DueIntents<TStore>
     private const string ByKey = "FORCESEEK(1(scope_key, schedule_id, occurrence_id))";
     private const string BySchedule = "FORCESEEK(1(scope_key, schedule_id))";
 
+    // A caller's savepoint of the same name would no longer be the one that its name finds.
+    private const string ReleaseSavepoint = "gloaming_due_intent_release";
+
     private readonly string _table;
     private readonly string _outbox;
 
@@ -214,15 +217,21 @@ public sealed class SqlServerDueIntents<TStore> : DueIntents<TStore>
         // lists the due rows in release order without keeping locks, and "claimed" locks each by its
         // key, or skips a locked one, and checks it again. The inner TOP keeps a sort below the locking
         // read, which would otherwise lock the whole backlog. ix_pending is named because the primary
-        // key starts with the scope too and holds the closed rows.
+        // key starts with the scope too and holds the closed rows. XLOCK also passes a row that a reader
+        // holds with a shared lock: an update lock would be granted beside it, and the third statement
+        // would wait for the reader.
         //
         // The second copies the messages. The outbox's defaults would give all of them one time, and
         // dispatch would follow the message IDs, so queued_at rises by 100 ns, the smallest step of its
         // type, for each row in release order.
         //
-        // An error such as a duplicate message ID ends its statement and not the command. The command
-        // returns there: if the third statement still ran, a caller that commits after the error would
-        // lose the messages, marked as released and never copied. The error still reaches the reader.
+        // An error such as a duplicate message ID ends its statement and not the command, and a caller can
+        // commit after it. So the copy and the update are undone together, by a savepoint: with the update
+        // alone the messages would be lost, and with the copy alone they would be published and released
+        // again. The error still reaches the reader. A cancellation or a command timeout ends the command,
+        // so after those only the caller's rollback undoes the copy.
+        // Beside another open result set of the transaction SQL Server sets no savepoint: it ends the
+        // command and the transaction (error 3981).
         //
         // Both later statements find the rows by their keys. A scan would wait for the rows that a
         // suppression holds while that suppression waits for this batch.
@@ -243,13 +252,14 @@ public sealed class SqlServerDueIntents<TStore> : DueIntents<TStore>
                 WHERE scope_key = @scope AND state = 1 AND due_at <= @cutoff
                 ORDER BY due_at, schedule_id, occurrence_id
             ) AS due
-            JOIN {_table} AS claimed WITH (UPDLOCK, READPAST, ROWLOCK, {ByKey})
+            JOIN {_table} AS claimed WITH (XLOCK, READPAST, ROWLOCK, {ByKey})
                 ON claimed.scope_key = @scope AND claimed.schedule_id = due.schedule_id
                 AND claimed.occurrence_id = due.occurrence_id
             WHERE claimed.state = 1
             ORDER BY due.due_at, due.schedule_id, due.occurrence_id
             OPTION (MAXDOP 1);
             IF @@ERROR <> 0 RETURN;
+            SAVE TRANSACTION {ReleaseSavepoint};
             INSERT INTO {_outbox}
               (message_id, route_key, message_name, schema_version, payload, tenant_key,
                correlation_id, causation_id, trace_parent, trace_state, attempts, available_at,
@@ -264,12 +274,13 @@ public sealed class SqlServerDueIntents<TStore> : DueIntents<TStore>
             JOIN {_table} AS intent WITH (ROWLOCK, {ByKey})
                 ON intent.scope_key = @scope AND intent.schedule_id = batch.schedule_id
                 AND intent.occurrence_id = batch.occurrence_id;
-            IF @@ERROR <> 0 RETURN;
+            IF @@ERROR <> 0 BEGIN ROLLBACK TRANSACTION {ReleaseSavepoint}; RETURN; END;
             UPDATE intent SET state = 3, closed_at = {SqlServerSql.Now}
             FROM @batch AS batch
             JOIN {_table} AS intent WITH (ROWLOCK, {ByKey})
                 ON intent.scope_key = @scope AND intent.schedule_id = batch.schedule_id
                 AND intent.occurrence_id = batch.occurrence_id;
+            IF @@ERROR <> 0 BEGIN ROLLBACK TRANSACTION {ReleaseSavepoint}; RETURN; END;
             SELECT message_id AS {OwnResultSet.Marker} FROM @batch
             ORDER BY due_at, schedule_id, occurrence_id;
             """
