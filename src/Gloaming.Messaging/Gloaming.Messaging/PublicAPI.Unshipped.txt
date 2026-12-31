@@ -101,6 +101,15 @@ Gloaming.Messaging.DeadLetterQuery.PageSize.init -> void
 Gloaming.Messaging.DeadLetterRedriveResult
 Gloaming.Messaging.DeadLetterRedriveResult.NotApplied = 2 -> Gloaming.Messaging.DeadLetterRedriveResult
 Gloaming.Messaging.DeadLetterRedriveResult.Redriven = 1 -> Gloaming.Messaging.DeadLetterRedriveResult
+Gloaming.Messaging.DueIntentBacklogSnapshot
+Gloaming.Messaging.DueIntentBacklogSnapshot.<Clone>$() -> Gloaming.Messaging.DueIntentBacklogSnapshot!
+Gloaming.Messaging.DueIntentBacklogSnapshot.Deconstruct(out System.DateTimeOffset ObservedAt, out System.Collections.Generic.IReadOnlyList<Gloaming.Messaging.DueIntentScopeBacklog!>! Scopes) -> void
+Gloaming.Messaging.DueIntentBacklogSnapshot.DueIntentBacklogSnapshot(System.DateTimeOffset ObservedAt, System.Collections.Generic.IReadOnlyList<Gloaming.Messaging.DueIntentScopeBacklog!>! Scopes) -> void
+Gloaming.Messaging.DueIntentBacklogSnapshot.Equals(Gloaming.Messaging.DueIntentBacklogSnapshot? other) -> bool
+Gloaming.Messaging.DueIntentBacklogSnapshot.ObservedAt.get -> System.DateTimeOffset
+Gloaming.Messaging.DueIntentBacklogSnapshot.ObservedAt.init -> void
+Gloaming.Messaging.DueIntentBacklogSnapshot.Scopes.get -> System.Collections.Generic.IReadOnlyList<Gloaming.Messaging.DueIntentScopeBacklog!>!
+Gloaming.Messaging.DueIntentBacklogSnapshot.Scopes.init -> void
 Gloaming.Messaging.DueIntentBatchSuppression
 Gloaming.Messaging.DueIntentBatchSuppression.<Clone>$() -> Gloaming.Messaging.DueIntentBatchSuppression!
 Gloaming.Messaging.DueIntentBatchSuppression.Deconstruct(out int Suppressed, out bool MoreWork) -> void
@@ -117,6 +126,19 @@ Gloaming.Messaging.DueIntentKey.Equals(Gloaming.Messaging.DueIntentKey? other) -
 Gloaming.Messaging.DueIntentKey.OccurrenceId.get -> System.Guid
 Gloaming.Messaging.DueIntentKey.ScheduleId.get -> System.Guid
 Gloaming.Messaging.DueIntentKey.ScopeKey.get -> string!
+Gloaming.Messaging.DueIntentScopeBacklog
+Gloaming.Messaging.DueIntentScopeBacklog.<Clone>$() -> Gloaming.Messaging.DueIntentScopeBacklog!
+Gloaming.Messaging.DueIntentScopeBacklog.Deconstruct(out string! ScopeKey, out long Pending, out long Late, out System.DateTimeOffset OldestDueAt) -> void
+Gloaming.Messaging.DueIntentScopeBacklog.DueIntentScopeBacklog(string! ScopeKey, long Pending, long Late, System.DateTimeOffset OldestDueAt) -> void
+Gloaming.Messaging.DueIntentScopeBacklog.Equals(Gloaming.Messaging.DueIntentScopeBacklog? other) -> bool
+Gloaming.Messaging.DueIntentScopeBacklog.Late.get -> long
+Gloaming.Messaging.DueIntentScopeBacklog.Late.init -> void
+Gloaming.Messaging.DueIntentScopeBacklog.OldestDueAt.get -> System.DateTimeOffset
+Gloaming.Messaging.DueIntentScopeBacklog.OldestDueAt.init -> void
+Gloaming.Messaging.DueIntentScopeBacklog.Pending.get -> long
+Gloaming.Messaging.DueIntentScopeBacklog.Pending.init -> void
+Gloaming.Messaging.DueIntentScopeBacklog.ScopeKey.get -> string!
+Gloaming.Messaging.DueIntentScopeBacklog.ScopeKey.init -> void
 Gloaming.Messaging.DueIntentSuppression
 Gloaming.Messaging.DueIntentSuppression.AlreadyReleased = 3 -> Gloaming.Messaging.DueIntentSuppression
 Gloaming.Messaging.DueIntentSuppression.AlreadySuppressed = 2 -> Gloaming.Messaging.DueIntentSuppression
@@ -145,6 +167,10 @@ Gloaming.Messaging.IContributionSets<TStore>.TimeoutAsync(System.Data.Common.DbT
 Gloaming.Messaging.IDeadLetter
 Gloaming.Messaging.IDeadLetter.DeadLetteredAt.get -> System.DateTimeOffset
 Gloaming.Messaging.IDeadLetter.MessageId.get -> System.Guid
+Gloaming.Messaging.IDueIntentBacklog<TStore>
+Gloaming.Messaging.IDueIntentBacklog<TStore>.ReadBacklogAsync(System.Data.Common.DbTransaction! transaction, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.DueIntentBacklogSnapshot!>!
+Gloaming.Messaging.IDueIntentRetention<TStore>
+Gloaming.Messaging.IDueIntentRetention<TStore>.DeleteClosedBatchAsync(System.Data.Common.DbTransaction! transaction, string! scopeKey, System.DateTimeOffset closedBefore, int batchSize, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
 Gloaming.Messaging.IDueIntents<TStore>
 Gloaming.Messaging.IDueIntents<TStore>.ReleaseAsync(System.Data.Common.DbTransaction! transaction, string! scopeKey, System.DateTimeOffset cutoff, int maxCount, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<System.Guid>!>!
 Gloaming.Messaging.IDueIntents<TStore>.StageAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.DueIntentKey! key, System.DateTimeOffset dueAt, Gloaming.Messaging.OutgoingMessage! message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
@@ -152,6 +178,8 @@ Gloaming.Messaging.IDueIntents<TStore>.SuppressAsync(System.Data.Common.DbTransa
 Gloaming.Messaging.IDueIntents<TStore>.SuppressPendingAsync(System.Data.Common.DbTransaction! transaction, string! scopeKey, System.Guid scheduleId, int maxCount, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.DueIntentBatchSuppression!>!
 Gloaming.Messaging.IInbox<TStore>
 Gloaming.Messaging.IInbox<TStore>.ReceiveAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, Gloaming.Messaging.IncomingMessage! message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.InboxReceiveResult>!
+Gloaming.Messaging.IInboxBacklog<TStore>
+Gloaming.Messaging.IInboxBacklog<TStore>.ReadBacklogAsync(System.Data.Common.DbTransaction! transaction, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.InboxBacklogSnapshot!>!
 Gloaming.Messaging.IInboxDeadLetters<TStore>
 Gloaming.Messaging.IInboxDeadLetters<TStore>.DiscardAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, string! producerKey, System.Guid messageId, System.Guid expectedReceiptId, long expectedRevision, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.DeadLetterDiscardResult>!
 Gloaming.Messaging.IInboxDeadLetters<TStore>.GetAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, string! producerKey, System.Guid messageId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.InboxDeadLetter?>!
@@ -163,6 +191,8 @@ Gloaming.Messaging.IInboxHandler<TStore>
 Gloaming.Messaging.IInboxHandler<TStore>.HandleAsync(Gloaming.Messaging.InboxDelivery! delivery, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Gloaming.Messaging.IInboxProcessor<TStore>
 Gloaming.Messaging.IInboxProcessor<TStore>.ProcessAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, Gloaming.Messaging.IInboxHandler<TStore>! handler, int batchSize, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.InboxProcessingResult!>!
+Gloaming.Messaging.IInboxRetention<TStore>
+Gloaming.Messaging.IInboxRetention<TStore>.DeleteProcessedBatchAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, string! producerKey, System.DateTimeOffset processedBefore, int batchSize, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
 Gloaming.Messaging.IInboxTransaction
 Gloaming.Messaging.IInboxTransaction.CommitAsync() -> System.Threading.Tasks.Task!
 Gloaming.Messaging.IInboxTransaction.Transaction.get -> System.Data.Common.DbTransaction!
@@ -172,6 +202,15 @@ Gloaming.Messaging.IInboxTransactionSource<TStore>
 Gloaming.Messaging.IInboxTransactionSource<TStore>.BeginAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.IInboxTransaction!>!
 Gloaming.Messaging.IMessagePublisher
 Gloaming.Messaging.IMessagePublisher.PublishAsync(Gloaming.Messaging.OutgoingMessage! message, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Gloaming.Messaging.InboxBacklogSnapshot
+Gloaming.Messaging.InboxBacklogSnapshot.<Clone>$() -> Gloaming.Messaging.InboxBacklogSnapshot!
+Gloaming.Messaging.InboxBacklogSnapshot.Deconstruct(out System.DateTimeOffset ObservedAt, out System.Collections.Generic.IReadOnlyList<Gloaming.Messaging.InboxSubscriptionBacklog!>! Subscriptions) -> void
+Gloaming.Messaging.InboxBacklogSnapshot.Equals(Gloaming.Messaging.InboxBacklogSnapshot? other) -> bool
+Gloaming.Messaging.InboxBacklogSnapshot.InboxBacklogSnapshot(System.DateTimeOffset ObservedAt, System.Collections.Generic.IReadOnlyList<Gloaming.Messaging.InboxSubscriptionBacklog!>! Subscriptions) -> void
+Gloaming.Messaging.InboxBacklogSnapshot.ObservedAt.get -> System.DateTimeOffset
+Gloaming.Messaging.InboxBacklogSnapshot.ObservedAt.init -> void
+Gloaming.Messaging.InboxBacklogSnapshot.Subscriptions.get -> System.Collections.Generic.IReadOnlyList<Gloaming.Messaging.InboxSubscriptionBacklog!>!
+Gloaming.Messaging.InboxBacklogSnapshot.Subscriptions.init -> void
 Gloaming.Messaging.InboxDeadLetter
 Gloaming.Messaging.InboxDeadLetter.<Clone>$() -> Gloaming.Messaging.InboxDeadLetter!
 Gloaming.Messaging.InboxDeadLetter.DeadLetteredAt.get -> System.DateTimeOffset
@@ -257,6 +296,21 @@ Gloaming.Messaging.InboxProcessingResult.Processed.init -> void
 Gloaming.Messaging.InboxReceiveResult
 Gloaming.Messaging.InboxReceiveResult.AlreadyReceived = 2 -> Gloaming.Messaging.InboxReceiveResult
 Gloaming.Messaging.InboxReceiveResult.Queued = 1 -> Gloaming.Messaging.InboxReceiveResult
+Gloaming.Messaging.InboxSubscriptionBacklog
+Gloaming.Messaging.InboxSubscriptionBacklog.<Clone>$() -> Gloaming.Messaging.InboxSubscriptionBacklog!
+Gloaming.Messaging.InboxSubscriptionBacklog.DeadLetters.get -> long
+Gloaming.Messaging.InboxSubscriptionBacklog.DeadLetters.init -> void
+Gloaming.Messaging.InboxSubscriptionBacklog.Deconstruct(out string! SubscriptionKey, out long Waiting, out long Overdue, out long DeadLetters, out System.TimeSpan? OldestWaitingAge) -> void
+Gloaming.Messaging.InboxSubscriptionBacklog.Equals(Gloaming.Messaging.InboxSubscriptionBacklog? other) -> bool
+Gloaming.Messaging.InboxSubscriptionBacklog.InboxSubscriptionBacklog(string! SubscriptionKey, long Waiting, long Overdue, long DeadLetters, System.TimeSpan? OldestWaitingAge) -> void
+Gloaming.Messaging.InboxSubscriptionBacklog.OldestWaitingAge.get -> System.TimeSpan?
+Gloaming.Messaging.InboxSubscriptionBacklog.OldestWaitingAge.init -> void
+Gloaming.Messaging.InboxSubscriptionBacklog.Overdue.get -> long
+Gloaming.Messaging.InboxSubscriptionBacklog.Overdue.init -> void
+Gloaming.Messaging.InboxSubscriptionBacklog.SubscriptionKey.get -> string!
+Gloaming.Messaging.InboxSubscriptionBacklog.SubscriptionKey.init -> void
+Gloaming.Messaging.InboxSubscriptionBacklog.Waiting.get -> long
+Gloaming.Messaging.InboxSubscriptionBacklog.Waiting.init -> void
 Gloaming.Messaging.IncomingMessage
 Gloaming.Messaging.IncomingMessage.CausationId.get -> string?
 Gloaming.Messaging.IncomingMessage.CorrelationId.get -> string?
@@ -276,6 +330,8 @@ Gloaming.Messaging.IntervalRecurrenceCalendar.NextAfter(System.DateTimeOffset af
 Gloaming.Messaging.IOutbox<TStore>
 Gloaming.Messaging.IOutbox<TStore>.Admit(Gloaming.Messaging.OutgoingMessage! message) -> void
 Gloaming.Messaging.IOutbox<TStore>.EnqueueAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.OutgoingMessage! message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Gloaming.Messaging.IOutboxBacklog<TStore>
+Gloaming.Messaging.IOutboxBacklog<TStore>.ReadBacklogAsync(System.Data.Common.DbTransaction! transaction, string! routeKey, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.OutboxBacklogSnapshot!>!
 Gloaming.Messaging.IOutboxConnectionSource<TStore>
 Gloaming.Messaging.IOutboxConnectionSource<TStore>.OpenAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Data.Common.DbConnection!>!
 Gloaming.Messaging.IOutboxDeadLetters<TStore>
@@ -287,6 +343,8 @@ Gloaming.Messaging.IOutboxDispatcher<TStore>
 Gloaming.Messaging.IOutboxDispatcher<TStore>.DispatchAsync(System.Data.Common.DbConnection! connection, int batchSize, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.OutboxDispatchResult!>!
 Gloaming.Messaging.IOutboxFailurePolicy<TStore>
 Gloaming.Messaging.IOutboxFailurePolicy<TStore>.Decide(Gloaming.Messaging.OutboxFailure! failure) -> Gloaming.Messaging.FailureDecision!
+Gloaming.Messaging.IOutboxRetention<TStore>
+Gloaming.Messaging.IOutboxRetention<TStore>.DeleteDispatchedBatchAsync(System.Data.Common.DbTransaction! transaction, string! routeKey, System.DateTimeOffset dispatchedBefore, int batchSize, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
 Gloaming.Messaging.IRecurrenceCalendar
 Gloaming.Messaging.IRecurrenceCalendar.Descriptor.get -> string!
 Gloaming.Messaging.IRecurrenceCalendar.NextAfter(System.DateTimeOffset after) -> System.DateTimeOffset?
@@ -743,12 +801,18 @@ override Gloaming.Messaging.DeadLetterPage<TItem>.ToString() -> string!
 override Gloaming.Messaging.DeadLetterQuery.Equals(object? obj) -> bool
 override Gloaming.Messaging.DeadLetterQuery.GetHashCode() -> int
 override Gloaming.Messaging.DeadLetterQuery.ToString() -> string!
+override Gloaming.Messaging.DueIntentBacklogSnapshot.Equals(object? obj) -> bool
+override Gloaming.Messaging.DueIntentBacklogSnapshot.GetHashCode() -> int
+override Gloaming.Messaging.DueIntentBacklogSnapshot.ToString() -> string!
 override Gloaming.Messaging.DueIntentBatchSuppression.Equals(object? obj) -> bool
 override Gloaming.Messaging.DueIntentBatchSuppression.GetHashCode() -> int
 override Gloaming.Messaging.DueIntentBatchSuppression.ToString() -> string!
 override Gloaming.Messaging.DueIntentKey.Equals(object? obj) -> bool
 override Gloaming.Messaging.DueIntentKey.GetHashCode() -> int
 override Gloaming.Messaging.DueIntentKey.ToString() -> string!
+override Gloaming.Messaging.DueIntentScopeBacklog.Equals(object? obj) -> bool
+override Gloaming.Messaging.DueIntentScopeBacklog.GetHashCode() -> int
+override Gloaming.Messaging.DueIntentScopeBacklog.ToString() -> string!
 override Gloaming.Messaging.FailureDecision.DeadLetter.<Clone>$() -> Gloaming.Messaging.FailureDecision.DeadLetter!
 override Gloaming.Messaging.FailureDecision.DeadLetter.Equals(object? obj) -> bool
 override Gloaming.Messaging.FailureDecision.DeadLetter.GetHashCode() -> int
@@ -760,6 +824,9 @@ override Gloaming.Messaging.FailureDecision.RetryAfter.Equals(object? obj) -> bo
 override Gloaming.Messaging.FailureDecision.RetryAfter.GetHashCode() -> int
 override Gloaming.Messaging.FailureDecision.RetryAfter.ToString() -> string!
 override Gloaming.Messaging.FailureDecision.ToString() -> string!
+override Gloaming.Messaging.InboxBacklogSnapshot.Equals(object? obj) -> bool
+override Gloaming.Messaging.InboxBacklogSnapshot.GetHashCode() -> int
+override Gloaming.Messaging.InboxBacklogSnapshot.ToString() -> string!
 override Gloaming.Messaging.InboxDeadLetter.Equals(object? obj) -> bool
 override Gloaming.Messaging.InboxDeadLetter.GetHashCode() -> int
 override Gloaming.Messaging.InboxDeadLetter.ToString() -> string!
@@ -773,6 +840,9 @@ override Gloaming.Messaging.InboxFailureAccountingException.ToString() -> string
 override Gloaming.Messaging.InboxProcessingResult.Equals(object? obj) -> bool
 override Gloaming.Messaging.InboxProcessingResult.GetHashCode() -> int
 override Gloaming.Messaging.InboxProcessingResult.ToString() -> string!
+override Gloaming.Messaging.InboxSubscriptionBacklog.Equals(object? obj) -> bool
+override Gloaming.Messaging.InboxSubscriptionBacklog.GetHashCode() -> int
+override Gloaming.Messaging.InboxSubscriptionBacklog.ToString() -> string!
 override Gloaming.Messaging.OutboxBacklogSnapshot.Equals(object? obj) -> bool
 override Gloaming.Messaging.OutboxBacklogSnapshot.GetHashCode() -> int
 override Gloaming.Messaging.OutboxBacklogSnapshot.ToString() -> string!
@@ -855,16 +925,22 @@ static Gloaming.Messaging.DeadLetterPage<TItem>.operator !=(Gloaming.Messaging.D
 static Gloaming.Messaging.DeadLetterPage<TItem>.operator ==(Gloaming.Messaging.DeadLetterPage<TItem>? left, Gloaming.Messaging.DeadLetterPage<TItem>? right) -> bool
 static Gloaming.Messaging.DeadLetterQuery.operator !=(Gloaming.Messaging.DeadLetterQuery? left, Gloaming.Messaging.DeadLetterQuery? right) -> bool
 static Gloaming.Messaging.DeadLetterQuery.operator ==(Gloaming.Messaging.DeadLetterQuery? left, Gloaming.Messaging.DeadLetterQuery? right) -> bool
+static Gloaming.Messaging.DueIntentBacklogSnapshot.operator !=(Gloaming.Messaging.DueIntentBacklogSnapshot? left, Gloaming.Messaging.DueIntentBacklogSnapshot? right) -> bool
+static Gloaming.Messaging.DueIntentBacklogSnapshot.operator ==(Gloaming.Messaging.DueIntentBacklogSnapshot? left, Gloaming.Messaging.DueIntentBacklogSnapshot? right) -> bool
 static Gloaming.Messaging.DueIntentBatchSuppression.operator !=(Gloaming.Messaging.DueIntentBatchSuppression? left, Gloaming.Messaging.DueIntentBatchSuppression? right) -> bool
 static Gloaming.Messaging.DueIntentBatchSuppression.operator ==(Gloaming.Messaging.DueIntentBatchSuppression? left, Gloaming.Messaging.DueIntentBatchSuppression? right) -> bool
 static Gloaming.Messaging.DueIntentKey.operator !=(Gloaming.Messaging.DueIntentKey? left, Gloaming.Messaging.DueIntentKey? right) -> bool
 static Gloaming.Messaging.DueIntentKey.operator ==(Gloaming.Messaging.DueIntentKey? left, Gloaming.Messaging.DueIntentKey? right) -> bool
+static Gloaming.Messaging.DueIntentScopeBacklog.operator !=(Gloaming.Messaging.DueIntentScopeBacklog? left, Gloaming.Messaging.DueIntentScopeBacklog? right) -> bool
+static Gloaming.Messaging.DueIntentScopeBacklog.operator ==(Gloaming.Messaging.DueIntentScopeBacklog? left, Gloaming.Messaging.DueIntentScopeBacklog? right) -> bool
 static Gloaming.Messaging.FailureDecision.DeadLetter.operator !=(Gloaming.Messaging.FailureDecision.DeadLetter? left, Gloaming.Messaging.FailureDecision.DeadLetter? right) -> bool
 static Gloaming.Messaging.FailureDecision.DeadLetter.operator ==(Gloaming.Messaging.FailureDecision.DeadLetter? left, Gloaming.Messaging.FailureDecision.DeadLetter? right) -> bool
 static Gloaming.Messaging.FailureDecision.operator !=(Gloaming.Messaging.FailureDecision? left, Gloaming.Messaging.FailureDecision? right) -> bool
 static Gloaming.Messaging.FailureDecision.operator ==(Gloaming.Messaging.FailureDecision? left, Gloaming.Messaging.FailureDecision? right) -> bool
 static Gloaming.Messaging.FailureDecision.RetryAfter.operator !=(Gloaming.Messaging.FailureDecision.RetryAfter? left, Gloaming.Messaging.FailureDecision.RetryAfter? right) -> bool
 static Gloaming.Messaging.FailureDecision.RetryAfter.operator ==(Gloaming.Messaging.FailureDecision.RetryAfter? left, Gloaming.Messaging.FailureDecision.RetryAfter? right) -> bool
+static Gloaming.Messaging.InboxBacklogSnapshot.operator !=(Gloaming.Messaging.InboxBacklogSnapshot? left, Gloaming.Messaging.InboxBacklogSnapshot? right) -> bool
+static Gloaming.Messaging.InboxBacklogSnapshot.operator ==(Gloaming.Messaging.InboxBacklogSnapshot? left, Gloaming.Messaging.InboxBacklogSnapshot? right) -> bool
 static Gloaming.Messaging.InboxDeadLetter.operator !=(Gloaming.Messaging.InboxDeadLetter? left, Gloaming.Messaging.InboxDeadLetter? right) -> bool
 static Gloaming.Messaging.InboxDeadLetter.operator ==(Gloaming.Messaging.InboxDeadLetter? left, Gloaming.Messaging.InboxDeadLetter? right) -> bool
 static Gloaming.Messaging.InboxDelivery.operator !=(Gloaming.Messaging.InboxDelivery? left, Gloaming.Messaging.InboxDelivery? right) -> bool
@@ -873,6 +949,8 @@ static Gloaming.Messaging.InboxFailure.operator !=(Gloaming.Messaging.InboxFailu
 static Gloaming.Messaging.InboxFailure.operator ==(Gloaming.Messaging.InboxFailure? left, Gloaming.Messaging.InboxFailure? right) -> bool
 static Gloaming.Messaging.InboxProcessingResult.operator !=(Gloaming.Messaging.InboxProcessingResult? left, Gloaming.Messaging.InboxProcessingResult? right) -> bool
 static Gloaming.Messaging.InboxProcessingResult.operator ==(Gloaming.Messaging.InboxProcessingResult? left, Gloaming.Messaging.InboxProcessingResult? right) -> bool
+static Gloaming.Messaging.InboxSubscriptionBacklog.operator !=(Gloaming.Messaging.InboxSubscriptionBacklog? left, Gloaming.Messaging.InboxSubscriptionBacklog? right) -> bool
+static Gloaming.Messaging.InboxSubscriptionBacklog.operator ==(Gloaming.Messaging.InboxSubscriptionBacklog? left, Gloaming.Messaging.InboxSubscriptionBacklog? right) -> bool
 static Gloaming.Messaging.MessagingFailureRules.AdmitCode(string? code, string! paramName) -> void
 static Gloaming.Messaging.MessagingServiceCollectionExtensions.AddInboxFailurePolicy<TStore, TPolicy>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.MessagingServiceCollectionExtensions.AddInboxHandler<TStore, THandler>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! subscriptionKey) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
@@ -883,6 +961,7 @@ static Gloaming.Messaging.MessagingStorageRules.AdmitKey(string? key, string! pa
 static Gloaming.Messaging.MessagingStorageRules.AdmitProcessingBatchSize(int batchSize) -> void
 static Gloaming.Messaging.MessagingStorageRules.AdmitRegistration<TService>(Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> void
 static Gloaming.Messaging.MessagingStorageRules.AdmitRetentionBatchSize(int batchSize) -> void
+static Gloaming.Messaging.MessagingStorageRules.BindDueIntentTable<TStore>(Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.StorageTable! table, System.Collections.Generic.IEqualityComparer<string!>! nameComparer, Gloaming.Messaging.StorageTable? outbox = null) -> void
 static Gloaming.Messaging.MessagingStorageRules.BindInboxTable<TStore>(Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.StorageTable! table, System.Collections.Generic.IEqualityComparer<string!>! nameComparer) -> void
 static Gloaming.Messaging.MessagingStorageRules.BindOutboxTable<TStore>(Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.StorageTable! table, System.Collections.Generic.IEqualityComparer<string!>! nameComparer) -> void
 static Gloaming.Messaging.MissedOccurrences.CatchUp(int maxCount) -> Gloaming.Messaging.MissedOccurrences!

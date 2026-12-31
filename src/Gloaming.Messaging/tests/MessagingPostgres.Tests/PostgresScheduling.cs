@@ -1,4 +1,4 @@
-using System.Data.Common;
+using Gloaming.Json;
 using Gloaming.Messaging.StorageBehaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
@@ -49,7 +49,9 @@ public static class PostgresScheduling
                 )
             );
 
-        public override IDueIntents<TStore> DueIntents(int maxPayloadBytes) =>
+        public override IDueIntents<TStore> DueIntents(
+            int maxPayloadBytes = JsonAdmission.DefaultMaxBytes
+        ) =>
             new PostgresDueIntents<TStore>(
                 PostgresScheduling.DueIntents,
                 PostgresBilling.Outbox,
@@ -62,21 +64,11 @@ public static class PostgresScheduling
             Assert.False(competitor.IsCompleted);
         }
 
-        public override Task<int> DeleteClosedAsync(
-            DbTransaction transaction,
-            string scopeKey,
-            DateTimeOffset closedBefore,
-            int batchSize,
-            CancellationToken? token = null
-        ) =>
-            PostgresDueIntentRetention.DeleteClosedBatchAsync(
-                transaction,
-                PostgresScheduling.DueIntents,
-                scopeKey,
-                closedBefore,
-                batchSize,
-                token ?? TestContext.Current.CancellationToken
-            );
+        protected override void RegisterBacklogAndRetention(IServiceCollection services)
+        {
+            services.AddPostgresDueIntentBacklog<TStore>(PostgresScheduling.DueIntents);
+            services.AddPostgresDueIntentRetention<TStore>(PostgresScheduling.DueIntents);
+        }
 
         public override IContributionSets<TStore> ContributionSets(
             IOutbox<TStore> outbox,

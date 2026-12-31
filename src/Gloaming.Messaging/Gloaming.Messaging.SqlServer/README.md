@@ -130,6 +130,9 @@ The statements depend on the indexes of the DDL text:
   (error 307), and retention while the unique index on `message_id` is missing or disabled (error 8622).
 - **The included columns of the outbox's pending and dead-letter indexes.** The backlog read counts from
   these two indexes. Without the columns SQL Server scans the clustered index, dispatched rows included.
+- **The inbox's `ix_dead_letters`.** The inbox backlog read counts dead letters from it with `FORCESEEK`, and
+  looks each one up in the table, because the index doesn't hold `processed_at`. Without the index it looks up
+  every delivery instead, processed ones included.
 
 ### Columns
 
@@ -187,13 +190,17 @@ On SQL Server the login needs `VIEW DEFINITION` on each table. Messaging's own r
 | `SqlServerWorkflow.StartAsync`, `HandleReplyAsync`, `SignalAsync` | The caller's transaction | ReadCommitted | The caller |
 | `SqlServerWorkflow.ReadAsync` | The caller's transaction | Any isolation level | The caller |
 | Dead-letter `ListAsync`, `GetAsync`, `RedriveAsync`, `DiscardAsync` | The caller's transaction | Any isolation level | The caller |
-| `SqlServerOutboxDiagnostics.ReadBacklogAsync` | The caller's transaction | ReadCommitted | The caller |
+| `SqlServerOutboxDiagnostics.ReadBacklogAsync`, `SqlServerInboxDiagnostics.ReadBacklogAsync`, `SqlServerDueIntentDiagnostics.ReadBacklogAsync` | The caller's transaction | ReadCommitted | The caller |
 | `SqlServerMessagingSchema.Verify…Async` | An open connection with no transaction on it | Begins its own transaction | Nobody; the method rolls it back |
 | `SqlServerDueIntents.StageAsync` | The caller's transaction | Any isolation level | The caller |
 | `SqlServerDueIntents.SuppressAsync`, `SuppressPendingAsync`, `ReleaseAsync` | The caller's transaction | ReadCommitted | The caller |
 | `SqlServerRecurringIntents.RegisterAsync` | The caller's transaction | Any isolation level | The caller |
 | `SqlServerRecurringIntents.PlanAsync`, `StopAsync` | The caller's transaction | ReadCommitted | The caller |
 | `SqlServerOutboxRetention.DeleteDispatchedBatchAsync`, `SqlServerInboxRetention.DeleteProcessedBatchAsync`, `SqlServerDueIntentRetention.DeleteClosedBatchAsync` | The caller's transaction | ReadCommitted | The caller |
+
+The backlog reads and retention are static methods that need no registration. `AddSqlServerOutboxBacklog`,
+`AddSqlServerOutboxRetention` and their `Inbox` and `DueIntent` counterparts register the same operations [as
+roles](../Gloaming.Messaging/README.md#role-contracts), for code that names no database.
 
 ReadCommitted is SqlClient's and EF's default. The ReadCommitted operations reject any other
 isolation level with `InvalidOperationException` before any SQL. Every operation rejects in the same way a
@@ -217,6 +224,11 @@ outcome isn't recorded, and the dispatcher throws `OutboxOutcomeNotConfirmedExce
 - **`READ_COMMITTED_SNAPSHOT`** can be on or off. With it on, plain reads see the last
   committed rows. With it off, SQL Server's default for a new database, plain reads (dead-letter
   reads, backlog diagnostics) can wait for other transactions' uncommitted writes to the table.
+  A backlog read then locks as it goes and can mix states. `ObservedAt` is the one time that it compares
+  with, but a row that another transaction moves during the read, for example from waiting to dead-lettered,
+  can be counted twice or not at all. A later read can meet other changes, so don't alert on one reading and
+  don't expect counts to add up exactly. With the option on, a backlog read counts one snapshot plus your
+  transaction's own writes.
   Claims, processing steps and intake take their own locks either way.
 - **Timeouts.** Commands set no `CommandTimeout`, so each inherits the connection string's
   `Command Timeout` (SqlClient's default is 30 seconds). EF's command timeout setting doesn't apply to
@@ -399,7 +411,8 @@ for the copy's transaction. The copy can deadlock with every transaction that ha
 pages of the outbox: retention, a transaction with several enqueues or another bulk insert.
 
 **`RedriveAsync` and `DiscardAsync`.** They change a row before the row's entry in `ix_dead_letters`. An
-operation that locks the two in the other order, as `ListAsync` does, can deadlock with them. They can also
+operation that locks the two in the other order, as `ListAsync` and the inbox backlog read do, can deadlock
+with them. They can also
 deadlock with an open processing step when their transaction already read the dead letters under
 `SERIALIZABLE`: the read's locks stay until the transaction ends, so the step waits for them while the
 redrive or discard waits for the step. To avoid that one, read in a transaction of its own.
@@ -412,6 +425,7 @@ Take this table as a caution, not as a complete list:
 | --- | --- | --- |
 | Outbox retention, or a transaction with several enqueues | `SqlBulkCopy` of your own, for any messages | On or off |
 | `RedriveAsync` or `DiscardAsync`, inbox or outbox | `ListAsync` of the same role | Off |
+| `RedriveAsync` or `DiscardAsync`, inbox | The inbox backlog read | Off |
 | Inbox processing step | `GetAsync` or `ListAsync`, then `RedriveAsync` or `DiscardAsync`, in one `SERIALIZABLE` transaction | On or off |
 
 ## Due intents
@@ -481,7 +495,7 @@ The number isn't fixed and differs from run to run. On SQL Server 2022:
 A batch of retention is too small for it.
 
 The runtime login needs `SELECT`, `INSERT` and `UPDATE` on the table and `INSERT` on the outbox. Retention
-needs `SELECT` and `DELETE` on the table.
+needs `SELECT` and `DELETE` on the table, and the backlog read `SELECT`.
 
 ## Recurrence
 
@@ -607,10 +621,16 @@ The runtime login needs `SELECT` and `UPDATE`, and `INSERT` to start workflows.
 | `AddSqlServerOutbox<TStore>(table, maxPayloadBytes)` | `IOutbox<TStore>` | Scoped |
 | `AddSqlServerOutboxDeadLetters<TStore>(table)` | `IOutboxDeadLetters<TStore>` | Scoped |
 | `AddSqlServerOutboxDispatcher<TStore, TPublisher>(table, options)` | `IOutboxDispatcher<TStore>` | Scoped |
+| `AddSqlServerOutboxBacklog<TStore>(table)` | `IOutboxBacklog<TStore>` | Scoped |
+| `AddSqlServerOutboxRetention<TStore>(table)` | `IOutboxRetention<TStore>` | Scoped |
 | `AddSqlServerInbox<TStore>(table, maxPayloadBytes)` | `IInbox<TStore>` | Scoped |
 | `AddSqlServerInboxDeadLetters<TStore>(table)` | `IInboxDeadLetters<TStore>` | Scoped |
 | `AddSqlServerInboxProcessor<TStore>(table, retryDelay)` | `IInboxProcessor<TStore>` | Scoped |
+| `AddSqlServerInboxBacklog<TStore>(table)` | `IInboxBacklog<TStore>` | Scoped |
+| `AddSqlServerInboxRetention<TStore>(table)` | `IInboxRetention<TStore>` | Scoped |
 | `AddSqlServerDueIntents<TStore>(table, outbox, maxPayloadBytes)` | `IDueIntents<TStore>` | Scoped |
+| `AddSqlServerDueIntentBacklog<TStore>(table)` | `IDueIntentBacklog<TStore>` | Scoped |
+| `AddSqlServerDueIntentRetention<TStore>(table)` | `IDueIntentRetention<TStore>` | Scoped |
 | `AddSqlServerRecurringIntents<TStore>(table)` | `IRecurringIntents<TStore>`, over the store's registered `IDueIntents` | Scoped |
 | `AddSqlServerWorkflow<TStore, TStart, TState>(table, definition)` | `IWorkflow<TStart, TState>`, over the store's registered `IOutbox` | Scoped |
 
@@ -622,8 +642,8 @@ Each method also records its tables under `TStore`, so that
 [one call](../../Gloaming.StorageVerification/README.md#verify-everything-that-is-registered)
 verifies the storage of everything registered.
 
-The outbox methods for one `TStore` name one table, and so do the inbox methods. The `outbox` of
-`AddSqlServerDueIntents` is the table of the outbox methods. A different one [is
+The outbox methods for one `TStore` name one table, the inbox methods another, and the due-intent methods a
+third. The `outbox` of `AddSqlServerDueIntents` is the table of the outbox methods. A different one [is
 refused](../Gloaming.Messaging/README.md#registration). Names that differ only in
 case or in trailing spaces count as one table. SQL Server ignores the trailing spaces in every database, and
 the case where the collation does, so two tables that only a case-sensitive database tells apart are not

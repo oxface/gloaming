@@ -146,9 +146,13 @@ Messaging's tables also accept a `tenant_key` tightened to `NOT NULL`.
 | `SqliteWorkflow.ReadAsync` | The caller's transaction | Reads only | The caller |
 | Dead-letter `ListAsync`, `GetAsync` | The caller's transaction | Reads only | The caller |
 | Dead-letter `RedriveAsync`, `DiscardAsync` | The caller's transaction | Its update or delete takes the write lock | The caller |
-| `SqliteOutboxDiagnostics.ReadBacklogAsync` | The caller's transaction | Reads only | The caller |
+| `SqliteOutboxDiagnostics.ReadBacklogAsync`, `SqliteInboxDiagnostics.ReadBacklogAsync`, `SqliteDueIntentDiagnostics.ReadBacklogAsync` | The caller's transaction | Reads only | The caller |
 | `SqliteMessagingSchema.Verify…Async` | An open connection with no transaction on it | Takes no write lock on the table's database | Nobody; the method rolls it back |
 | `SqliteOutboxRetention.DeleteDispatchedBatchAsync`, `SqliteInboxRetention.DeleteProcessedBatchAsync`, `SqliteDueIntentRetention.DeleteClosedBatchAsync` | The caller's transaction | Its delete takes the write lock | The caller |
+
+The backlog reads and retention are static methods that need no registration. `AddSqliteOutboxBacklog`,
+`AddSqliteOutboxRetention` and their `Inbox` and `DueIntent` counterparts register the same operations [as
+roles](../Gloaming.Messaging/README.md#role-contracts), for code that names no database.
 
 Microsoft.Data.Sqlite's `BeginTransaction()` and EF's `BeginTransaction` begin `IMMEDIATE`: the caller
 holds the write lock from `BEGIN`. `BeginTransaction(deferred: true)` leaves the lock to the first write,
@@ -238,10 +242,16 @@ End a transaction only through the driver or EF.
 | `AddSqliteOutbox<TStore>(table, maxPayloadBytes)` | `IOutbox<TStore>` | Scoped |
 | `AddSqliteOutboxDeadLetters<TStore>(table)` | `IOutboxDeadLetters<TStore>` | Scoped |
 | `AddSqliteOutboxDispatcher<TStore, TPublisher>(table, options)` | `IOutboxDispatcher<TStore>` | Scoped |
+| `AddSqliteOutboxBacklog<TStore>(table)` | `IOutboxBacklog<TStore>` | Scoped |
+| `AddSqliteOutboxRetention<TStore>(table)` | `IOutboxRetention<TStore>` | Scoped |
 | `AddSqliteInbox<TStore>(table, maxPayloadBytes)` | `IInbox<TStore>` | Scoped |
 | `AddSqliteInboxDeadLetters<TStore>(table)` | `IInboxDeadLetters<TStore>` | Scoped |
 | `AddSqliteInboxProcessor<TStore>(table, retryDelay)` | `IInboxProcessor<TStore>` | Scoped |
+| `AddSqliteInboxBacklog<TStore>(table)` | `IInboxBacklog<TStore>` | Scoped |
+| `AddSqliteInboxRetention<TStore>(table)` | `IInboxRetention<TStore>` | Scoped |
 | `AddSqliteDueIntents<TStore>(table, outbox, maxPayloadBytes)` | `IDueIntents<TStore>` | Scoped |
+| `AddSqliteDueIntentBacklog<TStore>(table)` | `IDueIntentBacklog<TStore>` | Scoped |
+| `AddSqliteDueIntentRetention<TStore>(table)` | `IDueIntentRetention<TStore>` | Scoped |
 | `AddSqliteContributionSets<TStore>(sets, contributions, maxPayloadBytes, maxExpected)` | `IContributionSets<TStore>`, over the store's registered `IOutbox` and `IDueIntents` | Scoped |
 | `AddSqliteRecurringIntents<TStore>(table)` | `IRecurringIntents<TStore>`, over the store's registered `IDueIntents` | Scoped |
 | `AddSqliteWorkflow<TStore, TStart, TState>(table, definition)` | `IWorkflow<TStart, TState>`, over the store's registered `IOutbox` | Scoped |
@@ -254,8 +264,8 @@ Each method also records its tables under `TStore`, so that
 [one call](../../Gloaming.StorageVerification/README.md#verify-everything-that-is-registered)
 verifies the storage of everything registered.
 
-The outbox methods for one `TStore` name one table, and so do the inbox methods. The `outbox` of
-`AddSqliteDueIntents` is the table of the outbox methods. A different one [is
+The outbox methods for one `TStore` name one table, the inbox methods another, and the due-intent methods a
+third. The `outbox` of `AddSqliteDueIntents` is the table of the outbox methods. A different one [is
 refused](../Gloaming.Messaging/README.md#registration). Names that differ only in
 the case of ASCII letters are one table, as SQLite [matches them](#tables).
 

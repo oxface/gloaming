@@ -1,8 +1,12 @@
 namespace Gloaming.Messaging;
 
-/// <summary>Counts of one route's outbox work at one moment, as far as the reader can see
-/// it.</summary>
-/// <param name="ObservedAt">The database time by which every row was counted.</param>
+/// <summary>Counts of one route's outbox work, compared with one database time, as far as the reader can
+/// see it.</summary>
+/// <remarks>On PostgreSQL, on SQLite and on SQL Server with <c>READ_COMMITTED_SNAPSHOT</c> on, the
+/// counts are of one snapshot plus the caller's own uncommitted writes. With
+/// <c>READ_COMMITTED_SNAPSHOT</c> off, the read locks as it goes and can mix states: a message that
+/// changes meanwhile can be counted twice or not at all.</remarks>
+/// <param name="ObservedAt">The one database time that every row was compared with.</param>
 /// <param name="Pending">Undispatched work that is not dead-lettered: the sum of
 /// <paramref name="Eligible"/>, <paramref name="Delayed"/> and <paramref name="Leased"/>.</param>
 /// <param name="Eligible">Pending work that is available and has no unexpired lease.</param>
@@ -28,9 +32,6 @@ public sealed record OutboxBacklogSnapshot(
     public TimeSpan? OldestEligibleAge
     {
         get;
-        init => field = NotNegative(value);
-    } = NotNegative(OldestEligibleAge);
-
-    private static TimeSpan? NotNegative(TimeSpan? age) =>
-        age < TimeSpan.Zero ? TimeSpan.Zero : age;
+        init => field = BacklogAge.NotNegative(value);
+    } = BacklogAge.NotNegative(OldestEligibleAge);
 }

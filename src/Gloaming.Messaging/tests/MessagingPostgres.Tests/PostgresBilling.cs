@@ -124,51 +124,13 @@ public static class PostgresBilling
             TimeSpan retryDelay = default
         ) => new PostgresInboxProcessor<TStore>(PostgresBilling.Inbox, retryDelay, failurePolicy);
 
-        public override Task<OutboxBacklogSnapshot> BacklogAsync(
-            DbTransaction transaction,
-            string routeKey,
-            CancellationToken? token = null
-        ) =>
-            PostgresOutboxDiagnostics.ReadBacklogAsync(
-                transaction,
-                PostgresBilling.Outbox,
-                routeKey,
-                token ?? TestContext.Current.CancellationToken
-            );
-
-        public override Task<int> DeleteCompletedAsync(
-            DbTransaction transaction,
-            string routeKey,
-            DateTimeOffset completedBefore,
-            int batchSize = 10,
-            CancellationToken? token = null
-        ) =>
-            PostgresOutboxRetention.DeleteDispatchedBatchAsync(
-                transaction,
-                PostgresBilling.Outbox,
-                routeKey,
-                completedBefore,
-                batchSize,
-                token ?? TestContext.Current.CancellationToken
-            );
-
-        public override Task<int> DeleteProcessedAsync(
-            DbTransaction transaction,
-            string subscriptionKey,
-            string producerKey,
-            DateTimeOffset processedBefore,
-            CancellationToken? token = null,
-            int batchSize = 10
-        ) =>
-            PostgresInboxRetention.DeleteProcessedBatchAsync(
-                transaction,
-                PostgresBilling.Inbox,
-                subscriptionKey,
-                producerKey,
-                processedBefore,
-                batchSize,
-                token ?? TestContext.Current.CancellationToken
-            );
+        protected override void RegisterBacklogAndRetention(IServiceCollection services)
+        {
+            services.AddPostgresOutboxBacklog<TStore>(PostgresBilling.Outbox);
+            services.AddPostgresOutboxRetention<TStore>(PostgresBilling.Outbox);
+            services.AddPostgresInboxBacklog<TStore>(PostgresBilling.Inbox);
+            services.AddPostgresInboxRetention<TStore>(PostgresBilling.Inbox);
+        }
 
         public override async Task<DateTimeOffset> DatabaseNowAsync()
         {

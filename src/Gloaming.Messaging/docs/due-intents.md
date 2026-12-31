@@ -132,13 +132,48 @@ receiver sees the new occurrence. The methods, `Acceptance` and `ReminderDue` ar
 
 ## Transactions and failures
 
-- Suppression, release and retention refuse some isolation levels; the
+- Suppression, release, the backlog read and retention refuse some isolation levels; the
   [PostgreSQL](../Gloaming.Messaging.Postgres/README.md#transactions-and-isolation),
   [SQL Server](../Gloaming.Messaging.SqlServer/README.md#transactions-and-isolation) and
   [SQLite](../Gloaming.Messaging.Sqlite/README.md#transactions) packages list them.
 - When a database operation throws, roll the transaction back and decide again in a new one.
 - A result holds only once you commit. After a lost commit response, read the current state: an occurrence
   whose release committed isn't selected again.
+
+## Backlog
+
+One read counts the pending occurrences of every scope, for a health check or a gauge. It changes nothing:
+
+```csharp
+services.AddPostgresDueIntentBacklog<Personnel>(dueIntentTable);
+
+// Elsewhere, with an injected IDueIntentBacklog<Personnel>:
+DueIntentBacklogSnapshot backlog = await dueIntentBacklog.ReadBacklogAsync(transaction, token);
+```
+
+Without a registration, call `PostgresDueIntentDiagnostics.ReadBacklogAsync(transaction, table, token)` or its
+SQL Server or SQLite counterpart. `ObservedAt` is the one database time that every row is compared with, and
+`Scopes` has an entry for each scope with a pending occurrence:
+
+| Property | Meaning |
+| --- | --- |
+| `ScopeKey` | The scope |
+| `Pending` | Neither released nor suppressed, however far in the future |
+| `Late` | The pending ones whose due instant has come. Some are normal between two releases |
+| `OldestDueAt` | The earliest due instant of the pending ones, which can be in the future |
+
+- **A scope without pending occurrences has no entry.** Read a missing one as zero.
+- `Late` compares with the database's clock, but a release takes those due by the instant that you pass to
+  it. The two can differ.
+- The read counts all pending occurrences of the table, not only the late ones. While they are few beside the
+  closed ones, the index on them lets the database pass over the closed ones. With many pending ones, or
+  another plan, it can read the whole table, the retained history included.
+- On SQL Server with `READ_COMMITTED_SNAPSHOT` off, the counts can mix states: some of the changes made
+  during the read can be counted and others not, so [don't alert on one
+  reading](../Gloaming.Messaging.SqlServer/README.md#row-versioning-timeouts-and-counts).
+- The read returns every scope and takes none, so authorize that in your own code. Give monitoring a
+  transaction of its own, because the read sees your uncommitted writes. The other [advice for the
+  outbox](outbox-observability.md#health-checks-and-gauges) applies here as well.
 
 ## Retention
 
@@ -156,6 +191,10 @@ do
     await transaction.CommitAsync(token);
 } while (deleted == 500);
 ```
+
+For a job that names no database and no table, register the call with
+`AddPostgresDueIntentRetention<TStore>(table)`, or its `AddSqlServer` or `AddSqlite` counterpart, and take
+`IDueIntentRetention<TStore>`.
 
 - A batch takes at most `batchSize` (1 through 1000) occurrences of the exact scope that were released or
   suppressed before `closedBefore`, the earliest closed first. PostgreSQL and SQL Server skip those that they
@@ -181,6 +220,7 @@ than any retry of the transaction that staged it. `SuppressAsync` returns `Missi
 | Login | Grants, besides `USAGE` on the schema |
 | --- | --- |
 | Stages, suppresses and releases | `SELECT`, `INSERT` and `UPDATE` on the due-intent table, and `INSERT` on the outbox |
+| Reads the [backlog](#backlog) | `SELECT` on `scope_key`, `state` and `due_at` of the due-intent table |
 | Deletes | `DELETE` on the due-intent table, `SELECT` on its `scope_key`, `schedule_id`, `occurrence_id` and `closed_at`, and `UPDATE` on one column, such as `closed_at`, to lock rows |
 
 A scope isolates no tenant. To restrict which occurrences a login reaches, deploy row-level security

@@ -1,5 +1,8 @@
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using static Gloaming.Messaging.InboxPostgres.Tests.InboxProof;
 
 namespace Gloaming.Messaging.InboxPostgres.Tests;
@@ -40,6 +43,75 @@ public sealed class PlanTests(PostgreSqlFixture postgres)
         );
         Assert.Equal(0, scan.RowsRemovedByFilter);
         Assert.Contains("available_at <=", scan.IndexCondition, StringComparison.Ordinal);
+    }
+
+    // The read counts every subscription's unfinished deliveries, so it reads both partial indexes
+    // whole. While those are few, it must not read the processed deliveries, which retention keeps. With
+    // many, PostgreSQL can choose to scan the table.
+    [Fact]
+    public async Task BacklogRead_OverAProcessedHistory_ReadsOnlyThePendingAndDeadLetterIndexes()
+    {
+        string connection = await DatabaseAsync(postgres);
+        await SqlAsync(
+            connection,
+            """
+            INSERT INTO receiver.inbox (subscription_key, producer_key, message_id, message_name, schema_version, payload, processed_at)
+            SELECT 'subscription-' || g % 10, 'exports', gen_random_uuid(), 'exports.render', 2, '{}'::jsonb, clock_timestamp()
+            FROM generate_series(1, 20000) AS g;
+            INSERT INTO receiver.inbox (subscription_key, producer_key, message_id, message_name, schema_version, payload)
+            SELECT 'subscription-' || g % 10, 'exports', gen_random_uuid(), 'exports.render', 2, '{}'::jsonb
+            FROM generate_series(1, 200) AS g;
+            INSERT INTO receiver.inbox (subscription_key, producer_key, message_id, message_name, schema_version, payload,
+                failure_count, failures_since_redrive, last_failed_at, last_failure_code, dead_lettered_at)
+            SELECT 'subscription-' || g % 10, 'exports', gen_random_uuid(), 'exports.render', 2, '{}'::jsonb,
+                1, 1, clock_timestamp(), 'failed', clock_timestamp()
+            FROM generate_series(1, 30) AS g;
+            ANALYZE receiver.inbox;
+            """
+        );
+        using var statements = new PostgresStatements(connection);
+        await using (var database = Context(connection))
+        {
+            await using var transaction = await database.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.ReadCommitted,
+                Token
+            );
+            var backlog = await PostgresInboxDiagnostics.ReadBacklogAsync(
+                transaction.GetDbTransaction(),
+                Inbox,
+                Token
+            );
+            Assert.Equal(10, backlog.Subscriptions.Count);
+            Assert.All(backlog.Subscriptions, each =>
+                Assert.Equal((20L, 20L, 3L), (each.Waiting, each.Overdue, each.DeadLetters))
+            );
+        }
+
+        string statement = statements.Sent("statement_timestamp()");
+        // It returns another time at each reference.
+        Assert.DoesNotContain("clock_timestamp()", statement, StringComparison.Ordinal);
+        var plan = await PostgresStatements.PlanAsync(
+            connection,
+            statement,
+            new Dictionary<string, object>(),
+            Token
+        );
+        Assert.DoesNotContain(plan, node => node.Type == "Seq Scan");
+        var scans = plan.Where(node => node.Index is not null).ToArray();
+        Assert.Equal([200, 30], scans.Select(scan => scan.Rows).OrderDescending());
+        Assert.All(scans, scan => Assert.Equal(0, scan.RowsRemovedByFilter));
+        Assert.Contains(scans, scan =>
+            scan.IndexDefinition!.EndsWith(
+                "WHERE ((processed_at IS NULL) AND (dead_lettered_at IS NULL))",
+                StringComparison.Ordinal
+            )
+        );
+        Assert.Contains(scans, scan =>
+            scan.IndexDefinition!.EndsWith(
+                "WHERE ((processed_at IS NULL) AND (dead_lettered_at IS NOT NULL))",
+                StringComparison.Ordinal
+            )
+        );
     }
 
     // The batch filters one lane by processing time and takes the oldest receipts first.

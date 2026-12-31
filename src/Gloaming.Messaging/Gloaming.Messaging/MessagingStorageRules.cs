@@ -7,7 +7,8 @@ namespace Gloaming.Messaging;
 /// <summary>
 /// The rules every outbox and inbox store applies before it touches the database: route,
 /// subscription and producer keys, dispatcher options, the batch sizes of dispatch, processing and
-/// retention, one registration per service, and one table per store for the outbox and for the inbox.
+/// retention, one registration per service, and one table per store for the outbox, for the inbox and for
+/// the due intents.
 /// </summary>
 /// <remarks>
 /// <see cref="StorageAuthoring.OutboxDispatcher{TStore}"/> applies the option rules when it is
@@ -149,11 +150,11 @@ public static class MessagingStorageRules
 
     /// <summary>Checks that the outbox roles of one store name one table, and records the table for the
     /// roles registered after this one.</summary>
-    /// <remarks>The outbox roles are the outbox, its dispatcher, its dead letters and the due
-    /// intents, which release into the outbox table. With two tables under one store key, messages
-    /// would be stored in one that nothing reads. A storage package calls this when it registers one
-    /// of the roles, always with the same comparer, because the roles of one store are on one
-    /// database.</remarks>
+    /// <remarks>The outbox roles are the outbox, its dispatcher, its dead letters, its backlog, its
+    /// retention and the due intents, which release into the outbox table. With two tables under one
+    /// store key, messages would be stored in one that nothing reads. A storage package calls this when
+    /// it registers one of the roles, always with the same comparer, because the roles of one store are
+    /// on one database.</remarks>
     /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
     /// <param name="services">The service collection.</param>
     /// <param name="table">The table that the role names.</param>
@@ -171,10 +172,10 @@ public static class MessagingStorageRules
 
     /// <summary>Checks that the inbox roles of one store name one table, and records the table for the
     /// roles registered after this one.</summary>
-    /// <remarks>The inbox roles are the inbox, its processor and its dead letters. With two
-    /// tables under one store key, messages would be stored in one that nothing reads. A storage
-    /// package calls this when it registers one of the roles, always with the same comparer, because
-    /// the roles of one store are on one database.</remarks>
+    /// <remarks>The inbox roles are the inbox, its processor, its dead letters, its backlog and its
+    /// retention. With two tables under one store key, messages would be stored in one that nothing
+    /// reads. A storage package calls this when it registers one of the roles, always with the same
+    /// comparer, because the roles of one store are on one database.</remarks>
     /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
     /// <param name="services">The service collection.</param>
     /// <param name="table">The table that the role names.</param>
@@ -190,7 +191,55 @@ public static class MessagingStorageRules
         IEqualityComparer<string> nameComparer
     ) => BindTable<TStore>(services, "inbox", table, nameComparer);
 
+    /// <summary>Checks that the due-intent roles of one store name one table, and records the table for
+    /// the roles registered after this one.</summary>
+    /// <remarks>The due-intent roles are the due intents, their backlog and their retention. With two
+    /// tables under one store key, a backlog would be read from a table that nothing stages into. The
+    /// due intents also name the outbox table that they release into: it is checked and recorded as
+    /// <see cref="BindOutboxTable"/> does, and when either table is refused, neither is recorded. A
+    /// storage package calls this when it registers one of the roles, always with the same comparer,
+    /// because the roles of one store are on one database.</remarks>
+    /// <typeparam name="TStore">The key naming the module's registration.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <param name="table">The due-intent table that the role names.</param>
+    /// <param name="nameComparer">Decides as the database does whether two names of a schema, or of a
+    /// table, are one.</param>
+    /// <param name="outbox">The outbox table that the role names too, or null when it names
+    /// none.</param>
+    /// <exception cref="ArgumentNullException">An argument other than <paramref name="outbox"/> is null;
+    /// nothing is recorded.</exception>
+    /// <exception cref="InvalidOperationException">A due-intent role of <typeparamref name="TStore"/> is
+    /// registered with another table, or an outbox role with another table than
+    /// <paramref name="outbox"/>; the message names the store key and both tables, with the schema and
+    /// the name of each in quotes.</exception>
+    public static void BindDueIntentTable<TStore>(
+        IServiceCollection services,
+        StorageTable table,
+        IEqualityComparer<string> nameComparer,
+        StorageTable? outbox = null
+    )
+    {
+        if (outbox is not null)
+            AdmitTable<TStore>(services, "outbox", outbox, nameComparer);
+
+        BindTable<TStore>(services, "due-intent store", table, nameComparer);
+        if (outbox is not null)
+            BindTable<TStore>(services, "outbox", outbox, nameComparer);
+    }
+
     private static void BindTable<TStore>(
+        IServiceCollection services,
+        string family,
+        StorageTable table,
+        IEqualityComparer<string> nameComparer
+    )
+    {
+        if (AdmitTable<TStore>(services, family, table, nameComparer))
+            services.AddKeyedSingleton<StoreTable>(typeof(TStore), new StoreTable(family, table));
+    }
+
+    // Refuses another table than the family's, and returns whether the family has none yet.
+    private static bool AdmitTable<TStore>(
         IServiceCollection services,
         string family,
         StorageTable table,
@@ -208,10 +257,7 @@ public static class MessagingStorageRules
             .Select(item => (StoreTable)item.KeyedImplementationInstance!)
             .FirstOrDefault(item => item.Family == family);
         if (bound is null)
-        {
-            services.AddKeyedSingleton<StoreTable>(typeof(TStore), new StoreTable(family, table));
-            return;
-        }
+            return true;
 
         if (
             !nameComparer.Equals(bound.Table.Schema, table.Schema)
@@ -220,6 +266,8 @@ public static class MessagingStorageRules
             throw new InvalidOperationException(
                 $"The {family} of {typeof(TStore)} is registered with the table {Quoted(bound.Table)} and cannot also use {Quoted(table)}; name one table, or use a second store key."
             );
+
+        return false;
     }
 
     // A period can be part of a name, so StorageTable.ToString can write two tables alike.

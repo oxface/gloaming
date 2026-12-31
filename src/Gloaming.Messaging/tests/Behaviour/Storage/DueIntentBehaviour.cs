@@ -416,6 +416,7 @@ public abstract class DueIntentBehaviour<TStore> : DueIntentSuite<TStore>
                 tx => intents.SuppressAsync(tx, Occurrence(), Token),
                 tx => intents.SuppressPendingAsync(tx, Scope, Guid.NewGuid(), 1, Token),
                 tx => intents.ReleaseAsync(tx, Scope, Due, 1, Token),
+                tx => harness.BacklogAsync(tx),
                 tx => harness.DeleteClosedAsync(tx, Scope, DateTimeOffset.UnixEpoch, 1),
             }
         )

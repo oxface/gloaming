@@ -109,4 +109,53 @@ public static class PostgresInboxServiceCollectionExtensions
         ));
         return services;
     }
+
+    /// <summary>Registers scoped backlog reads of one inbox table.</summary>
+    /// <remarks>Registers no health check and no gauge: the application calls the read from its own.</remarks>
+    /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <param name="table">The inbox table.</param>
+    /// <returns>The same service collection.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes.</exception>
+    /// <exception cref="InvalidOperationException">A backlog read is already registered for
+    /// <typeparamref name="TStore"/>, or another inbox role of the store is
+    /// registered with a different table.</exception>
+    public static IServiceCollection AddPostgresInboxBacklog<TStore>(
+        this IServiceCollection services,
+        StorageTable table
+    )
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        MessagingStorageRules.AdmitRegistration<IInboxBacklog<TStore>>(services);
+
+        PostgresMessagingTables.AddInbox<TStore>(services, table);
+        services.AddScoped<IInboxBacklog<TStore>>(_ => new PostgresInboxBacklog<TStore>(table));
+        return services;
+    }
+
+    /// <summary>Registers scoped retention of one inbox table.</summary>
+    /// <remarks>Registers no worker: rows are deleted only when the application calls it. Authorize each
+    /// invocation in consumer code.</remarks>
+    /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <param name="table">The inbox table.</param>
+    /// <returns>The same service collection.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes.</exception>
+    /// <exception cref="InvalidOperationException">Retention is already registered for
+    /// <typeparamref name="TStore"/>, or another inbox role of the store is
+    /// registered with a different table.</exception>
+    public static IServiceCollection AddPostgresInboxRetention<TStore>(
+        this IServiceCollection services,
+        StorageTable table
+    )
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        MessagingStorageRules.AdmitRegistration<IInboxRetention<TStore>>(services);
+
+        PostgresMessagingTables.AddInbox<TStore>(services, table);
+        services.AddScoped<IInboxRetention<TStore>>(_ => new PostgresInboxRetention<TStore>(table));
+        return services;
+    }
 }

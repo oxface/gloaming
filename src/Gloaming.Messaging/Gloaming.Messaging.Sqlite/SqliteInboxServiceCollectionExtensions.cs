@@ -107,4 +107,51 @@ public static class SqliteInboxServiceCollectionExtensions
         ));
         return services;
     }
+
+    /// <summary>Registers scoped backlog reads of one inbox table.</summary>
+    /// <remarks>Registers no health check and no gauge: the application calls the read from its own.</remarks>
+    /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <param name="table">The inbox table.</param>
+    /// <returns>The same service collection.</returns>
+    /// <exception cref="InvalidOperationException">A backlog read is already registered for
+    /// <typeparamref name="TStore"/>, or another inbox role of the store is
+    /// registered with a different table.</exception>
+    public static IServiceCollection AddSqliteInboxBacklog<TStore>(
+        this IServiceCollection services,
+        StorageTable table
+    )
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        MessagingStorageRules.AdmitRegistration<IInboxBacklog<TStore>>(services);
+
+        SqliteMessagingTables.AddInbox<TStore>(services, table);
+        services.AddScoped<IInboxBacklog<TStore>>(_ => new SqliteInboxBacklog<TStore>(table));
+        return services;
+    }
+
+    /// <summary>Registers scoped retention of one inbox table.</summary>
+    /// <remarks>Registers no worker: rows are deleted only when the application calls it. Authorize each
+    /// invocation in consumer code.</remarks>
+    /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <param name="table">The inbox table.</param>
+    /// <returns>The same service collection.</returns>
+    /// <exception cref="InvalidOperationException">Retention is already registered for
+    /// <typeparamref name="TStore"/>, or another inbox role of the store is
+    /// registered with a different table.</exception>
+    public static IServiceCollection AddSqliteInboxRetention<TStore>(
+        this IServiceCollection services,
+        StorageTable table
+    )
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        MessagingStorageRules.AdmitRegistration<IInboxRetention<TStore>>(services);
+
+        SqliteMessagingTables.AddInbox<TStore>(services, table);
+        services.AddScoped<IInboxRetention<TStore>>(_ => new SqliteInboxRetention<TStore>(table));
+        return services;
+    }
 }

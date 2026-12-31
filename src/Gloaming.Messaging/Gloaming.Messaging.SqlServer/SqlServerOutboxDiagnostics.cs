@@ -40,8 +40,9 @@ public static class SqlServerOutboxDiagnostics
         string quoted = SqlServerSql.Quote(table);
         DriverTransaction.RequireReadCommitted(transaction, "Outbox diagnostics");
 
-        // Each subquery repeats one filtered index's predicate, so the read uses the pending and
-        // dead-letter indexes and never reads the dispatched rows that retention keeps.
+        // Each subquery repeats one filtered index's predicate, so the planner can use the pending and
+        // dead-letter indexes and pass over the dispatched rows that retention keeps. With many counted
+        // rows it can still choose a scan of the table.
         await using var command = SqlServerSql.Command(
             transaction,
             $"""
