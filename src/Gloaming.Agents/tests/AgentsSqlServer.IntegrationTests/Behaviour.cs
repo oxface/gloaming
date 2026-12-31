@@ -74,3 +74,9 @@ public sealed class SqlServerCompetingAppendTests(SqlServerFixture sqlServer)
 
 public sealed class SqlServerDuplicateSequenceTests(SqlServerFixture sqlServer)
     : DuplicateSequenceBehaviour(new SqlServerDatabase(sqlServer));
+
+public sealed class SqlServerTranscriptRemovalTests(SqlServerFixture sqlServer)
+    : TranscriptRemovalBehaviour(new SqlServerDatabase(sqlServer));
+
+public sealed class SqlServerCompetingRemovalTests(SqlServerFixture sqlServer)
+    : CompetingRemovalBehaviour(new SqlServerDatabase(sqlServer));
