@@ -26,9 +26,9 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
 {
     private readonly string _table;
 
-    // @@TRANCOUNT of each caller's transaction when its step locked its deliveries. One processor
-    // can serve several transactions at once.
-    private readonly ConditionalWeakTable<DbTransaction, StrongBox<int>> _transactionCounts = [];
+    // @@TRANCOUNT when a step locked its deliveries, by the instance of each. Not by transaction: a
+    // handler can run another step on the same one, which starts with a count of its own.
+    private readonly ConditionalWeakTable<RetainedIncoming, StrongBox<int>> _transactionCounts = [];
 
     /// <summary>Binds processing to one inbox table without opening a connection.</summary>
     /// <param name="table">The inbox table, created from
@@ -116,7 +116,10 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
             cancellationToken
         );
         // An output parameter has its value once the reader is closed.
-        _transactionCounts.AddOrUpdate(transaction, new((int)count.Value!));
+        var before = new StrongBox<int>((int)count.Value!);
+        foreach (var delivery in locked)
+            _transactionCounts.Add(delivery, before);
+
         return locked;
     }
 
@@ -136,7 +139,7 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
             WHERE {LockedRow}
             """
         );
-        return await WriteOutcomeAsync(transaction, command, delivery);
+        return await WriteOutcomeAsync(command, delivery);
     }
 
     /// <inheritdoc />
@@ -159,7 +162,7 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
                 available_at = {available}
             WHERE {LockedRow}
             """;
-        return await WriteOutcomeAsync(transaction, command, delivery);
+        return await WriteOutcomeAsync(command, delivery);
     }
 
     // The row the step holds, by the clustered key it was locked through and nothing else: a predicate
@@ -184,18 +187,14 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
     // as SQL text and left open only raises the count, and the caller's commit then lowers it and
     // stores nothing. The rollback to the savepoint doesn't lower it either, so neither outcome can be
     // stored, and reporting one would hide that.
-    private async Task<bool> WriteOutcomeAsync(
-        DbTransaction transaction,
-        DbCommand command,
-        RetainedIncoming delivery
-    )
+    private async Task<bool> WriteOutcomeAsync(DbCommand command, RetainedIncoming delivery)
     {
         SqlServerSql.Parameter(command, "received", delivery.ReceivedAt);
         SqlServerSql.Parameter(command, "receipt", delivery.ReceiptId);
         var count = TransactionCountParameter(command);
         int changed = await SqlServerSql.ExecuteCountAsync(command, CancellationToken.None);
         if (
-            _transactionCounts.TryGetValue(transaction, out var before)
+            _transactionCounts.TryGetValue(delivery, out var before)
             && (int)count.Value! > before.Value
         )
             throw new InvalidOperationException(
