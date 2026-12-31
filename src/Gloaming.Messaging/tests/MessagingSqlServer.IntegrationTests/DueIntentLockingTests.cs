@@ -282,6 +282,35 @@ public sealed class DueIntentLockingTests(SqlServerFixture sqlServer) : DueInten
         );
     }
 
+    // SQL Server would lock whole pages of a nearly empty outbox for a copy of some hundred messages,
+    // the page that every new message goes to included.
+    [Fact]
+    public async Task Release_OfManyOccurrencesIntoAnEmptyOutbox_DoesNotBlockAnEnqueue()
+    {
+        const int count = 1000;
+        await using var harness = await HarnessAsync(readCommittedSnapshot: true);
+        await harness.ExecuteAsync(
+            $"""
+            INSERT INTO {harness.DueIntentTable} (scope_key, schedule_id, occurrence_id, due_at, state, message_id, route_key, message_name, schema_version, payload)
+            SELECT TOP ({count}) N'{Scope}', NEWID(), NEWID(), '2020-01-01', 1, NEWID(), N'route', N'name', 1, N'1'
+            FROM sys.all_objects
+            """
+        );
+        await using var release = await harness.Storage.BeginAsync();
+        Assert.Equal(
+            count,
+            (
+                await harness
+                    .DueIntents()
+                    .ReleaseAsync(release.Transaction, Scope, Due, count, Token)
+            ).Count
+        );
+
+        await using var enqueue = await harness.Storage.BeginAsync();
+        await harness.ExecuteAsync("SET LOCK_TIMEOUT 0", enqueue);
+        await harness.Storage.Outbox.EnqueueAsync(enqueue.Transaction, Message(), Token);
+    }
+
     // One statement copies them all, and would give them all one time.
     [Fact]
     public async Task Release_OfManyOccurrences_IsDispatchedInDueOrder()

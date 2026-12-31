@@ -230,7 +230,8 @@ public sealed class SqlServerDueIntents<TStore> : DueIntents<TStore>
         //
         // The second copies the messages. The outbox's defaults would give all of them one time, and
         // dispatch would follow the message IDs, so queued_at rises by 100 ns, the smallest step of its
-        // type, for each row in release order.
+        // type, for each row in release order. Without ROWLOCK, SQL Server locks whole pages for some
+        // hundred rows in a nearly empty outbox, and every enqueue then waits for this transaction.
         //
         // An error such as a duplicate message ID ends its statement and not the command, and a caller can
         // commit after it. So the copy and the update are undone together, by a savepoint: with the update
@@ -273,7 +274,7 @@ public sealed class SqlServerDueIntents<TStore> : DueIntents<TStore>
             OPTION (MAXDOP 1);
             IF @@ERROR <> 0 RETURN;
             SAVE TRANSACTION {ReleaseSavepoint};
-            INSERT INTO {_outbox}
+            INSERT INTO {_outbox} WITH (ROWLOCK)
               (message_id, route_key, message_name, schema_version, payload, tenant_key,
                correlation_id, causation_id, trace_parent, trace_state, attempts, available_at,
                queued_at)

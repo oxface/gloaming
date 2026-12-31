@@ -415,13 +415,15 @@ the schedule and for an open retention batch that deletes from it.
 **A release** lists the due occurrences without keeping locks and locks each one's row and then its entry in
 `ix_pending` (`XLOCK, READPAST, ROWLOCK`). It passes an occurrence when another transaction holds one of the
 two. When only the entry is held, the row stays locked until your transaction ends, although the occurrence
-isn't released. It locks nothing else in the table before it marks the batch.
+isn't released; `maxCount` doesn't limit how many rows are kept that way. It locks nothing else in the table
+before it marks the batch.
 
 It then copies the messages into the outbox, where each gets a `queued_at` 100 ns after the one before it, so
 that dispatch follows the order of the release. An occurrence that it passed goes out with a later release,
 and so after younger ones. **A reader is enough for that:** one that keeps its locks (`REPEATABLE READ`,
 `HOLDLOCK`), or, with `READ_COMMITTED_SNAPSHOT` off, any plain `SELECT` that is reading the row at that
-moment.
+moment. So is another release that is listing the occurrence at that moment, with the snapshot on or off: two
+releases that run at once can both pass it, and it stays pending for the next one.
 
 **When a release throws, roll the transaction back.** What a commit would store instead depends on the
 failure:
@@ -444,19 +446,20 @@ transaction holds one of the three. It locks no pending occurrence. What
 
 - **Ties.** Occurrences that are due at the same instant follow the order of schedule and occurrence ID in
   which SQL Server compares `uniqueidentifier`, which is not PostgreSQL's order.
-- **A deadlock to expect.** A transaction that stages an occurrence into a schedule and then suppresses in the
+- **Deadlocks to expect.** A transaction that stages an occurrence into a schedule and then suppresses in the
   same schedule, one older occurrence or all pending ones, can deadlock with another that suppresses the
-  schedule's pending ones. Suppress first, and stage afterwards.
+  schedule's pending ones. Suppress first, and stage afterwards. With `READ_COMMITTED_SNAPSHOT` off, a plain
+  `SELECT` of your own that goes through `ix_pending` can deadlock with a batch suppression.
 
 **Lock escalation.** From some thousand locks of one statement on one index, SQL Server can replace them with
 an exclusive lock on the whole table until your transaction ends. Every other operation on the table then
 waits, also a release. While another transaction holds locks in the table, SQL Server keeps the row locks.
 The number isn't fixed and differs from run to run. On SQL Server 2022:
 
-- a release began to lock the due intents, and sometimes the outbox, somewhere between 5,000 and 6,000
-  occurrences. Keep its `maxCount` well below 5,000;
-- a batch suppression did so at roughly 6,000 or more pending occurrences in the schedule. It locks all of
-  them, so a smaller `maxCount` doesn't help.
+- a release locked the outbox from about 4,500 occurrences, and the due intents too from about 5,000. **Keep
+  its `maxCount` at 2,000 or less**, because a locked outbox blocks every enqueue;
+- a batch suppression locked the due intents from about 6,000 pending occurrences in the schedule. It locks
+  all of them, so a smaller `maxCount` doesn't help.
 
 A batch of retention is too small for it.
 
@@ -575,7 +578,8 @@ Each method also records its tables under `TStore`, so that
 [one call](../../Gloaming.StorageVerification/README.md#verify-everything-that-is-registered)
 verifies the storage of everything registered.
 
-The outbox methods for one `TStore` name one table, and so do the inbox methods; a different one [is
+The outbox methods for one `TStore` name one table, and so do the inbox methods. The `outbox` of
+`AddSqlServerDueIntents` is the table of the outbox methods. A different one [is
 refused](../Gloaming.Messaging/README.md#registration). Names that differ only in
 case or in trailing spaces count as one table. SQL Server ignores the trailing spaces in every database, and
 the case where the collation does, so two tables that only a case-sensitive database tells apart are not
