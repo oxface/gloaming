@@ -47,6 +47,23 @@ internal static class SqlServerSql
         return Bracket(table.Schema) + "." + Bracket(table.Name);
     }
 
+    // The two tables of one capability, which must differ.
+    internal static (string Sets, string Contributions) QuotePair(
+        StorageTable sets,
+        StorageTable contributions
+    )
+    {
+        string quotedSets = Quote(sets);
+        string quotedContributions = Quote(contributions);
+        if (quotedSets == quotedContributions)
+            throw new ArgumentException(
+                "Use different tables for contribution sets and contributions.",
+                nameof(contributions)
+            );
+
+        return (quotedSets, quotedContributions);
+    }
+
     // The clause that names a constraint in a table's DDL text, or nothing for a temporary table. In
     // tempdb the names of one session's temporary table would meet those of another's, and a
     // contained database refuses them, so the expected table of a verification has none. The name is

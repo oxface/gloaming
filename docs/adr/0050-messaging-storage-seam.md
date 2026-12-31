@@ -236,12 +236,11 @@ which each database's own suite derives with a harness. The body never asks whic
 
 ### Scope
 
-The decision covers the outbox, the inbox, command receipts, due intents, recurrence and workflows on
-PostgreSQL, SQL Server and SQLite, and contribution sets on PostgreSQL and SQLite, all with and without EF.
-SQLite is the second database that proves the contract of contribution sets.
+The decision covers the outbox, the inbox, command receipts, due intents, contribution sets, recurrence and
+workflows on PostgreSQL, SQL Server and SQLite, all with and without EF.
 
-It doesn't cover a SQL Server store for contribution sets, or row security on another database than
-PostgreSQL. [0023](0023-logical-command-receipts.md) owns the receipt contract,
+It doesn't cover row security on another database than PostgreSQL.
+[0023](0023-logical-command-receipts.md) owns the receipt contract,
 [0014](0014-bounded-durable-continuations.md) the workflow contract, and
 [0028](0028-committed-feed-and-projection-generations.md) applies the same seam to the event feed.
 

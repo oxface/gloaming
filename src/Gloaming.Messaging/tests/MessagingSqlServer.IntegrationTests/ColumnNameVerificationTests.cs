@@ -37,8 +37,8 @@ public sealed class ColumnNameVerificationTests(SqlServerFixture sqlServer)
         );
         foreach (var ddl in harness.Texts)
         {
-            StorageTable[] table = [new("dbo", ddl.Role)];
-            var text = new DdlText(ddl.Create(table));
+            StorageTable[] tables = [new("dbo", ddl.Role), new("dbo", "parts")];
+            var text = new DdlText(ddl.Create(tables));
             string[] respelled =
             [
                 .. text.Columns.Select(column => column.Name).Where(name => Spell(name) != name),
@@ -46,7 +46,7 @@ public sealed class ColumnNameVerificationTests(SqlServerFixture sqlServer)
 
             string[] differences = await harness.DifferencesAsync(
                 ddl,
-                table,
+                tables,
                 text.Respelled(Spell)
             );
 

@@ -337,6 +337,20 @@ public sealed class SqlClientDueIntentCompetitionTests(SqlServerFixture sqlServe
         await SqlServerScheduling.CreateAsync<BillingStore>(sqlServer, readCommittedSnapshot: true);
 }
 
+public sealed class SqlClientContributionTests(SqlServerFixture sqlServer)
+    : ContributionBehaviour<BillingStore>
+{
+    protected override async Task<SchedulingHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerScheduling.CreateAsync<BillingStore>(sqlServer);
+}
+
+public sealed class SqlClientContributionCompetitionTests(SqlServerFixture sqlServer)
+    : ServerContributionCompetitionBehaviour<BillingStore>
+{
+    protected override async Task<SchedulingHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerScheduling.CreateAsync<BillingStore>(sqlServer);
+}
+
 // Competing writers with READ_COMMITTED_SNAPSHOT off, SQL Server's default for a new database: a
 // plain read takes shared locks and waits for another transaction's uncommitted write.
 //
@@ -398,6 +412,16 @@ public sealed class SqlClientLockingReadRecurrenceTests(SqlServerFixture sqlServ
         );
 }
 
+public sealed class SqlClientLockingReadContributionTests(SqlServerFixture sqlServer)
+    : ServerContributionCompetitionBehaviour<BillingStore>
+{
+    protected override async Task<SchedulingHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerScheduling.CreateAsync<BillingStore>(
+            sqlServer,
+            readCommittedSnapshot: false
+        );
+}
+
 // The second run through an EF context (EfContextHarness). What it is there for: EF begins, commits
 // and rolls back each transaction, and the adapter's OpenDispatchConnectionAsync opens each
 // dispatch connection. The stores get the same SqlClient objects as in the plain run, so no other
@@ -425,6 +449,14 @@ public sealed class ArgumentTests()
 
 public sealed class DueIntentArgumentTests()
     : DueIntentArgumentBehaviour<ArgumentTests.Billing>(
+        new SqlServerScheduling.Harness<ArgumentTests.Billing>(
+            new SqlClientHarness<ArgumentTests.Billing>("Server=unopened", new SqlConnection())
+        ),
+        new UntouchableTransaction()
+    );
+
+public sealed class ContributionArgumentTests()
+    : ContributionArgumentBehaviour<ArgumentTests.Billing>(
         new SqlServerScheduling.Harness<ArgumentTests.Billing>(
             new SqlClientHarness<ArgumentTests.Billing>("Server=unopened", new SqlConnection())
         ),
@@ -471,6 +503,18 @@ public sealed class IdentifierLimitTests()
         table => new SqlServerInboxRetention<Billing>(table),
         table => new SqlServerDueIntentBacklog<Billing>(table),
         table => new SqlServerDueIntentRetention<Billing>(table),
+        table => new SqlServerContributionSets<Billing>(
+            table,
+            new("billing", "contributions"),
+            Outbox,
+            DueIntents
+        ),
+        table => new SqlServerContributionSets<Billing>(
+            new("billing", "sets"),
+            table,
+            Outbox,
+            DueIntents
+        ),
         table => new SqlServerRecurringIntents<Billing>(table, DueIntents),
         table => new SqlServerWorkflow<Billing, Order, Order>(table, Outbox, Definition),
     ];
@@ -596,6 +640,28 @@ public sealed class EfRecurrenceTests(SqlServerFixture sqlServer)
         new SqlServerRecurringIntents<WorkflowDatabase>(
             Recurring,
             new SqlServerDueIntents<WorkflowDatabase>(Intents, new("operations", "outbox"))
+        );
+}
+
+public sealed class EfContributionTests(SqlServerFixture sqlServer)
+    : EfContributionBehaviour(new SqlServerDatabase(sqlServer), Sets, Contributed, Outbox, Intents)
+{
+    private static readonly StorageTable Sets = new("operations", "contribution_sets");
+    private static readonly StorageTable Contributed = new("operations", "contributions");
+    private static readonly StorageTable Outbox = new("operations", "outbox");
+    private static readonly StorageTable Intents = new("operations", "due_intents");
+
+    protected override string SchedulingTablesSql =>
+        SqlServerMessagingSchema.CreateOutboxTableSql(Outbox)
+        + SqlServerMessagingSchema.CreateDueIntentTableSql(Intents)
+        + SqlServerMessagingSchema.CreateContributionTablesSql(Sets, Contributed);
+
+    protected override IContributionSets<WorkflowDatabase> Contributions { get; } =
+        new SqlServerContributionSets<WorkflowDatabase>(
+            Sets,
+            Contributed,
+            new SqlServerOutbox<WorkflowDatabase>(Outbox),
+            new SqlServerDueIntents<WorkflowDatabase>(Intents, Outbox)
         );
 }
 

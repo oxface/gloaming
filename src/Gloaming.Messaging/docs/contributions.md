@@ -6,14 +6,14 @@ arrived, or one other message if it times out first.
 
 The required count says only that enough has arrived. Who may contribute, what a quorum means and which set
 is current are your decisions. It needs the storage package of
-[PostgreSQL](../Gloaming.Messaging.Postgres/README.md) or
-[SQLite](../Gloaming.Messaging.Sqlite/README.md#due-intents-and-contribution-sets); the SQL Server package
-has no contribution sets.
+[PostgreSQL](../Gloaming.Messaging.Postgres/README.md),
+[SQL Server](../Gloaming.Messaging.SqlServer/README.md#contribution-sets) or
+[SQLite](../Gloaming.Messaging.Sqlite/README.md#due-intents-and-contribution-sets).
 
 ## Setup
 
 Create both tables in a migration you own, from `PostgresMessagingSchema.CreateContributionTablesSql` or its
-SQLite counterpart, or from the EF mapping. They belong in the same database as the module's outbox and
+SQL Server or SQLite counterpart, or from the EF mapping. They belong in the same database as the module's outbox and
 [due-intent](due-intents.md) tables; the due intents hold the timeout signal.
 
 ```csharp
@@ -29,8 +29,8 @@ services.AddPostgresDueIntents<Work>(dueIntentTable, outboxTable);
 services.AddPostgresContributionSets<Work>(setTable, contributionTable, maxExpected: 200);
 ```
 
-On SQLite the names start with `Sqlite`, and both contribution tables have the same schema: `main` or one
-attached database.
+On SQL Server the names start with `SqlServer`. On SQLite they start with `Sqlite`, and both contribution tables
+have the same schema: `main` or one attached database.
 
 ## Register
 
@@ -76,7 +76,8 @@ locks the set, waits for another operation on it (on SQLite, for any other write
 Content is equal when its name, version and JSON value are, compared as [the inbox compares
 payloads](inbox.md#intake-before-acceptance). Other content from the same contributor throws
 `ContributionConflictException`, also after the set closed. A contributor that the set doesn't expect throws
-`ArgumentException`, and a set that doesn't exist or isn't visible `InvalidOperationException`.
+`ArgumentException`, and a set that doesn't exist or isn't visible `InvalidOperationException`. SQL Server first
+waits for an open registration of the set.
 
 ## Time out
 
@@ -102,7 +103,8 @@ released, so nothing then prompts the timeout.
 ## Transactions and failures
 
 - Adding and timing out refuse some isolation levels; the
-  [PostgreSQL](../Gloaming.Messaging.Postgres/README.md#transactions-and-isolation) and
+  [PostgreSQL](../Gloaming.Messaging.Postgres/README.md#transactions-and-isolation),
+  [SQL Server](../Gloaming.Messaging.SqlServer/README.md#transactions-and-isolation) and
   [SQLite](../Gloaming.Messaging.Sqlite/README.md#transactions) packages list them.
 - **Sizes.** Each contribution and each of the three messages must fit the store's `maxPayloadBytes`, and
   the signal the due intents' budget too; `JsonException` refuses a larger one before any SQL. The outbox
@@ -120,9 +122,9 @@ released, so nothing then prompts the timeout.
 
 ## Grants and retention
 
-On PostgreSQL a login needs `USAGE` on the schema; `SELECT`, `INSERT` and `UPDATE` on the set and due-intent
-tables; `SELECT` and `INSERT` on the contribution table; and `INSERT` on the outbox. A scope isolates no
-tenant.
+On PostgreSQL and SQL Server a login needs `SELECT`, `INSERT` and `UPDATE` on the set and due-intent tables;
+`SELECT` and `INSERT` on the contribution table; and `INSERT` on the outbox. On PostgreSQL it also needs `USAGE`
+on their schemas. A scope isolates no tenant.
 
 There is no retention for sets. Keep the rows for the module's lifetime: without them, a repeat is no longer
 recognized. A set's `closed_at` records the database's time in the call that completed it or timed it out,

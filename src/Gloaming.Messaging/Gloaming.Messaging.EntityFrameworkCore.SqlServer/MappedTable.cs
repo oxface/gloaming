@@ -89,6 +89,17 @@ internal sealed class MappedTable
     internal void UniqueIndex(string name, params string[] properties) =>
         _row.HasIndex(properties).HasDatabaseName(name).IsUnique().HasFilter(null);
 
+    internal void ClusteredIndex(string name, params string[] properties) =>
+        _row.HasIndex(properties).HasDatabaseName(name).IsClustered();
+
+    // The principal's columns are its primary key.
+    internal void References(string subject, MappedTable principal, params string[] properties) =>
+        _row.HasOne(principal._row.Metadata.Name, null)
+            .WithMany()
+            .HasForeignKey(properties)
+            .OnDelete(DeleteBehavior.NoAction)
+            .HasConstraintName(SqlServerConstraintName.Of("fk_", _table.Name, $"_{subject}"));
+
     internal void UniqueClusteredIndex(string name, string[] properties) =>
         _row.HasIndex(properties).HasDatabaseName(name).IsUnique().IsClustered();
 }

@@ -32,6 +32,13 @@ internal sealed class SqlServerMappedTableHarness(SqlServerFixture sqlServer)
                 SqlServerMessagingSchema.VerifyDueIntentTableAsync
             ),
             new(
+                MappedDdl.Contributions,
+                SqlServerMessagingSchema.CreateContributionTablesSql,
+                (model, sets, contributions) =>
+                    model.ConfigureSqlServerContributionTables(sets, contributions),
+                SqlServerMessagingSchema.VerifyContributionTablesAsync
+            ),
+            new(
                 MappedDdl.RecurringIntents,
                 SqlServerMessagingSchema.CreateRecurringIntentTableSql,
                 SqlServerMessagingModelBuilderExtensions.ConfigureSqlServerRecurringIntentTable,
@@ -89,7 +96,14 @@ internal sealed class SqlServerMappedTableHarness(SqlServerFixture sqlServer)
         SELECT 'key', k.name, k.type, k.is_system_named
         FROM sys.key_constraints k WHERE k.schema_id = SCHEMA_ID('app');
 
-        SELECT 'foreign key', k.name FROM sys.foreign_keys k WHERE k.schema_id = SCHEMA_ID('app');
+        SELECT 'foreign key', k.name, k.is_system_named, k.is_disabled, k.is_not_trusted,
+            k.is_not_for_replication, k.delete_referential_action_desc, k.update_referential_action_desc,
+            OBJECT_NAME(k.referenced_object_id),
+            (SELECT STRING_AGG(CONCAT_WS(' ', CAST(COL_NAME(x.parent_object_id, x.parent_column_id) AS nvarchar(max)),
+                    COL_NAME(x.referenced_object_id, x.referenced_column_id)), ', ')
+                WITHIN GROUP (ORDER BY x.constraint_column_id)
+                FROM sys.foreign_key_columns x WHERE x.constraint_object_id = k.object_id)
+        FROM sys.foreign_keys k WHERE k.schema_id = SCHEMA_ID('app');
 
         SELECT 'index', i.name, i.type_desc, i.is_unique, i.is_primary_key, i.is_unique_constraint,
             i.ignore_dup_key, i.fill_factor, i.is_padded, i.is_disabled, i.allow_row_locks,

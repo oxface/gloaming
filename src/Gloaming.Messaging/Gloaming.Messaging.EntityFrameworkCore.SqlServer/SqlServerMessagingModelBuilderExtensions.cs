@@ -245,6 +245,63 @@ public static class SqlServerMessagingModelBuilderExtensions
         return model;
     }
 
+    /// <summary>Maps one pair of contribution tables.</summary>
+    /// <remarks>Their entities are named <c>Gloaming.ContributionSet:schema.name</c> and
+    /// <c>Gloaming.Contribution:schema.name</c>.</remarks>
+    /// <param name="model">The model of the context whose migrations own the tables.</param>
+    /// <param name="sets">The set table.</param>
+    /// <param name="contributions">The contribution table, which references the set table.</param>
+    /// <returns>The same model builder.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units, or a table's
+    /// name starts with <c>#</c>.</exception>
+    public static ModelBuilder ConfigureSqlServerContributionTables(
+        this ModelBuilder model,
+        StorageTable sets,
+        StorageTable contributions
+    )
+    {
+        var set = new MappedTable(model, "ContributionSet", sets);
+        set.Required<string>("ScopeKey", "scope_key", KeyText).UseCollation(KeyCollation);
+        set.Required<Guid>("WorkId", "work_id", "uniqueidentifier");
+        set.Required<Guid>("GenerationId", "generation_id", "uniqueidentifier");
+        set.Required<string>("Expected", "expected", Text);
+        set.Required<string>("Completion", "completion", Text);
+        set.Optional<DateTimeOffset?>("DueAt", "due_at", Time);
+        set.Optional<string>("TimeoutSignal", "timeout_signal", Text);
+        set.Optional<string>("TimeoutOutcome", "timeout_outcome", Text);
+        set.Required<int>("State", "state", "int");
+        set.Optional<DateTimeOffset?>("ClosedAt", "closed_at", Time);
+
+        set.Key("ScopeKey", "WorkId", "GenerationId");
+        set.Check(
+            "json",
+            "ISJSON(expected, VALUE) = 1 AND ISJSON(completion, VALUE) = 1 AND (timeout_signal IS NULL OR ISJSON(timeout_signal, VALUE) = 1) AND (timeout_outcome IS NULL OR ISJSON(timeout_outcome, VALUE) = 1)"
+        );
+        set.Check("state", "state IN (1, 2, 3)");
+        set.Check(
+            "timeout",
+            "(due_at IS NULL AND timeout_signal IS NULL AND timeout_outcome IS NULL) OR (due_at IS NOT NULL AND timeout_signal IS NOT NULL AND timeout_outcome IS NOT NULL)"
+        );
+
+        var contribution = new MappedTable(model, "Contribution", contributions);
+        contribution.Required<string>("ScopeKey", "scope_key", KeyText).UseCollation(KeyCollation);
+        contribution.Required<Guid>("WorkId", "work_id", "uniqueidentifier");
+        contribution.Required<Guid>("GenerationId", "generation_id", "uniqueidentifier");
+        contribution
+            .Required<string>("ContributorId", "contributor_id", KeyText)
+            .UseCollation(KeyCollation);
+        contribution.Required<string>("Name", "name", Text);
+        contribution.Required<int>("SchemaVersion", "schema_version", "int");
+        contribution.Required<string>("Payload", "payload", Text);
+
+        contribution.NonclusteredKey("ScopeKey", "WorkId", "GenerationId", "ContributorId");
+        contribution.Check("payload", "ISJSON(payload, VALUE) = 1");
+        contribution.Check("schema", "schema_version > 0");
+        contribution.ClusteredIndex("ix_set", "ScopeKey", "WorkId", "GenerationId");
+        contribution.References("set", set, "ScopeKey", "WorkId", "GenerationId");
+        return model;
+    }
+
     /// <summary>Maps one recurring-generation table.</summary>
     /// <remarks>Its entity is named <c>Gloaming.RecurringIntent:schema.name</c>.</remarks>
     /// <param name="model">The model of the context whose migrations own the table.</param>
