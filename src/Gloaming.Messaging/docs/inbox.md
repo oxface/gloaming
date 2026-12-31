@@ -213,6 +213,9 @@ saves the tracked changes.
 - **Close every reader before you return.** On SQLite, an open reader of a writing statement such as
   `INSERT … RETURNING` makes the step roll the handler's writes back and record a failure. A commit
   while it is still open fails too, and then nothing is recorded.
+  On SQL Server, a reader left open makes the step throw. With `MultipleActiveResultSets` the step can also
+  return, and then [your commit fails](../Gloaming.Messaging.SqlServer/README.md#processing-steps). Either
+  way nothing is stored, no failure is counted, and the handler runs again.
 - **Protect your own rows.** The locks cover the step's own deliveries. Two deliveries that change the same
   business row still need your constraint or version check.
 - **Honour the token.** A handler that ignores it holds the lock and delays shutdown.

@@ -108,6 +108,15 @@ On SQL Server, a handler that began a transaction as SQL text and [left it
 open](../Gloaming.Messaging.SqlServer/README.md#differences-from-postgresql) causes it as well. Nothing of the
 step is stored.
 
+So does a handler on SQL Server that [left a reader
+open](../Gloaming.Messaging.SqlServer/README.md#processing-steps), because the rollback to the savepoint fails
+beside it. With `MultipleActiveResultSets` that is so when the handler threw. When it returned, you get error
+3981 as a `SqlException` instead: from the step when it goes on to another delivery, or else, as always with a
+batch size of 1, from your commit. Nothing is stored or counted then either, and the handler runs again. The
+hosted worker logs this one [as an
+error](../Gloaming.Messaging.Hosting/README.md#a-failed-attempt-doesnt-stop-the-host) and not as critical, so
+alert on that entry too.
+
 The [hosted worker](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract) rolls back, logs
 it as critical, waits and tries again. A loop of your own does the same. After a lost connection the next
 attempt simply works. While the cause lasts, each attempt can select the same delivery, run its handler and
