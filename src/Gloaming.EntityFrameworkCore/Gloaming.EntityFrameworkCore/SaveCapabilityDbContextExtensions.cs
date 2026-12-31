@@ -7,14 +7,18 @@ namespace Gloaming.EntityFrameworkCore;
 public static class SaveCapabilityDbContextExtensions
 {
     /// <summary>
-    /// Verifies that this context instance has a save coordinator with a registered capability for
-    /// each one that its model declares.
+    /// Verifies that this context instance runs every save capability that its model declares.
     /// </summary>
     /// <remarks>
     /// Nothing makes this call for the application; it suits a test or a check at startup. It selects
     /// the capabilities as a save does, with every save coordinator of the context, and constructs
     /// them, but runs none. So it uses no database, and needs no tenant and no transaction beyond what
     /// the context's own constructor and model need.
+    /// <para>
+    /// When the model declares at least one capability, a pass means that the instance has a save
+    /// coordinator with a registered capability for each declared key. When it declares none, the call
+    /// passes without a save coordinator too.
+    /// </para>
     /// <para>
     /// It says nothing about another instance, whose options can differ, or about a capability that
     /// the model doesn't declare. The returned keys let a test notice a missing declaration.
@@ -23,17 +27,20 @@ public static class SaveCapabilityDbContextExtensions
     /// <param name="context">The context to verify.</param>
     /// <returns>The keys of the declared capabilities, in ordinal order; empty when the model declares
     /// none.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="context"/> is null.</exception>
     /// <exception cref="InvalidOperationException">Declared capabilities are not registered, and the
-    /// message lists every one with its registration, or the context has no save coordinator, which
-    /// the message says as well. A save coordinator of an unrelated context type, a blank key, an
-    /// undefined phase and two capabilities with one key end the call at once, with the message of a
-    /// save. EF throws it too, for a context that it can't configure.</exception>
+    /// message lists every one with its registration; or the model declares at least one capability and
+    /// the context has no save coordinator, which the message says as well. A save coordinator of an
+    /// unrelated context type, a blank key, an undefined phase and two capabilities with one key end
+    /// the call at once, with the message of a save. EF throws it too, for a context that it can't
+    /// configure.</exception>
     public static IReadOnlyList<string> VerifySaveCapabilities(this DbContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
 
+        // Only a save coordinator caches the declarations on the shared model, as in a save.
         var declared = context
-            .Model.RequiredSaveCapabilities()
+            .Model.ReadSaveCapabilities()
             .OrderBy(item => item.Key, StringComparer.Ordinal)
             .ToArray();
         ISaveCoordinator[] coordinators =

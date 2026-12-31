@@ -169,14 +169,16 @@ IReadOnlyList<string> verified = db.VerifySaveCapabilities();
 It returns the keys of the capabilities that the model declares, in ordinal order, and an empty list when
 it declares none, so a test can also notice a missing declaration. When any is not registered, it throws
 one `InvalidOperationException` that lists every missing registration, where a save names only the first.
-When the context has no save coordinator, the message says that too.
+When the model declares at least one capability and the context has no save coordinator, the message says
+that too.
 
 It selects the capabilities as a save does and constructs them, but runs none. So it uses no database, and
 needs no tenant and no transaction beyond what the context's own constructor and model need. A save
 coordinator for an unrelated context type, a blank or repeated key and an undefined phase are refused as
 in a save.
 
-A pass says only that this instance has a save coordinator with a capability for each declared key.
+When the model declares at least one capability, a pass says only that this instance has a save coordinator
+with a capability for each declared key. When it declares none, a context without a save coordinator passes.
 Another instance can have other options, and what the
 [pattern above](#make-a-missing-registration-fail) doesn't see, the call doesn't see either. So prefer the
 pattern, which covers every instance, and add the call where you want the whole list at once.
