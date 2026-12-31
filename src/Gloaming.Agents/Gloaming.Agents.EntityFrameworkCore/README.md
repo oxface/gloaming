@@ -33,12 +33,12 @@ modelBuilder.ConfigureAgentHistory("documents");
 services.AddDbContextFactory<DocumentsDbContext>(
     options => options.UseNpgsql(connection), ServiceLifetime.Scoped);
 services.AddPartitionedRecordsSaveGuard<DocumentsDbContext>(db => db.AdmittedPartitionKey);
+services.AddAgentHistory<DocumentsDbContext>();
 
-// In the operation, with the injected DocumentsDbContext and IDbContextFactory<DocumentsDbContext>:
-var history = new EfChatHistoryProvider<DocumentsDbContext>(
-    db, contexts, partitionKey, conversationKey, agentKey: "editor");
+// In the operation, with the injected AgentHistory<DocumentsDbContext> history:
+var provider = history.Open(partitionKey, conversationKey, agentKey: "editor");
 var agent = new ChatClientAgent( // From the package Microsoft.Agents.AI
-    chatClient, new ChatClientAgentOptions { Name = "Editor", ChatHistoryProvider = history });
+    chatClient, new ChatClientAgentOptions { Name = "Editor", ChatHistoryProvider = provider });
 ```
 
 Register the guard once for each context: agent checkpoints and conversation transcripts share it. Without it,
@@ -48,11 +48,31 @@ comes with your own migrations.
 
 ## Guides
 
+- [Opening a provider](#opening-a-provider), with or without the registered service.
 - [The rules of a write](#the-rules-of-a-write), [snapshots and sessions](#snapshots-and-sessions) and the
   [size of a snapshot](#size-of-a-snapshot).
 - [What both stores share](../README.md#what-both-stores-share): the reasons and details behind those rules.
 - [Document editor](../samples/AgentPersistenceDemo/README.md): history, checkpoints and a transcript in one
   transaction.
+
+## Opening a provider
+
+`AddAgentHistory<TContext>()` registers the scoped `AgentHistory<TContext>`, which takes your context and its
+`IDbContextFactory<TContext>`. A second call for the same context changes nothing. It registers neither the factory
+nor the save guard, and without a factory the service fails to resolve. `Open` returns an `EfChatHistoryProvider` for
+one agent in one conversation. You pass the keys, and the reducer, the serializer options, the size limit and the clock
+if you need them, in each call. The provider uses the context of that scope, so open one for each operation.
+
+Where no container builds your context, call the constructor. It takes the context and the factory, and then the same
+arguments as `Open`:
+
+```csharp
+var provider = new EfChatHistoryProvider<DocumentsDbContext>(
+    db, contexts, partitionKey, conversationKey, agentKey: "editor");
+```
+
+In the rules below, `db` is the context that the provider reads through: the injected context of the scope, or the one
+that you pass to the constructor.
 
 ## The rules of a write
 

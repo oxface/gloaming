@@ -32,10 +32,11 @@ modelBuilder.ConfigureConversationTranscript("documents");
 services.AddDbContextFactory<DocumentsDbContext>(
     options => options.UseNpgsql(connection), ServiceLifetime.Scoped);
 services.AddPartitionedRecordsSaveGuard<DocumentsDbContext>(db => db.AdmittedPartitionKey);
+services.AddConversationTranscript<DocumentsDbContext>();
 
-// In the operation, with the injected DocumentsDbContext and IDbContextFactory<DocumentsDbContext>:
-var transcript = new EfConversationTranscript<DocumentsDbContext>(
-    db, contexts, partitionKey, conversationKey);
+// In the operation, with the injected DocumentsDbContext db
+// and ConversationTranscripts<DocumentsDbContext> transcripts:
+var transcript = transcripts.Open(partitionKey, conversationKey);
 
 await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 // Lock the conversation here, for example with a row lock on it.
@@ -55,9 +56,29 @@ refuses a pooled one with `InvalidOperationException` and stores nothing. The ta
 
 ## Guides
 
+- [Opening a transcript](#opening-a-transcript), with or without the registered service.
 - [Adding an entry](#adding-an-entry), [reading](#reading) and [keys](#keys).
 - [Document editor](../../Gloaming.Agents/samples/AgentPersistenceDemo/README.md): a transcript beside an agent's history
   and checkpoints, in one transaction.
+
+## Opening a transcript
+
+`AddConversationTranscript<TContext>()` registers the scoped `ConversationTranscripts<TContext>`, which takes your
+context and its `IDbContextFactory<TContext>`. A second call for the same context changes nothing. It registers neither
+the factory nor the save guard, and without a factory the service fails to resolve. `Open` returns the
+`EfConversationTranscript` of one conversation. You pass the keys, and the size limit if you need one, in each call. The
+transcript uses the context of that scope, so open one for each operation.
+
+Where no container builds your context, call the constructor. It takes the context and the factory, and then the same
+arguments as `Open`:
+
+```csharp
+var transcript = new EfConversationTranscript<DocumentsDbContext>(
+    db, contexts, partitionKey, conversationKey);
+```
+
+In the sections below, `db` is the context that the transcript reads through: the injected context of the scope, or the
+one that you pass to the constructor.
 
 ## Adding an entry
 

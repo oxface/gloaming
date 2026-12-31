@@ -29,10 +29,10 @@ modelBuilder.ConfigureAgentCheckpoints("documents");
 services.AddDbContextFactory<DocumentsDbContext>(
     options => options.UseNpgsql(connection), ServiceLifetime.Scoped);
 services.AddPartitionedRecordsSaveGuard<DocumentsDbContext>(db => db.AdmittedPartitionKey);
+services.AddAgentCheckpoints<DocumentsDbContext>();
 
-// In the operation, with the injected DocumentsDbContext and IDbContextFactory<DocumentsDbContext>:
-var store = new EfCheckpointStore<DocumentsDbContext>(
-    db, contexts, partitionKey, conversationKey, cancellationToken: cancellationToken);
+// In the operation, with the injected AgentCheckpoints<DocumentsDbContext> checkpoints:
+var store = checkpoints.Open(partitionKey, conversationKey, cancellationToken: cancellationToken);
 var events = await NativeWorkflowExecution.StartAsync( // Gloaming.Agents.Workflows
     graph, input, store, cancellationToken: cancellationToken);
 ```
@@ -44,11 +44,31 @@ comes with your own migrations.
 
 ## Guides
 
+- [Opening a store](#opening-a-store), with or without the registered service.
 - [The rules of a write](#the-rules-of-a-write), [ordering and reading](#ordering-and-reading) and
   [what is stored](#what-is-stored).
 - [What both stores share](../README.md#what-both-stores-share): the reasons and details behind those rules.
 - [Document editor](../samples/AgentPersistenceDemo/README.md): history, checkpoints and a transcript in one
   transaction, behind a PostgreSQL advisory lock.
+
+## Opening a store
+
+`AddAgentCheckpoints<TContext>()` registers the scoped `AgentCheckpoints<TContext>`, which takes your context and its
+`IDbContextFactory<TContext>`. A second call for the same context changes nothing. It registers neither the factory
+nor the save guard, and without a factory the service fails to resolve. `Open` returns the `EfCheckpointStore` of one
+conversation. You pass the keys and the token, and the size limit and the clock if you need them, in each call. The
+store uses the context of that scope, so open one for each operation.
+
+Where no container builds your context, call the constructor. It takes the context and the factory, and then the same
+arguments as `Open`:
+
+```csharp
+var store = new EfCheckpointStore<DocumentsDbContext>(
+    db, contexts, partitionKey, conversationKey, cancellationToken: cancellationToken);
+```
+
+In the rules below, `db` is the context that the store reads through: the injected context of the scope, or the one that
+you pass to the constructor.
 
 ## The rules of a write
 
@@ -66,7 +86,7 @@ an executor halts the workflow.
   once, by itself.
 - **A pooled factory is refused:** the write throws `InvalidOperationException` and stores nothing.
 - **A cancellation that stops a call throws `OperationCanceledException` with the store's token.** MAF's
-  interface has none, so the store uses the one from its constructor for every call. Create a store for each operation.
+  interface has none, so the store uses the one that you opened it with for every call. Open a store for each operation.
   Without a transaction, the checkpoint can have been stored all the same.
 - **Give the store the token of the turn.** The turn can't see another one. When that is cancelled during a write and
   yours isn't, the write failed: `NativeWorkflowExecution` throws `WorkflowTurnFailedException` with the store's
