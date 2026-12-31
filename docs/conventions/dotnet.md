@@ -231,6 +231,7 @@ These names are settled, so that one concept is not named twice. Use them in new
 | Declaring in the model that a save capability is required | `HasSaveCapability` on `ModelBuilder`, `SetSaveCapability` on `IMutableModel` |
 | Asking a model whether a save capability is required | `IsSaveCapabilityRequired` |
 | Registering a save capability | `AddSaveCapability` |
+| Verifying that a context runs the save capabilities that its model declares | `VerifySaveCapabilities` |
 | The phase in which a save capability runs | `SaveCapabilityPhase` |
 | Making a dead letter eligible again | `RedriveAsync`, `DeadLetterRedriveResult` |
 

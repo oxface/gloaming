@@ -66,4 +66,11 @@ public static class SaveCapabilityModelExtensions
                     .ToArray(),
             model
         );
+
+    // What a save and a verification say of a declaration whose capability is not registered.
+    internal static string DescribeMissing(
+        this KeyValuePair<string, string> declaration,
+        Type context
+    ) =>
+        $"Register the '{declaration.Key}' capability for {context.Name} with services.{declaration.Value}.";
 }
