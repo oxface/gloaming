@@ -290,10 +290,10 @@ the step's transaction ends, and the step keeps its work.
 After the step has written its result, an intake of the same identity waits until the caller
 commits if `READ_COMMITTED_SNAPSHOT` is off.
 
-With `MultipleActiveResultSets`, close every other result set of the transaction before a step. SQL Server
-sets no savepoint beside an open one: the step fails with error 3981, and the transaction is rolled back. A
-reader that a handler leaves open counts too. The step can then report the delivery as `Processed`, and your
-commit fails with error 3981 and stores nothing.
+With `MultipleActiveResultSets`, close every other result set of the transaction before a step. While one is
+open, SQL Server sets no savepoint and rolls back to none: the step fails there with error 3981, and the
+transaction is rolled back. A reader that a handler leaves open counts too. The step can then still report the
+delivery as `Processed`, but a commit while the reader is open fails with the same error and stores nothing.
 
 ### Lock order of the inbox
 

@@ -110,10 +110,10 @@ step is stored.
 
 So does a handler on SQL Server that [left a reader
 open](../Gloaming.Messaging.SqlServer/README.md#processing-steps), because the rollback to the savepoint fails
-beside it. With `MultipleActiveResultSets` that is so when the handler threw. When it returned, you get error
-3981 as a `SqlException` instead: from the step when it goes on to another delivery, or else, as always with a
-batch size of 1, from your commit. Nothing is stored or counted then either, and the handler runs again. The
-hosted worker logs this one [as an
+beside it. With `MultipleActiveResultSets` that is so when the handler threw. When it returned, error 3981
+comes as a `SqlException` instead, from the step's next savepoint or from your commit, if the reader is still
+open there. With a batch size of 1 only the commit can fail so. Nothing is stored or counted then either, and
+the handler runs again. The hosted worker logs this one [as an
 error](../Gloaming.Messaging.Hosting/README.md#a-failed-attempt-doesnt-stop-the-host) and not as critical, so
 alert on that entry too.
 
