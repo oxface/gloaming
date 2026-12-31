@@ -80,6 +80,8 @@ public static class DemoSetup
             await transaction.CommitAsync(cancellationToken);
         }
 
+        // The first run forces the Sales policies on the owner too, so a later run needs the row
+        // security registration, which sets the Organization on each transaction.
         await using var services = new ServiceCollection()
             .AddTenantContext()
             .AddInventoryDatabase(owner)
