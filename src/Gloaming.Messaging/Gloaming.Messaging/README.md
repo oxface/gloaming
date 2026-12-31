@@ -107,7 +107,7 @@ sensitive.
 
 The [PostgreSQL](../Gloaming.Messaging.Postgres/README.md) and
 [SQLite](../Gloaming.Messaging.Sqlite/README.md) packages implement every storage role below, the [SQL
-Server](../Gloaming.Messaging.SqlServer/README.md) package only the outbox and inbox ones. All three
+Server](../Gloaming.Messaging.SqlServer/README.md) package all but the contribution sets. All three
 implement [workflows](../docs/workflows.md). `TStore` is a key that names one module's registration, by
 convention the EF context type or a marker class; Gloaming never resolves it.
 

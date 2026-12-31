@@ -245,6 +245,33 @@ public static class SqlServerMessagingModelBuilderExtensions
         return model;
     }
 
+    /// <summary>Maps one recurring-generation table.</summary>
+    /// <remarks>Its entity is named <c>Gloaming.RecurringIntent:schema.name</c>.</remarks>
+    /// <param name="model">The model of the context whose migrations own the table.</param>
+    /// <param name="table">The recurring-generation table.</param>
+    /// <returns>The same model builder.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units, or the
+    /// table's name starts with <c>#</c>.</exception>
+    public static ModelBuilder ConfigureSqlServerRecurringIntentTable(
+        this ModelBuilder model,
+        StorageTable table
+    )
+    {
+        var mapped = new MappedTable(model, "RecurringIntent", table);
+        mapped.Required<string>("ScopeKey", "scope_key", KeyText).UseCollation(KeyCollation);
+        mapped.Required<Guid>("ScheduleId", "schedule_id", "uniqueidentifier");
+        mapped.Required<Guid>("GenerationId", "generation_id", "uniqueidentifier");
+        mapped.Required<string>("Definition", "definition", Text);
+        mapped.Required<string>("Progress", "progress", Text);
+        mapped.Required<int>("State", "state", "int");
+        mapped.Optional<DateTimeOffset?>("StoppedAt", "stopped_at", Time);
+
+        mapped.Key("ScopeKey", "ScheduleId", "GenerationId");
+        mapped.Check("json", "ISJSON(definition, VALUE) = 1 AND ISJSON(progress, VALUE) = 1");
+        mapped.Check("state", "state IN (1, 2, 3)");
+        return model;
+    }
+
     /// <summary>Maps one workflow table.</summary>
     /// <remarks>Its entity is named <c>Gloaming.Workflow:schema.name</c>.</remarks>
     /// <param name="model">The model of the context whose migrations own the table.</param>

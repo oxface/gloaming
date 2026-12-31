@@ -18,19 +18,26 @@ public sealed class ClockReadTests(SqlServerFixture sqlServer) : SqlServerProof(
         var outboxTable = new StorageTable("billing", "clock_outbox_" + run);
         var inboxTable = new StorageTable("billing", "clock_inbox_" + run);
         var dueIntentTable = new StorageTable("billing", "clock_due_intents_" + run);
+        var generationTable = new StorageTable("billing", "clock_generations_" + run);
         await ExecuteAsync(SqlServerMessagingSchema.CreateDueIntentTableSql(dueIntentTable));
+        await ExecuteAsync(SqlServerMessagingSchema.CreateRecurringIntentTableSql(generationTable));
         await ExecuteAsync(SqlServerMessagingSchema.CreateOutboxTableSql(outboxTable));
         await ExecuteAsync(SqlServerMessagingSchema.CreateInboxTableSql(inboxTable));
 
         await UseOutboxAsync(outboxTable);
         await UseInboxAsync(inboxTable);
         await UseDueIntentsAsync(dueIntentTable, outboxTable);
+        await UseRecurrenceAsync(
+            generationTable,
+            new SqlServerDueIntents<Billing>(dueIntentTable, outboxTable)
+        );
 
         var commands = await ClockCommandsAsync(run);
 
         // Outbox: claim, completion, retry, dead letter, redrive and backlog. Inbox: lock, completion,
         // retry, dead letter and redrive. Due intents: release, suppression by key and by schedule.
-        Assert.Equal(14, commands.Count);
+        // Recurrence: the update of a generation.
+        Assert.Equal(15, commands.Count);
         Assert.All(commands, text => Assert.Single(Regex.Matches(text, "SYSDATETIMEOFFSET")));
     }
 
@@ -187,6 +194,30 @@ public sealed class ClockReadTests(SqlServerFixture sqlServer) : SqlServerProof(
         );
         Assert.Single(
             await intents.ReleaseAsync(transaction.Transaction, "billing", due, 10, Token)
+        );
+        await transaction.CommitAsync();
+    }
+
+    private async Task UseRecurrenceAsync(StorageTable table, IDueIntents<Billing> dueIntents)
+    {
+        var recurrence = new SqlServerRecurringIntents<Billing>(table, dueIntents);
+        var key = new RecurringIntentKey("billing", Guid.NewGuid(), Guid.NewGuid());
+        var calendar = new IntervalRecurrenceCalendar(
+            "hourly-v1",
+            new(2030, 3, 15, 9, 0, 0, TimeSpan.Zero),
+            TimeSpan.FromHours(1)
+        );
+        await using var transaction = await Harness.BeginAsync();
+        await recurrence.RegisterAsync(
+            transaction.Transaction,
+            key,
+            calendar,
+            MissedOccurrences.Skip,
+            Token
+        );
+        Assert.Equal(
+            new(0, false),
+            await recurrence.StopAsync(transaction.Transaction, key, 1, Token)
         );
         await transaction.CommitAsync();
     }

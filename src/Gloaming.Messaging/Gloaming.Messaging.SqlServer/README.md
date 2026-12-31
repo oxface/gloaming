@@ -1,13 +1,13 @@
 # Gloaming.Messaging.SqlServer
 
 The SQL Server stores for Gloaming.Messaging, on the caller's Microsoft.Data.SqlClient connection and
-transaction: outbox, inbox, dead letters, retention, backlog reads, due intents and workflows, with the DDL
-of their tables.
+transaction: outbox, inbox, dead letters, retention, backlog reads, due intents, recurrence and workflows,
+with the DDL of their tables.
 
 ## When to use it
 
 Your module keeps its data in SQL Server 2022 or later, through SqlClient, Dapper or EF Core, and its
-messages must commit with its business writes. Contribution sets and recurrence have no SQL Server store.
+messages must commit with its business writes. Contribution sets have no SQL Server store.
 Read [the differences from PostgreSQL](#differences-from-postgresql) if you know that store.
 
 ## Install
@@ -57,11 +57,12 @@ Dispatch, intake and processing are as in the
 ## Tables
 
 `SqlServerMessagingSchema.CreateOutboxTableSql(table)`, `CreateInboxTableSql(table)`,
-`CreateDueIntentTableSql(table)` and `CreateWorkflowTableSql(table)` return the DDL as text. The outbox, the
-inbox and the due intents each have one `CREATE TABLE` with its check constraints and any defaults, and
-`CREATE INDEX` statements for pending work and retention, and for dead-letter reads or message IDs. Nothing
-runs it: copy the literal text into a migration you own, such as `migrationBuilder.Sql(...)`, a DbUp script or
-a plain SQL file. [Before 1.0 a release may change a table](../../../docs/compatibility.md#pre-10-versions).
+`CreateDueIntentTableSql(table)`, `CreateRecurringIntentTableSql(table)` and `CreateWorkflowTableSql(table)`
+return the DDL as text. Each has one `CREATE TABLE` with its check constraints and any defaults. The outbox,
+the inbox and the due intents also have `CREATE INDEX` statements for pending work and retention, and for
+dead-letter reads or message IDs. Nothing runs it: copy the literal text into a migration you own, such as
+`migrationBuilder.Sql(...)`, a DbUp script or a plain SQL file. [Before 1.0 a release may change a
+table](../../../docs/compatibility.md#pre-10-versions).
 
 ```csharp
 Console.WriteLine(SqlServerMessagingSchema.CreateOutboxTableSql(new StorageTable("billing", "outbox")));
@@ -82,11 +83,18 @@ use `migrationBuilder.EnsureSchema(...)`. Grants stay yours.
   cut where the whole would be longer than 128 UTF-16 code units, and never inside a surrogate pair.
 - **Two names can clash.** SQL Server allows a constraint name once per schema, so the second `CREATE TABLE`
   fails with error 2714 when the constraint names are equal. Compare the two table names with every `]`
-  read as `)`, as the database compares names. They clash if they are equal, if both name an outbox or inbox
-  and share their first 102 UTF-16 code units, if both name a workflow table and share their first 109, if one
-  names a due-intent table, the other a due-intent table, outbox or inbox, and they share their first 117, or
-  if one names a workflow table, the other any other table, and they share their first 125, because every
-  table has a `pk_` name. If the cut splits a surrogate pair in both names, one fewer common unit is enough.
+  read as `)`, as the database compares names. They clash if they are equal, or if they share this many of
+  their first UTF-16 code units. If the cut splits a surrogate pair in both names, one fewer is enough.
+
+  | The two tables | Shared units |
+  | --- | --- |
+  | Both an outbox or inbox | 102 |
+  | Both a workflow table | 109 |
+  | A due-intent table, and a due-intent table, outbox or inbox | 117 |
+  | A table of recurring generations, and another one or a due-intent table | 119 |
+  | A table of recurring generations, and a workflow table | 120 |
+  | Any other two, because every table has a `pk_` name | 125 |
+
 - **Indexes have the same names in every table:** `ix_pending`, `ix_dead_letters`, `ix_dispatched`,
   `ix_received`, `ix_processed`, `ix_closed` and `ix_message`. SQL Server needs them unique only within a table.
 
@@ -183,6 +191,8 @@ On SQL Server the login needs `VIEW DEFINITION` on each table. Messaging's own r
 | `SqlServerMessagingSchema.Verify…Async` | An open connection with no transaction on it | Begins its own transaction | Nobody; the method rolls it back |
 | `SqlServerDueIntents.StageAsync` | The caller's transaction | Any isolation level | The caller |
 | `SqlServerDueIntents.SuppressAsync`, `SuppressPendingAsync`, `ReleaseAsync` | The caller's transaction | ReadCommitted | The caller |
+| `SqlServerRecurringIntents.RegisterAsync` | The caller's transaction | Any isolation level | The caller |
+| `SqlServerRecurringIntents.PlanAsync`, `StopAsync` | The caller's transaction | ReadCommitted | The caller |
 | `SqlServerOutboxRetention.DeleteDispatchedBatchAsync`, `SqlServerInboxRetention.DeleteProcessedBatchAsync`, `SqlServerDueIntentRetention.DeleteClosedBatchAsync` | The caller's transaction | ReadCommitted | The caller |
 
 ReadCommitted is SqlClient's and EF's default. The ReadCommitted operations reject any other
@@ -468,6 +478,29 @@ A batch of retention is too small for it.
 The runtime login needs `SELECT`, `INSERT` and `UPDATE` on the table and `INSERT` on the outbox. Retention
 needs `SELECT` and `DELETE` on the table.
 
+## Recurrence
+
+`SqlServerRecurringIntents` stores [recurring generations](../docs/recurrence.md), one row per generation,
+clustered on its key: `scope_key`, `schedule_id` and `generation_id`. `state` is 1 while a generation is
+active, 2 while it is stopping and 3 when it is stopped. `definition` and `progress` are `nvarchar(max)` with
+an `ISJSON` check. It stages and suppresses occurrences through the module's due intents, so what is said
+[above](#due-intents) holds for them.
+
+**Planning and stopping** read their generation `WITH (UPDLOCK, ROWLOCK)`. A second call waits until the
+transaction of the first ends and decides on what that committed, with `READ_COMMITTED_SNAPSHOT` on or off.
+It also waits for an open registration of the same key, where PostgreSQL finds no generation. Generations
+don't wait for each other. `LOCK_TIMEOUT`, the command timeout and the cancellation token bound the wait.
+
+- **Stopping waits for an open release** that holds one of the generation's occurrences, and holds the
+  generation meanwhile. A release locks no generation, so the two can't deadlock over them.
+- **Several generations in one transaction.** Two transactions that plan or stop the same generations in
+  different orders can deadlock. Use one transaction for each, or one order everywhere.
+- **When planning throws, roll the transaction back.** SQL Server keeps the transaction open after most
+  errors. A commit would store the occurrences staged before the error without the generation's progress, and
+  a later plan that reaches one of them again would fail on its key. The generation can still be stopped.
+
+The runtime login needs `SELECT`, `INSERT` and `UPDATE` on this table and on the due intents.
+
 ## Workflows
 
 `SqlServerWorkflow` stores [durable continuations](../docs/workflows.md), one row per workflow with the
@@ -532,10 +565,10 @@ The runtime login needs `SELECT` and `UPDATE`, and `INSERT` to start workflows.
   after `last_failed_at`, a dead letter's `dead_lettered_at` is that same time, and a redrive stores one
   time as `available_at` and `last_redriven_at`. The column defaults read it once for each column, so a
   new row's `available_at` can differ by some milliseconds from its `queued_at` or `received_at`.
-- **Triggers.** A trigger of yours on an outbox, inbox or due-intent table may write other rows, return result
-  sets and fail the statement. It must leave the row that the statement changed as the statement wrote it, and
-  an `INSTEAD OF` trigger must make the change itself. No result set of a trigger is read, neither as a
-  message nor as a [count](#row-versioning-timeouts-and-counts).
+- **Triggers.** A trigger of yours on an outbox, inbox, due-intent or recurrence table may write other rows,
+  return result sets and fail the statement. It must leave the row that the statement changed as the statement
+  wrote it, and an `INSTEAD OF` trigger must make the change itself. No result set of a trigger is read,
+  neither as a message nor as a [count](#row-versioning-timeouts-and-counts).
   - **An outbox trigger that takes the lease away.** If the selected message lacks the claim's token
     after the `UPDATE`, `DispatchAsync` leaves that message out, doesn't count it, and publishes the others
     that it claimed. When the trigger takes the lease from all of them, the result has zero counts. As many
@@ -570,6 +603,7 @@ The runtime login needs `SELECT` and `UPDATE`, and `INSERT` to start workflows.
 | `AddSqlServerInboxDeadLetters<TStore>(table)` | `IInboxDeadLetters<TStore>` | Scoped |
 | `AddSqlServerInboxProcessor<TStore>(table, retryDelay)` | `IInboxProcessor<TStore>` | Scoped |
 | `AddSqlServerDueIntents<TStore>(table, outbox, maxPayloadBytes)` | `IDueIntents<TStore>` | Scoped |
+| `AddSqlServerRecurringIntents<TStore>(table)` | `IRecurringIntents<TStore>`, over the store's registered `IDueIntents` | Scoped |
 | `AddSqlServerWorkflow<TStore, TStart, TState>(table, definition)` | `IWorkflow<TStart, TState>`, over the store's registered `IOutbox` | Scoped |
 
 They resolve their dependencies as the
