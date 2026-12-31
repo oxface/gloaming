@@ -11,14 +11,15 @@ namespace Gloaming.Samples.AgentPersistenceDemo;
 public sealed class DemoContext(DbContextOptions<DemoContext> options, string partition = "demo")
     : DbContext(options)
 {
-    // The partitioned-records guard resolves no scoped service, so one provider serves every context.
+    // For a context that no container builds, as in most of the sample's proofs. The guard resolves no
+    // scoped service, so one provider serves every context.
     private static readonly ServiceProvider Capabilities = new ServiceCollection()
         .AddPartitionedRecordsSaveGuard<DemoContext>(database => database.Partition)
         .BuildServiceProvider();
 
     public string Partition { get; } = partition;
 
-    // Creates the contexts the agent stores write through.
+    // Creates the contexts the agent stores write through, where no container registers a factory.
     public IDbContextFactory<DemoContext> Contexts { get; } =
         new DemoContextFactory(options, partition);
 
@@ -30,9 +31,10 @@ public sealed class DemoContext(DbContextOptions<DemoContext> options, string pa
         params IInterceptor[] interceptors
     ) => Options(options => options.UseNpgsql(connection), interceptors);
 
-    // Every runtime context saves through the save coordinator. Options may be shared: the save
-    // coordinator keeps each context's operation apart. Extra interceptors run after it. The
-    // sample runs on PostgreSQL; its proofs select SQL Server or SQLite through useDatabase.
+    // Options for a context that no container builds: it saves through the save coordinator too. They
+    // may be shared: the save coordinator keeps each context's operation apart. Extra interceptors
+    // run after it. The sample runs on PostgreSQL; its proofs select SQL Server or SQLite through
+    // useDatabase.
     public static DbContextOptions<DemoContext> Options(
         Action<DbContextOptionsBuilder> useDatabase,
         params IInterceptor[] interceptors

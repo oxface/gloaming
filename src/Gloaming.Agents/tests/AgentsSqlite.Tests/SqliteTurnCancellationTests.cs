@@ -22,9 +22,9 @@ public sealed class SqliteTurnCancellationTests(SqliteFixture sqlite)
 
         var thrown = await Record.ExceptionAsync(() =>
             NativeWorkflowExecution.StartAsync(
-                DemoWorkflow.Build(database, new RecordingClient()),
+                DemoWorkflow.Build(History(database), new RecordingClient()),
                 new DraftInput("own token"),
-                AdoptionJourney.Checkpoints(database, stores.Token),
+                Checkpoints(database, stores.Token),
                 cancellationToken: Token
             )
         );

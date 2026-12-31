@@ -3,7 +3,6 @@ using Gloaming.Conversations.EntityFrameworkCore;
 using Gloaming.Samples.AgentPersistenceDemo;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using DemoProgram = Gloaming.Samples.AgentPersistenceDemo.AdoptionJourney;
 
 namespace Gloaming.Agents.Behaviour;
 
@@ -18,7 +17,7 @@ public abstract class TranscriptBehaviour(TestDatabase provider) : PersistencePr
         await using (var database = Open(connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            var store = DemoProgram.Transcript(database);
+            var store = Transcript(database);
             await store.AppendAsync(
                 id,
                 "proposal",
@@ -40,7 +39,7 @@ public abstract class TranscriptBehaviour(TestDatabase provider) : PersistencePr
 
         await using (var database = Open(connection))
         {
-            var store = DemoProgram.Transcript(database);
+            var store = Transcript(database);
             var first = Assert.Single(await store.ReadAsync(maxCount: 1, cancellationToken: Token));
             var second = Assert.Single(await store.ReadAsync(first.Sequence, 1, Token));
             Assert.Equal(2, first.SchemaVersion);
@@ -68,10 +67,7 @@ public abstract class TranscriptBehaviour(TestDatabase provider) : PersistencePr
         }
 
         await using var fresh = Open(connection);
-        Assert.Equal(
-            2,
-            (await DemoProgram.Transcript(fresh).ReadAsync(cancellationToken: Token)).Count
-        );
+        Assert.Equal(2, (await Transcript(fresh).ReadAsync(cancellationToken: Token)).Count);
     }
 
     [Fact]
@@ -83,8 +79,7 @@ public abstract class TranscriptBehaviour(TestDatabase provider) : PersistencePr
         await using (var database = Open(connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            appended = await DemoProgram
-                .Transcript(database)
+            appended = await Transcript(database)
                 .AppendAsync(
                     Guid.NewGuid(),
                     "message",
@@ -97,9 +92,7 @@ public abstract class TranscriptBehaviour(TestDatabase provider) : PersistencePr
         }
 
         await using var fresh = Open(connection);
-        var stored = Assert.Single(
-            await DemoProgram.Transcript(fresh).ReadAsync(cancellationToken: Token)
-        );
+        var stored = Assert.Single(await Transcript(fresh).ReadAsync(cancellationToken: Token));
         foreach (var value in new[] { appended.OccurredAt, stored.OccurredAt })
         {
             Assert.Equal(TimeSpan.Zero, value.Offset);

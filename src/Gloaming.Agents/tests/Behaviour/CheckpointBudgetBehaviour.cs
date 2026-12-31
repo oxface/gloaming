@@ -82,7 +82,7 @@ public abstract class CheckpointBudgetBehaviour(TestDatabase provider) : Persist
 
         var thrown = await Assert.ThrowsAnyAsync<Exception>(() =>
             NativeWorkflowExecution.StartAsync(
-                DemoWorkflow.Build(database, new RecordingClient()),
+                DemoWorkflow.Build(History(database), new RecordingClient()),
                 new DraftInput("budget"),
                 store,
                 cancellationToken: Token

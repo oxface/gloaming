@@ -7,7 +7,6 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using DemoProgram = Gloaming.Samples.AgentPersistenceDemo.AdoptionJourney;
 
 namespace Gloaming.Agents.Behaviour;
 
@@ -56,8 +55,7 @@ public abstract class CompetingAppendBehaviour(TestDatabase provider) : Persiste
             text,
             token
         ) =>
-            DemoProgram
-                .Transcript(database)
+            Transcript(database)
                 .AppendAsync(
                     Guid.NewGuid(),
                     "message",
@@ -69,9 +67,7 @@ public abstract class CompetingAppendBehaviour(TestDatabase provider) : Persiste
         var winner = await CommitOneOfTwoAppendsAsync(connection, append);
 
         await using var fresh = Open(connection);
-        var retained = Assert.Single(
-            await DemoProgram.Transcript(fresh).ReadAsync(cancellationToken: Token)
-        );
+        var retained = Assert.Single(await Transcript(fresh).ReadAsync(cancellationToken: Token));
         Assert.Equal(winner.Id, retained.Id);
         Assert.Equal(1L, retained.Sequence);
     }

@@ -62,6 +62,21 @@ public abstract class PersistenceProof(TestDatabase provider)
     protected static EfChatHistoryProvider<DemoContext> History(DemoContext database) =>
         new(database, database.Contexts, "demo", "document", "editor");
 
+    protected static EfCheckpointStore<DemoContext> Checkpoints(
+        DemoContext database,
+        CancellationToken cancellationToken
+    ) =>
+        new(
+            database,
+            database.Contexts,
+            database.Partition,
+            "document",
+            cancellationToken: cancellationToken
+        );
+
+    protected static EfConversationTranscript<DemoContext> Transcript(DemoContext database) =>
+        new(database, database.Contexts, database.Partition, "document");
+
     // Counts the rows of a store's table, in one partition or in all.
     protected static Task<int> CountAsync(
         DbContext database,

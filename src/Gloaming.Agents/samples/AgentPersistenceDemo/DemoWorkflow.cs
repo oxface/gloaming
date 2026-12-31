@@ -1,4 +1,3 @@
-using Gloaming.Agents.EntityFrameworkCore;
 using Gloaming.Agents.Workflows;
 using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Workflows;
@@ -8,11 +7,7 @@ namespace Gloaming.Samples.AgentPersistenceDemo;
 
 public static class DemoWorkflow
 {
-    public static Workflow Build(
-        DemoContext database,
-        RecordingClient client,
-        string conversation = "document"
-    )
+    public static Workflow Build(ChatHistoryProvider history, RecordingClient client)
     {
         var prepare = new Prepare();
         var agent = new AIAgentBinding(
@@ -22,13 +17,7 @@ public static class DemoWorkflow
                 {
                     Id = "document-editor-v1",
                     Name = "DocumentEditor",
-                    ChatHistoryProvider = new EfChatHistoryProvider<DemoContext>(
-                        database,
-                        database.Contexts,
-                        database.Partition,
-                        conversation,
-                        "editor"
-                    ),
+                    ChatHistoryProvider = history,
                 }
             ),
             new AIAgentHostOptions

@@ -5,7 +5,6 @@ using Gloaming.Conversations.EntityFrameworkCore;
 using Gloaming.Samples.AgentPersistenceDemo;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using DemoProgram = Gloaming.Samples.AgentPersistenceDemo.AdoptionJourney;
 
 namespace Gloaming.Agents.Behaviour;
 
@@ -47,8 +46,7 @@ public abstract class DuplicateSequenceBehaviour(TestDatabase provider) : Persis
         await using (var database = Open(connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            await DemoProgram
-                .Transcript(database)
+            await Transcript(database)
                 .AppendAsync(
                     Guid.NewGuid(),
                     "message",

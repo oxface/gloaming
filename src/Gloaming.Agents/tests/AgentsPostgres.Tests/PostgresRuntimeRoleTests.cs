@@ -1,11 +1,11 @@
 using System.Text.Json;
 using Gloaming.Agents.EntityFrameworkCore;
 using Gloaming.Agents.Workflows.EntityFrameworkCore;
+using Gloaming.Conversations.EntityFrameworkCore;
 using Gloaming.Samples.AgentPersistenceDemo;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Agents.AI;
 using Npgsql;
-using DemoProgram = Gloaming.Samples.AgentPersistenceDemo.AdoptionJourney;
 
 namespace Gloaming.Agents.Postgres.Tests;
 
@@ -43,6 +43,12 @@ public sealed class PostgresRuntimeRoleTests(PostgreSqlFixture postgres)
                 Pooling = false,
             }.ConnectionString;
             await using var database = DemoContext.Open(runtime);
+            var transcript = new EfConversationTranscript<DemoContext>(
+                database,
+                database.Contexts,
+                "demo",
+                "document"
+            );
             await using (var transaction = await database.Database.BeginTransactionAsync(Token))
             {
                 await new EfCheckpointStore<DemoContext>(
@@ -52,16 +58,14 @@ public sealed class PostgresRuntimeRoleTests(PostgreSqlFixture postgres)
                     "document",
                     cancellationToken: Token
                 ).CreateCheckpointAsync("session", JsonSerializer.SerializeToElement("value"));
-                await DemoProgram
-                    .Transcript(database)
-                    .AppendAsync(
-                        Guid.NewGuid(),
-                        "message",
-                        1,
-                        JsonSerializer.SerializeToElement("visible"),
-                        DateTimeOffset.UtcNow,
-                        Token
-                    );
+                await transcript.AppendAsync(
+                    Guid.NewGuid(),
+                    "message",
+                    1,
+                    JsonSerializer.SerializeToElement("visible"),
+                    DateTimeOffset.UtcNow,
+                    Token
+                );
                 var agent = new ChatClientAgent(
                     new RecordingClient(),
                     new ChatClientAgentOptions
@@ -84,9 +88,7 @@ public sealed class PostgresRuntimeRoleTests(PostgreSqlFixture postgres)
                 await transaction.CommitAsync(Token);
             }
 
-            Assert.Single(
-                await DemoProgram.Transcript(database).ReadAsync(cancellationToken: Token)
-            );
+            Assert.Single(await transcript.ReadAsync(cancellationToken: Token));
             await using var native = new NpgsqlConnection(runtime);
             await native.OpenAsync(Token);
             foreach (
