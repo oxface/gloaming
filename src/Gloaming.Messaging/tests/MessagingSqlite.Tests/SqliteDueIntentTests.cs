@@ -98,6 +98,6 @@ public sealed class SqliteDueIntentTests : DueIntentBehaviour<BillingStore>
         Assert.Equal(2L, await IntentsAsync(harness, DueIntentState.Released));
     }
 
-    protected override Task<SchedulingHarness<BillingStore>> HarnessAsync() =>
-        SqliteScheduling.CreateAsync<BillingStore>();
+    protected override async Task<DueIntentHarness<BillingStore>> HarnessAsync() =>
+        await SqliteScheduling.CreateAsync<BillingStore>();
 }

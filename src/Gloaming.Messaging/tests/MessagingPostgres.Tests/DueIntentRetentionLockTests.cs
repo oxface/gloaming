@@ -7,7 +7,7 @@ namespace Gloaming.Messaging.Postgres.Tests;
 // want some. A lock wait fails by itself after the session's lock_timeout (55P03), so that a slow
 // run is not taken for a blocked one.
 public sealed class DueIntentRetentionLockTests(PostgreSqlFixture postgres)
-    : SchedulingSuite<BillingStore>
+    : DueIntentSuite<BillingStore>
 {
     // Two open batches with different sizes and cutoffs, of which each has room for occurrences that
     // the other holds. The IDs are in the reverse order of the times, by which a batch takes the
@@ -67,13 +67,13 @@ public sealed class DueIntentRetentionLockTests(PostgreSqlFixture postgres)
         Assert.Equal([due.MessageId], await StoredAsync(harness));
     }
 
-    protected override async Task<SchedulingHarness<BillingStore>> HarnessAsync() =>
+    private async Task<DueIntentHarness<BillingStore>> HarnessAsync() =>
         await PostgresScheduling.CreateAsync<BillingStore>(postgres);
 
     // Stages and releases occurrences with messages numbered from 1, each closed a minute before the
     // one with the number below it, and returns a cutoff after all of them.
     private static async Task<DateTimeOffset> CloseAsync(
-        SchedulingHarness<BillingStore> harness,
+        DueIntentHarness<BillingStore> harness,
         int count
     )
     {
@@ -96,9 +96,7 @@ public sealed class DueIntentRetentionLockTests(PostgreSqlFixture postgres)
         return cutoff;
     }
 
-    private static async Task<StorageTransaction> BeginAsync(
-        SchedulingHarness<BillingStore> harness
-    )
+    private static async Task<StorageTransaction> BeginAsync(DueIntentHarness<BillingStore> harness)
     {
         var transaction = await harness.Storage.BeginAsync();
         await ExecuteAsync(transaction, "SET LOCAL lock_timeout = '5s'");
@@ -114,13 +112,13 @@ public sealed class DueIntentRetentionLockTests(PostgreSqlFixture postgres)
     }
 
     private static Task<int> DeleteAsync(
-        SchedulingHarness<BillingStore> harness,
+        DueIntentHarness<BillingStore> harness,
         StorageTransaction retention,
         DateTimeOffset closedBefore,
         int batchSize
     ) => harness.DeleteClosedAsync(retention.Transaction, Scope, closedBefore, batchSize);
 
-    private static Task<IReadOnlyList<Guid>> StoredAsync(SchedulingHarness<BillingStore> harness) =>
+    private static Task<IReadOnlyList<Guid>> StoredAsync(DueIntentHarness<BillingStore> harness) =>
         harness.Storage.MessageIdsInOrderAsync(harness.DueIntentTable);
 
     // PostgreSQL orders these IDs as their numbers.

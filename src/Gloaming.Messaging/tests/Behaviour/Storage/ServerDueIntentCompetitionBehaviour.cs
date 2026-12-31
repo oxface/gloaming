@@ -1,14 +1,12 @@
 using Gloaming.Messaging.StorageAuthoring;
-using Gloaming.Messaging.StorageBehaviour;
 using Gloaming.Tests.Infrastructure;
 
-namespace Gloaming.Messaging.Postgres.Tests;
+namespace Gloaming.Messaging.StorageBehaviour;
 
-// The shared competing operations through plain Npgsql, plus what only a database with row locks can
-// keep: a release passes the occurrences another transaction holds, and a cancelled token ends a
-// wait for a lock.
-public sealed class NpgsqlSchedulingCompetitionTests(PostgreSqlFixture postgres)
-    : SchedulingCompetitionBehaviour<BillingStore>
+// What only a database with row locks can keep: a release passes the occurrences another
+// transaction holds, and a cancelled token ends a wait for a lock.
+public abstract class ServerDueIntentCompetitionBehaviour<TStore>
+    : DueIntentCompetitionBehaviour<TStore>
 {
     [Fact]
     public async Task Release_BesideAnOpenRelease_TakesOtherOccurrencesWithoutWaiting()
@@ -79,38 +77,9 @@ public sealed class NpgsqlSchedulingCompetitionTests(PostgreSqlFixture postgres)
         Assert.Equal(1L, await IntentsAsync(harness, DueIntentState.Released));
     }
 
-    // The first transaction still holds the set when the wait ends.
-    [Fact]
-    public async Task Contribution_CancelledWhileItWaitsForTheSet_AddsNothingAndCanBeRepeated()
-    {
-        await using var harness = await HarnessAsync();
-        var key = Set();
-        await RegisterAsync(harness, key, Definition());
-        await using var first = await harness.Storage.BeginAsync();
-        await harness.ContributionSets().AddAsync(first.Transaction, key, "ana", Value(), Token);
-
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        var waiting = harness.CommitAsync(transaction =>
-            harness.ContributionSets().AddAsync(transaction, key, "ben", Value(), stop.Token)
-        );
-        await harness.WaitUntilBlockedAsync(waiting);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            CancelledWait.CancelAsync(waiting, stop)
-        );
-        await first.CommitAsync();
-
-        Assert.Equal(1L, await harness.CountAsync(harness.ContributionTable));
-        Assert.Equal(1L, await harness.CountAsync(harness.SetTable, "state = 1"));
-        Assert.Equal(ContributionResult.Completed, await AddAsync(harness, key, "ben"));
-        Assert.Equal(1L, await OutboxAsync(harness));
-    }
-
-    protected override async Task<SchedulingHarness<BillingStore>> HarnessAsync() =>
-        await PostgresScheduling.CreateAsync<BillingStore>(postgres);
-
     // A release that waits after all is cancelled, so it ends before the harness is disposed.
     private static async Task<IReadOnlyList<Guid>> ReleaseWithoutWaitingAsync(
-        SchedulingHarness<BillingStore> harness,
+        DueIntentHarness<TStore> harness,
         DateTimeOffset cutoff
     )
     {

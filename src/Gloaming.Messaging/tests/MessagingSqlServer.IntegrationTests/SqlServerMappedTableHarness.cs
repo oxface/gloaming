@@ -26,6 +26,12 @@ internal sealed class SqlServerMappedTableHarness(SqlServerFixture sqlServer)
                 SqlServerMessagingSchema.VerifyInboxTableAsync
             ),
             new(
+                MappedDdl.DueIntents,
+                SqlServerMessagingSchema.CreateDueIntentTableSql,
+                SqlServerMessagingModelBuilderExtensions.ConfigureSqlServerDueIntentTable,
+                SqlServerMessagingSchema.VerifyDueIntentTableAsync
+            ),
+            new(
                 MappedDdl.Workflows,
                 SqlServerMessagingSchema.CreateWorkflowTableSql,
                 SqlServerMessagingModelBuilderExtensions.ConfigureSqlServerWorkflowTable,

@@ -7,8 +7,11 @@ namespace Gloaming.Messaging.StorageBehaviour;
 
 // Occurrences staged for a due instant: their release into the outbox, their suppression and their
 // retention.
-public abstract class DueIntentBehaviour<TStore> : SchedulingSuite<TStore>
+public abstract class DueIntentBehaviour<TStore> : DueIntentSuite<TStore>
 {
+    // A fresh database with the outbox and due-intent tables.
+    protected abstract Task<DueIntentHarness<TStore>> HarnessAsync();
+
     [Fact]
     public async Task DueIntent_OnRelease_ReachesThePublisherUnchangedAndOnce()
     {
@@ -40,6 +43,8 @@ public abstract class DueIntentBehaviour<TStore> : SchedulingSuite<TStore>
 
         Assert.Empty(await ReleaseAsync(harness, Due.AddMicroseconds(-1)));
         Assert.Equal(staged[..2], await ReleaseAsync(harness, Due.AddMicroseconds(3), maxCount: 2));
+        // Dispatch follows the queue time, so the next release must queue at a later one.
+        await harness.Storage.CutoffAfterCompletedWorkAsync();
         Assert.Equal(staged[2..4], await ReleaseAsync(harness, Due.AddMicroseconds(3)));
         Assert.Empty(await ReleaseAsync(harness, Due.AddMicroseconds(3)));
 
@@ -397,16 +402,11 @@ public abstract class DueIntentBehaviour<TStore> : SchedulingSuite<TStore>
             new(Guid.NewGuid(), "billing.route", "billing.reminder", 1, Sized(bytes));
     }
 
-    // No contribution call here reaches the outbox or the due intents: the set stays open, and the
-    // new one has no timeout signal to stage. So only the call's own check can refuse it.
     [Fact]
-    public async Task SchedulingOperations_BesideAnAmbientTransaction_AreRejected()
+    public async Task DueIntentOperations_BesideAnAmbientTransaction_AreRejected()
     {
         await using var harness = await HarnessAsync();
-        var set = Set();
-        await RegisterAsync(harness, set, Definition());
         var intents = harness.DueIntents();
-        var sets = harness.ContributionSets();
         await using var transaction = await harness.Storage.BeginAsync();
         using var ambient = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled);
         foreach (
@@ -417,9 +417,6 @@ public abstract class DueIntentBehaviour<TStore> : SchedulingSuite<TStore>
                 tx => intents.SuppressPendingAsync(tx, Scope, Guid.NewGuid(), 1, Token),
                 tx => intents.ReleaseAsync(tx, Scope, Due, 1, Token),
                 tx => harness.DeleteClosedAsync(tx, Scope, DateTimeOffset.UnixEpoch, 1),
-                tx => sets.RegisterAsync(tx, Set(), new(["ana"], 1, Message(), null), Token),
-                tx => sets.AddAsync(tx, set, "ana", Value(), Token),
-                tx => sets.TimeoutAsync(tx, set, Due.AddMinutes(-1), Token),
             }
         )
             await Assert.ThrowsAsync<InvalidOperationException>(() =>

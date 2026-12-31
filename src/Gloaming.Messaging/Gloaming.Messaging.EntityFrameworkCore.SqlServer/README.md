@@ -47,6 +47,7 @@ protected override void OnModelCreating(ModelBuilder modelBuilder)
 | --- | --- | --- |
 | `ConfigureSqlServerOutboxTable(table)` | `CreateOutboxTableSql` | `Gloaming.Outbox:schema.name` |
 | `ConfigureSqlServerInboxTable(table)` | `CreateInboxTableSql` | `Gloaming.Inbox:schema.name` |
+| `ConfigureSqlServerDueIntentTable(table)` | `CreateDueIntentTableSql` | `Gloaming.DueIntent:schema.name` |
 | `ConfigureSqlServerWorkflowTable(table)` | `CreateWorkflowTableSql` | `Gloaming.Workflow:schema.name` |
 
 The migration creates the same columns, defaults, constraints and indexes as the DDL text, under the same
@@ -63,8 +64,9 @@ names.
   migration fails with error 2714 when the constraint names of two tables are equal. Compare the two table
   names with every `]` read as `)`, as the database compares names. They clash if they are equal, if both name
   an outbox or inbox and share their first 102 UTF-16 code units, if both name a workflow table and share
-  their first 109, or if one names a workflow table, the other an outbox or inbox, and they share their first
-  125, because every table has a `pk_` name. If the cut splits a surrogate pair in both names, one fewer
+  their first 109, if one names a due-intent table, the other a due-intent table, outbox or inbox, and they
+  share their first 117, or if one names a workflow table, the other any other table, and they share their
+  first 125, because every table has a `pk_` name. If the cut splits a surrogate pair in both names, one fewer
   common unit is enough. Choose other names.
 - **Your conventions.** A precision, length, collation or converter that your `ConfigureConventions`
   gives every property of a type doesn't change these tables, and neither does

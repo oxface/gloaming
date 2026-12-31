@@ -26,9 +26,14 @@ public sealed class SqlClientHarness<TStore>(string connection, SqlConnection re
 
     public override async Task<DbConnection> DispatchConnectionAsync() => await OpenAsync();
 
-    public async Task<SqlConnection> OpenAsync()
+    public async Task<SqlConnection> OpenAsync(bool multipleActiveResultSets = false)
     {
-        var session = new SqlConnection(Connection);
+        var session = new SqlConnection(
+            new SqlConnectionStringBuilder(Connection)
+            {
+                MultipleActiveResultSets = multipleActiveResultSets,
+            }.ConnectionString
+        );
         _opened.Add(session);
         await session.OpenAsync(Token);
         return session;

@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 namespace Gloaming.Messaging.Sqlite.Tests;
 
 // A module on EF Core that plans its recurring work in transactions of its context. What a save
-// beside it decides is in EfSchedulingBehaviour.
+// beside it decides is in EfRecurrenceBehaviour.
 public sealed class EfContextSchedulingTests : IAsyncLifetime
 {
     private const string Scope = "billing";
