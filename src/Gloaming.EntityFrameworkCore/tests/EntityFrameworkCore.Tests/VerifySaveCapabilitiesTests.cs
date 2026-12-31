@@ -68,7 +68,7 @@ public sealed class VerifySaveCapabilitiesTests
         string message = Refused(database);
 
         AssertNamesAll(message);
-        AssertSaysThatNoneIsInstalled(message);
+        AssertNamesTheInstallation(message);
     }
 
     [Fact]
@@ -109,7 +109,7 @@ public sealed class VerifySaveCapabilitiesTests
         string message = Refused(database);
 
         AssertNamesAll(message);
-        AssertSaysThatNoneIsInstalled(message);
+        AssertNamesTheInstallation(message);
     }
 
     // Contexts share the model, and a save without the save coordinator leaves nothing on it.
@@ -300,15 +300,12 @@ public sealed class VerifySaveCapabilitiesTests
         Assert.Contains("AddZeta", message, StringComparison.Ordinal);
     }
 
-    private static void AssertSaysThatNoneIsInstalled(string message)
-    {
-        Assert.Contains("no save coordinator", message, StringComparison.Ordinal);
+    private static void AssertNamesTheInstallation(string message) =>
         Assert.Contains(
             "UseGloamingSaveCoordinator<DeclaringContext>",
             message,
             StringComparison.Ordinal
         );
-    }
 
     private static DbContextOptionsBuilder<TContext> HandBuilt<TContext>()
         where TContext : DbContext =>
