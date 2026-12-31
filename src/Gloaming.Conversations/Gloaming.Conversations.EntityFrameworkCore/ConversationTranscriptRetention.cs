@@ -34,6 +34,13 @@ public static class ConversationTranscriptRetention
     /// tracks stay tracked.
     /// </para>
     /// <para>
+    /// No sequence is used twice while the appends to a conversation run one after the other, each in a
+    /// ReadCommitted transaction where the database has that level. An append that works from an older
+    /// view of the conversation can choose the sequence of a deleted entry, which the unique index no
+    /// longer refuses. That takes an entry that is newer than the view and older than the cutoff, so
+    /// backdated times or a cutoff close to now.
+    /// </para>
+    /// <para>
     /// The mapping has no index on the time, so a batch can read the whole table. Where the database
     /// stores the time as text, the comparison relies on times in UTC, as an append stores them.
     /// </para>
@@ -55,8 +62,8 @@ public static class ConversationTranscriptRetention
     /// <paramref name="batchSize"/> is not from 1 to 1000.
     /// </exception>
     /// <exception cref="InvalidOperationException">The context has no open transaction, its
-    /// transaction is ReadUncommitted, an ambient transaction is current, or the context's model does
-    /// not map the transcript; nothing is deleted.</exception>
+    /// transaction reads uncommitted entries, an ambient transaction is current, or the context's model
+    /// does not map the transcript; nothing is deleted.</exception>
     /// <exception cref="OperationCanceledException">
     /// The token was cancelled before the delete completed. The exception of EF or the driver, if
     /// there was one, is the inner exception. Roll the transaction back. SQLite doesn't interrupt a
