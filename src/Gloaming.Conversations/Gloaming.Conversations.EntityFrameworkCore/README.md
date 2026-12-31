@@ -100,7 +100,8 @@ entry and who may read it is yours to define.
   two at once can choose the same sequence. A unique index keeps the conversation from storing it twice, but doesn't run
   the appends one after the other. On PostgreSQL, the second insert of one sequence waits for the transaction of the first.
   It fails with `DbUpdateException` if the first commits its row, and can succeed if the first rolls back. Code that waits
-  for both appends before it commits can hang.
+  for both appends before it commits can hang. The index can't refuse a sequence whose entry was
+  [removed](#removing-old-entries).
 - **An ID that the conversation already has is refused** by the database, with `DbUpdateException`. The transcript doesn't
   treat it as a repeated call that succeeded.
 - **The payload is stored as given, and only its size and encoding are checked.** More than 1 MiB of UTF-8 text, or your
@@ -201,11 +202,20 @@ while (deleted == 500);
 - **The last entry of each conversation always stays,** however old it is, because the next append takes its sequence plus
   one. The last one is the one with the highest sequence, also when its time is not the latest.
 - **It needs your open transaction,** and commits nothing. Without one, beside an ambient `TransactionScope` and in a
-  `ReadUncommitted` transaction it throws `InvalidOperationException` before a command runs. A `ReadUncommitted` one could
-  count an append that rolls back later, and delete the last entry that is committed.
-- **Appends can go on meanwhile,** and no number is used twice. On SQL Server, an append and a removal can wait for each
-  other's transaction: with `READ_COMMITTED_SNAPSHOT` off, or when a batch is large against its partition and SQL Server
-  locks whole pages. On SQLite, only one of the two transactions can be open. So keep the transaction to one batch.
+  transaction that reads uncommitted entries, it throws `InvalidOperationException` before a command runs. The last kind
+  could count an append that rolls back later, and delete the last entry that is committed. As for an append, end
+  transactions through EF.
+- **Appends can go on meanwhile, and no sequence is used twice, under two conditions.** You let one append to a
+  conversation run at a time, the next one after the transaction of the one before has ended. And on PostgreSQL and SQL
+  Server, each append runs in a `ReadCommitted` transaction, the default of both.
+- **Otherwise a new entry can take the sequence of a removed one.** An append that works from an older view of the
+  conversation chooses a sequence that was already used. The unique index refuses it only while the entry with that
+  sequence is stored. After the removal, the append can succeed, and its entry stands before newer ones, where a reader
+  that is already past them never sees it. The removed entry must be newer than the append's view and still older than the
+  cutoff. So this can happen only with backdated times, such as those of an import, or with a cutoff close to now.
+- **An append and a removal can wait for each other's transaction** on SQL Server, with `READ_COMMITTED_SNAPSHOT` off, or
+  when a batch is large against its partition and SQL Server locks whole pages. On SQLite, only one of the two
+  transactions can be open. So keep the transaction to one batch.
 - **Run one removal of a partition at a time.** Two at once can choose the same entries, and one then waits for the other
   and deletes fewer than `batchSize`.
 - **It is one `DELETE` statement.** It doesn't go through `SaveChanges`, so no save guard runs, and `db` keeps the entries
@@ -215,10 +225,10 @@ After a failure or a cancellation, roll back. Then run the job again: it deletes
 
 ### The login of the job
 
-Give the job a login of its own, with `SELECT` and `DELETE` on the table. The application's login keeps only `SELECT` and
-`INSERT`. Under PostgreSQL row security, the job's login also needs policies for `SELECT` and for `DELETE` that admit the
-same entries. An entry that it can read but not delete can fill a batch on every run, and the call then returns 0 while
-old entries remain.
+Give the job a login of its own, with `SELECT` and `DELETE` on the table, and on PostgreSQL `USAGE` on the schema. The
+application's login keeps only `SELECT` and `INSERT`. Under PostgreSQL row security, the job's login also needs policies
+for `SELECT` and for `DELETE` that admit the same entries. An entry that it can read but not delete can fill a batch on
+every run, and the call then returns 0 while old entries remain.
 
 ### What readers see
 
@@ -242,10 +252,12 @@ modelBuilder.ConfigureConversationTranscript("documents")
 On PostgreSQL and SQL Server, a batch that is small against its partition then reads only its own entries. For a larger
 one, the database can decide that reading the partition or the table costs less. A batch also steps over the old last
 entries that it keeps, so many conversations that ended long ago make it slower. On SQLite the index finds the entries, but
-the delete still goes through the whole table once for each batch.
+the delete still goes through the whole table once for each batch. Add it there also when conversations are long: without
+it, a batch takes longer the longer they are, and it holds the only write lock meanwhile.
 
 On SQLite, times are stored as text, and the cutoff is compared with that text. It is right for times in UTC, which is what
-an append stores. If you insert rows without `AppendAsync`, store their times in UTC too.
+an append stores. If you insert rows without `AppendAsync`, store their times in UTC too. On every database, a conversion
+that you map for the time must keep the order of times, or a removal takes the wrong entries.
 
 ## Keys
 
@@ -258,8 +270,8 @@ partition and the conversation.
   Two keys of 256 units take 1,024 bytes before the 16-byte ID.
 - The database compares them. SQL Server's default collation ignores case, so two keys that differ only there read each
   other's entries
-  ([database support](../../../docs/compatibility.md#database-support)). Collations other than the databases' defaults are
-  untested.
+  ([database support](../../../docs/compatibility.md#database-support)), and a removal for one deletes those of the
+  other. Collations other than the databases' defaults are untested.
 - The store checks the keys you supply. It does not check the keys of rows that the database
   matches. On SQL Server, a read for `demo` can also find rows stored under `demo ` because
   `=` ignores trailing spaces under every collation.

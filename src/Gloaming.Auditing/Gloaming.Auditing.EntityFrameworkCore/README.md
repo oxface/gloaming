@@ -284,6 +284,9 @@ WHERE id IN (
 - **No index of `ConfigureAudit` starts with the time,** because the one for the timeline starts with the tenant. So each
   statement reads the whole table. Add an index for a large table in your model, and create a migration:
   `audit.HasIndex(row => row.OccurredAt)`, on the builder that `ConfigureAudit` returns.
+- **The statements are for the time as `ConfigureAudit` maps it.** If you map it with a conversion or a column type of
+  your own, pass the cutoff in the stored form, which must sort by time, and run the inner `SELECT` first to see what it
+  takes. On SQLite, a cutoff passed as text comes after every time that is stored as a number, so all entries match.
 - **SQLite has no logins, and its times are text.** Pass the cutoff as a `DateTimeOffset` parameter in UTC, with
   `ToUniversalTime()`. In another offset, the text comparison takes the wrong entries.
 

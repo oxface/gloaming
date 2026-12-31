@@ -56,6 +56,29 @@ public abstract class CompetingRemovalBehaviour(TestDatabase provider) : Persist
         Assert.Equal(stored, await SequencesAsync(connection));
     }
 
+    // The late append's transaction has read before the entry that it would count from was removed.
+    [Fact]
+    public async Task Append_InAReadCommittedTransactionOlderThanARemoval_TakesTheNextNumber()
+    {
+        var connection = await DatabaseAsync();
+        await AppendNextAsync(connection);
+        await using var late = Open(connection);
+        await using var appending = await late.Database.BeginTransactionAsync(
+            IsolationLevel.ReadCommitted,
+            Token
+        );
+        Assert.Single(await Transcript(late).ReadAsync(cancellationToken: Token));
+        await AppendNextAsync(connection);
+        await AppendNextAsync(connection);
+        await RemoveAndCommitAsync(connection);
+
+        Assert.Equal(4, await AppendAsync(late));
+        await appending.CommitAsync(Token);
+
+        long[] stored = [3, 4];
+        Assert.Equal(stored, await SequencesAsync(connection));
+    }
+
     // Returns when the second transaction has met the open first one: here, when it has read past it
     // and committed.
     protected virtual Task MeetAsync(string connection, Task second) => second;

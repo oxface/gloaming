@@ -32,8 +32,8 @@ public abstract class StoreTransactionBehaviour(TestDatabase provider) : Persist
         Assert.Empty(await database.Set<ConversationEntry>().ToArrayAsync(Token));
     }
 
-    // An ambient transaction would not undo the removal when it rolls back. EF refuses one too, but as
-    // a warning that a consumer can turn off.
+    // An ambient transaction would not undo the removal when it rolls back. EF only warns of one on
+    // SQLite, and with the warning ignored the removal alone refuses it there.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -42,7 +42,18 @@ public abstract class StoreTransactionBehaviour(TestDatabase provider) : Persist
     )
     {
         var commands = new CommandCount();
-        await using var database = new DemoContext(Options(await DatabaseAsync(), commands));
+        var connection = await DatabaseAsync();
+        await using var database = new DemoContext(
+            DemoContext.Options(
+                options =>
+                    Provider
+                        .Use(options, connection)
+                        .ConfigureWarnings(x =>
+                            x.Ignore(RelationalEventId.AmbientTransactionWarning)
+                        ),
+                commands
+            )
+        );
         await using var transaction = besideAnAmbientOne
             ? await database.Database.BeginTransactionAsync(Token)
             : null;
@@ -51,15 +62,8 @@ public abstract class StoreTransactionBehaviour(TestDatabase provider) : Persist
             : null;
         commands.Started = 0;
 
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            RemovalAsync(database)
-        );
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RemovalAsync(database));
 
-        Assert.StartsWith(
-            "A transcript removal requires",
-            refused.Message,
-            StringComparison.Ordinal
-        );
         Assert.Equal(0, commands.Started);
     }
 
