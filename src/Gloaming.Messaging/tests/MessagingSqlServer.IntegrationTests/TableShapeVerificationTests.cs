@@ -35,16 +35,14 @@ public sealed class TableShapeVerificationTests(SqlServerFixture sqlServer)
             var key = text.Columns.First(column =>
                 column.Definition.Contains("COLLATE", StringComparison.Ordinal)
             );
-            Assert.Contains(
-                $"column {key.Name} ",
-                Assert.Single(
-                    await harness.DifferencesAsync(
-                        ddl,
-                        tables,
-                        text.WithOnly(key, harness.OtherCollation(key.Definition)!)
-                    )
-                ),
-                StringComparison.Ordinal
+            string[] differences = await harness.DifferencesAsync(
+                ddl,
+                tables,
+                text.With(key, harness.OtherCollation(key.Definition)!)
+            );
+            Assert.Equal(text.Columns.Count(column => column.Name == key.Name), differences.Length);
+            Assert.All(differences, difference =>
+                Assert.Contains($"column {key.Name} ", difference, StringComparison.Ordinal)
             );
 
             foreach (string index in new DdlText(ddl.Create(tables)).IndexKeys)

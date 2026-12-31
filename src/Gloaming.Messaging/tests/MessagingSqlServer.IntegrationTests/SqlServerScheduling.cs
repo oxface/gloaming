@@ -6,11 +6,13 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 
-// The SQL Server part of a recurrence harness: the tables beside SqlServerBilling's outbox and the
+// The SQL Server part of a scheduling harness: the tables beside SqlServerBilling's outbox and the
 // stores bound to them. Each table's name contains "]", which quoting must double.
 public static class SqlServerScheduling
 {
     public static StorageTable DueIntents { get; } = new("billing", "due]intents");
+    public static StorageTable Sets { get; } = new("billing", "contribution]sets");
+    public static StorageTable Contributions { get; } = new("billing", "contributions]");
     public static StorageTable Generations { get; } = new("billing", "recurring]intents");
 
     // A fresh database with these tables.
@@ -28,17 +30,22 @@ public static class SqlServerScheduling
         );
         await harness.ExecuteAsync(SqlServerMessagingSchema.CreateDueIntentTableSql(DueIntents));
         await harness.ExecuteAsync(
+            SqlServerMessagingSchema.CreateContributionTablesSql(Sets, Contributions)
+        );
+        await harness.ExecuteAsync(
             SqlServerMessagingSchema.CreateRecurringIntentTableSql(Generations)
         );
         return harness;
     }
 
     public sealed class Harness<TStore>(SqlClientHarness<TStore> storage)
-        : RecurrenceHarness<TStore>(storage)
+        : SchedulingHarness<TStore>(storage)
     {
         public SqlClientHarness<TStore> Server { get; } = storage;
 
         public override string DueIntentTable => "billing.[due]]intents]";
+        public override string SetTable => "billing.[contribution]]sets]";
+        public override string ContributionTable => "billing.[contributions]]]";
         public override string GenerationTable => "billing.[recurring]]intents]";
         public override string JsonCheck => "ck_recurring)intents_json";
 
@@ -59,6 +66,37 @@ public static class SqlServerScheduling
                 SqlServerBilling.Outbox,
                 maxPayloadBytes
             );
+
+        public override IContributionSets<TStore> ContributionSets(
+            IOutbox<TStore> outbox,
+            int maxPayloadBytes,
+            int maxExpected
+        ) =>
+            new SqlServerContributionSets<TStore>(
+                Sets,
+                Contributions,
+                outbox,
+                DueIntents(maxPayloadBytes),
+                maxPayloadBytes,
+                maxExpected
+            );
+
+        public override void RegisterContributionSets(
+            IServiceCollection services,
+            StorageTable sets,
+            StorageTable contributions,
+            int maxExpected
+        ) =>
+            services.AddSqlServerContributionSets<TStore>(
+                sets,
+                contributions,
+                maxExpected: maxExpected
+            );
+
+        public override string CreateContributionTablesSql(
+            StorageTable sets,
+            StorageTable contributions
+        ) => SqlServerMessagingSchema.CreateContributionTablesSql(sets, contributions);
 
         public override async Task WaitUntilBlockedAsync(Task competitor)
         {

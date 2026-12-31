@@ -13,8 +13,7 @@ them.
 ## Decision
 
 The contract `IContributionSets<TStore>` and the shared sequence live in `Gloaming.Messaging`, and the
-PostgreSQL and SQLite packages implement them without EF ([0050](0050-messaging-storage-seam.md)). There is
-[no SQL Server store](0050-messaging-storage-seam.md#scope).
+PostgreSQL, SQL Server and SQLite packages implement them without EF ([0050](0050-messaging-storage-seam.md)).
 
 **A set is an immutable definition**: the expected contributors, the number required, the completion message
 and an optional timeout with its messages. The number is a technical count and not a policy for weights,
@@ -41,7 +40,7 @@ unreadable contribution doesn't prevent the outcome. Repairing a row is the cons
 
 ## Consequences
 
-- PostgreSQL requires `ReadCommitted` for adding and timing out.
+- PostgreSQL and SQL Server require `ReadCommitted` for adding and timing out.
 - The receiver of a timeout signal checks that the work is still relevant, because a released signal can't
   be recalled. A strict deadline is the consumer's check.
 - Sets are kept for the module's lifetime. Removing one ends the recognition of repeats.

@@ -48,6 +48,7 @@ protected override void OnModelCreating(ModelBuilder modelBuilder)
 | `ConfigureSqlServerOutboxTable(table)` | `CreateOutboxTableSql` | `Gloaming.Outbox:schema.name` |
 | `ConfigureSqlServerInboxTable(table)` | `CreateInboxTableSql` | `Gloaming.Inbox:schema.name` |
 | `ConfigureSqlServerDueIntentTable(table)` | `CreateDueIntentTableSql` | `Gloaming.DueIntent:schema.name` |
+| `ConfigureSqlServerContributionTables(sets, contributions)` | `CreateContributionTablesSql` | `Gloaming.ContributionSet:schema.name` and `Gloaming.Contribution:schema.name` |
 | `ConfigureSqlServerRecurringIntentTable(table)` | `CreateRecurringIntentTableSql` | `Gloaming.RecurringIntent:schema.name` |
 | `ConfigureSqlServerWorkflowTable(table)` | `CreateWorkflowTableSql` | `Gloaming.Workflow:schema.name` |
 

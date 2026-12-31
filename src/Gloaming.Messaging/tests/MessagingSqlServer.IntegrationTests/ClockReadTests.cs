@@ -21,6 +21,11 @@ public sealed class ClockReadTests(SqlServerFixture sqlServer) : SqlServerProof(
         var generationTable = new StorageTable("billing", "clock_generations_" + run);
         await ExecuteAsync(SqlServerMessagingSchema.CreateDueIntentTableSql(dueIntentTable));
         await ExecuteAsync(SqlServerMessagingSchema.CreateRecurringIntentTableSql(generationTable));
+        var setTable = new StorageTable("billing", "clock_sets_" + run);
+        var contributionTable = new StorageTable("billing", "clock_contributions_" + run);
+        await ExecuteAsync(
+            SqlServerMessagingSchema.CreateContributionTablesSql(setTable, contributionTable)
+        );
         await ExecuteAsync(SqlServerMessagingSchema.CreateOutboxTableSql(outboxTable));
         await ExecuteAsync(SqlServerMessagingSchema.CreateInboxTableSql(inboxTable));
 
@@ -31,13 +36,21 @@ public sealed class ClockReadTests(SqlServerFixture sqlServer) : SqlServerProof(
             generationTable,
             new SqlServerDueIntents<Billing>(dueIntentTable, outboxTable)
         );
+        await UseContributionsAsync(
+            new SqlServerContributionSets<Billing>(
+                setTable,
+                contributionTable,
+                new SqlServerOutbox<Billing>(outboxTable),
+                new SqlServerDueIntents<Billing>(dueIntentTable, outboxTable)
+            )
+        );
 
         var commands = await ClockCommandsAsync(run);
 
         // Outbox: claim, completion, retry, dead letter, redrive and backlog. Inbox: lock, completion,
         // retry, dead letter, redrive and backlog. Due intents: release, suppression by key and by
-        // schedule, and backlog. Recurrence: the update of a generation.
-        Assert.Equal(17, commands.Count);
+        // schedule, and backlog. Recurrence: the update of a generation. Contributions: that of a set.
+        Assert.Equal(18, commands.Count);
         Assert.All(commands, text => Assert.Single(Regex.Matches(text, "SYSDATETIMEOFFSET")));
     }
 
@@ -220,6 +233,29 @@ public sealed class ClockReadTests(SqlServerFixture sqlServer) : SqlServerProof(
         Assert.Equal(
             new(0, false),
             await recurrence.StopAsync(transaction.Transaction, key, 1, Token)
+        );
+        await transaction.CommitAsync();
+    }
+
+    private async Task UseContributionsAsync(SqlServerContributionSets<Billing> sets)
+    {
+        var key = new ContributionSetKey("billing", Guid.NewGuid(), Guid.NewGuid());
+        await using var transaction = await Harness.BeginAsync();
+        await sets.RegisterAsync(
+            transaction.Transaction,
+            key,
+            new(["ana"], 1, Message(), null),
+            Token
+        );
+        Assert.Equal(
+            ContributionResult.Completed,
+            await sets.AddAsync(
+                transaction.Transaction,
+                key,
+                "ana",
+                new("billing.answer", 1, Message().Payload),
+                Token
+            )
         );
         await transaction.CommitAsync();
     }

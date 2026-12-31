@@ -37,6 +37,10 @@ internal sealed class SqlServerRegistrations : StorageRegistrations
             SqlServerMessagingSchema.CreateOutboxTableSql(table("outbox")),
             SqlServerMessagingSchema.CreateInboxTableSql(table("inbox")),
             SqlServerMessagingSchema.CreateDueIntentTableSql(table("due")),
+            SqlServerMessagingSchema.CreateContributionTablesSql(
+                table("sets"),
+                table("contributions")
+            ),
             SqlServerMessagingSchema.CreateRecurringIntentTableSql(table("recurring")),
             SqlServerMessagingSchema.CreateWorkflowTableSql(table("workflows"))
         );
@@ -117,6 +121,18 @@ internal sealed class SqlServerRegistrations : StorageRegistrations
                 services => services.AddSqlServerDueIntents<TStore>(table("due"), table("outbox")),
                 $"due-intent table {table("due")}",
                 $"outbox table {table("outbox")}"
+            ),
+            new(
+                nameof(
+                    SqlServerContributionSetServiceCollectionExtensions.AddSqlServerContributionSets
+                ),
+                services =>
+                    services.AddSqlServerContributionSets<TStore>(
+                        table("sets"),
+                        table("contributions")
+                    ),
+                $"contribution-set table {table("sets")}",
+                $"contribution table {table("contributions")}"
             ),
             new(
                 nameof(

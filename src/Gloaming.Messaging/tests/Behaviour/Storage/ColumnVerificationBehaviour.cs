@@ -107,10 +107,16 @@ public abstract class ColumnVerificationBehaviour : TableVerificationSuite
             var differences = await harness.DifferencesAsync(
                 ddl,
                 tables,
-                text.WithOnly(column, definition)
+                text.With(column, definition)
             );
 
-            AssertNamed(differences, $"column {column.Name} ");
+            // Each table's column by a line of its own.
+            Assert.Equal(
+                text.Columns.Count(other => other.Name == column.Name),
+                differences.Count(difference =>
+                    difference.Contains($"column {column.Name} ", StringComparison.Ordinal)
+                )
+            );
             return 1;
         });
     }
