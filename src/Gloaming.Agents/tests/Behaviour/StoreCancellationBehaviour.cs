@@ -7,7 +7,6 @@ using Microsoft.Agents.AI;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.AI;
-using DemoProgram = Gloaming.Samples.AgentPersistenceDemo.AdoptionJourney;
 
 namespace Gloaming.Agents.Behaviour;
 
@@ -145,11 +144,10 @@ public abstract class StoreCancellationBehaviour(TestDatabase provider) : Persis
         }
 
         if (operation == "transcript read")
-            return caller => DemoProgram.Transcript(database).ReadAsync(cancellationToken: caller);
+            return caller => Transcript(database).ReadAsync(cancellationToken: caller);
         if (operation == "transcript append")
             return caller =>
-                DemoProgram
-                    .Transcript(database)
+                Transcript(database)
                     .AppendAsync(
                         Guid.NewGuid(),
                         "message",

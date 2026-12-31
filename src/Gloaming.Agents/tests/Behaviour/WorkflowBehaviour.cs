@@ -6,7 +6,6 @@ using Gloaming.Samples.AgentPersistenceDemo;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.EntityFrameworkCore;
-using DemoProgram = Gloaming.Samples.AgentPersistenceDemo.AdoptionJourney;
 
 namespace Gloaming.Agents.Behaviour;
 
@@ -26,9 +25,9 @@ public abstract class WorkflowBehaviour(TestDatabase provider) : PersistenceProo
             var head = new DocumentHead();
             database.Add(head);
             var events = await NativeWorkflowExecution.StartAsync(
-                DemoWorkflow.Build(database, client),
+                DemoWorkflow.Build(History(database), client),
                 new DraftInput("original-workflow-marker"),
-                DemoProgram.Checkpoints(database, Token),
+                Checkpoints(database, Token),
                 cancellationToken: Token
             );
             DemoWorkflow.Capture(head, events);
@@ -43,9 +42,9 @@ public abstract class WorkflowBehaviour(TestDatabase provider) : PersistenceProo
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var head = await database.Set<DocumentHead>().SingleAsync(Token);
             var events = await NativeWorkflowExecution.ResumeAsync<ReviewRequest, ReviewResponse>(
-                DemoWorkflow.Build(database, client),
+                DemoWorkflow.Build(History(database), client),
                 earlier,
-                DemoProgram.Checkpoints(database, Token),
+                Checkpoints(database, Token),
                 earlierRequest,
                 new(false, "later-workflow-marker"),
                 cancellationToken: Token
@@ -60,9 +59,9 @@ public abstract class WorkflowBehaviour(TestDatabase provider) : PersistenceProo
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var head = await database.Set<DocumentHead>().SingleAsync(Token);
             var events = await NativeWorkflowExecution.ResumeAsync<ReviewRequest, ReviewResponse>(
-                DemoWorkflow.Build(database, client),
+                DemoWorkflow.Build(History(database), client),
                 earlier,
-                DemoProgram.Checkpoints(database, Token),
+                Checkpoints(database, Token),
                 earlierRequest,
                 new(false, "independent-branch"),
                 cancellationToken: Token
@@ -96,7 +95,7 @@ public abstract class WorkflowBehaviour(TestDatabase provider) : PersistenceProo
             var events = await NativeWorkflowExecution.StartAsync(
                 MultiRequestGraph(),
                 new DraftInput("typed-input"),
-                DemoProgram.Checkpoints(database, Token),
+                Checkpoints(database, Token),
                 cancellationToken: Token
             );
             var left = events.PendingRequest<LeftRequest>();
@@ -107,7 +106,7 @@ public abstract class WorkflowBehaviour(TestDatabase provider) : PersistenceProo
             var resumed = await NativeWorkflowExecution.ResumeAsync<LeftRequest, ReviewResponse>(
                 MultiRequestGraph(),
                 left.Checkpoint,
-                DemoProgram.Checkpoints(database, Token),
+                Checkpoints(database, Token),
                 left.RequestId,
                 new(true, "left-only"),
                 cancellationToken: Token
@@ -126,7 +125,7 @@ public abstract class WorkflowBehaviour(TestDatabase provider) : PersistenceProo
             NativeWorkflowExecution.ResumeAsync<LeftRequest, ReviewResponse>(
                 MultiRequestGraph(),
                 checkpoint,
-                DemoProgram.Checkpoints(fresh, Token),
+                Checkpoints(fresh, Token),
                 rightId,
                 new(true),
                 cancellationToken: Token
@@ -136,7 +135,7 @@ public abstract class WorkflowBehaviour(TestDatabase provider) : PersistenceProo
         var result = await NativeWorkflowExecution.ResumeAsync<RightRequest, ReviewResponse>(
             MultiRequestGraph(),
             checkpoint,
-            DemoProgram.Checkpoints(fresh, Token),
+            Checkpoints(fresh, Token),
             rightId,
             new(true, "right-only"),
             observed,
@@ -164,9 +163,9 @@ public abstract class WorkflowBehaviour(TestDatabase provider) : PersistenceProo
             };
             await Assert.ThrowsAsync<WorkflowTurnFailedException>(() =>
                 NativeWorkflowExecution.StartAsync(
-                    DemoWorkflow.Build(database, client),
+                    DemoWorkflow.Build(History(database), client),
                     new DraftInput("failure"),
-                    DemoProgram.Checkpoints(database, Token),
+                    Checkpoints(database, Token),
                     cancellationToken: Token
                 )
             );

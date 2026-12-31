@@ -5,7 +5,6 @@ using Gloaming.Agents.Workflows.EntityFrameworkCore;
 using Gloaming.Samples.AgentPersistenceDemo;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using DemoProgram = Gloaming.Samples.AgentPersistenceDemo.AdoptionJourney;
 
 namespace Gloaming.Agents.Behaviour;
 
@@ -15,7 +14,7 @@ public abstract class SampleDocumentBehaviour(TestDatabase provider) : Persisten
     [Fact]
     public async Task ReconstructedWorkflow_RefinedThenAccepted_KeepsContextAndAcceptsWithoutAModelCall()
     {
-        await DemoProgram.RunJourneyAsync(Options(await DatabaseAsync()), LockDocumentAsync, Token);
+        await RunJourneyAsync(await DatabaseAsync());
     }
 
     [Fact]
@@ -28,14 +27,13 @@ public abstract class SampleDocumentBehaviour(TestDatabase provider) : Persisten
             var head = new DocumentHead();
             database.Add(head);
             var events = await NativeWorkflowExecution.StartAsync(
-                DemoWorkflow.Build(database, new RecordingClient()),
+                DemoWorkflow.Build(History(database), new RecordingClient()),
                 new DraftInput("uncommitted"),
-                DemoProgram.Checkpoints(database, Token),
+                Checkpoints(database, Token),
                 cancellationToken: Token
             );
             DemoWorkflow.Capture(head, events);
-            await DemoProgram
-                .Transcript(database)
+            await Transcript(database)
                 .AppendAsync(
                     Guid.NewGuid(),
                     "proposal",
@@ -50,9 +48,9 @@ public abstract class SampleDocumentBehaviour(TestDatabase provider) : Persisten
         await using var fresh = Open(connection);
         Assert.Empty(await fresh.Set<AgentHistorySnapshot>().ToArrayAsync(Token));
         Assert.Empty(await fresh.Set<AgentCheckpoint>().ToArrayAsync(Token));
-        Assert.Empty(await DemoProgram.Transcript(fresh).ReadAsync(cancellationToken: Token));
+        Assert.Empty(await Transcript(fresh).ReadAsync(cancellationToken: Token));
         Assert.Empty(await fresh.Set<DocumentHead>().ToArrayAsync(Token));
-        await DemoProgram.RunJourneyAsync(Options(connection), LockDocumentAsync, Token);
+        await RunJourneyAsync(connection);
     }
 
     // The library owns no lock: this is the one proof of the consumer pattern the Agents READMEs
@@ -73,8 +71,7 @@ public abstract class SampleDocumentBehaviour(TestDatabase provider) : Persisten
             "document",
             cancellationToken: Token
         ).CreateCheckpointAsync("session", JsonSerializer.SerializeToElement("first"));
-        await DemoProgram
-            .Transcript(first)
+        await Transcript(first)
             .AppendAsync(
                 Guid.NewGuid(),
                 "message",
@@ -97,8 +94,7 @@ public abstract class SampleDocumentBehaviour(TestDatabase provider) : Persisten
             "document",
             cancellationToken: Token
         ).CreateCheckpointAsync("session", JsonSerializer.SerializeToElement("second"), one);
-        await DemoProgram
-            .Transcript(second)
+        await Transcript(second)
             .AppendAsync(
                 Guid.NewGuid(),
                 "message",
@@ -123,11 +119,16 @@ public abstract class SampleDocumentBehaviour(TestDatabase provider) : Persisten
         );
         Assert.Equal(
             new long[] { 1, 2 },
-            (await DemoProgram.Transcript(fresh).ReadAsync(cancellationToken: Token)).Select(x =>
-                x.Sequence
-            )
+            (await Transcript(fresh).ReadAsync(cancellationToken: Token)).Select(x => x.Sequence)
         );
     }
+
+    private Task RunJourneyAsync(string connection) =>
+        AdoptionJourney.RunJourneyAsync(
+            options => Provider.Use(options, connection),
+            LockDocumentAsync,
+            Token
+        );
 
     // Serializes a document's writers on this database until the caller's transaction ends.
     protected abstract Task LockDocumentAsync(

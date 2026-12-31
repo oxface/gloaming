@@ -1,8 +1,9 @@
-using System.Text.Json;
-using Gloaming.Agents.Workflows;
+using Gloaming.Agents.EntityFrameworkCore;
 using Gloaming.Agents.Workflows.EntityFrameworkCore;
 using Gloaming.Conversations.EntityFrameworkCore;
+using Gloaming.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.AgentPersistenceDemo;
 
@@ -11,125 +12,87 @@ public static class AdoptionJourney
     public static Task RunJourneyAsync(
         string connection,
         CancellationToken cancellationToken = default
-    ) => RunJourneyAsync(DemoContext.Options(connection), LockAsync, cancellationToken);
+    ) => RunJourneyAsync(options => options.UseNpgsql(connection), LockAsync, cancellationToken);
 
     // Each transaction of the journey takes lockDocument before it reads or writes the document.
     public static async Task RunJourneyAsync(
-        DbContextOptions<DemoContext> options,
+        Action<DbContextOptionsBuilder> useDatabase,
         Func<DemoContext, CancellationToken, Task> lockDocument,
         CancellationToken cancellationToken = default
     )
     {
         var client = new RecordingClient();
-        await using (var database = new DemoContext(options))
+        await using var services = Services(useDatabase, client);
+        await using (var scope = services.CreateAsyncScope())
         {
             // Disposable proof setup only. Real modules own versioned migrations and grants.
-            await database.Database.EnsureCreatedAsync(cancellationToken);
-            await using var transaction = await database.Database.BeginTransactionAsync(
-                cancellationToken
-            );
-            await lockDocument(database, cancellationToken);
-            var head = new DocumentHead();
-            database.Add(head);
-            var events = await NativeWorkflowExecution.StartAsync(
-                DemoWorkflow.Build(database, client),
-                new DraftInput("Original context"),
-                Checkpoints(database, cancellationToken),
-                cancellationToken: cancellationToken
-            );
-            DemoWorkflow.Capture(head, events);
-            await Transcript(database)
-                .AppendAsync(
-                    Guid.NewGuid(),
-                    "proposal",
-                    2,
-                    JsonSerializer.SerializeToElement(new { text = head.Proposal }),
-                    DateTimeOffset.UtcNow,
-                    cancellationToken
-                );
-            await database.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            await scope
+                .ServiceProvider.GetRequiredService<DemoContext>()
+                .Database.EnsureCreatedAsync(cancellationToken);
         }
 
-        await using (var database = new DemoContext(options))
-        {
-            await using var transaction = await database.Database.BeginTransactionAsync(
-                cancellationToken
-            );
-            await lockDocument(database, cancellationToken);
-            var head = await database.Set<DocumentHead>().SingleAsync(cancellationToken);
-            var events = await NativeWorkflowExecution.ResumeAsync<ReviewRequest, ReviewResponse>(
-                DemoWorkflow.Build(database, client),
-                new(head.SessionId, head.CheckpointId),
-                Checkpoints(database, cancellationToken),
-                head.RequestId,
-                new(false, "Refine the document"),
-                cancellationToken: cancellationToken
-            );
-            DemoWorkflow.Capture(head, events);
-            await Transcript(database)
-                .AppendAsync(
-                    Guid.NewGuid(),
-                    "proposal",
-                    2,
-                    JsonSerializer.SerializeToElement(new { text = head.Proposal }),
-                    DateTimeOffset.UtcNow,
-                    cancellationToken
-                );
-            await database.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-        }
-
+        await InTransactionAsync(editor =>
+            editor.StartAsync(new DraftInput("Original context"), cancellationToken)
+        );
+        await InTransactionAsync(editor =>
+            editor.RefineAsync("Refine the document", cancellationToken)
+        );
         int calls = client.Inputs.Count;
-        await using (var database = new DemoContext(options))
-        {
-            await using var transaction = await database.Database.BeginTransactionAsync(
-                cancellationToken
-            );
-            await lockDocument(database, cancellationToken);
-            var head = await database.Set<DocumentHead>().SingleAsync(cancellationToken);
-            var events = await NativeWorkflowExecution.ResumeAsync<ReviewRequest, ReviewResponse>(
-                DemoWorkflow.Build(database, client),
-                new(head.SessionId, head.CheckpointId),
-                Checkpoints(database, cancellationToken),
-                head.RequestId,
-                new(true),
-                cancellationToken: cancellationToken
-            );
-            head.Accepted = events.Output<string>()
-                ?? throw new InvalidOperationException("The turn accepted no document.");
-            await database.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-        }
+        await InTransactionAsync(editor => editor.AcceptAsync(cancellationToken));
 
-        await using var fresh = new DemoContext(options);
+        await using var fresh = services.CreateAsyncScope();
+        var head = await fresh
+            .ServiceProvider.GetRequiredService<DemoContext>()
+            .Set<DocumentHead>()
+            .SingleAsync(cancellationToken);
+        int proposals = await fresh
+            .ServiceProvider.GetRequiredService<DocumentEditor>()
+            .CountProposalsAsync(cancellationToken);
         if (
             calls != 2
             || client.Inputs.Count != calls
             || !client.Inputs[1].Contains("Original context", StringComparison.Ordinal)
-            || (await fresh.Set<DocumentHead>().SingleAsync(cancellationToken)).Accepted
-                != "Draft: Refine the document"
-            || (await Transcript(fresh).ReadAsync(cancellationToken: cancellationToken)).Count != 2
+            || head.Accepted != "Draft: Refine the document"
+            || proposals != 2
         )
             throw new InvalidOperationException(
                 "The committed native recovery journey did not preserve its expected result."
             );
+
+        // Each step is an operation with a scope of its own, as a request would have.
+        async Task InTransactionAsync(Func<DocumentEditor, Task> step)
+        {
+            await using var scope = services.CreateAsyncScope();
+            var database = scope.ServiceProvider.GetRequiredService<DemoContext>();
+            await using var transaction = await database.Database.BeginTransactionAsync(
+                cancellationToken
+            );
+            await lockDocument(database, cancellationToken);
+            await step(scope.ServiceProvider.GetRequiredService<DocumentEditor>());
+            await database.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
     }
 
-    public static EfCheckpointStore<DemoContext> Checkpoints(
-        DemoContext database,
-        CancellationToken cancellationToken = default
-    ) =>
-        new(
-            database,
-            database.Contexts,
-            database.Partition,
-            "document",
-            cancellationToken: cancellationToken
+    private static ServiceProvider Services(
+        Action<DbContextOptionsBuilder> useDatabase,
+        RecordingClient client
+    )
+    {
+        var services = new ServiceCollection();
+        // Registers the scoped context too. The scoped factory gives the stores' contexts the services
+        // of the same operation.
+        services.AddDbContextFactory<DemoContext>(useDatabase, ServiceLifetime.Scoped);
+        services.AddPartitionedRecordsSaveGuard<DemoContext>(database => database.Partition);
+        services.AddAgentHistory<DemoContext>();
+        services.AddAgentCheckpoints<DemoContext>();
+        services.AddConversationTranscript<DemoContext>();
+        services.AddSingleton(client);
+        services.AddScoped<DocumentEditor>();
+        return services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
         );
-
-    public static EfConversationTranscript<DemoContext> Transcript(DemoContext database) =>
-        new(database, database.Contexts, database.Partition, "document");
+    }
 
     // Consumer-selected lock namespace for this one-document proof, not a library lock protocol.
     public const long LockKey = 48201029;

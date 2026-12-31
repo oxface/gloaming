@@ -124,7 +124,12 @@ public sealed class StoreArgumentTests
     public async Task TranscriptArgument_Invalid_IsRejectedWithoutTracking(string name)
     {
         await using var database = DemoContext.Open(Unused);
-        var transcript = AdoptionJourney.Transcript(database);
+        var transcript = new EfConversationTranscript<DemoContext>(
+            database,
+            database.Contexts,
+            "demo",
+            "document"
+        );
         Task Append(
             Guid? id = null,
             string type = "message",

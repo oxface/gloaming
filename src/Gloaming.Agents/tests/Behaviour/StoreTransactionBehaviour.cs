@@ -11,7 +11,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.AI;
-using DemoProgram = Gloaming.Samples.AgentPersistenceDemo.AdoptionJourney;
 
 namespace Gloaming.Agents.Behaviour;
 
@@ -26,8 +25,7 @@ public abstract class StoreTransactionBehaviour(TestDatabase provider) : Persist
         await using var database = Open(await DatabaseAsync());
         var payload = JsonSerializer.SerializeToElement("value");
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            DemoProgram
-                .Transcript(database)
+            Transcript(database)
                 .AppendAsync(Guid.NewGuid(), "message", 1, payload, DateTimeOffset.UtcNow, Token)
         );
         Assert.Empty(await database.Set<ConversationEntry>().ToArrayAsync(Token));
