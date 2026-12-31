@@ -1,7 +1,7 @@
 # Gloaming.Conversations.EntityFrameworkCore
 
 Stores the visible entries of a conversation in order, through your EF Core context. Entries are added and read, never
-changed.
+changed. A job of yours can delete old ones.
 
 ## When to use it
 
@@ -58,6 +58,7 @@ refuses a pooled one with `InvalidOperationException` and stores nothing. The ta
 
 - [Opening a transcript](#opening-a-transcript), with or without the registered service.
 - [Adding an entry](#adding-an-entry), [reading](#reading) and [keys](#keys).
+- [Removing old entries](#removing-old-entries), in a job of your own.
 - [Document editor](../../Gloaming.Agents/samples/AgentPersistenceDemo/README.md): a transcript beside an agent's history
   and checkpoints, in one transaction.
 
@@ -159,8 +160,8 @@ await foreach (var entry in transcript.ReadAllAsync(cancellationToken))
   `db` while you handle one. Only one page is in memory, unless you collect the entries. Don't collect a conversation that
   can be very long; page through it with `ReadAsync` or `ReadBeforeAsync` instead.
 - **It is no snapshot.** It ends when a query finds no further entry, so it also returns an entry that is committed while
-  it runs. Entries that are deleted while it runs can be missing. If you need a snapshot, read in a transaction with an
-  isolation level that gives one.
+  it runs. Entries that are [deleted](#removing-old-entries) while it runs can be missing. If you need a snapshot, read
+  in a transaction with an isolation level that gives one.
 
 For the last entry of one type, query the mapped table. The database then looks for it in one statement:
 
@@ -177,6 +178,74 @@ var lastProposal = await db.Set<ConversationEntry>().AsNoTracking()
 A read needs no transaction, unless your context needs one for another reason, such as PostgreSQL row security. When it
 can tell that the transaction of `db` was ended without EF, it throws `InvalidOperationException` before a query runs. A
 read doesn't measure payloads, so a lower size limit leaves stored entries readable.
+
+## Removing old entries
+
+Nothing deletes entries by itself, and there is no default age. One call deletes one batch of old entries from all
+conversations of a partition, in a transaction that you begin and commit:
+
+```csharp
+int deleted;
+do
+{
+    await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+    deleted = await ConversationTranscriptRetention.DeleteBatchAsync(
+        db, partitionKey, occurredBefore, batchSize: 500, cancellationToken);
+    await transaction.CommitAsync(cancellationToken);
+}
+while (deleted == 500);
+```
+
+- **It takes the oldest entries first,** by the time that you gave them, and at most `batchSize`, from 1 to 1000. An entry
+  exactly at the cutoff stays. A cutoff in the future isn't refused.
+- **The last entry of each conversation always stays,** however old it is, because the next append takes its sequence plus
+  one. The last one is the one with the highest sequence, also when its time is not the latest.
+- **It needs your open transaction,** and commits nothing. Without one, beside an ambient `TransactionScope` and in a
+  `ReadUncommitted` transaction it throws `InvalidOperationException` before a command runs. A `ReadUncommitted` one could
+  count an append that rolls back later, and delete the last entry that is committed.
+- **Appends can go on meanwhile,** and no number is used twice. On SQL Server, an append and a removal can wait for each
+  other's transaction: with `READ_COMMITTED_SNAPSHOT` off, or when a batch is large against its partition and SQL Server
+  locks whole pages. On SQLite, only one of the two transactions can be open. So keep the transaction to one batch.
+- **Run one removal of a partition at a time.** Two at once can choose the same entries, and one then waits for the other
+  and deletes fewer than `batchSize`.
+- **It is one `DELETE` statement.** It doesn't go through `SaveChanges`, so no save guard runs, and `db` keeps the entries
+  that it already tracks. If rows of your own refer to entries, your foreign keys decide what happens to them.
+
+After a failure or a cancellation, roll back. Then run the job again: it deletes what is left.
+
+### The login of the job
+
+Give the job a login of its own, with `SELECT` and `DELETE` on the table. The application's login keeps only `SELECT` and
+`INSERT`. Under PostgreSQL row security, the job's login also needs policies for `SELECT` and for `DELETE` that admit the
+same entries. An entry that it can read but not delete can fill a batch on every run, and the call then returns 0 while
+old entries remain.
+
+### What readers see
+
+- A reader whose `ReadAsync` cursor lies in the removed part continues with the next entry that is left. It isn't told of
+  the gap.
+- The ID of a removed entry can be appended again.
+
+To remove a whole conversation, its last entry included, delete its rows yourself. Its numbering then starts at 1 again.
+
+### An index for large tables
+
+The mapping has no index on the time, because each append would have to maintain it, also where nothing is ever removed.
+Without one, a batch can read the whole table. Add the index for a large table in your model, and create a migration:
+
+```csharp
+modelBuilder.ConfigureConversationTranscript("documents")
+    .HasIndex(x => new { x.PartitionKey, x.OccurredAt, x.Sequence })
+    .HasDatabaseName("ix_conversation_entries_occurred_at");
+```
+
+On PostgreSQL and SQL Server, a batch that is small against its partition then reads only its own entries. For a larger
+one, the database can decide that reading the partition or the table costs less. A batch also steps over the old last
+entries that it keeps, so many conversations that ended long ago make it slower. On SQLite the index finds the entries, but
+the delete still goes through the whole table once for each batch.
+
+On SQLite, times are stored as text, and the cutoff is compared with that text. It is right for times in UTC, which is what
+an append stores. If you insert rows without `AppendAsync`, store their times in UTC too.
 
 ## Keys
 
@@ -206,9 +275,11 @@ partition and the conversation.
 The [save guard](../../Gloaming.EntityFrameworkCore/README.md#partitioned-records-for-capability-authors) refuses to change
 or delete an entry through the change tracker, and to insert one for another partition. SQL, bulk writes and privileged
 logins go around it, so give the application's login only `SELECT` and `INSERT` on the table.
+[Removing old entries](#removing-old-entries) goes around it on purpose, under a login of its own.
 
 ## Not supported
 
-- Deleting old entries, and building the input of a model from a transcript.
+- Building the input of a model from a transcript.
+- A schedule for the removal of old entries, and an export of them. Page through the table with a query of your own.
 - Recognizing a repeated call. Look the ID up first, or use
   [command receipts](../../Gloaming.CommandReceipts/README.md).
