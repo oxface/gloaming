@@ -1,5 +1,4 @@
 using System.Data.Common;
-using Gloaming.Messaging.StorageAuthoring;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -7,9 +6,8 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Gloaming.Messaging.Postgres.Tests;
 
-// An EF caller's lost commit response, and competing operations, which decide on what the earlier
-// one committed. RecurrenceBehaviour proves rollback and savepoints, EfRecurrenceBehaviour a failed
-// save.
+// An EF caller's lost commit response. RecurrenceBehaviour proves rollback and savepoints,
+// EfRecurrenceBehaviour a failed save, and ServerRecurrenceCompetitionBehaviour competing operations.
 public sealed class RecurrenceTransactionTests(PostgreSqlFixture postgres)
     : RecurrenceProof(postgres)
 {
@@ -58,134 +56,6 @@ public sealed class RecurrenceTransactionTests(PostgreSqlFixture postgres)
             Anchor.AddMinutes(10),
             Anchor.AddMinutes(15)
         );
-    }
-
-    [Fact]
-    public async Task CompetingPlanners_OfOneGeneration_WaitAndStageTheOccurrenceOnce()
-    {
-        var definition = Interval(MissedOccurrences.Skip);
-        string connection = await SetupAsync(definition);
-        await using var first = RecurrenceDatabase.Open(connection);
-        await using var transaction = await first.Database.BeginTransactionAsync(Token);
-        var firstPlan = await RecurrenceDatabase.Recurrence.PlanAsync(
-            first.Transaction,
-            Key,
-            definition.Calendar,
-            definition.Missed,
-            Anchor,
-            10,
-            Maintenance,
-            Token
-        );
-        var second = PlanAsync(connection, definition, Anchor);
-        await PostgreSqlSessions.WaitForBlockedAsync(connection, cancellationToken: Token);
-        Assert.False(second.IsCompleted);
-        await transaction.CommitAsync(Token);
-        Assert.Equal(1, firstPlan.Staged);
-        Assert.Equal(0, (await second).Staged);
-        await ExpectedAsync(connection, Anchor.AddMinutes(5));
-    }
-
-    [Fact]
-    public async Task Planning_CancelledWhileWaitingForAnotherPlanner_ThrowsAndCanBeRepeated()
-    {
-        var definition = Interval(MissedOccurrences.Skip);
-        string connection = await SetupAsync(definition);
-        await using var first = RecurrenceDatabase.Open(connection);
-        await using var transaction = await first.Database.BeginTransactionAsync(Token);
-        await RecurrenceDatabase.Recurrence.PlanAsync(
-            first.Transaction,
-            Key,
-            definition.Calendar,
-            definition.Missed,
-            Anchor,
-            10,
-            Maintenance,
-            Token
-        );
-        await using var second = RecurrenceDatabase.Open(connection);
-        await using var secondTransaction = await second.Database.BeginTransactionAsync(Token);
-        using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        var blocked = RecurrenceDatabase.Recurrence.PlanAsync(
-            second.Transaction,
-            Key,
-            definition.Calendar,
-            definition.Missed,
-            Anchor,
-            10,
-            Maintenance,
-            cancelled.Token
-        );
-        await PostgreSqlSessions.WaitForBlockedAsync(connection, cancellationToken: Token);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            CancelledWait.CancelAsync(blocked, cancelled)
-        );
-        await secondTransaction.RollbackAsync(Token);
-        await transaction.RollbackAsync(Token);
-        await ExpectedAsync(connection);
-        Assert.Equal(1, (await PlanAsync(connection, definition, Anchor)).Staged);
-    }
-
-    [Fact]
-    public async Task Stop_DuringOpenPlanning_WaitsAndSuppressesTheOccurrenceItCommitted()
-    {
-        var definition = Interval(MissedOccurrences.Skip);
-        string connection = await SetupAsync(definition);
-        await using var first = RecurrenceDatabase.Open(connection);
-        await using var transaction = await first.Database.BeginTransactionAsync(Token);
-        await RecurrenceDatabase.Recurrence.PlanAsync(
-            first.Transaction,
-            Key,
-            definition.Calendar,
-            definition.Missed,
-            Anchor,
-            10,
-            Maintenance,
-            Token
-        );
-        var stop = StopAsync(connection, 1);
-        await PostgreSqlSessions.WaitForBlockedAsync(connection, cancellationToken: Token);
-        await transaction.CommitAsync(Token);
-        Assert.Equal(new(1, false), await stop);
-        Assert.Equal(new(0, 0, false), await PlanAsync(connection, definition, Anchor.AddDays(1)));
-        await using var read = RecurrenceDatabase.Open(connection);
-        Assert.Equal(
-            DueIntentState.Suppressed,
-            (await read.Set<DueIntentRow>().SingleAsync(Token)).State
-        );
-    }
-
-    [Fact]
-    public async Task Stop_DuringAnOpenRelease_WaitsAndKeepsTheReleasedMessage()
-    {
-        var definition = Interval(MissedOccurrences.Skip);
-        string connection = await SetupAsync(definition);
-        await PlanAsync(connection, definition, Anchor);
-        await using var release = RecurrenceDatabase.Open(connection);
-        await using var transaction = await release.Database.BeginTransactionAsync(Token);
-        Assert.Single(
-            await RecurrenceDatabase.DueIntents.ReleaseAsync(
-                release.Transaction,
-                Key.ScopeKey,
-                Anchor.AddMinutes(5),
-                1,
-                Token
-            )
-        );
-        var stop = StopAsync(connection, 1);
-        await PostgreSqlSessions.WaitForBlockedAsync(connection, cancellationToken: Token);
-        await transaction.CommitAsync(Token);
-        Assert.Equal(new(0, false), await stop);
-        await using var read = RecurrenceDatabase.Open(connection);
-        Assert.Equal(
-            DueIntentState.Released,
-            (await read.Set<DueIntentRow>().SingleAsync(Token)).State
-        );
-        Assert.Equal(
-            RecurringIntentState.Stopped,
-            (await read.Set<RecurringIntentRow>().SingleAsync(Token)).State
-        );
-        Assert.Equal(1, await read.Set<OutboxRow>().CountAsync(Token));
     }
 
     private sealed class LoseResponse : DbTransactionInterceptor

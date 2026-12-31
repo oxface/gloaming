@@ -241,7 +241,7 @@ public abstract class RecurrenceBehaviour<TStore>
 
         var refusal = await Assert.ThrowsAnyAsync<DbException>(() => ChangeAsync("hourly"));
 
-        Assert.Contains("ck_recurrence_json", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains(harness.JsonCheck, refusal.Message, StringComparison.Ordinal);
         Assert.Equal(registered, await GenerationAsync(harness));
         Assert.Equal(1, await ChangeAsync("null"));
 
@@ -374,9 +374,10 @@ public abstract class RecurrenceBehaviour<TStore>
     private static async Task<string> GenerationAsync(RecurrenceHarness<TStore> harness)
     {
         await using var command = harness.Storage.Reads.CreateCommand();
-        command.CommandText =
-            $"SELECT definition || progress || state FROM {harness.GenerationTable}";
-        return (string)(await command.ExecuteScalarAsync(Token))!;
+        command.CommandText = $"SELECT definition, progress, state FROM {harness.GenerationTable}";
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        Assert.True(await reader.ReadAsync(Token));
+        return $"{reader.GetString(0)} {reader.GetString(1)} {reader.GetInt32(2)}";
     }
 
     // A consumer's own calendar: the hourly one under another description.
