@@ -76,7 +76,8 @@ one, with the sections that they link to. These steps catch what a reading can m
 **A turn whose checkpoint was not written now fails.** When the store ended a write with an
 `OperationCanceledException` that wasn't your cancellation, 0.4.0 returned the events as if the turn had
 succeeded. Now the turn throws `WorkflowTurnFailedException` with the store's exception inside, as for
-every other failed write.
+every other failed write that MAF reports. It doesn't report one in the superstep in which an executor
+[halts the workflow](../src/Gloaming.Agents/Gloaming.Agents.Workflows/README.md#when-a-turn-fails).
 
 ### A check of the save guards
 

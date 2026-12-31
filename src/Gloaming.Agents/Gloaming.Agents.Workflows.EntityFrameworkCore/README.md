@@ -53,7 +53,8 @@ comes with your own migrations.
 ## The rules of a write
 
 The exceptions below are those of the store. In a workflow turn, MAF reports a checkpoint that the store couldn't write
-as [a failure of the turn](../Gloaming.Agents.Workflows/README.md#when-a-turn-fails).
+as [a failure of the turn](../Gloaming.Agents.Workflows/README.md#when-a-turn-fails), except in the superstep in which
+an executor halts the workflow.
 
 - **One turn of a conversation at a time.** Hold a lock or a lease of your own for the whole turn. The store takes the
   highest stored sequence of the session and adds one, so two turns at once can choose the same sequence. A unique index
@@ -68,8 +69,8 @@ as [a failure of the turn](../Gloaming.Agents.Workflows/README.md#when-a-turn-fa
   interface has none, so the store uses the one from its constructor for every call. Create a store for each operation.
   Without a transaction, the checkpoint can have been stored all the same.
 - **Give the store the token of the turn.** The turn can't see another one. When that is cancelled during a write and
-  yours isn't, `NativeWorkflowExecution` throws `WorkflowTurnFailedException` with the store's cancellation inside, not
-  an `OperationCanceledException`. A store without a token doesn't stop its calls when you cancel the turn.
+  yours isn't, the write failed: `NativeWorkflowExecution` throws `WorkflowTurnFailedException` with the store's
+  cancellation inside, not an `OperationCanceledException`. A store without a token doesn't stop its calls when you cancel the turn.
 - **Your context factory** can end, after you cancelled, with a cancellation of another token or
   with an exception that has a `DbException` in its chain. You then get your cancellation with that
   exception inside. Any other failure of the factory is thrown as it is.
@@ -109,7 +110,8 @@ A write refuses these, and stores nothing:
 | It is nested deeper than 64 objects and arrays, also when MAF's options allow more | `JsonException` |
 | It is larger than `maxCheckpointBytes`: 8 MiB of UTF-8 text unless you set it, and at least 1 | `AgentCheckpointTooLargeException`, with `Bytes` and `MaxBytes` |
 
-- **In a workflow turn, MAF reports the refusal as a failure of the turn.** `NativeWorkflowExecution` then throws
+- **In a workflow turn, MAF reports the refusal as a failure of the turn,** except after a halt. For a reported one,
+  `NativeWorkflowExecution` throws
   [`WorkflowTurnFailedException`](../Gloaming.Agents.Workflows/README.md#when-a-turn-fails), with the refusal as its
   base exception.
 - **Text takes more bytes than it seems to.** MAF's options for checkpoints escape every character outside ASCII, and
