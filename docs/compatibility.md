@@ -132,9 +132,14 @@ differently, its README lists the
 intakes of distinct identities that can deadlock and handler errors that end the whole transaction
 going uncharged. Keys, failure codes and payload comparison follow one rule on all three databases.
 The [SQLite package](../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md#limits) states
-what one database writer changes. Due intents, contribution sets and recurrence exist on PostgreSQL
-and SQLite, not on SQL Server, and the storage behaviour suite proves them on both. Workflows have
-their own [behaviour suite](../src/Gloaming.Messaging/tests/Behaviour/Workflow) on the three storage
+what one database writer changes. The storage behaviour suite proves due intents on all three
+databases. PostgreSQL and SQL Server alone prove that a release passes the occurrences that another
+transaction holds, how a release and retention read a large table, and which rows retention locks.
+SQL Server alone proves the operations at compatibility levels 100, 120, 130 and 160, and that a
+release which fails leaves its occurrences pending even if the caller commits. Contribution sets and
+recurrence exist on PostgreSQL and SQLite, not on SQL Server, and the suite proves them on both.
+Workflows have their own [behaviour suite](../src/Gloaming.Messaging/tests/Behaviour/Workflow) on
+the three storage
 packages, whose READMEs list what differs. PostgreSQL and SQL Server alone prove the refusal of
 another isolation level and two equal starts that both found no row; SQL Server alone the deadlock
 between transactions that each start several workflows; SQLite alone a deferred transaction beside
@@ -181,7 +186,7 @@ tables prove the comparison. The Messaging storage suite does so in full on Post
 and SQLite, with
 [shared classes](../src/Gloaming.Messaging/tests/Behaviour/Storage/TableVerificationSuite.cs) that
 break each column, key, check and index of every Messaging table that the database's package has;
-SQL Server has none for due intents, contribution sets and recurrence. The receipt suite proves on
+SQL Server has none for contribution sets and recurrence. The receipt suite proves on
 all three that the receipt table is compared too. Both prove on all three that a registration
 records its tables for the one call, whatever else is registered under the same key. The storage
 composition suite proves that call over two families:

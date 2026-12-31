@@ -9,7 +9,7 @@ outside it.
 | --- | --- |
 | [Gloaming.Messaging](Gloaming.Messaging/README.md) | The envelopes, the publisher interface, the roles that a store implements, interval schedules, workflow definitions, and the traces and metrics |
 | [Gloaming.Messaging.Postgres](Gloaming.Messaging.Postgres/README.md) | The stores on PostgreSQL: outbox, inbox, dead letters, retention, backlog reads, due intents, contribution sets, recurrence and workflows |
-| [Gloaming.Messaging.SqlServer](Gloaming.Messaging.SqlServer/README.md) | The stores on SQL Server: outbox, inbox, dead letters, retention, backlog reads and workflows. It has no due intents, contribution sets or recurrence |
+| [Gloaming.Messaging.SqlServer](Gloaming.Messaging.SqlServer/README.md) | The stores on SQL Server: outbox, inbox, dead letters, retention, backlog reads, due intents and workflows. It has no contribution sets or recurrence |
 | [Gloaming.Messaging.Sqlite](Gloaming.Messaging.Sqlite/README.md) | The same stores as on PostgreSQL, on SQLite, which has one writer per database: one dispatcher, and a running inbox handler blocks every other writer |
 | [Gloaming.Messaging.EntityFrameworkCore](Gloaming.Messaging.EntityFrameworkCore/README.md) | For EF Core on each of the three: the dispatch connection, a base class for inbox handlers, and the sources of the hosted workers |
 | [Gloaming.Messaging.EntityFrameworkCore.Postgres](Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md), [Gloaming.Messaging.EntityFrameworkCore.SqlServer](Gloaming.Messaging.EntityFrameworkCore.SqlServer/README.md), [Gloaming.Messaging.EntityFrameworkCore.Sqlite](Gloaming.Messaging.EntityFrameworkCore.Sqlite/README.md) | An EF mapping of the tables, for migrations only |

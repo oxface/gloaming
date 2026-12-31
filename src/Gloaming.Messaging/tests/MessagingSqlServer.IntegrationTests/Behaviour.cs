@@ -127,6 +127,13 @@ public sealed class SqlClientRetentionTests(SqlServerFixture sqlServer)
         );
 }
 
+public sealed class SqlClientDueIntentTests(SqlServerFixture sqlServer)
+    : DueIntentBehaviour<BillingStore>
+{
+    protected override async Task<DueIntentHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerScheduling.CreateAsync<BillingStore>(sqlServer, readCommittedSnapshot: true);
+}
+
 public sealed class SqlClientPayloadTests(SqlServerFixture sqlServer)
     : PayloadBehaviour<BillingStore>
 {
@@ -277,6 +284,13 @@ public sealed class SqlClientInboxCompetitionTests(SqlServerFixture sqlServer)
         );
 }
 
+public sealed class SqlClientDueIntentCompetitionTests(SqlServerFixture sqlServer)
+    : ServerDueIntentCompetitionBehaviour<BillingStore>
+{
+    protected override async Task<DueIntentHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerScheduling.CreateAsync<BillingStore>(sqlServer, readCommittedSnapshot: true);
+}
+
 // Competing writers with READ_COMMITTED_SNAPSHOT off, SQL Server's default for a new database: a
 // plain read takes shared locks and waits for another transaction's uncommitted write.
 //
@@ -318,6 +332,16 @@ public sealed class SqlClientLockingReadInboxTests(SqlServerFixture sqlServer)
         );
 }
 
+public sealed class SqlClientLockingReadDueIntentTests(SqlServerFixture sqlServer)
+    : ServerDueIntentCompetitionBehaviour<BillingStore>
+{
+    protected override async Task<DueIntentHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerScheduling.CreateAsync<BillingStore>(
+            sqlServer,
+            readCommittedSnapshot: false
+        );
+}
+
 // The second run through an EF context (EfContextHarness). What it is there for: EF begins, commits
 // and rolls back each transaction, and the adapter's OpenDispatchConnectionAsync opens each
 // dispatch connection. The stores get the same SqlClient objects as in the plain run, so no other
@@ -342,6 +366,14 @@ public sealed class ArgumentTests()
 {
     public sealed class Billing;
 }
+
+public sealed class DueIntentArgumentTests()
+    : DueIntentArgumentBehaviour<ArgumentTests.Billing>(
+        new SqlServerScheduling.Harness<ArgumentTests.Billing>(
+            new SqlClientHarness<ArgumentTests.Billing>("Server=unopened", new SqlConnection())
+        ),
+        new UntouchableTransaction()
+    );
 
 public sealed class RegistrationTests() : RegistrationBehaviour(new SqlServerRegistrations());
 
@@ -371,6 +403,8 @@ public sealed class IdentifierLimitTests()
         table => new SqlServerInbox<Billing>(table),
         table => new SqlServerInboxDeadLetters<Billing>(table),
         table => new SqlServerInboxProcessor<Billing>(table, TimeSpan.Zero),
+        table => new SqlServerDueIntents<Billing>(table, new("billing", "outbox")),
+        table => new SqlServerDueIntents<Billing>(new("billing", "due_intents"), table),
         table => new SqlServerWorkflow<Billing, Order, Order>(table, Outbox, Definition),
     ];
 
@@ -398,6 +432,15 @@ public sealed class IdentifierLimitTests()
                 table,
                 "billing",
                 "orders",
+                DateTimeOffset.UnixEpoch,
+                1,
+                Token
+            ),
+        table =>
+            SqlServerDueIntentRetention.DeleteClosedBatchAsync(
+                new UntouchableTransaction(),
+                table,
+                "billing",
                 DateTimeOffset.UnixEpoch,
                 1,
                 Token
@@ -442,13 +485,27 @@ public sealed class OpenCancellationTests(SqlServerFixture sqlServer)
 public sealed class MappedTableTests(SqlServerFixture sqlServer)
     : MappedTableBehaviour(new SqlServerMappedTableHarness(sqlServer));
 
-// What an EF module saves with its delivery.
+// What an EF module saves with its delivery and beside its due intents.
 public sealed class EfInboxHandlerTests(SqlServerFixture sqlServer)
     : EfInboxHandlerBehaviour(new SqlServerWorkflowHarness(sqlServer));
 
 // The hosted worker over a batch, whose deliveries each have a context of their own.
 public sealed class EfInboxWorkerTests(SqlServerFixture sqlServer)
     : EfInboxWorkerBehaviour(new SqlServerWorkflowHarness(sqlServer));
+
+public sealed class EfDueIntentTests(SqlServerFixture sqlServer)
+    : EfDueIntentBehaviour(new SqlServerDatabase(sqlServer), Outbox, Intents)
+{
+    private static readonly StorageTable Outbox = new("operations", "outbox");
+    private static readonly StorageTable Intents = new("operations", "due_intents");
+
+    protected override string SchedulingTablesSql =>
+        SqlServerMessagingSchema.CreateOutboxTableSql(Outbox)
+        + SqlServerMessagingSchema.CreateDueIntentTableSql(Intents);
+
+    protected override IDueIntents<WorkflowDatabase> DueIntents { get; } =
+        new SqlServerDueIntents<WorkflowDatabase>(Intents, Outbox);
+}
 
 // The shared workflow classes. SqlServerWorkflowCompetitionTests and
 // SqlServerWorkflowUnreadableRowTests have cases of their own and are in their own files.

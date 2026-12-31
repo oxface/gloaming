@@ -19,6 +19,7 @@ internal sealed class SqlServerRegistrations : StorageRegistrations
             '\n',
             SqlServerMessagingSchema.CreateOutboxTableSql(table("outbox")),
             SqlServerMessagingSchema.CreateInboxTableSql(table("inbox")),
+            SqlServerMessagingSchema.CreateDueIntentTableSql(table("due")),
             SqlServerMessagingSchema.CreateWorkflowTableSql(table("workflows"))
         );
 
@@ -60,6 +61,12 @@ internal sealed class SqlServerRegistrations : StorageRegistrations
                 services =>
                     services.AddSqlServerInboxProcessor<TStore>(table("inbox"), TimeSpan.Zero),
                 $"inbox table {table("inbox")}"
+            ),
+            new(
+                nameof(SqlServerDueIntentServiceCollectionExtensions.AddSqlServerDueIntents),
+                services => services.AddSqlServerDueIntents<TStore>(table("due"), table("outbox")),
+                $"due-intent table {table("due")}",
+                $"outbox table {table("outbox")}"
             ),
             new(
                 nameof(SqlServerWorkflowServiceCollectionExtensions.AddSqlServerWorkflow),

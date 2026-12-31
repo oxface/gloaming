@@ -193,6 +193,58 @@ public static class SqlServerMessagingModelBuilderExtensions
         return model;
     }
 
+    /// <summary>Maps one due-intent table.</summary>
+    /// <remarks>Its entity is named <c>Gloaming.DueIntent:schema.name</c>.</remarks>
+    /// <param name="model">The model of the context whose migrations own the table.</param>
+    /// <param name="table">The due-intent table.</param>
+    /// <returns>The same model builder.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units, or the
+    /// table's name starts with <c>#</c>.</exception>
+    public static ModelBuilder ConfigureSqlServerDueIntentTable(
+        this ModelBuilder model,
+        StorageTable table
+    )
+    {
+        var mapped = new MappedTable(model, "DueIntent", table);
+        mapped.Required<string>("ScopeKey", "scope_key", KeyText).UseCollation(KeyCollation);
+        mapped.Required<Guid>("ScheduleId", "schedule_id", "uniqueidentifier");
+        mapped.Required<Guid>("OccurrenceId", "occurrence_id", "uniqueidentifier");
+        mapped.Required<DateTimeOffset>("DueAt", "due_at", Time);
+        mapped.Required<int>("State", "state", "int");
+        mapped.Optional<DateTimeOffset?>("ClosedAt", "closed_at", Time);
+        mapped.Required<Guid>("MessageId", "message_id", "uniqueidentifier");
+        mapped.Required<string>("RouteKey", "route_key", KeyText).UseCollation(KeyCollation);
+        mapped.Required<string>("MessageName", "message_name", Text);
+        mapped.Required<int>("SchemaVersion", "schema_version", "int");
+        mapped.Required<string>("Payload", "payload", Text);
+        mapped.Optional<string>("TenantKey", "tenant_key", Text);
+        mapped.Optional<string>("CorrelationId", "correlation_id", Text);
+        mapped.Optional<string>("CausationId", "causation_id", Text);
+        mapped.Optional<string>("TraceParent", "trace_parent", Text);
+        mapped.Optional<string>("TraceState", "trace_state", Text);
+
+        mapped.Key("ScopeKey", "ScheduleId", "OccurrenceId");
+        mapped.Check(
+            "closed",
+            "(state = 1 AND closed_at IS NULL) OR (state <> 1 AND closed_at IS NOT NULL)"
+        );
+        mapped.Check("payload", "ISJSON(payload, VALUE) = 1");
+        mapped.Check("schema", "schema_version > 0");
+        mapped.Check("state", "state IN (1, 2, 3)");
+        mapped.UniqueIndex("ix_message", "MessageId");
+        mapped.Index(
+            "ix_pending",
+            ["ScopeKey", "DueAt", "ScheduleId", "OccurrenceId"],
+            "state = 1"
+        );
+        mapped.Index(
+            "ix_closed",
+            ["ScopeKey", "ClosedAt", "ScheduleId", "OccurrenceId"],
+            "closed_at IS NOT NULL"
+        );
+        return model;
+    }
+
     /// <summary>Maps one workflow table.</summary>
     /// <remarks>Its entity is named <c>Gloaming.Workflow:schema.name</c>.</remarks>
     /// <param name="model">The model of the context whose migrations own the table.</param>

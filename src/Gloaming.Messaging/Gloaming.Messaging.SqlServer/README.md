@@ -1,14 +1,14 @@
 # Gloaming.Messaging.SqlServer
 
 The SQL Server stores for Gloaming.Messaging, on the caller's Microsoft.Data.SqlClient connection and
-transaction: outbox, inbox, dead letters, retention, backlog reads and workflows, with the DDL of their
-tables.
+transaction: outbox, inbox, dead letters, retention, backlog reads, due intents and workflows, with the DDL
+of their tables.
 
 ## When to use it
 
 Your module keeps its data in SQL Server 2022 or later, through SqlClient, Dapper or EF Core, and its
-messages must commit with its business writes. Due intents, contribution sets and recurrence have no SQL
-Server store. Read [the differences from PostgreSQL](#differences-from-postgresql) if you know that store.
+messages must commit with its business writes. Contribution sets and recurrence have no SQL Server store.
+Read [the differences from PostgreSQL](#differences-from-postgresql) if you know that store.
 
 ## Install
 
@@ -56,12 +56,12 @@ Dispatch, intake and processing are as in the
 
 ## Tables
 
-`SqlServerMessagingSchema.CreateOutboxTableSql(table)`, `CreateInboxTableSql(table)` and
-`CreateWorkflowTableSql(table)` return the DDL as text. The outbox and the inbox each have one
-`CREATE TABLE` with its defaults and check constraints, and `CREATE INDEX` statements for pending work,
-dead-letter reads and retention. Nothing runs it: copy the literal text into a migration you own, such as
-`migrationBuilder.Sql(...)`, a DbUp script or a plain SQL file.
-[Before 1.0 a release may change a table](../../../docs/compatibility.md#pre-10-versions).
+`SqlServerMessagingSchema.CreateOutboxTableSql(table)`, `CreateInboxTableSql(table)`,
+`CreateDueIntentTableSql(table)` and `CreateWorkflowTableSql(table)` return the DDL as text. The outbox, the
+inbox and the due intents each have one `CREATE TABLE` with its check constraints and any defaults, and
+`CREATE INDEX` statements for pending work and retention, and for dead-letter reads or message IDs. Nothing
+runs it: copy the literal text into a migration you own, such as `migrationBuilder.Sql(...)`, a DbUp script or
+a plain SQL file. [Before 1.0 a release may change a table](../../../docs/compatibility.md#pre-10-versions).
 
 ```csharp
 Console.WriteLine(SqlServerMessagingSchema.CreateOutboxTableSql(new StorageTable("billing", "outbox")));
@@ -83,11 +83,12 @@ use `migrationBuilder.EnsureSchema(...)`. Grants stay yours.
 - **Two names can clash.** SQL Server allows a constraint name once per schema, so the second `CREATE TABLE`
   fails with error 2714 when the constraint names are equal. Compare the two table names with every `]`
   read as `)`, as the database compares names. They clash if they are equal, if both name an outbox or inbox
-  and share their first 102 UTF-16 code units, if both name a workflow table and share their first 109, or if
-  one names a workflow table, the other an outbox or inbox, and they share their first 125, because every
+  and share their first 102 UTF-16 code units, if both name a workflow table and share their first 109, if one
+  names a due-intent table, the other a due-intent table, outbox or inbox, and they share their first 117, or
+  if one names a workflow table, the other any other table, and they share their first 125, because every
   table has a `pk_` name. If the cut splits a surrogate pair in both names, one fewer common unit is enough.
 - **Indexes have the same names in every table:** `ix_pending`, `ix_dead_letters`, `ix_dispatched`,
-  `ix_received` and `ix_processed`. SQL Server needs them unique only within a table.
+  `ix_received`, `ix_processed`, `ix_closed` and `ix_message`. SQL Server needs them unique only within a table.
 
 ### Keep these indexes
 
@@ -113,6 +114,12 @@ The statements depend on the indexes of the DDL text:
   (error 315) or while it doesn't start with those keys (error 362 or 365).
 - **The inbox's primary key.** Retention also seeks each receipt's primary key entry, with `FORCESEEK` and
   no index name, so every call fails with error 8622 while the key is missing or disabled.
+- **The due intents' `ix_pending`, `ix_closed`, `ix_message` and clustered primary key.** A release reads
+  `ix_pending` by name, seeking `scope_key` and `due_at`, and retention `ix_closed`, seeking `scope_key` and
+  `closed_at`. Suppression, release and retention lock through the primary key, whatever its name. A call
+  fails while an index that it names is missing or renamed (error 308), disabled (error 315) or doesn't start
+  with those keys (error 362 or 365), and retention with error 8622 while the unique index on `message_id` is
+  missing or disabled.
 - **The included columns of the outbox's pending and dead-letter indexes.** The backlog read counts from
   these two indexes. Without the columns SQL Server scans the clustered index, dispatched rows included.
 
@@ -120,7 +127,7 @@ The statements depend on the indexes of the DDL text:
 
 The columns are those of the PostgreSQL tables with SQL Server types: `uniqueidentifier` IDs,
 `nvarchar(max)` text for JSON, `datetimeoffset(7)` times stored in UTC from `SYSDATETIMEOFFSET()`, and
-`bigint` counts. The route, subscription and producer keys are `nvarchar(256)`, the length the
+`bigint` counts. The route, subscription, producer and scope keys are `nvarchar(256)`, the length the
 [shared key rule](../Gloaming.Messaging/README.md#shared-storage-rules) admits, and failure codes
 `nvarchar(128)`, all under the binary collation `Latin1_General_100_BIN2`.
 
@@ -156,7 +163,8 @@ On SQL Server the login needs `VIEW DEFINITION` on each table. Messaging's own r
 
 - A `tenant_key` tightened to `NOT NULL` is accepted.
 - The inbox's indexes `ix_pending` and `ix_processed` must have those names, because the processing step
-  names the first and retention the second.
+  names the first and retention the second. For the same reason the due intents' `ix_pending` and `ix_closed`
+  must have theirs.
 - A masked column is accepted, but with a mask on one such as `payload`, a worker whose login lacks
   `UNMASK` would publish or process masked data.
 
@@ -173,7 +181,9 @@ On SQL Server the login needs `VIEW DEFINITION` on each table. Messaging's own r
 | Dead-letter `ListAsync`, `GetAsync`, `RedriveAsync` | The caller's transaction | Any isolation level | The caller |
 | `SqlServerOutboxDiagnostics.ReadBacklogAsync` | The caller's transaction | ReadCommitted | The caller |
 | `SqlServerMessagingSchema.Verify…Async` | An open connection with no transaction on it | Begins its own transaction | Nobody; the method rolls it back |
-| `SqlServerOutboxRetention.DeleteDispatchedBatchAsync`, `SqlServerInboxRetention.DeleteProcessedBatchAsync` | The caller's transaction | ReadCommitted | The caller |
+| `SqlServerDueIntents.StageAsync` | The caller's transaction | Any isolation level | The caller |
+| `SqlServerDueIntents.SuppressAsync`, `SuppressPendingAsync`, `ReleaseAsync` | The caller's transaction | ReadCommitted | The caller |
+| `SqlServerOutboxRetention.DeleteDispatchedBatchAsync`, `SqlServerInboxRetention.DeleteProcessedBatchAsync`, `SqlServerDueIntentRetention.DeleteClosedBatchAsync` | The caller's transaction | ReadCommitted | The caller |
 
 ReadCommitted is SqlClient's and EF's default. The ReadCommitted operations reject any other
 isolation level with `InvalidOperationException` before any SQL. Every operation rejects in the same way a
@@ -201,15 +211,15 @@ outcome isn't recorded, and the dispatcher throws `OutboxOutcomeNotConfirmedExce
 - **Timeouts.** Commands set no `CommandTimeout`, so each inherits the connection string's
   `Command Timeout` (SqlClient's default is 30 seconds). EF's command timeout setting doesn't apply to
   them. Lock waits follow the session's `LOCK_TIMEOUT`.
-- **Counts.** Results that depend on how many rows a statement changed take `@@ROWCOUNT` from the
-  statement's own batch, in an output parameter, and not the driver's count: intake's `Queued`, completion
-  and failure accounting in processing steps, failure accounting in dispatch, `RedriveAsync`, the retention
-  counts and a workflow's start and turns. `SET NOCOUNT ON`, whether a pooled session kept it or the
-  server's `user options` set it, therefore doesn't change them, and neither do the rows that a trigger
-  writes or the result sets that it returns. An `INSTEAD OF` trigger replaces the statement, and the count
-  is still of the rows that the statement addressed, so such a trigger must make the change itself. The
-  claim and the completion of a dispatch read the messages themselves instead of a count, from the last
-  result set of their command, whose first column has a name of the package's own.
+- **Counts.** Results that depend on how many rows a statement changed take `@@ROWCOUNT` from the statement's
+  own batch, in an output parameter, and not the driver's count: intake's `Queued`, completion and failure
+  accounting in processing steps, failure accounting in dispatch, `RedriveAsync`, the retention counts, the
+  count of `SuppressPendingAsync` and a workflow's start and turns. `SET NOCOUNT ON`, whether a pooled session
+  kept it or the server's `user options` set it, therefore doesn't change them, and neither do the rows that a
+  trigger writes or the result sets that it returns. An `INSTEAD OF` trigger replaces the statement, and the
+  count is still of the rows that the statement addressed, so such a trigger must make the change itself. The
+  claim and the completion of a dispatch and a release of due intents read the messages themselves instead of
+  a count, from the last result set of their command, whose first column has a name of the package's own.
 - **Parameters.** A text input parameter is declared `nvarchar(4000)`, or `nvarchar(max)` for a value longer
   than 4,000 UTF-16 code units, so a change of length within either range reuses the same declaration. For
   an outbox or inbox insert the package generates at most two combinations of text parameter declarations,
@@ -388,6 +398,52 @@ Take this table as a caution, not as a complete list:
 | `RedriveAsync`, inbox or outbox | `ListAsync` of the same role | Off |
 | Inbox processing step | `GetAsync` or `ListAsync`, then `RedriveAsync`, in one `SERIALIZABLE` transaction | On or off |
 
+## Due intents
+
+`SqlServerDueIntents` implements the [due intents guide](../docs/due-intents.md). `state` is 1 while an
+occurrence is pending, 2 when it is suppressed and 3 when it is released. The table is clustered on its key,
+`scope_key`, `schedule_id` and `occurrence_id`.
+
+**Suppression** reads its occurrence `WITH (UPDLOCK, ROWLOCK)`, so it waits for the transaction that holds it
+and decides on what that committed, with `READ_COMMITTED_SNAPSHOT` on or off. `SuppressPendingAsync` reads
+the pending occurrences of the schedule in the order of the key and locks all of them, not only those that it
+suppresses, until your transaction ends. A release passes them meanwhile. With the snapshot off it can also
+wait for other operations on the same schedule when it looks for more work.
+
+**A release** lists the due occurrences without keeping locks, locks each by its key, and skips those that
+another transaction holds. It keeps the locks of its batch and of no other occurrence. It then copies the
+messages into the outbox, where each gets a `queued_at` 100 ns after the one before it, so that dispatch
+follows the order of the release. If the copy fails, for example because the outbox has the message ID
+already, the release throws and marks nothing, so the occurrences stay pending even if you commit the
+transaction. An insert trigger on the outbox that leaves an error number behind makes the release throw too.
+
+**Retention** locks an occurrence's row, its entry in `ix_closed` and its entry in the unique index on
+`message_id` before it deletes any (`XLOCK, READPAST, ROWLOCK`), and passes an occurrence when another
+transaction holds one of the three. It locks no pending occurrence. What
+[retention can still wait for](#intake-and-retention) is the same as in the inbox.
+
+- **Ties.** Occurrences that are due at the same instant follow the order of schedule and occurrence ID in
+  which SQL Server compares `uniqueidentifier`, which is not PostgreSQL's order.
+- **A deadlock to expect.** A transaction that stages an occurrence into a schedule and then suppresses the
+  schedule's pending ones can deadlock with another that suppresses the same schedule. Suppress first, and
+  stage afterwards.
+
+**Lock escalation.** From some thousand locks of one statement on one index, SQL Server can replace them with
+an exclusive lock on the whole table until your transaction ends. Every other operation on the table then
+waits, also a release. On SQL Server 2022, with no other session in the tables:
+
+| Operation | Rows locked | Table locked |
+| --- | --- | --- |
+| `ReleaseAsync` | Up to 5,000 occurrences | From 6,000 occurrences, the due intents and the outbox |
+| `SuppressPendingAsync` | Up to 6,000 pending occurrences in the schedule | From 6,500 pending occurrences in the schedule, whatever `maxCount` is |
+
+Between the two numbers either can happen. Keep the `maxCount` of a release well below 5,000. A batch of
+retention is too small for it. While another transaction holds locks in the table, SQL Server keeps the row
+locks.
+
+The runtime login needs `SELECT`, `INSERT` and `UPDATE` on the table and `INSERT` on the outbox. Retention
+needs `SELECT` and `DELETE` on the table.
+
 ## Workflows
 
 `SqlServerWorkflow` stores [durable continuations](../docs/workflows.md), one row per workflow with the
@@ -444,8 +500,8 @@ The runtime login needs `SELECT` and `UPDATE`, and `INSERT` to start workflows.
   after `last_failed_at`, a dead letter's `dead_lettered_at` is that same time, and a redrive stores one
   time as `available_at` and `last_redriven_at`. The column defaults read it once for each column, so a
   new row's `available_at` can differ by some milliseconds from its `queued_at` or `received_at`.
-- **Triggers.** A trigger of yours on an outbox or inbox table may write other rows, return result sets
-  and fail the statement. It must leave the row that the statement changed as the statement wrote it, and
+- **Triggers.** A trigger of yours on an outbox, inbox or due-intent table may write other rows, return result
+  sets and fail the statement. It must leave the row that the statement changed as the statement wrote it, and
   an `INSTEAD OF` trigger must make the change itself. No result set of a trigger is read, neither as a
   message nor as a [count](#row-versioning-timeouts-and-counts).
   - **An outbox trigger that takes the lease away.** If the selected message lacks the claim's token
@@ -481,6 +537,7 @@ The runtime login needs `SELECT` and `UPDATE`, and `INSERT` to start workflows.
 | `AddSqlServerInbox<TStore>(table, maxPayloadBytes)` | `IInbox<TStore>` | Scoped |
 | `AddSqlServerInboxDeadLetters<TStore>(table)` | `IInboxDeadLetters<TStore>` | Scoped |
 | `AddSqlServerInboxProcessor<TStore>(table, retryDelay)` | `IInboxProcessor<TStore>` | Scoped |
+| `AddSqlServerDueIntents<TStore>(table, outbox, maxPayloadBytes)` | `IDueIntents<TStore>` | Scoped |
 | `AddSqlServerWorkflow<TStore, TStart, TState>(table, definition)` | `IWorkflow<TStart, TState>`, over the store's registered `IOutbox` | Scoped |
 
 They resolve their dependencies as the

@@ -45,6 +45,11 @@ internal sealed partial class SqlServerTableVerificationHarness(
             SqlServerMessagingSchema.VerifyInboxTableAsync
         ),
         VerifiedDdl.One(
+            "due intents",
+            SqlServerMessagingSchema.CreateDueIntentTableSql,
+            SqlServerMessagingSchema.VerifyDueIntentTableAsync
+        ),
+        VerifiedDdl.One(
             "workflows",
             SqlServerMessagingSchema.CreateWorkflowTableSql,
             SqlServerMessagingSchema.VerifyWorkflowTableAsync
