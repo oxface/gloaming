@@ -112,8 +112,12 @@ Register it with `services.AddHttpActorContext<SessionActorResolver>()`.
 - **Use it only for a claim that your application put into its session.** A provider's `sub` is unique only
   together with its issuer, so it needs a lookup of both, as
   [Wholesale](../../../samples/Wholesale/Api/HttpIntegration/ApplicationActorResolver.cs) does.
-- **It returns null,** which ends in `HttpActorResolutionException`, for a missing, empty, blank, repeated or
-  malformed claim and for several authenticated identities.
+- **It returns null,** which ends in `HttpActorResolutionException`, for a missing, empty, blank or repeated
+  claim, for a claim that `Guid` does not read in the `D` format and for several authenticated identities.
+  [Your own ID type](../Gloaming.ActorIdentity/README.md#your-own-id-type) names what that format reads beyond
+  the text that you write.
+- **It takes the one authenticated identity, whatever scheme made it.** If another scheme's identity can carry
+  this claim, check `AuthenticationType` too.
 - **A request without an authenticated identity never reaches it** and gets `Actor.Anonymous`. A claim on an
   identity that is not authenticated counts for nothing.
 - **Look for the claim type that the principal has.** With their default `MapInboundClaims = true`, the JWT
