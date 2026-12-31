@@ -27,10 +27,14 @@ A turn runs on the caller's transaction. It locks the workflow's row, runs the h
 then enqueues the returned request through the module's `IOutbox`, each at once with SQL. One commit or
 rollback therefore decides the row and the request together, and a turn needs no `SaveChanges`.
 
-**A competing operation waits.** A start, reply or signal of the same workflow waits for the open turn's
-transaction and then answers as a later call does: an equal start or reply returns the committed progress,
-and other input or a signal that the workflow doesn't wait for is refused. After a rollback it takes the
-turn itself, or finds no workflow if the start was rolled back.
+**A competing operation waits** for the open turn's transaction and then answers as a later call does: an
+equal start or reply returns the committed progress, and other input or a signal that the workflow doesn't
+wait for is refused. After a rollback it takes the turn itself, or finds no workflow if the start was rolled
+back. A reply or signal waits before its handler runs. A start waits at the latest at its insert, which can
+come after its handler: on PostgreSQL when the other start hasn't committed as this one reads, on SQL Server
+only when both read before either inserted, and on SQLite never. What fails before the insert fails at once,
+for its own reason, such as a handler that throws or a turn that is refused. Repeated with equal input after
+the other start commits, it returns the progress.
 
 **PostgreSQL needs a lock of its own for a start**, because its locking read can't see a row that another
 transaction has inserted and not committed. A start takes an advisory lock inside its insert, and a reply or
@@ -42,8 +46,10 @@ SHA-256 frame of the [command receipts](0023-logical-command-receipts.md), becau
 need a new public member or dependency. A collision only makes two transactions wait for each other.
 
 **The row is written before the request**, because for a start only the insert tells whether it won. The
-outbox can still refuse the request, for example for its size, and a commit after that would store a
-workflow that waits for a request nobody sent. So when an operation throws, the caller rolls back.
+turn is checked before the first write, the request's size included where the outbox's `Admit` checks it, as
+Gloaming's outboxes do. The enqueue can still fail after the row is written, for example because the
+database refuses the insert, and a commit after that would store a workflow that waits for a request nobody
+sent. So when an operation throws, the caller rolls back.
 
 ## Rejected alternatives
 
@@ -52,7 +58,10 @@ workflow that waits for a request nobody sent. So when an operation throws, the 
 - **Failing the competing operation with a conflict exception.** The answer would depend on timing:
   a concurrent duplicate would fail where a later one returns progress, and in the inbox it would
   use up an attempt. SQLite's writers never overlap, so a caller could not meet that exception
-  there.
+  there. It would fail every competing operation, also one whose own turn is valid. Whether a start that
+  fails for its own reason throws or returns the progress depends on timing too. That is accepted: it
+  takes equal starts with different results, and waiting and reading again after a failure would add a
+  branch for that rare case.
 - **A savepoint around the two writes.** It adds round trips to every turn on a server database,
   and the outbox and due intents rely on the caller's rollback in the same way.
 - **A thin EF package over the storage packages.** All it could add is the call to
