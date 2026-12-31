@@ -38,9 +38,9 @@ each subscription with a waiting or dead-lettered delivery, in the database's or
   delivery that keeps failing therefore shows in the age before it is dead-lettered.
 - An overdue delivery can be in work at this moment: the row says nothing about an open step.
 - The numbers can be out of date at once, and two reads share no snapshot.
-- **On SQL Server with `READ_COMMITTED_SNAPSHOT` off, the counts aren't one committed state.** A delivery that
-  moves during the read, for example from waiting to dead-lettered, can be counted twice or not at all. A
-  later read corrects it, so [don't alert on one
+- **On SQL Server with `READ_COMMITTED_SNAPSHOT` off, the counts can mix states.** A delivery that moves
+  during the read, for example from waiting to dead-lettered, can be counted twice or not at all. A later read
+  can meet other changes, so [don't alert on one
   reading](../Gloaming.Messaging.SqlServer/README.md#row-versioning-timeouts-and-counts).
 - The read sees your own uncommitted writes, so give monitoring a transaction of its own.
 - The read counts the waiting and dead-lettered deliveries of the whole table. While they are few beside the

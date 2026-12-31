@@ -13,9 +13,9 @@ public static class SqlServerInboxDiagnostics
     /// <c>READ_COMMITTED_SNAPSHOT</c> off, the read can wait for other transactions' uncommitted writes
     /// to the table. For committed-only monitoring, use a separate ReadCommitted transaction
     /// with no pending writes. SQL Server permissions apply; EF query filters do not.
-    /// With <c>READ_COMMITTED_SNAPSHOT</c> off, the counts also don't belong to one committed state: a
-    /// delivery that a retry, a dead letter or a redrive moves during the read can be counted twice or
-    /// not at all. With it on, they do.
+    /// With <c>READ_COMMITTED_SNAPSHOT</c> off, the read also locks as it goes and can mix states: a
+    /// delivery that a retry, a dead letter or a redrive moves meanwhile can be counted twice or not at
+    /// all. With it on, the counts are of one snapshot plus the caller's own writes.
     /// Counts the waiting and dead-lettered deliveries of the whole table. The filtered indexes on them let
     /// the database pass over the processed ones while the counted ones are few; with another
     /// distribution or plan it can read the whole table.

@@ -13,9 +13,10 @@ public static class SqlServerDueIntentDiagnostics
     /// <c>READ_COMMITTED_SNAPSHOT</c> off, the read can wait for other transactions' uncommitted writes
     /// to the table. For committed-only monitoring, use a separate ReadCommitted transaction
     /// with no pending writes. SQL Server permissions apply; EF query filters do not.
-    /// With <c>READ_COMMITTED_SNAPSHOT</c> off, the counts also don't belong to one committed state:
-    /// some of the occurrences that are staged, released or suppressed during the read can be counted
-    /// as before that and others as after it. With it on, they do.
+    /// With <c>READ_COMMITTED_SNAPSHOT</c> off, the read also locks as it goes and can mix states:
+    /// some of the occurrences that are staged, released or suppressed meanwhile can be counted as
+    /// before that and others as after it. With it on, the counts are of one snapshot plus the caller's
+    /// own writes.
     /// Counts the pending occurrences of the whole table, those of the far future included. The filtered
     /// index on them lets the database pass over the closed ones while the pending ones are few; with
     /// another distribution or plan it can read the whole table.

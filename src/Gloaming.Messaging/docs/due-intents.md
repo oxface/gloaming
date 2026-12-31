@@ -168,8 +168,8 @@ SQL Server or SQLite counterpart. `ObservedAt` is the one database time that eve
 - The read counts all pending occurrences of the table, not only the late ones. While they are few beside the
   closed ones, the index on them lets the database pass over the closed ones. With many pending ones, or
   another plan, it can read the whole table, the retained history included.
-- On SQL Server with `READ_COMMITTED_SNAPSHOT` off, the counts aren't one committed state: some of the changes
-  made during the read can be counted and others not, so [don't alert on one
+- On SQL Server with `READ_COMMITTED_SNAPSHOT` off, the counts can mix states: some of the changes made
+  during the read can be counted and others not, so [don't alert on one
   reading](../Gloaming.Messaging.SqlServer/README.md#row-versioning-timeouts-and-counts).
 - The read returns every scope and takes none, so authorize that in your own code. Give monitoring a
   transaction of its own, because the read sees your uncommitted writes. The other [advice for the
