@@ -46,6 +46,7 @@ public sealed class CloseMonth(IActorContextAccessor actors)
 
 ## Guides
 
+- [Your own ID type](#your-own-id-type): write your ID as an `ActorId` and read it back.
 - [Actor and tenant in one operation](../../Gloaming.Tenancy/README.md#actor-and-tenant-in-one-operation):
   this package together with `Gloaming.Tenancy`.
 - [The sample's actor resolver](../../../samples/Wholesale/Api/HttpIntegration/ApplicationActorResolver.cs):
@@ -62,6 +63,41 @@ public sealed class CloseMonth(IActorContextAccessor actors)
 
 `RequireIdentifiedActor()` returns the executing actor and throws `IdentifiedActorRequiredException` when
 it is anonymous. It looks neither at the initiator nor at trust or permission.
+
+## Your own ID type
+
+`ActorId` holds text and has no conversion to an ID type of yours. Keep both directions in one class, in a
+project that the code that sets the actor and the code that reads it both reference:
+
+```csharp
+public static class UserActors
+{
+    public static Actor ToActor(this UserId user) =>
+        Actor.Human(new ActorId(user.Value.ToString("D")));
+
+    public static UserId RequireUser(this ActorContext context)
+    {
+        IdentifiedActor actor = context.RequireIdentifiedActor();
+        return actor.Kind == ActorKind.Human
+            && Guid.TryParseExact(actor.Id.Value, "D", out Guid value)
+                ? new UserId(value)
+                : throw new InvalidOperationException("The operation requires a user as its actor.");
+    }
+}
+
+// In a module:
+UserId user = actors.Current.RequireUser();
+```
+
+`RequireUser` throws `IdentifiedActorRequiredException` for the anonymous actor, and
+`InvalidOperationException` for a system actor or for text that is no GUID in this format.
+
+- **Write and read one fixed format** that doesn't depend on the culture.
+- **Write one spelling.** `ActorId` compares text, while a parser can accept several spellings of one value:
+  `Guid` also reads upper-case digits and surrounding spaces, which make another `ActorId` for the same user.
+- **Check `Kind`.** A system actor's ID can be a name or the text of a user's ID.
+- **Leave the ID out of the exception message,** as text and as an interpolated `ActorId`, `Actor` or
+  `IdentifiedActor`, whose `ToString` prints it. An ID can be personal data.
 
 ## The holder of a scope
 
