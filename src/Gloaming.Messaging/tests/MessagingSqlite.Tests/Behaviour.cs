@@ -188,8 +188,16 @@ public sealed class ArgumentTests()
     public sealed class Billing;
 }
 
-public sealed class SchedulingArgumentTests()
-    : SchedulingArgumentBehaviour<ArgumentTests.Billing>(
+public sealed class DueIntentArgumentTests()
+    : DueIntentArgumentBehaviour<ArgumentTests.Billing>(
+        new SqliteScheduling.Harness<ArgumentTests.Billing>(
+            SqliteCaller.Unopened<ArgumentTests.Billing>()
+        ),
+        new UntouchableTransaction()
+    );
+
+public sealed class ContributionArgumentTests()
+    : ContributionArgumentBehaviour<ArgumentTests.Billing>(
         new SqliteScheduling.Harness<ArgumentTests.Billing>(
             SqliteCaller.Unopened<ArgumentTests.Billing>()
         ),
@@ -220,25 +228,34 @@ public sealed class EfInboxHandlerTests(SqliteFixture sqlite)
 public sealed class EfInboxWorkerTests(SqliteFixture sqlite)
     : EfInboxWorkerBehaviour(new SqliteWorkflowHarness(sqlite));
 
-public sealed class EfSchedulingTests(SqliteFixture sqlite)
-    : EfSchedulingBehaviour(new SqliteDatabase(sqlite), Outbox, Due, Recurring)
+public sealed class EfDueIntentTests(SqliteFixture sqlite)
+    : EfDueIntentBehaviour(new SqliteDatabase(sqlite), Outbox, Intents)
 {
     private static readonly StorageTable Outbox = new("main", "outbox");
-    private static readonly StorageTable Due = new("main", "due_intents");
-    private static readonly StorageTable Recurring = new("main", "recurring_intents");
+    private static readonly StorageTable Intents = new("main", "due_intents");
 
     protected override string SchedulingTablesSql =>
         SqliteMessagingSchema.CreateOutboxTableSql(Outbox)
-        + SqliteMessagingSchema.CreateDueIntentTableSql(Due)
-        + SqliteMessagingSchema.CreateRecurringIntentTableSql(Recurring);
+        + SqliteMessagingSchema.CreateDueIntentTableSql(Intents);
 
     protected override IDueIntents<WorkflowDatabase> DueIntents { get; } =
-        new SqliteDueIntents<WorkflowDatabase>(Due, Outbox);
+        new SqliteDueIntents<WorkflowDatabase>(Intents, Outbox);
+}
+
+public sealed class EfRecurrenceTests(SqliteFixture sqlite)
+    : EfRecurrenceBehaviour(new SqliteDatabase(sqlite), Intents, Recurring)
+{
+    private static readonly StorageTable Intents = new("main", "due_intents");
+    private static readonly StorageTable Recurring = new("main", "recurring_intents");
+
+    protected override string SchedulingTablesSql =>
+        SqliteMessagingSchema.CreateDueIntentTableSql(Intents)
+        + SqliteMessagingSchema.CreateRecurringIntentTableSql(Recurring);
 
     protected override IRecurringIntents<WorkflowDatabase> Recurrence { get; } =
         new SqliteRecurringIntents<WorkflowDatabase>(
             Recurring,
-            new SqliteDueIntents<WorkflowDatabase>(Due, Outbox)
+            new SqliteDueIntents<WorkflowDatabase>(Intents, new("main", "outbox"))
         );
 }
 

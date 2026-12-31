@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Text.Json;
+using System.Transactions;
 using Gloaming.Messaging.StorageAuthoring;
 
 namespace Gloaming.Messaging.StorageBehaviour;
@@ -504,5 +505,29 @@ public abstract class ContributionBehaviour<TStore> : SchedulingSuite<TStore>
         );
 
         Assert.Equal((key, "ana"), (conflict.Key, conflict.ContributorId));
+    }
+
+    // No call here reaches the outbox or the due intents: the set stays open, and the new one has no
+    // timeout signal to stage. So only the call's own check can refuse it.
+    [Fact]
+    public async Task ContributionOperations_BesideAnAmbientTransaction_AreRejected()
+    {
+        await using var harness = await HarnessAsync();
+        var set = Set();
+        await RegisterAsync(harness, set, Definition());
+        var sets = harness.ContributionSets();
+        await using var transaction = await harness.Storage.BeginAsync();
+        using var ambient = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled);
+        foreach (
+            var call in new Func<DbTransaction, Task>[]
+            {
+                tx => sets.RegisterAsync(tx, Set(), new(["ana"], 1, Message(), null), Token),
+                tx => sets.AddAsync(tx, set, "ana", Value(), Token),
+                tx => sets.TimeoutAsync(tx, set, Due.AddMinutes(-1), Token),
+            }
+        )
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                call(transaction.Transaction)
+            );
     }
 }

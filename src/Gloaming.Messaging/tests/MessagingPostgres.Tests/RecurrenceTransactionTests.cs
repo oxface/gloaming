@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 namespace Gloaming.Messaging.Postgres.Tests;
 
 // An EF caller's lost commit response, and competing operations, which decide on what the earlier
-// one committed. RecurrenceBehaviour proves rollback and savepoints, EfSchedulingBehaviour a failed
+// one committed. RecurrenceBehaviour proves rollback and savepoints, EfRecurrenceBehaviour a failed
 // save.
 public sealed class RecurrenceTransactionTests(PostgreSqlFixture postgres)
     : RecurrenceProof(postgres)

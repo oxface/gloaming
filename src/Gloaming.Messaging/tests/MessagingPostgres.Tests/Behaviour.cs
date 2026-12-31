@@ -252,7 +252,14 @@ public sealed class NpgsqlStatementCancellationTests(PostgreSqlFixture postgres)
 public sealed class NpgsqlDueIntentTests(PostgreSqlFixture postgres)
     : DueIntentBehaviour<BillingStore>
 {
-    protected override async Task<SchedulingHarness<BillingStore>> HarnessAsync() =>
+    protected override async Task<DueIntentHarness<BillingStore>> HarnessAsync() =>
+        await PostgresScheduling.CreateAsync<BillingStore>(postgres);
+}
+
+public sealed class NpgsqlDueIntentCompetitionTests(PostgreSqlFixture postgres)
+    : ServerDueIntentCompetitionBehaviour<BillingStore>
+{
+    protected override async Task<DueIntentHarness<BillingStore>> HarnessAsync() =>
         await PostgresScheduling.CreateAsync<BillingStore>(postgres);
 }
 
@@ -300,8 +307,16 @@ public sealed class ArgumentTests()
     public sealed class Billing;
 }
 
-public sealed class SchedulingArgumentTests()
-    : SchedulingArgumentBehaviour<ArgumentTests.Billing>(
+public sealed class DueIntentArgumentTests()
+    : DueIntentArgumentBehaviour<ArgumentTests.Billing>(
+        new PostgresScheduling.Harness<ArgumentTests.Billing>(
+            new NpgsqlHarness<ArgumentTests.Billing>("Host=unopened", new NpgsqlConnection())
+        ),
+        new UntouchableTransaction()
+    );
+
+public sealed class ContributionArgumentTests()
+    : ContributionArgumentBehaviour<ArgumentTests.Billing>(
         new PostgresScheduling.Harness<ArgumentTests.Billing>(
             new NpgsqlHarness<ArgumentTests.Billing>("Host=unopened", new NpgsqlConnection())
         ),
@@ -439,25 +454,34 @@ public sealed class EfInboxHandlerTests(PostgreSqlFixture postgres)
 public sealed class EfInboxWorkerTests(PostgreSqlFixture postgres)
     : EfInboxWorkerBehaviour(new PostgresWorkflowHarness(postgres));
 
-public sealed class EfSchedulingTests(PostgreSqlFixture postgres)
-    : EfSchedulingBehaviour(new PostgreSqlDatabase(postgres), Outbox, Due, Recurring)
+public sealed class EfDueIntentTests(PostgreSqlFixture postgres)
+    : EfDueIntentBehaviour(new PostgreSqlDatabase(postgres), Outbox, Intents)
 {
     private static readonly StorageTable Outbox = new("operations", "outbox");
-    private static readonly StorageTable Due = new("operations", "due_intents");
-    private static readonly StorageTable Recurring = new("operations", "recurring_intents");
+    private static readonly StorageTable Intents = new("operations", "due_intents");
 
     protected override string SchedulingTablesSql =>
         PostgresMessagingSchema.CreateOutboxTableSql(Outbox)
-        + PostgresMessagingSchema.CreateDueIntentTableSql(Due)
-        + PostgresMessagingSchema.CreateRecurringIntentTableSql(Recurring);
+        + PostgresMessagingSchema.CreateDueIntentTableSql(Intents);
 
     protected override IDueIntents<WorkflowDatabase> DueIntents { get; } =
-        new PostgresDueIntents<WorkflowDatabase>(Due, Outbox);
+        new PostgresDueIntents<WorkflowDatabase>(Intents, Outbox);
+}
+
+public sealed class EfRecurrenceTests(PostgreSqlFixture postgres)
+    : EfRecurrenceBehaviour(new PostgreSqlDatabase(postgres), Intents, Recurring)
+{
+    private static readonly StorageTable Intents = new("operations", "due_intents");
+    private static readonly StorageTable Recurring = new("operations", "recurring_intents");
+
+    protected override string SchedulingTablesSql =>
+        PostgresMessagingSchema.CreateDueIntentTableSql(Intents)
+        + PostgresMessagingSchema.CreateRecurringIntentTableSql(Recurring);
 
     protected override IRecurringIntents<WorkflowDatabase> Recurrence { get; } =
         new PostgresRecurringIntents<WorkflowDatabase>(
             Recurring,
-            new PostgresDueIntents<WorkflowDatabase>(Due, Outbox)
+            new PostgresDueIntents<WorkflowDatabase>(Intents, new("operations", "outbox"))
         );
 }
 
