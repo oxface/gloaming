@@ -42,8 +42,7 @@ public sealed class SqlServerOutbox<TStore> : IOutbox<TStore>
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        ArgumentNullException.ThrowIfNull(message);
-        JsonAdmission.AdmitSize(message.Payload, "message payload", _maxPayloadBytes);
+        Admit(message);
         DriverTransaction.RequireOpen(transaction, "Enqueue");
 
         await using var insert = SqlServerSql.Command(
@@ -67,5 +66,13 @@ public sealed class SqlServerOutbox<TStore> : IOutbox<TStore>
         SqlServerSql.Parameter(insert, "traceParent", message.TraceParent);
         SqlServerSql.Parameter(insert, "traceState", message.TraceState);
         await DriverCallCancellation.ExecuteNonQueryAsync(insert, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public void Admit(OutgoingMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        JsonAdmission.AdmitSize(message.Payload, "message payload", _maxPayloadBytes);
     }
 }

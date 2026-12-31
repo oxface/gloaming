@@ -32,11 +32,11 @@ worker](../../samples/Wholesale/Worker/Broker/README.md) has request and reply o
 | Guide | Read it to |
 | --- | --- |
 | [Outbox](docs/outbox.md) | enqueue with a business change, and dispatch, also by route |
-| [Outbox recovery](docs/outbox-recovery.md) | decide on failed publications, and inspect and redrive dead letters |
+| [Outbox recovery](docs/outbox-recovery.md) | decide on failed publications, and inspect, redrive and discard dead letters |
 | [Outbox backlog](docs/outbox-observability.md) | count what waits, is leased or is dead-lettered |
 | [Outbox retention](docs/outbox-retention.md) | delete dispatched messages |
 | [Inbox](docs/inbox.md) | store a delivery before you acknowledge it, and process it once per receipt |
-| [Inbox recovery](docs/inbox-recovery.md) | decide on failed deliveries, and inspect and redrive dead letters |
+| [Inbox recovery](docs/inbox-recovery.md) | decide on failed deliveries, and inspect, redrive and discard dead letters |
 | [Inbox retention](docs/inbox-retention.md) | delete processed receipts, and know what can then run again |
 | [Due intents](docs/due-intents.md) | send a message at a later time, or suppress it |
 | [Contribution sets](docs/contributions.md) | wait for several named results, or a timeout |
@@ -52,7 +52,7 @@ worker](../../samples/Wholesale/Worker/Broker/README.md) has request and reply o
   and only the publications of an outbox batch overlap within it. No lease is renewed.
 - **Exactly-once effects outside the database.** A message can be published more than once. Executions that
   end in a crash, a lost lease or an unconfirmed completion are not capped.
-- **Editing stored work.** No discard, purge or payload edit of dead letters, no replay of completed
+- **Editing stored work.** No payload edit of dead letters and no discard of several at once, no replay of completed
   messages, no permanent register of duplicates, and no scheduler for retention.
 - **A replay position.** The order of dispatch or of stored rows is no safe cursor. The [committed feed of
   the event store](../Gloaming.EventSourcing/Gloaming.EventSourcing/README.md#committed-event-feed-contract)

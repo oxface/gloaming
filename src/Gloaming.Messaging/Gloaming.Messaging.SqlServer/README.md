@@ -178,7 +178,7 @@ On SQL Server the login needs `VIEW DEFINITION` on each table. Messaging's own r
 | `SqlServerInboxProcessor.ProcessAsync` | The caller's transaction | ReadCommitted | The caller |
 | `SqlServerWorkflow.StartAsync`, `HandleReplyAsync`, `SignalAsync` | The caller's transaction | ReadCommitted | The caller |
 | `SqlServerWorkflow.ReadAsync` | The caller's transaction | Any isolation level | The caller |
-| Dead-letter `ListAsync`, `GetAsync`, `RedriveAsync` | The caller's transaction | Any isolation level | The caller |
+| Dead-letter `ListAsync`, `GetAsync`, `RedriveAsync`, `DiscardAsync` | The caller's transaction | Any isolation level | The caller |
 | `SqlServerOutboxDiagnostics.ReadBacklogAsync` | The caller's transaction | ReadCommitted | The caller |
 | `SqlServerMessagingSchema.Verify…Async` | An open connection with no transaction on it | Begins its own transaction | Nobody; the method rolls it back |
 | `SqlServerDueIntents.StageAsync` | The caller's transaction | Any isolation level | The caller |
@@ -213,13 +213,14 @@ outcome isn't recorded, and the dispatcher throws `OutboxOutcomeNotConfirmedExce
   them. Lock waits follow the session's `LOCK_TIMEOUT`.
 - **Counts.** Results that depend on how many rows a statement changed take `@@ROWCOUNT` from the statement's
   own batch, in an output parameter, and not the driver's count: intake's `Queued`, completion and failure
-  accounting in processing steps, failure accounting in dispatch, `RedriveAsync`, the retention counts, the
-  count of `SuppressPendingAsync` and a workflow's start and turns. `SET NOCOUNT ON`, whether a pooled session
-  kept it or the server's `user options` set it, therefore doesn't change them, and neither do the rows that a
-  trigger writes or the result sets that it returns. An `INSTEAD OF` trigger replaces the statement, and the
-  count is still of the rows that the statement addressed, so such a trigger must make the change itself. The
-  claim and the completion of a dispatch and a release of due intents read the messages themselves instead of
-  a count, from the last result set of their command, whose first column has a name of the package's own.
+  accounting in processing steps, failure accounting in dispatch, `RedriveAsync`, `DiscardAsync`, the
+  retention counts, the count of `SuppressPendingAsync` and a workflow's start and turns. `SET NOCOUNT ON`,
+  whether a pooled session kept it or the server's `user options` set it, therefore doesn't change them, and
+  neither do the rows that a trigger writes or the result sets that it returns. An `INSTEAD OF` trigger
+  replaces the statement, and the count is still of the rows that the statement addressed, so such a trigger
+  must make the change itself. The claim and the completion of a dispatch and a release of due intents read
+  the messages themselves instead of a count, from the last result set of their command, whose first column
+  has a name of the package's own.
 - **Parameters.** A text input parameter is declared `nvarchar(4000)`, or `nvarchar(max)` for a value longer
   than 4,000 UTF-16 code units, so a change of length within either range reuses the same declaration. For
   an outbox or inbox insert the package generates at most two combinations of text parameter declarations,
@@ -271,10 +272,10 @@ that ends the transaction [takes all of the step's outcomes back](#differences-f
 
 **Beside an open step,** retention doesn't wait for the handler, because it reads only processed deliveries
 and [passes a locked one](#intake-and-retention). For the other operations the plan decides which rows they
-read, and so whether they wait. Intake, another step and `RedriveAsync` for another delivery normally don't.
-`RedriveAsync` waits when it names the delivery the step holds, for example when an operator redrives the
-same dead letter twice and a step has already taken it. It returns `NotApplied` once the step's transaction
-ends, and the step keeps its work.
+read, and so whether they wait. Intake, another step, and `RedriveAsync` or `DiscardAsync` for another
+delivery normally don't. These two wait when they name the delivery the step holds, for example when an
+operator redrives the same dead letter twice and a step has already taken it. They return `NotApplied` once
+the step's transaction ends, and the step keeps its work.
 
 After the step has written its result, an intake of the same identity waits until the caller
 commits if `READ_COMMITTED_SNAPSHOT` is off.
@@ -338,9 +339,9 @@ A dispatcher waits for an open batch of outbox retention in one case: it records
 that a successor has dispatched in the meantime, and the batch deletes that message. Once the batch commits,
 the claim counts as lost.
 
-An intake or `RedriveAsync` that needs a receipt of an open batch waits for the batch, and so does an intake
-of a new message whose key range ends at one. The batch can also keep a lock on the row of a receipt that it
-passed, and `RedriveAsync` then waits for it. With `READ_COMMITTED_SNAPSHOT` off, `GetAsync` waits in both
+An intake, `RedriveAsync` or `DiscardAsync` that needs a receipt of an open batch waits for the batch, and
+so does an intake of a new message whose key range ends at one. The batch can also keep a lock on the row of
+a receipt that it passed, and `RedriveAsync` or `DiscardAsync` then waits for it. With `READ_COMMITTED_SNAPSHOT` off, `GetAsync` waits in both
 cases, and the intake of a duplicate waits for a passed receipt too. Commit each batch in a transaction of
 its own, so that they wait no longer than one batch takes.
 
@@ -382,11 +383,11 @@ inserts, and does so from some hundred rows. An enqueue or a retention batch tha
 for the copy's transaction. The copy can deadlock with every transaction that has locked rows on several
 pages of the outbox: retention, a transaction with several enqueues or another bulk insert.
 
-**`RedriveAsync`.** It changes a row before the row's entry in `ix_dead_letters`. An operation that locks the
-two in the other order, as `ListAsync` does, can deadlock with it. `RedriveAsync` can also deadlock with an
-open processing step when its transaction already read the dead letters under `SERIALIZABLE`: the read's
-locks stay until the transaction ends, so the step waits for them while the redrive waits for the step. To
-avoid that one, read and redrive in separate transactions.
+**`RedriveAsync` and `DiscardAsync`.** They change a row before the row's entry in `ix_dead_letters`. An
+operation that locks the two in the other order, as `ListAsync` does, can deadlock with them. They can also
+deadlock with an open processing step when their transaction already read the dead letters under
+`SERIALIZABLE`: the read's locks stay until the transaction ends, so the step waits for them while the
+redrive or discard waits for the step. To avoid that one, read in a transaction of its own.
 
 Retention [waits for no row](#intake-and-retention), so inbox retention is in none of these deadlocks, and
 outbox retention only in the one with a bulk copy, whose page locks it waits for.
@@ -395,8 +396,8 @@ Take this table as a caution, not as a complete list:
 | One side | The other side, for the same delivery or message | `READ_COMMITTED_SNAPSHOT` |
 | --- | --- | --- |
 | Outbox retention, or a transaction with several enqueues | `SqlBulkCopy` of your own, for any messages | On or off |
-| `RedriveAsync`, inbox or outbox | `ListAsync` of the same role | Off |
-| Inbox processing step | `GetAsync` or `ListAsync`, then `RedriveAsync`, in one `SERIALIZABLE` transaction | On or off |
+| `RedriveAsync` or `DiscardAsync`, inbox or outbox | `ListAsync` of the same role | Off |
+| Inbox processing step | `GetAsync` or `ListAsync`, then `RedriveAsync` or `DiscardAsync`, in one `SERIALIZABLE` transaction | On or off |
 
 ## Due intents
 

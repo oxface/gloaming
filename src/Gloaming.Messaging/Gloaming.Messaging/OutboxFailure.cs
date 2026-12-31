@@ -4,8 +4,9 @@ namespace Gloaming.Messaging;
 /// <remarks>The counts include this failure and are stored only if the dispatcher records
 /// it.</remarks>
 /// <param name="Message">The stored envelope, unchanged; its metadata grants no authority.</param>
-/// <param name="Exception">The original publisher exception, or a <see cref="TimeoutException"/> wrapping the
-/// cancellation when publication outlasted three quarters of the lease; acceptance may already have occurred.</param>
+/// <param name="Exception">The original publisher exception, or a <see cref="TimeoutException"/> wrapping it
+/// when it is a cancellation, or is or contains a <see cref="System.Data.Common.DbException"/>, and publication
+/// outlasted three quarters of the lease; acceptance may already have occurred.</param>
 /// <param name="FailureCount">Publisher and rebuild failures over the message's lifetime, including
 /// this one.</param>
 /// <param name="FailuresSinceRedrive">Such failures since the latest applied operator

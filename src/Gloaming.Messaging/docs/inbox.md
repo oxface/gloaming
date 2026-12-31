@@ -72,8 +72,9 @@ number written as `1.0` for `1` make no difference; the order of an array does. 
 compared.
 
 Each stored delivery has a `ReceiptId`, generated at intake. A repeat and a redrive keep it. Repeats are
-recognized only as long as the row exists: after [retention](inbox-retention.md) deletes it, the same
-message can be stored again, with a new `ReceiptId`.
+recognized only as long as the row exists: after [retention](inbox-retention.md) or an operator's
+[discard](inbox-recovery.md#discard-a-dead-letter) deletes it, the same message can be stored again, with a
+new `ReceiptId`.
 
 ## Store several deliveries in one transaction
 
@@ -216,6 +217,7 @@ saves the tracked changes.
   business row still need your constraint or version check.
 - **Honour the token.** A handler that ignores it holds the lock and delays shutdown.
 
-Rows stay until [retention](inbox-retention.md) deletes the processed ones. [Schema
+Rows stay until [retention](inbox-retention.md) deletes a processed one or an operator
+[discards](inbox-recovery.md#discard-a-dead-letter) a dead letter. [Schema
 compatibility](schema-compatibility.md) says how a handler reads older versions of a message. The [Delivery
 sample](../samples/Delivery/README.md) is a complete receiver and worker.

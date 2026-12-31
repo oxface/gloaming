@@ -132,6 +132,25 @@ public abstract class StorageSuite<TStore>
         }
     }
 
+    protected static async Task DeadLetterAsync(
+        StorageHarness<TStore> harness,
+        string code,
+        params OutgoingMessage[] messages
+    )
+    {
+        await EnqueueCommittedAsync(harness, messages);
+        var dispatcher = harness.Dispatcher(
+            new RecordingPublisher { Failing = true },
+            new OutboxPolicy<TStore>(code)
+        );
+        var connection = await harness.DispatchConnectionAsync();
+        foreach (var _ in messages)
+            Assert.Equal(
+                new OutboxDispatchResult(0, 1, 0),
+                await dispatcher.DispatchAsync(connection, 1, Token)
+            );
+    }
+
     // Counts what is committed, or what the given open transaction sees. Only the harness's quoted
     // table names and the suite's fixed predicates are concatenated.
     protected static async Task<long> CountAsync(

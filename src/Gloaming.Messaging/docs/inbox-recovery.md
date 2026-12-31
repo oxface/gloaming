@@ -1,12 +1,13 @@
 # Inbox recovery
 
 This guide is for whoever decides what happens to a delivery whose handler fails. It covers the failure
-policy, what is stored after a failure, exceptions that leave it unrecorded, inspecting and redriving dead
-letters, and the database grants. [Processing](inbox.md#separate-local-processing) describes a step.
+policy, what is stored after a failure, exceptions that leave it unrecorded, inspecting, redriving and
+discarding dead letters, and the database grants. [Processing](inbox.md#separate-local-processing) describes
+a step.
 
 - A failed delivery is **retried** after a delay, without an end, unless a policy dead-letters it.
 - A **dead letter** stays in the inbox table and is never selected again until an operator redrives it.
-  Intake still recognizes a repeat of it.
+  Intake still recognizes a repeat of it, until an operator [discards](#discard-a-dead-letter) it.
 - A stored row that no longer forms an envelope is dead-lettered at once.
 
 ## Consumer classification and stop policy
@@ -172,8 +173,30 @@ since you read it. Of two redrives with the same receipt ID and revision, one ap
 your commit is lost, repeat the redrive with the same two values: if the first one had committed, the repeat
 doesn't apply.
 
-There is no operation that edits a payload, discards a delivery or marks it as processed. Recording who
-redrove what is yours.
+There is no operation that edits a payload or marks a delivery as processed. Recording who redrove what is
+yours.
+
+## Discard a dead letter
+
+```csharp
+var result = await deadLetters.DiscardAsync(transaction.GetDbTransaction(), "rendering.jobs", "exports",
+    messageId, item.ReceiptId, item.Revision, cancellationToken);
+```
+
+`DiscardAsync` deletes the row of a dead letter that nobody wants. It applies under the same condition as a
+redrive: only to a dead letter that still has the receipt ID and the revision you pass. `Discarded` means
+that the row is deleted in your transaction, for good when you commit. `NotApplied` means that nothing
+changed, for the same reasons as with a redrive. One call discards one delivery, and nothing discards one
+unless you call it.
+
+**After a discard, a redelivery of the message is queued again, and its handler can run again.** Intake
+recognizes a repeat by the stored row, as [retention](inbox-retention.md#what-expiry-means) explains. So
+discard a delivery when the transport no longer redelivers it, or when running its handler does no harm. The new
+receipt has another receipt ID, so a repeated discard with the old one doesn't reach it. That also makes the
+discard safe to repeat after a lost response to your commit.
+
+The payload, the failure counts and the last failure are gone with the row. To keep a record of what was
+discarded and by whom, write it in the same transaction when the result is `Discarded`.
 
 ## Schema and grants
 
@@ -192,6 +215,12 @@ On PostgreSQL, besides `USAGE` on the schema, a login needs on the inbox table:
 | A processor | `SELECT`, and `UPDATE` on `processed_at`, `available_at`, `revision`, `failure_count`, `failures_since_redrive`, `last_failed_at`, `last_failure_code` and `dead_lettered_at` |
 | An operator who inspects | `SELECT` on the columns that a query returns or tests, `receipt_id` included, without `payload` |
 | An operator who redrives | The same, and `UPDATE` on `dead_lettered_at`, `available_at`, `failures_since_redrive`, `revision`, `redrive_count` and `last_redriven_at` |
+| An operator who discards | `DELETE` on the table, and `SELECT` on `subscription_key`, `producer_key`, `message_id`, `receipt_id`, `revision`, `processed_at` and `dead_lettered_at`. No `UPDATE` |
+
+`DELETE` covers the whole table, so a login that has it can delete waiting deliveries with SQL of its own;
+row security can prevent that. Under row security a discard needs policies for `SELECT` and `DELETE` that
+admit the row, and returns `NotApplied` without them. On SQL Server the login needs `SELECT` and `DELETE` on
+the table; SQLite has no grants.
 
 Column grants don't enforce the protocol: a login that may update these columns can do so with SQL of its
 own. The library checks no grants.

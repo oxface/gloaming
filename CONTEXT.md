@@ -131,14 +131,19 @@ and a redrive keep it. After the row is deleted, the same message can be stored 
 _Avoid_: Message ID, command receipt
 
 **Dead letter**:
-An inbox delivery or outbox message that stays stored and isn't selected again until it is redriven. The
-consumer's failure policy decides it, or Gloaming when the stored row no longer forms an envelope. It takes
+An inbox delivery or outbox message that isn't selected again until it is redriven, and stays stored until
+it is discarded. The consumer's failure policy decides it, or Gloaming when the stored row no longer forms an envelope. It takes
 nothing back that a transport has already accepted.
 
 **Redrive**:
 An operator's request that makes a dead letter eligible again, with the same identity and payload. Its
 failures since the redrive are counted anew.
 _Avoid_: Retry (an automatic further attempt), replay, resend
+
+**Discard**:
+An operator's request that deletes the stored row of a dead letter that nobody wants. Of a discarded
+delivery nothing is left to recognize a repeat by.
+_Avoid_: Purge, retention (the deletion of completed work by age)
 
 **Due intent**:
 A complete message for a later time, stored with the instant at which it becomes due. It can be suppressed

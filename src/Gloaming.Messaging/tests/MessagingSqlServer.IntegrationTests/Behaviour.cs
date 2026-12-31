@@ -116,6 +116,17 @@ public sealed class SqlClientDeadLetterTests(SqlServerFixture sqlServer)
         );
 }
 
+public sealed class SqlClientDeadLetterDiscardTests(SqlServerFixture sqlServer)
+    : DeadLetterDiscardBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
+            sqlServer,
+            readCommittedSnapshot: true,
+            Token
+        );
+}
+
 public sealed class SqlClientRetentionTests(SqlServerFixture sqlServer)
     : RetentionBehaviour<BillingStore>
 {
@@ -214,6 +225,8 @@ public sealed class SqlClientDriverCallTests()
             ["list"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
             ["get inbox"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
             ["get outbox"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
+            ["discard inbox"] = [DriverCall.NonQuery],
+            ["discard outbox"] = [DriverCall.NonQuery],
             ["backlog"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
             ["read workflow"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
             ["verify"] =

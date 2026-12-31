@@ -14,8 +14,9 @@ namespace Gloaming.Messaging;
 /// </para>
 /// <para>
 /// A start, reply or signal waits while another transaction has an open turn of the same workflow,
-/// its start included, and then answers as a later call does. Each of the three requires a
-/// ReadCommitted transaction on PostgreSQL and SQL Server and throws
+/// its start included, and then answers as a later call does. Only a start that is refused itself,
+/// or whose handler throws, can end otherwise, as <see cref="StartAsync"/> describes. Each of the
+/// three requires a ReadCommitted transaction on PostgreSQL and SQL Server and throws
 /// <see cref="InvalidOperationException"/> for any other, for an ended transaction, and beside an
 /// ambient <c>System.Transactions</c> transaction.
 /// </para>
@@ -29,8 +30,10 @@ public interface IWorkflow<TStart, TState>
     /// <summary>Starts a workflow once.</summary>
     /// <remarks>A repeated start with equal input returns the current progress and writes nothing.
     /// When two equal starts compete, the start handler can run for both; only the stored one's
-    /// request is sent. When this throws, roll the transaction back: the row can already be written,
-    /// and a commit would store the workflow without its request.</remarks>
+    /// request is sent. A start whose own handler throws, or whose turn is refused, throws even
+    /// when another start is storing the workflow; repeated with equal input after that one commits,
+    /// it returns the progress. When this throws, roll the transaction back: the row can already be
+    /// written, and a commit would store the workflow without its request.</remarks>
     /// <param name="transaction">The caller's open transaction.</param>
     /// <param name="key">The new workflow's identity.</param>
     /// <param name="input">The start input, stored to compare with repeated starts.</param>
@@ -53,8 +56,7 @@ public interface IWorkflow<TStart, TState>
     /// <exception cref="System.Text.Json.JsonException">The input or the state that the start
     /// handler returned breaks the rule of <see cref="Gloaming.Json.JsonAdmission.Admit"/>, or
     /// can't be written with the definition's JSON options; the state must also be read back with
-    /// them. Also when the request's payload is longer than the outbox's budget, which is found
-    /// after the row is written.</exception>
+    /// them. Also when the request's payload is longer than the outbox's budget.</exception>
     Task<WorkflowSnapshot<TState>> StartAsync(
         DbTransaction transaction,
         WorkflowKey key,
@@ -92,7 +94,7 @@ public interface IWorkflow<TStart, TState>
     /// <exception cref="System.Text.Json.JsonException">The state that the continuation returned
     /// breaks the rule of <see cref="Gloaming.Json.JsonAdmission.Admit"/>, or can't be written and
     /// read back with the definition's JSON options. Also when the request's payload is longer than
-    /// the outbox's budget, which is found after the row is written.</exception>
+    /// the outbox's budget.</exception>
     Task<WorkflowSnapshot<TState>> HandleReplyAsync(
         DbTransaction transaction,
         WorkflowKey key,
@@ -128,7 +130,7 @@ public interface IWorkflow<TStart, TState>
     /// <exception cref="System.Text.Json.JsonException">The state that the signal handler returned
     /// breaks the rule of <see cref="Gloaming.Json.JsonAdmission.Admit"/>, or can't be written and
     /// read back with the definition's JSON options. Also when the request's payload is longer than
-    /// the outbox's budget, which is found after the row is written.</exception>
+    /// the outbox's budget.</exception>
     Task<WorkflowSnapshot<TState>> SignalAsync<TSignal>(
         DbTransaction transaction,
         WorkflowKey key,

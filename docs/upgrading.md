@@ -1,7 +1,7 @@
 # Upgrading
 
 For applications that move to a newer Gloaming release. The steps apply to every upgrade; the
-sections after them say what to change from 0.3.0 to 0.4.0.
+sections after them say what to change for one release each.
 
 ## Steps for every upgrade
 
@@ -43,6 +43,14 @@ one, with the sections that they link to. These steps catch what a reading can m
    release it ships in: a host on the new version fails before a renaming migration is applied, and
    one on the previous version fails after it. Going back across such a migration needs a reverse
    migration that you write.
+
+## From 0.4.0 to 0.5.0
+
+### Outbox failure policies
+
+| What 0.4.0 gave a policy | What it gets now, and what to change |
+| --- | --- |
+| After the [publication's deadline](../src/Gloaming.Messaging/docs/outbox.md#the-time-a-publication-has), an exception of the publisher that is or contains a `DbException`, as it was thrown | A `TimeoutException` with that exception inside, also for a database error that has nothing to do with the deadline. An `IOutboxFailurePolicy` that matches the driver's type, for example to dead-letter a duplicate, also reads `InnerException` of a `TimeoutException`. `PublicationFailure` of an `OutboxFailureAccountingException` changes in the same way |
 
 ## From 0.3.0 to 0.4.0
 

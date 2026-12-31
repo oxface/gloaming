@@ -9,8 +9,9 @@ public sealed class OutboxFailureAccountingException : Exception
 {
     /// <summary>Keeps the message's identity and both errors without its envelope.</summary>
     /// <param name="messageId">The message's identity.</param>
-    /// <param name="publicationFailure">The original publisher or envelope rebuild error, which
-    /// becomes the inner exception and can quote a fragment of a stored or published value.</param>
+    /// <param name="publicationFailure">The envelope rebuild error, or the publication's failure as
+    /// <see cref="OutboxFailure.Exception"/> has it. It becomes the inner exception and can quote a
+    /// fragment of a stored or published value.</param>
     /// <param name="accountingFailure">The error that stopped the failure's recording.</param>
     /// <param name="retainedEnvelopeUnreadable">Whether the original error came from rebuilding the
     /// stored envelope.</param>
@@ -34,9 +35,10 @@ public sealed class OutboxFailureAccountingException : Exception
     /// <summary>The message's identity.</summary>
     public Guid MessageId { get; }
 
-    /// <summary>The original envelope rebuild or publisher error, also the inner
-    /// exception.</summary>
-    /// <remarks>A publisher error does not prove that the transport rejected the message. The error
+    /// <summary>The envelope rebuild error, or the publication's failure as
+    /// <see cref="OutboxFailure.Exception"/> has it, also the inner exception.</summary>
+    /// <remarks>After the publication's deadline that can be a <see cref="TimeoutException"/> around the
+    /// publisher's error. A publisher error does not prove that the transport rejected the message. The error
     /// can quote a fragment of a stored or published value.
     /// <see cref="RetainedEnvelopeUnreadable"/> says when it is the rebuild error.</remarks>
     public Exception PublicationFailure { get; }

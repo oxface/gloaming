@@ -113,7 +113,7 @@ convention the EF context type or a marker class; Gloaming never resolves it.
 
 | Role | Operation | Runs on | Contract |
 | --- | --- | --- | --- |
-| `IOutbox<TStore>` | `EnqueueAsync` inserts a message. | Your transaction. | [Outbox](../docs/outbox.md#enqueue) |
+| `IOutbox<TStore>` | `EnqueueAsync` inserts a message; `Admit` only checks its size. | Your transaction; `Admit` uses none. | [Outbox](../docs/outbox.md#enqueue) |
 | `IOutboxDispatcher<TStore>` | `DispatchAsync` claims, publishes and completes up to as many messages as you ask for. | Your open connection, in its own short transactions. | [Outbox](../docs/outbox.md#dispatch) |
 | `IInbox<TStore>` | `ReceiveAsync` stores a delivery. | Your transaction. | [Inbox](../docs/inbox.md#intake-before-acceptance) |
 | `IInboxProcessor<TStore>` | `ProcessAsync` processes up to as many deliveries as you ask for. | Your transaction. | [Inbox](../docs/inbox.md#separate-local-processing) |
@@ -121,7 +121,7 @@ convention the EF context type or a marker class; Gloaming never resolves it.
 | `IDueIntents<TStore>` | `StageAsync`, `SuppressAsync`, `SuppressPendingAsync` and `ReleaseAsync` for future messages. | Your transaction. | [Due intents](../docs/due-intents.md) |
 | `IContributionSets<TStore>` | `RegisterAsync`, `AddAsync` and `TimeoutAsync` for one set. | Your transaction. | [Contribution sets](../docs/contributions.md) |
 | `IRecurringIntents<TStore>` | `RegisterAsync`, `PlanAsync` and `StopAsync` for a recurring schedule. | Your transaction. | [Recurrence](../docs/recurrence.md) |
-| `IOutboxDeadLetters<TStore>`, `IInboxDeadLetters<TStore>` | `ListAsync`, `GetAsync` and `RedriveAsync`. | Your transaction. | [Outbox](../docs/outbox-recovery.md#authorized-inspection-and-redrive) and [inbox](../docs/inbox-recovery.md#authorized-redrive-of-retained-work) recovery |
+| `IOutboxDeadLetters<TStore>`, `IInboxDeadLetters<TStore>` | `ListAsync`, `GetAsync`, `RedriveAsync` and `DiscardAsync`. | Your transaction. | [Outbox](../docs/outbox-recovery.md#authorized-inspection-and-redrive) and [inbox](../docs/inbox-recovery.md#authorized-redrive-of-retained-work) recovery |
 | `IOutboxFailurePolicy<TStore>`, `IInboxFailurePolicy<TStore>` | `Decide` chooses a retry or a dead letter. | No transaction. | [Outbox](../docs/outbox-recovery.md#consumer-failure-policy) and [inbox](../docs/inbox-recovery.md#consumer-classification-and-stop-policy) recovery |
 | `IOutboxConnectionSource<TStore>`, `IInboxTransactionSource<TStore>` | Open what one attempt of a hosted worker runs on. | | [Hosting](../Gloaming.Messaging.Hosting/README.md#select-a-worker) |
 | `IInboxTransactionJoin<TStore>` | `JoinAsync` lets the scope of one delivery work in the step's transaction. | The step's transaction, in `InboxDelivery.Transaction`. | [Hosting](../Gloaming.Messaging.Hosting/README.md#process-several-deliveries-in-one-step) |

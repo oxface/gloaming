@@ -34,6 +34,10 @@ await transaction.CommitAsync(cancellationToken);
   projection sends nothing.
 - A message ID that is already in the table fails with the driver's unique violation, and a payload over the
   [budget](../Gloaming.Messaging/README.md#payload-admission) with `JsonException`.
+- **`Admit(message)` makes the size check alone,** and stores nothing. Call it first when you write with SQL
+  before you enqueue and want a refusal before those writes; a workflow does. When you implement
+  `IOutbox<TStore>` yourself, `Admit` accepts every message unless you write it, so an outbox that wraps
+  another one passes the call on.
 
 ## Dispatch
 
@@ -81,9 +85,13 @@ batch size.
 ### The time a publication has
 
 The publisher's token is cancelled after three quarters of `LeaseDuration`, counted from before the claim,
-so that the outcome can be recorded before another dispatcher may claim the message. An
-`OperationCanceledException` that the publisher throws then is recorded as a failure with a
-`TimeoutException`; another exception is recorded as it is.
+so that the outcome can be recorded before another dispatcher may claim the message. When the publisher then
+throws an `OperationCanceledException`, or an exception that is or contains a `DbException`, the failure
+policy receives a `TimeoutException` with that exception inside. A driver can report a cancelled statement as
+a `DbException`, as SqlClient does, so a database error with another cause becomes a `TimeoutException` too
+when it arrives that late: read the inner exception to tell them apart. Any other exception reaches the policy
+as it is. When you have cancelled the dispatch as well, these same exceptions count as [your
+cancellation](outbox-recovery.md#what-is-counted) and not as a timeout.
 
 `LeaseDuration` is at most 30 days, `MessagingStorageRules.MaxLeaseDuration`. A longer one throws
 `ArgumentOutOfRangeException` when the dispatcher is registered or constructed.

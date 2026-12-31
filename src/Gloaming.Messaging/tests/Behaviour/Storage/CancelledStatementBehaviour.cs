@@ -229,6 +229,13 @@ public abstract class CancelledStatementBehaviour<TStore>(
                 1,
                 token
             ),
+            "discard outbox" => storage.OutboxDeadLetters.DiscardAsync(
+                transaction,
+                message.RouteKey,
+                Guid.NewGuid(),
+                1,
+                token
+            ),
             "backlog" => storage.BacklogAsync(transaction, message.RouteKey, token),
             "delete completed" => storage.DeleteCompletedAsync(
                 transaction,
@@ -267,6 +274,15 @@ public abstract class CancelledStatementBehaviour<TStore>(
                 token
             ),
             "redrive inbox" => storage.InboxDeadLetters.RedriveAsync(
+                transaction,
+                Subscription,
+                Producer,
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                1,
+                token
+            ),
+            "discard inbox" => storage.InboxDeadLetters.DiscardAsync(
                 transaction,
                 Subscription,
                 Producer,

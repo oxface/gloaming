@@ -95,6 +95,12 @@ public sealed class SqliteDeadLetterTests : DeadLetterBehaviour<BillingStore>
         await SqliteCaller.CreateAsync<BillingStore>();
 }
 
+public sealed class SqliteDeadLetterDiscardTests : DeadLetterDiscardBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqliteCaller.CreateAsync<BillingStore>();
+}
+
 public sealed class SqliteRetentionTests : RetentionBehaviour<BillingStore>
 {
     protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>

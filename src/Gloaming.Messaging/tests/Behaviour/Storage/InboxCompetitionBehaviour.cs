@@ -1,10 +1,12 @@
+using System.Data.Common;
 using System.Data.SqlTypes;
 
 namespace Gloaming.Messaging.StorageBehaviour;
 
 // What inbox operations do to each other while their transactions are open: a step skips a held
-// delivery, an intake waits for another intake of the same identity, and nothing else waits. As
-// with OutboxCompetitionBehaviour, only a database with concurrent writers can run these.
+// delivery, an intake waits for another intake of the same identity, a discard or redrive waits for
+// another one of the same dead letter, and nothing else waits. As with OutboxCompetitionBehaviour,
+// only a database with concurrent writers can run these.
 public abstract class InboxCompetitionBehaviour<TStore> : StorageSuite<TStore>
 {
     // A fresh database with the outbox, inbox and invoices tables.
@@ -364,5 +366,73 @@ public abstract class InboxCompetitionBehaviour<TStore> : StorageSuite<TStore>
                     .OrderBy(each => each.ProducerKey, StringComparer.Ordinal)
                     .ThenBy(each => new SqlGuid(each.MessageId)),
             ];
+    }
+
+    // Two operators who read the same dead letter. The second call waits for the first one's
+    // transaction, and its condition no longer holds after the commit.
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task InboxDiscardOrRedrive_OfALetterThatAnOpenOneChanged_IsNotAppliedAfterItsCommit(
+        bool firstDiscards,
+        bool secondDiscards
+    )
+    {
+        await using var harness = await HarnessAsync();
+        var message = Incoming();
+        await DeadLetterAsync(harness, "billing.refused", message);
+        var letter = Assert.IsType<InboxDeadLetter>(
+            await ReadAsync(harness, transaction =>
+                harness.InboxDeadLetters.GetAsync(
+                    transaction,
+                    Subscription,
+                    Producer,
+                    message.MessageId,
+                    Token
+                )
+            )
+        );
+        await using var first = await harness.BeginAsync();
+        await using var second = await harness.BeginAsync();
+        Assert.True(await AppliesAsync(first.Transaction, firstDiscards));
+
+        var waiting = AppliesAsync(second.Transaction, secondDiscards);
+        await harness.WaitForBlockedSessionAsync();
+        Assert.False(waiting.IsCompleted);
+        await first.CommitAsync();
+        Assert.False(await waiting.WaitAsync(TimeSpan.FromSeconds(10), Token));
+        await second.CommitAsync();
+
+        Assert.Equal(firstDiscards ? 0L : 1L, await CountAsync(harness, harness.InboxTable));
+        Assert.Equal(
+            firstDiscards ? 0L : 1L,
+            await CountAsync(
+                harness,
+                harness.InboxTable,
+                "dead_lettered_at IS NULL AND redrive_count = 1"
+            )
+        );
+
+        async Task<bool> AppliesAsync(DbTransaction transaction, bool discards) =>
+            discards
+                ? await harness.InboxDeadLetters.DiscardAsync(
+                    transaction,
+                    Subscription,
+                    Producer,
+                    letter.MessageId,
+                    letter.ReceiptId,
+                    letter.Revision,
+                    Token
+                ) == DeadLetterDiscardResult.Discarded
+                : await harness.InboxDeadLetters.RedriveAsync(
+                    transaction,
+                    Subscription,
+                    Producer,
+                    letter.MessageId,
+                    letter.ReceiptId,
+                    letter.Revision,
+                    Token
+                ) == DeadLetterRedriveResult.Redriven;
     }
 }

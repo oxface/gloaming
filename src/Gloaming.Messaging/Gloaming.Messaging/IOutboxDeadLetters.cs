@@ -2,7 +2,7 @@ using System.Data.Common;
 
 namespace Gloaming.Messaging;
 
-/// <summary>Reads and redrives the dead letters of one owning module's outbox.</summary>
+/// <summary>Reads, redrives and discards the dead letters of one owning module's outbox.</summary>
 /// <remarks>Authorize every invocation in consumer code. Each operation runs on the caller's open
 /// transaction, which the caller commits.</remarks>
 /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
@@ -81,4 +81,37 @@ public interface IOutboxDeadLetters<TStore>
         long expectedRevision,
         CancellationToken cancellationToken = default
     );
+
+    /// <summary>Deletes one undispatched dead letter, if it still has the given revision.</summary>
+    /// <remarks>Takes back nothing that a transport has already accepted. The deletion takes effect
+    /// when the caller commits; a lost commit response does not prove a rollback.</remarks>
+    /// <param name="transaction">The caller's open transaction.</param>
+    /// <param name="routeKey">The exact route.</param>
+    /// <param name="messageId">The message's ID.</param>
+    /// <param name="expectedRevision">The revision the operator observed.</param>
+    /// <param name="cancellationToken">Cancels the discard.</param>
+    /// <returns>Whether the row was deleted in the transaction.</returns>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the operation
+    /// completed; the driver's exception, if it threw one, is the inner exception. SQLite doesn't
+    /// interrupt a wait for a lock: there this exception comes only when the lock is released or
+    /// the command timeout passes, and the call has then written nothing. A call that gets the lock
+    /// can also complete normally.</exception>
+    /// <exception cref="ArgumentException">A key is one that
+    /// <see cref="MessagingStorageRules.AdmitKey"/> refuses; nothing is read or written.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="messageId"/> is empty
+    /// or <paramref name="expectedRevision"/> is negative; nothing is read or written.</exception>
+    /// <exception cref="InvalidOperationException">An ambient transaction is current or the
+    /// transaction has ended.</exception>
+    /// <exception cref="NotSupportedException">The implementation doesn't override this member. The
+    /// stores of Gloaming's database packages do.</exception>
+    Task<DeadLetterDiscardResult> DiscardAsync(
+        DbTransaction transaction,
+        string routeKey,
+        Guid messageId,
+        long expectedRevision,
+        CancellationToken cancellationToken = default
+    ) =>
+        throw new NotSupportedException(
+            "This outbox dead-letter store does not support discarding."
+        );
 }

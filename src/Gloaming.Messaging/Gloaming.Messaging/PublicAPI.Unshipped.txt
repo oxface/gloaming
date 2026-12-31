@@ -76,6 +76,9 @@ Gloaming.Messaging.ContributionValue.ContributionValue(string! name, int schemaV
 Gloaming.Messaging.ContributionValue.Name.get -> string!
 Gloaming.Messaging.ContributionValue.Payload.get -> System.Text.Json.JsonElement
 Gloaming.Messaging.ContributionValue.SchemaVersion.get -> int
+Gloaming.Messaging.DeadLetterDiscardResult
+Gloaming.Messaging.DeadLetterDiscardResult.Discarded = 1 -> Gloaming.Messaging.DeadLetterDiscardResult
+Gloaming.Messaging.DeadLetterDiscardResult.NotApplied = 2 -> Gloaming.Messaging.DeadLetterDiscardResult
 Gloaming.Messaging.DeadLetterPage<TItem>
 Gloaming.Messaging.DeadLetterPage<TItem>.<Clone>$() -> Gloaming.Messaging.DeadLetterPage<TItem>!
 Gloaming.Messaging.DeadLetterPage<TItem>.DeadLetterPage(System.Collections.Generic.IReadOnlyList<TItem>! Items, string? NextCursor) -> void
@@ -150,6 +153,7 @@ Gloaming.Messaging.IDueIntents<TStore>.SuppressPendingAsync(System.Data.Common.D
 Gloaming.Messaging.IInbox<TStore>
 Gloaming.Messaging.IInbox<TStore>.ReceiveAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, Gloaming.Messaging.IncomingMessage! message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.InboxReceiveResult>!
 Gloaming.Messaging.IInboxDeadLetters<TStore>
+Gloaming.Messaging.IInboxDeadLetters<TStore>.DiscardAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, string! producerKey, System.Guid messageId, System.Guid expectedReceiptId, long expectedRevision, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.DeadLetterDiscardResult>!
 Gloaming.Messaging.IInboxDeadLetters<TStore>.GetAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, string! producerKey, System.Guid messageId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.InboxDeadLetter?>!
 Gloaming.Messaging.IInboxDeadLetters<TStore>.ListAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, string! producerKey, Gloaming.Messaging.DeadLetterQuery! query, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.DeadLetterPage<Gloaming.Messaging.InboxDeadLetter!>!>!
 Gloaming.Messaging.IInboxDeadLetters<TStore>.RedriveAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, string! producerKey, System.Guid messageId, System.Guid expectedReceiptId, long expectedRevision, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.DeadLetterRedriveResult>!
@@ -270,10 +274,12 @@ Gloaming.Messaging.IntervalRecurrenceCalendar.Descriptor.get -> string!
 Gloaming.Messaging.IntervalRecurrenceCalendar.IntervalRecurrenceCalendar(string! version, System.DateTimeOffset anchor, System.TimeSpan interval) -> void
 Gloaming.Messaging.IntervalRecurrenceCalendar.NextAfter(System.DateTimeOffset after) -> System.DateTimeOffset?
 Gloaming.Messaging.IOutbox<TStore>
+Gloaming.Messaging.IOutbox<TStore>.Admit(Gloaming.Messaging.OutgoingMessage! message) -> void
 Gloaming.Messaging.IOutbox<TStore>.EnqueueAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.OutgoingMessage! message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Gloaming.Messaging.IOutboxConnectionSource<TStore>
 Gloaming.Messaging.IOutboxConnectionSource<TStore>.OpenAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Data.Common.DbConnection!>!
 Gloaming.Messaging.IOutboxDeadLetters<TStore>
+Gloaming.Messaging.IOutboxDeadLetters<TStore>.DiscardAsync(System.Data.Common.DbTransaction! transaction, string! routeKey, System.Guid messageId, long expectedRevision, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.DeadLetterDiscardResult>!
 Gloaming.Messaging.IOutboxDeadLetters<TStore>.GetAsync(System.Data.Common.DbTransaction! transaction, string! routeKey, System.Guid messageId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.OutboxDeadLetter?>!
 Gloaming.Messaging.IOutboxDeadLetters<TStore>.ListAsync(System.Data.Common.DbTransaction! transaction, string! routeKey, Gloaming.Messaging.DeadLetterQuery! query, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.DeadLetterPage<Gloaming.Messaging.OutboxDeadLetter!>!>!
 Gloaming.Messaging.IOutboxDeadLetters<TStore>.RedriveAsync(System.Data.Common.DbTransaction! transaction, string! routeKey, System.Guid messageId, long expectedRevision, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.DeadLetterRedriveResult>!

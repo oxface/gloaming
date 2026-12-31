@@ -42,8 +42,7 @@ public sealed class PostgresOutbox<TStore> : IOutbox<TStore>
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        ArgumentNullException.ThrowIfNull(message);
-        JsonAdmission.AdmitSize(message.Payload, "message payload", _maxPayloadBytes);
+        Admit(message);
         DriverTransaction.RequireOpen(transaction, "Enqueue");
 
         await using var insert = PostgresSql.Command(
@@ -58,5 +57,13 @@ public sealed class PostgresOutbox<TStore> : IOutbox<TStore>
         );
         PostgresSql.EnvelopeParameters(insert, message);
         await DriverCallCancellation.ExecuteNonQueryAsync(insert, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public void Admit(OutgoingMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        JsonAdmission.AdmitSize(message.Payload, "message payload", _maxPayloadBytes);
     }
 }

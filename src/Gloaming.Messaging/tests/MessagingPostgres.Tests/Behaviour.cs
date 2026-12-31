@@ -100,6 +100,13 @@ public sealed class NpgsqlDeadLetterTests(PostgreSqlFixture postgres)
         await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
 }
 
+public sealed class NpgsqlDeadLetterDiscardTests(PostgreSqlFixture postgres)
+    : DeadLetterDiscardBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
+}
+
 public sealed class NpgsqlRetentionTests(PostgreSqlFixture postgres)
     : RetentionBehaviour<BillingStore>
 {
@@ -169,6 +176,8 @@ public sealed class NpgsqlDriverCallTests()
             ["list"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
             ["get inbox"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
             ["get outbox"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
+            ["discard inbox"] = [DriverCall.NonQuery],
+            ["discard outbox"] = [DriverCall.NonQuery],
             ["backlog"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
             ["read workflow"] = [DriverCall.Reader, DriverCall.Read, DriverCall.Close],
             ["verify"] =
@@ -214,6 +223,7 @@ public sealed class NpgsqlStatementCancellationTests(PostgreSqlFixture postgres)
         ["list outbox"] = 1,
         ["get outbox"] = 1,
         ["redrive outbox"] = 1,
+        ["discard outbox"] = 1,
         ["backlog"] = 1,
         ["delete completed"] = 1,
         ["receive"] = 1,
@@ -222,6 +232,7 @@ public sealed class NpgsqlStatementCancellationTests(PostgreSqlFixture postgres)
         ["list inbox"] = 1,
         ["get inbox"] = 1,
         ["redrive inbox"] = 1,
+        ["discard inbox"] = 1,
         ["delete processed"] = 1,
         ["stage"] = 1,
         ["suppress"] = 2,
