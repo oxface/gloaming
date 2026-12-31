@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using System.Transactions;
 using Gloaming.Messaging.StorageAuthoring;
 using Gloaming.Messaging.TestSupport;
@@ -490,6 +491,143 @@ public sealed class OutboxDispatchTests
             storage.DispatchAsync(1, caller.Token)
         );
 
+        Assert.Equal(caller.Token, cancelled.CancellationToken);
+        Assert.Same(failure, cancelled.InnerException);
+        Assert.Empty(storage.Recorded);
+    }
+
+    // Also when the policy fails, so that the supervisor reads the exception that the policy got.
+    [Fact]
+    public async Task Publication_CancelledAtTheDeadlineAndNotAccounted_IsReportedAsATimeout()
+    {
+        var clock = new FakeTimeProvider();
+        var failure = new StatementFailure();
+        var storage = new Storage("slow")
+        {
+            Clock = clock,
+            OnPublish = (_, _) =>
+            {
+                clock.Advance(TimeSpan.FromSeconds(45));
+                return Task.FromException(failure);
+            },
+            Policy = _ => throw new IOException("the policy's own"),
+        };
+
+        var unconfirmed = await Assert.ThrowsAsync<OutboxOutcomeNotConfirmedException>(() =>
+            storage.DispatchAsync(1, Token)
+        );
+
+        var unaccounted = Assert.Single(unconfirmed.AccountingFailures);
+        var timedOut = Assert.IsType<TimeoutException>(unaccounted.PublicationFailure);
+        Assert.Same(failure, timedOut.InnerException);
+    }
+
+    // The caller cancels at each point where the publisher's failure is thrown on its way to the
+    // outcome. Either order is right, the failure first or the cancellation first, and nothing else is:
+    // a late failure never reaches the policy as the driver threw it, an early one never as a timeout.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Publication_CancelledByTheCallerAsItsFailureIsHandled_IsChargedOrCancelled(
+        bool late
+    )
+    {
+        int charges = 0;
+        int cancellations = 0;
+        for (int point = 1; await FailAsync(point); point++) { }
+
+        Assert.NotEqual(0, charges);
+        Assert.NotEqual(0, cancellations);
+
+        // Whether the failure was thrown that often.
+        async Task<bool> FailAsync(int point)
+        {
+            using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
+            var clock = new FakeTimeProvider();
+            var failure = new StatementFailure();
+            Exception? charged = null;
+            int thrown = 0;
+            var storage = new Storage("slow")
+            {
+                Clock = clock,
+                OnPublish = (_, _) =>
+                {
+                    clock.Advance(TimeSpan.FromSeconds(late ? 45 : 44));
+                    return Task.FromException(failure);
+                },
+                Policy = failed =>
+                {
+                    charged = failed.Exception;
+                    return new FailureDecision.RetryAfter(TimeSpan.Zero, "slow");
+                },
+            };
+            AppDomain.CurrentDomain.FirstChanceException += CancelAtThePoint;
+            Exception? ended;
+            try
+            {
+                ended = await Record.ExceptionAsync(() => storage.DispatchAsync(1, caller.Token));
+            }
+            finally
+            {
+                AppDomain.CurrentDomain.FirstChanceException -= CancelAtThePoint;
+            }
+
+            if (ended is null)
+            {
+                charges++;
+                Assert.Same(
+                    failure,
+                    late ? Assert.IsType<TimeoutException>(charged).InnerException : charged
+                );
+                Assert.Equal(["slow"], storage.Recorded);
+            }
+            else
+            {
+                cancellations++;
+                var cancelled = Assert.IsType<OperationCanceledException>(ended);
+                Assert.Equal(caller.Token, cancelled.CancellationToken);
+                Assert.Same(failure, cancelled.InnerException);
+                Assert.Null(charged);
+                Assert.Empty(storage.Recorded);
+            }
+
+            return thrown >= point;
+
+            void CancelAtThePoint(object? sender, FirstChanceExceptionEventArgs raised)
+            {
+                if (ReferenceEquals(raised.Exception, failure) && ++thrown == point)
+                    caller.Cancel();
+            }
+        }
+    }
+
+    // The caller's token is cancelled before the deadline's, which is linked to it, so a publisher that
+    // watches the caller's can fail between the two.
+    [Fact]
+    public async Task Publication_FailingBeforeTheCallersCancellationReachesItsToken_IsCancelled()
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var failure = new StatementFailure();
+        bool? reached = null;
+        var storage = new Storage("watching")
+        {
+            OnPublish = (_, token) =>
+            {
+                var ended = new TaskCompletionSource();
+                caller.Token.Register(() =>
+                {
+                    reached = token.IsCancellationRequested;
+                    ended.SetException(failure);
+                });
+                return ended.Task;
+            },
+        };
+
+        var dispatch = storage.DispatchAsync(1, caller.Token);
+        await caller.CancelAsync();
+        var cancelled = await Assert.ThrowsAsync<OperationCanceledException>(() => dispatch);
+
+        Assert.False(reached);
         Assert.Equal(caller.Token, cancelled.CancellationToken);
         Assert.Same(failure, cancelled.InnerException);
         Assert.Empty(storage.Recorded);

@@ -370,52 +370,50 @@ public abstract class OutboxDispatcher<TStore> : IOutboxDispatcher<TStore>
     {
         try
         {
-            await DatabaseCancellation.AwaitAndTranslateAsync(
-                PublishBeforeDeadlineAsync(),
-                cancellationToken
-            );
+            await _publisher.PublishAsync(message, deadline);
 
             return null;
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            // Acceptance can be ambiguous. Leave the claim to expire rather than rewriting it.
-            throw;
-        }
-        // The caller's cancellation cancels the deadline's token too. One that comes after the
-        // translation above must not turn a failure into a timeout.
-        catch (Exception timeout)
-            when (deadline.IsCancellationRequested
-                && !cancellationToken.IsCancellationRequested
-                && CanReportCancellation(timeout)
-            )
-        {
-            return new TimeoutException(
-                "Publication did not finish within three quarters of the outbox lease.",
-                timeout
-            );
-        }
         catch (Exception failure)
         {
-            return failure;
-        }
+            // The caller's cancellation cancels the deadline's token too, after its own. So the
+            // deadline is read first: when the caller hasn't cancelled by the second reading, only the
+            // time can have run out.
+            bool late = await CancellationAsync(failure, deadline) is not null;
+            // Acceptance can be ambiguous. Leave the claim to expire rather than rewriting it.
+            if (await CancellationAsync(failure, cancellationToken) is { } cancellation)
+                ExceptionDispatchInfo.Throw(cancellation);
 
-        // A publisher can throw before it returns its task.
-        async Task PublishBeforeDeadlineAsync() => await _publisher.PublishAsync(message, deadline);
+            return late
+                ? new TimeoutException(
+                    "Publication did not finish within three quarters of the outbox lease.",
+                    failure
+                )
+                : failure;
+        }
     }
 
-    // What DatabaseCancellation takes for the caller's cancellation: a driver can report a cancelled
-    // statement as its own exception, and EF can wrap that one.
-    private static bool CanReportCancellation(Exception failure)
+    // What DatabaseCancellation makes of the failure when the token is cancelled, or null when the token
+    // is not cancelled or the failure can't come from a cancellation.
+    private static async Task<OperationCanceledException?> CancellationAsync(
+        Exception failure,
+        CancellationToken token
+    )
     {
-        if (failure is OperationCanceledException)
-            return true;
+        if (!token.IsCancellationRequested)
+            return null;
 
-        for (Exception? cause = failure; cause is not null; cause = cause.InnerException)
-            if (cause is DbException)
-                return true;
+        try
+        {
+            await DatabaseCancellation.AwaitAndTranslateAsync(Task.FromException(failure), token);
+        }
+        catch (OperationCanceledException cancellation)
+        {
+            return cancellation;
+        }
+        catch (Exception unrelated) when (ReferenceEquals(unrelated, failure)) { }
 
-        return false;
+        return null;
     }
 
     // Publication may use three quarters of the lease. The rest leaves time to record the outcome
