@@ -1,7 +1,7 @@
 # Upgrading
 
 For applications that move to a newer Gloaming release. The steps apply to every upgrade; the
-sections after them say what to change from 0.3.0 to 0.4.0.
+sections after them say what to change for one release each.
 
 ## Steps for every upgrade
 
@@ -43,6 +43,14 @@ one, with the sections that they link to. These steps catch what a reading can m
    release it ships in: a host on the new version fails before a renaming migration is applied, and
    one on the previous version fails after it. Going back across such a migration needs a reverse
    migration that you write.
+
+## From 0.4.0 to 0.5.0
+
+### Messaging registration
+
+| What 0.4.0 accepted | What to change |
+| --- | --- |
+| Under one store key, an outbox, a dispatcher and outbox dead letters with different tables, or an inbox, a processor and inbox dead letters with different tables | The second registration throws `InvalidOperationException`, so the application doesn't start. Name one table. If you use a second table on purpose, for example to drain an old one, register its roles, and the worker, handlers and policies that serve it, [under a second store key](../src/Gloaming.Messaging/Gloaming.Messaging/README.md#registration) |
 
 ## From 0.3.0 to 0.4.0
 

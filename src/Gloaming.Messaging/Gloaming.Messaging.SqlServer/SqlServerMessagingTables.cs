@@ -1,5 +1,6 @@
 using Gloaming.StorageVerification.SqlServer.StorageAuthoring;
 using Gloaming.StorageVerification.StorageAuthoring;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.SqlServer;
 
@@ -10,6 +11,28 @@ internal static class SqlServerMessagingTables
         SqlServerTableVerification.ExpectedSchema,
         "#gloaming_expected_table"
     );
+
+    // The database's collation decides whether case matters to SQL Server, and by default it doesn't.
+    private const StringComparison NameComparison = StringComparison.OrdinalIgnoreCase;
+
+    // What each registration of an outbox role adds beside the role.
+    internal static void AddOutbox<TStore>(IServiceCollection services, StorageTable table)
+    {
+        // Creating the verification checks the names, so an invalid table is not recorded.
+        var verification = Outbox(table);
+        MessagingStorageRules.BindOutboxTable<TStore>(services, table, NameComparison);
+
+        services.AddKeyedSingleton<IStorageVerification>(typeof(TStore), verification);
+    }
+
+    // The same for an inbox role.
+    internal static void AddInbox<TStore>(IServiceCollection services, StorageTable table)
+    {
+        var verification = Inbox(table);
+        MessagingStorageRules.BindInboxTable<TStore>(services, table, NameComparison);
+
+        services.AddKeyedSingleton<IStorageVerification>(typeof(TStore), verification);
+    }
 
     internal static IStorageVerification Outbox(StorageTable table) =>
         Verification("outbox", table, SqlServerMessagingSchema.CreateOutboxTableSql(Expected));

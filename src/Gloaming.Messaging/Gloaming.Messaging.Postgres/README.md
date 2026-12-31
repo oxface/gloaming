@@ -275,6 +275,9 @@ Each method also records its tables under `TStore`, so that
 [one call](../../Gloaming.StorageVerification/README.md#verify-everything-that-is-registered)
 verifies the storage of everything registered.
 
+The outbox methods for one `TStore` name one table, and so do the inbox methods; a different one [is
+refused](../Gloaming.Messaging/README.md#registration). Names are compared exactly, as PostgreSQL compares them.
+
 ## Outbox dispatch
 
 Each claim is one statement in a short ReadCommitted transaction, whatever the [batch

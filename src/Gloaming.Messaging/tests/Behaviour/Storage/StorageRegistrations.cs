@@ -27,6 +27,13 @@ public abstract class StorageRegistrations
     // the database has one.
     public abstract IReadOnlyList<StorageTable?> InvalidTables { get; }
 
+    // The same table, written differently where the database allows it.
+    public abstract StorageTable Respelled(StorageTable table);
+
+    // Another table of the same schema. Its name differs only in case where the database tells the
+    // two apart.
+    public abstract StorageTable Another(StorageTable table);
+
     // The DDL text of the module's tables.
     public string CreateSql(string prefix) => CreateSql(role => Table(prefix, role));
 

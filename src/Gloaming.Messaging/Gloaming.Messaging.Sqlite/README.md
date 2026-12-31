@@ -254,6 +254,9 @@ Each method also records its tables under `TStore`, so that
 [one call](../../Gloaming.StorageVerification/README.md#verify-everything-that-is-registered)
 verifies the storage of everything registered.
 
+The outbox methods for one `TStore` name one table, and so do the inbox methods; a different one [is
+refused](../Gloaming.Messaging/README.md#registration). Names that differ only in case are one table there.
+
 Keys and route names follow the [shared key rule](../Gloaming.Messaging/README.md#shared-storage-rules), and
 failure codes the [failure-code rule](../Gloaming.Messaging/README.md#failure-codes). Both refuse an unpaired
 UTF-16 surrogate before any SQL. Microsoft.Data.Sqlite would store it as U+FFFD, which would make two

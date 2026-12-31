@@ -164,6 +164,13 @@ throws `InvalidOperationException`.
 A role is registered once per store, and a workflow once per start input and state. A second call throws
 `InvalidOperationException`, whether or not its arguments differ.
 
+The outbox, its dispatcher and its dead letters name one table for one store, in whatever order you register
+them, and so do the inbox, its processor and its dead letters. A different table throws
+`InvalidOperationException` with the store key and both tables, because messages would be stored in a table
+that nothing reads. To use a second table on purpose, for example to drain an old one, register its roles
+under a second store key. Only registrations in one service collection are compared, so give every host of a
+module the same tables. The outbox that due intents release into is not compared: pass the store's own.
+
 This package registers your own handlers and policies, each as scoped:
 
 ```csharp

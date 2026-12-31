@@ -490,3 +490,7 @@ They resolve their dependencies as the
 Each method also records its tables under `TStore`, so that
 [one call](../../Gloaming.StorageVerification/README.md#verify-everything-that-is-registered)
 verifies the storage of everything registered.
+
+The outbox methods for one `TStore` name one table, and so do the inbox methods; a different one [is
+refused](../Gloaming.Messaging/README.md#registration). Names that differ only in case count as one table there,
+also in a database whose collation tells them apart.

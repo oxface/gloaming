@@ -14,6 +14,12 @@ internal sealed class SqlServerRegistrations : StorageRegistrations
     public override IReadOnlyList<StorageTable?> InvalidTables { get; } =
     [null, new(new string('s', 129), "inbox"), new("billing", new string('t', 129))];
 
+    public override StorageTable Respelled(StorageTable table) =>
+        new(table.Schema.ToUpperInvariant(), table.Name.ToUpperInvariant());
+
+    public override StorageTable Another(StorageTable table) =>
+        new(table.Schema, $"other_{table.Name}");
+
     protected override string CreateSql(Func<string, StorageTable> table) =>
         string.Join(
             '\n',

@@ -13,6 +13,12 @@ internal sealed class SqliteRegistrations : StorageRegistrations
 
     public override IReadOnlyList<StorageTable?> InvalidTables { get; } = [null];
 
+    public override StorageTable Respelled(StorageTable table) =>
+        new(table.Schema.ToUpperInvariant(), table.Name.ToUpperInvariant());
+
+    public override StorageTable Another(StorageTable table) =>
+        new(table.Schema, $"other_{table.Name}");
+
     protected override string CreateSql(Func<string, StorageTable> table) =>
         string.Join(
             '\n',

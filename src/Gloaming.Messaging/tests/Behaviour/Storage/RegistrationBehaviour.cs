@@ -52,6 +52,74 @@ public abstract class RegistrationBehaviour(StorageRegistrations package)
         }
     }
 
+    // Every role of a family against every other, in both orders. Were two tables admitted, one role
+    // would write to a table that the others never read.
+    [Theory]
+    [InlineData("outbox")]
+    [InlineData("inbox")]
+    public void RolesOfOneStore_NamingDifferentTables_AreRefusedNamingTheStoreAndBothTables(
+        string family
+    )
+    {
+        StorageTable table = new("billing", family);
+        foreach (var other in new[] { new("archive", family), package.Another(table) })
+        {
+            var firsts = Roles<Billing>(family, table);
+            var others = Roles<Billing>(family, other);
+            foreach (var (first, second) in Pairs(firsts, others))
+            {
+                var services = new ServiceCollection();
+                first.Register(services);
+                var registered = services.ToArray();
+
+                var refusal = Assert.Throws<InvalidOperationException>(() =>
+                    second.Register(services)
+                );
+
+                foreach (object named in new object[] { typeof(Billing), table, other })
+                    Assert.Contains(named.ToString()!, refusal.Message, StringComparison.Ordinal);
+                Assert.Equal(registered, services);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("outbox")]
+    [InlineData("inbox")]
+    public void RolesOfOneStore_NamingOneTable_AreRegistered(string family)
+    {
+        StorageTable table = new("billing", family);
+        var firsts = Roles<Billing>(family, table);
+        var others = Roles<Billing>(family, package.Respelled(table));
+
+        foreach (var (first, second) in Pairs(firsts, others))
+        {
+            var services = new ServiceCollection();
+            first.Register(services);
+            second.Register(services);
+
+            Assert.Equal(2, services.Count(item => item.ServiceType.IsGenericType));
+        }
+    }
+
+    [Theory]
+    [InlineData("outbox")]
+    [InlineData("inbox")]
+    public void RolesOfTwoStores_NamingDifferentTables_AreRegistered(string family)
+    {
+        var firsts = Roles<Billing>(family, new("billing", family));
+        var others = Roles<Shipping>(family, new("shipping", family));
+
+        foreach (var (first, second) in Pairs(firsts, others))
+        {
+            var services = new ServiceCollection();
+            first.Register(services);
+            second.Register(services);
+
+            Assert.Equal(2, services.Count(item => item.ServiceType.IsGenericType));
+        }
+    }
+
     // The other way round for a method that constructs its object first: a repeat whose table is
     // invalid too is refused for the table.
     [Fact]
@@ -142,6 +210,29 @@ public abstract class RegistrationBehaviour(StorageRegistrations package)
             Assert.Equal("options", Assert.IsType<ArgumentOutOfRangeException>(failure).ParamName);
     }
 
+    // The registrations whose one table is the family's: the store itself, its dead letters, and its
+    // dispatcher or processor.
+    private StorageRegistration[] Roles<TStore>(string family, StorageTable table)
+    {
+        StorageRegistration[] roles =
+        [
+            .. package
+                .Calls<TStore>(_ => table)
+                .Where(call => call.Tables is [var only] && only == $"{family} table {table}"),
+        ];
+        Assert.Equal(3, roles.Length);
+        return roles;
+    }
+
+    private static IEnumerable<(StorageRegistration First, StorageRegistration Second)> Pairs(
+        StorageRegistration[] firsts,
+        StorageRegistration[] others
+    ) =>
+        from first in firsts
+        from second in others
+        where first.Method != second.Method
+        select (first, second);
+
     private static OutboxDispatchOptions Options() =>
         new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero };
 
@@ -159,4 +250,6 @@ public abstract class RegistrationBehaviour(StorageRegistrations package)
         );
 
     private sealed class Billing;
+
+    private sealed class Shipping;
 }
