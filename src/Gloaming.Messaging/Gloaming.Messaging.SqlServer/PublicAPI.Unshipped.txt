@@ -14,6 +14,7 @@ Gloaming.Messaging.SqlServer.SqlServerInboxRetention
 Gloaming.Messaging.SqlServer.SqlServerInboxServiceCollectionExtensions
 Gloaming.Messaging.SqlServer.SqlServerMessagingSchema
 Gloaming.Messaging.SqlServer.SqlServerOutbox<TStore>
+Gloaming.Messaging.SqlServer.SqlServerOutbox<TStore>.Admit(Gloaming.Messaging.OutgoingMessage! message) -> void
 Gloaming.Messaging.SqlServer.SqlServerOutbox<TStore>.EnqueueAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.OutgoingMessage! message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Gloaming.Messaging.SqlServer.SqlServerOutbox<TStore>.SqlServerOutbox(Gloaming.Messaging.StorageTable! table, int maxPayloadBytes = 1048576) -> void
 Gloaming.Messaging.SqlServer.SqlServerOutboxDeadLetters<TStore>

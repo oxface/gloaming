@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Text.Json;
 using System.Transactions;
+using Gloaming.Json;
 using Gloaming.Messaging.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -294,6 +295,56 @@ public abstract class WorkflowTurnBehaviour(WorkflowHarness harness) : WorkflowS
         await AssertStored(connection, methods, first.Key, first, 1);
     }
 
+    // The outbox's budget is the default. The commit after the refusal would store a row that the
+    // turn had written before the outbox refused its request.
+    [Theory]
+    [InlineData("start")]
+    [InlineData("reply")]
+    [InlineData("signal")]
+    public async Task Turn_WhoseRequestIsOverTheOutboxBudget_IsRefusedAndChangesNothing(string turn)
+    {
+        var connection = await Database();
+        var runner = Runner(Oversized(turn));
+        var key = new WorkflowKey(Guid.NewGuid());
+        WorkflowSnapshot<WorkspaceState>? before = null;
+        await using (var db = Context(connection))
+        {
+            if (turn != "start")
+            {
+                await using var first = await db.Database.BeginTransactionAsync(Token);
+                before = await runner.StartAsync(
+                    first.GetDbTransaction(),
+                    key,
+                    new("workspace"),
+                    Token
+                );
+                await first.CommitAsync(Token);
+            }
+
+            await using var tx = await db.Database.BeginTransactionAsync(Token);
+            var transaction = tx.GetDbTransaction();
+            await Assert.ThrowsAsync<JsonException>(() =>
+                turn switch
+                {
+                    "start" => runner.StartAsync(transaction, key, new("workspace"), Token),
+                    "reply" => runner.HandleReplyAsync(
+                        transaction,
+                        key,
+                        Reply(before!, true),
+                        Token
+                    ),
+                    _ => runner.SignalAsync(transaction, key, new RetryRelease(), Token),
+                }
+            );
+            await tx.CommitAsync(Token);
+        }
+
+        await using var observer = Context(connection);
+        Assert.Equal(before, await Read(observer, runner, key));
+        Assert.Equal(turn == "start" ? 0 : 1, await Stored(observer));
+        Assert.Equal(turn == "reply" ? 1 : 0, await Outgoing(observer));
+    }
+
     [Fact]
     public async Task StoredWorkflow_ReadWithAnotherDefinitionVersion_IsRejected()
     {
@@ -404,6 +455,44 @@ public abstract class WorkflowTurnBehaviour(WorkflowHarness harness) : WorkflowS
                 new WorkspaceMethods().Define(type: "other")
             )
         );
+    }
+
+    // The named turn requests more than the budget, and the start brings the workflow to that turn.
+    private static WorkflowDefinition<SetupWorkspace, WorkspaceState> Oversized(string turn)
+    {
+        var state = new WorkspaceState(Guid.NewGuid(), true, "pending");
+        var large = new SetupWorkspace(new string('x', JsonAdmission.DefaultMaxBytes));
+        return new WorkflowBuilder<SetupWorkspace, WorkspaceState>(
+            "workspace",
+            1,
+            WorkspaceMethods.Json
+        )
+            .StartWith(
+                new StartHandler<SetupWorkspace, WorkspaceState>(
+                    (context, input) =>
+                        turn == "signal"
+                            ? WorkflowTurn.WaitForInput(state, "resume")
+                            : Request(context, turn == "start" ? large : input)
+                )
+            )
+            .OnReply<ResourceReply>(
+                "answered",
+                "resource.answered",
+                1,
+                new ReplyHandler<WorkspaceState, ResourceReply>(
+                    (context, _, _) => Request(context, large)
+                )
+            )
+            .OnSignal<RetryRelease>(
+                "resume",
+                new SignalHandler<WorkspaceState, RetryRelease>(
+                    (context, _, _) => Request(context, large)
+                )
+            )
+            .Build();
+
+        WorkflowTurn<WorkspaceState> Request(WorkflowContext context, SetupWorkspace payload) =>
+            WorkflowTurn.Request(state, Command(context, payload), "answered");
     }
 
     private static WorkflowDefinition<SetupWorkspace, WorkspaceState> CompletedAtStart() =>

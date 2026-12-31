@@ -368,7 +368,7 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
     }
 
     // Checks the returned instruction and serializes and admits everything before the first write, so
-    // a bad instruction, serializer or value writes nothing.
+    // a bad instruction, serializer or value, or a request that the outbox refuses, writes nothing.
     private Proposal Propose(
         RetainedWorkflow row,
         WorkflowContext context,
@@ -388,6 +388,8 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
                 throw new InvalidOperationException(
                     "A request must retain execution identity/tenant/correlation and name a reply binding."
                 );
+
+            _outbox.Admit(command);
 
             operations.Add(
                 new(command.MessageId, turn.ContinuationName!, command.MessageName, null)

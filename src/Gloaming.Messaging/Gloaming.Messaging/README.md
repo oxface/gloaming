@@ -113,7 +113,7 @@ convention the EF context type or a marker class; Gloaming never resolves it.
 
 | Role | Operation | Runs on | Contract |
 | --- | --- | --- | --- |
-| `IOutbox<TStore>` | `EnqueueAsync` inserts a message. | Your transaction. | [Outbox](../docs/outbox.md#enqueue) |
+| `IOutbox<TStore>` | `EnqueueAsync` inserts a message; `Admit` only checks its size. | Your transaction; `Admit` uses none. | [Outbox](../docs/outbox.md#enqueue) |
 | `IOutboxDispatcher<TStore>` | `DispatchAsync` claims, publishes and completes up to as many messages as you ask for. | Your open connection, in its own short transactions. | [Outbox](../docs/outbox.md#dispatch) |
 | `IInbox<TStore>` | `ReceiveAsync` stores a delivery. | Your transaction. | [Inbox](../docs/inbox.md#intake-before-acceptance) |
 | `IInboxProcessor<TStore>` | `ProcessAsync` processes up to as many deliveries as you ask for. | Your transaction. | [Inbox](../docs/inbox.md#separate-local-processing) |
