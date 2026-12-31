@@ -215,13 +215,49 @@ services.AddDbContextFactory<DocumentsDbContext>(
 ```
 
 - **The factory is scoped**, so that its contexts get the services of the same operation as the injected
-  context, and so admit the same partition. With the default singleton lifetime, a context that takes a
-  scoped service fails to be created from the factory when scope validation is on. Otherwise it can admit
-  another partition, and [the guard](#partitioned-records-for-capability-authors) then rejects the write
-  with "The record belongs to another partition."
+  context, and so admit the same partition. See [a factory with the wrong
+  lifetime](#a-factory-with-the-wrong-lifetime).
 - **The factory is not pooled.** With `AddPooledDbContextFactory` the store's write throws
   `InvalidOperationException` and stores nothing, because a pool would hand the caller's connection to the
   context's next user.
+
+The packages of these stores each register a scoped service that takes both, so that a class of yours
+injects that service and not the factory: `AddAgentHistory`, `AddAgentCheckpoints` and
+`AddConversationTranscript`. None of them registers the factory or the save guard.
+
+### A factory with the wrong lifetime
+
+`AddDbContextFactory` registers a singleton unless you name another lifetime. A context that takes no
+scoped service works with that call alone. For a context that takes one, such as the tenant of the
+operation, the factory's contexts get the services of the root scope instead of the operation's. With the
+singleton call alone, so does the context that you inject, because it comes from the same factory. When
+`AddDbContext` stands before the call, only the factory's contexts do.
+
+What you see depends on the validation of the service provider:
+
+| Validation | The singleton call alone | `AddDbContext`, then the singleton call |
+| --- | --- | --- |
+| `ValidateScopes` | Resolving the context throws `Cannot resolve scoped service … from root provider.` | Resolving the factory, or a service that takes it, throws `Cannot consume scoped service … from singleton …`, also for a context without scoped services |
+| `ValidateOnBuild` too | The same: building the provider doesn't notice it | Building the provider throws |
+| Neither | A store's write for the operation's partition is refused, and stores nothing | The same |
+
+The message of the refusal depends on the service that holds the partition. If it has a default value,
+[the guard](#partitioned-records-for-capability-authors) refuses with "The record belongs to another
+partition than the one its context admits. If a store wrote it, register the store's context factory as
+scoped." With the tenant of [`Gloaming.Tenancy`](../Gloaming.Tenancy/README.md) it is "Tenant context has
+not been initialized."
+
+.NET hosts turn both validations on by default only in Development. To find the mistake early, turn them
+on in every environment, or in a test that builds your application's provider and resolves the context and
+its factory from a scope:
+
+```csharp
+await using var provider = services.BuildServiceProvider(
+    new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
+await using var scope = provider.CreateAsyncScope();
+scope.ServiceProvider.GetRequiredService<DocumentsDbContext>();
+scope.ServiceProvider.GetRequiredService<IDbContextFactory<DocumentsDbContext>>();
+```
 
 ## Execution and extension
 

@@ -93,6 +93,23 @@ public sealed class PartitionedRecordsTests
         Assert.Throws<InvalidOperationException>(() => Validate(database, "alpha"));
     }
 
+    // A factory with the wrong lifetime is the likely cause when a store wrote the record.
+    [Fact]
+    public void Refusal_OfAnotherPartition_NamesTheScopedContextFactoryAndNoKey()
+    {
+        using var database = Context();
+        database.Add(new Retained { Id = 1, PartitionKey = "record-key" });
+
+        var refusal = Assert.Throws<InvalidOperationException>(() =>
+            Validate(database, "admitted-key")
+        );
+
+        Assert.Contains("context factory", refusal.Message);
+        Assert.Contains("scoped", refusal.Message);
+        Assert.DoesNotContain("record-key", refusal.Message);
+        Assert.DoesNotContain("admitted-key", refusal.Message);
+    }
+
     [Fact]
     public void PartitionSelector_OnSave_IsCalledOnceAndOnlyWhenTheSaveInserts()
     {

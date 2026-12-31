@@ -95,7 +95,9 @@ public static class PartitionedRecords
             }
 
             if (!string.Equals(entry.Entity.PartitionKey, partition, StringComparison.Ordinal))
-                throw new InvalidOperationException("The record belongs to another partition.");
+                throw new InvalidOperationException(
+                    "The record belongs to another partition than the one its context admits. If a store wrote it, register the store's context factory as scoped."
+                );
         }
     }
 }
