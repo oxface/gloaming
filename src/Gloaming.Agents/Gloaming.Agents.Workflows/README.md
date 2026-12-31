@@ -28,10 +28,22 @@ var checkpoints = NativeWorkflowExecution.Checkpoints(store);
 var events = await NativeWorkflowExecution.StartAsync(
     graph, new DraftInput("Annual report"), checkpoints, cancellationToken: cancellationToken);
 
-// Later, with a new graph and a new store. You kept the checkpoint and the request ID:
+// Null when the turn raised no ReviewRequest. Store the three IDs in a row of your own:
+if (events.PendingRequest<ReviewRequest>() is { } pending)
+{
+    conversation.RequestId = pending.RequestId;
+    conversation.SessionId = pending.Checkpoint.SessionId;
+    conversation.CheckpointId = pending.Checkpoint.CheckpointId;
+    Show(pending.Data.Proposal);
+}
+
+// Later, perhaps in another process, with a new graph and a new store:
 var continued = await NativeWorkflowExecution.ResumeAsync<ReviewRequest, ReviewResponse>(
-    graph, checkpoint, checkpoints, requestId, new ReviewResponse(true),
-    cancellationToken: cancellationToken);
+    graph, new CheckpointInfo(conversation.SessionId, conversation.CheckpointId), checkpoints,
+    conversation.RequestId, new ReviewResponse(true), cancellationToken: cancellationToken);
+
+// Null when the turn yielded no ReviewOutcome, for example because it waits again:
+var outcome = continued.Output<ReviewOutcome>();
 ```
 
 For a turn that nobody has to resume, leave the checkpoints out. A request that is still pending at its end is then
@@ -48,6 +60,7 @@ var events = await NativeWorkflowExecution.StartWithoutCheckpointsAsync(
   acceptance, each from stored state.
 - [Workflow evaluations](../../Gloaming.Evaluations/samples/WorkflowEvaluationDemo/README.md): turns without
   checkpoints.
+- [Read a pending request](#read-a-pending-request) and [read the output](#read-the-output).
 - [When a turn fails](#when-a-turn-fails) and [serializer options of checkpoints](#serializer-options-of-checkpoints).
 
 ## Start and resume
@@ -61,14 +74,64 @@ var events = await NativeWorkflowExecution.StartWithoutCheckpointsAsync(
 - **A resume answers one request:** the pending one with this ID and with exactly the types `TRequest` and `TResponse`.
   MAF alone would read stored JSON into an unrelated type of the same shape. When no pending request fits, the
   resume throws `InvalidOperationException`. Other requests stay pending.
-- **A turn ends when the workflow ends or waits for an answer,** and its last checkpoint is complete. The first
-  request event alone doesn't show that a checkpoint was stored.
+- **A turn ends when the workflow ends, waits for an answer or is halted by an executor.** In a turn with checkpoints,
+  each superstep that completes stores one. A halt ends the turn before its superstep completes, so what happened in
+  that superstep is in no checkpoint. A request event alone doesn't show that a checkpoint was stored.
 - **A start returns all events of its turn, a resume only those after the answer.** An `IWorkflowEventObserver` sees each
   event when it is read, for a resume also those of the restoration. It runs synchronously and must not block for
   long. An exception from it aborts the turn and reaches you unchanged.
 
 You decide who may run the workflow, which checkpoint is resumed, and whether a graph still fits a checkpoint that an
 earlier version of it wrote.
+
+## Read a pending request
+
+`PendingRequest<TRequest>()` reads the events of a turn and returns what `ResumeAsync` needs, with the typed data.
+
+| The turn raised | Result |
+| --- | --- |
+| One request of this type, and its last superstep completed with a checkpoint | The request ID, that checkpoint and the data |
+| No request, or only requests of other types | `null` |
+| Several requests of this type | `InvalidOperationException` with their number |
+| One request, but its last superstep didn't complete with a checkpoint | `InvalidOperationException` |
+
+- **A request matches as in `ResumeAsync`:** its port declares exactly `TRequest`. Only the resume checks the type of the
+  answer.
+- **After a halt the method throws,** because the superstep in which an executor called `RequestHaltAsync` has no
+  checkpoint. If it is the superstep that raised the request, the request is lost: the last `SuperStepCompletedEvent`
+  has the checkpoint before it, from which it can't be answered. If it is a later one, the checkpoints from the
+  request's superstep on hold the request, but not what happened in the halted superstep. Whether to resume from one
+  of those is yours to decide.
+- **A request of a sub-workflow needs a port in the outer workflow,** with an edge from the sub-workflow to the port
+  and one back. Without it the events hold no request and the method returns `null`, although the request stays
+  pending inside the sub-workflow, as `CompletionInfo.HasPendingRequests` of the last superstep shows.
+- **Two kinds of request in one turn** are read with one call for each type. Several of one type you read from the
+  `RequestInfoEvent`s, where each `Request` has its `RequestId`.
+- **A request that an earlier turn raised isn't in the events of a resume,** also when it is still pending. Keep the ID
+  of every request when it is raised. After each resume, use the newest checkpoint for all that are still unanswered,
+  because an older one doesn't know the answers given since:
+
+  ```csharp
+  if (events.OfType<SuperStepEvent>().LastOrDefault()
+      is SuperStepCompletedEvent { CompletionInfo: { HasPendingRequests: true, Checkpoint: { } newest } })
+  {
+      // Something is still pending. Store newest.SessionId and newest.CheckpointId.
+  }
+  ```
+
+## Read the output
+
+`Output<TOutput>()` returns the one output of a turn whose data is a `TOutput`, and `null` when there is none. For a
+value type the result is nullable, so `Output<int>()` returns an `int?` that tells no output from the output `0`;
+`Output<int?>()` doesn't compile. The type of the data decides and not that of the event, because the response of an
+agent is a `WorkflowOutputEvent` too.
+
+Several outputs of the type throw `InvalidOperationException` with their number. Where you expect several, read the
+events:
+
+```csharp
+var outcomes = events.OfType<WorkflowOutputEvent>().Select(x => x.Data).OfType<ReviewOutcome>();
+```
 
 ## When a turn fails
 

@@ -99,33 +99,20 @@ public abstract class WorkflowBehaviour(TestDatabase provider) : PersistenceProo
                 DemoProgram.Manager(database, Token),
                 cancellationToken: Token
             );
-            Assert.Equal(2, events.OfType<RequestInfoEvent>().Count());
-            var left = events
-                .OfType<RequestInfoEvent>()
-                .Single(x => x.Request.IsDataOfType<LeftRequest>())
-                .Request;
-            rightId = events
-                .OfType<RequestInfoEvent>()
-                .Single(x => x.Request.IsDataOfType<RightRequest>())
-                .Request.RequestId;
-            checkpoint = events
-                .OfType<SuperStepCompletedEvent>()
-                .Last()
-                .CompletionInfo!.Checkpoint!;
+            var left = events.PendingRequest<LeftRequest>();
+            var right = events.PendingRequest<RightRequest>();
+            Assert.NotNull(left);
+            Assert.NotNull(right);
+            rightId = right.RequestId;
             var resumed = await NativeWorkflowExecution.ResumeAsync<LeftRequest, ReviewResponse>(
                 MultiRequestGraph(),
-                checkpoint,
+                left.Checkpoint,
                 DemoProgram.Manager(database, Token),
                 left.RequestId,
                 new(true, "left-only"),
                 cancellationToken: Token
             );
-            Assert.Contains(resumed.OfType<WorkflowOutputEvent>(), x =>
-                Equals(x.Data, "left:left-only")
-            );
-            Assert.DoesNotContain(resumed.OfType<WorkflowOutputEvent>(), x =>
-                x.Data?.ToString()?.StartsWith("right:", StringComparison.Ordinal) == true
-            );
+            Assert.Equal("left:left-only", resumed.Output<string>());
             checkpoint = resumed
                 .OfType<SuperStepCompletedEvent>()
                 .Last()
@@ -158,9 +145,7 @@ public abstract class WorkflowBehaviour(TestDatabase provider) : PersistenceProo
         Assert.Contains(observed.Events.OfType<RequestInfoEvent>(), x =>
             x.Request.RequestId == rightId
         );
-        Assert.Contains(result.OfType<WorkflowOutputEvent>(), x =>
-            Equals(x.Data, "right:right-only")
-        );
+        Assert.Equal("right:right-only", result.Output<string>());
         await next.CommitAsync(Token);
     }
 

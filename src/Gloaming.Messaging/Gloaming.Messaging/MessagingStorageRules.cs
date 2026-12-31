@@ -149,10 +149,11 @@ public static class MessagingStorageRules
 
     /// <summary>Checks that the outbox roles of one store name one table, and records the table for the
     /// roles registered after this one.</summary>
-    /// <remarks>The outbox roles are the outbox, its dispatcher and its dead letters. With two
-    /// tables under one store key, messages would be stored in one that nothing reads. A storage
-    /// package calls this when it registers one of the roles, always with the same comparer, because
-    /// the roles of one store are on one database.</remarks>
+    /// <remarks>The outbox roles are the outbox, its dispatcher, its dead letters and the due
+    /// intents, which release into the outbox table. With two tables under one store key, messages
+    /// would be stored in one that nothing reads. A storage package calls this when it registers one
+    /// of the roles, always with the same comparer, because the roles of one store are on one
+    /// database.</remarks>
     /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
     /// <param name="services">The service collection.</param>
     /// <param name="table">The table that the role names.</param>
