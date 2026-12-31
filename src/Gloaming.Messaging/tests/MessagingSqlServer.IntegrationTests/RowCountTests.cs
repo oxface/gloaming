@@ -63,7 +63,7 @@ public sealed class RowCountTests(SqlServerFixture sqlServer) : SqlServerProof(s
     }
 
     // Every inbox result decided on a changed-row count, on one session: intake, failure
-    // accounting, redrive, completion and retention.
+    // accounting, redrive, completion, retention and discard.
     private async Task AssertInboxRowCountsAsync(SqlConnection session)
     {
         var message = Incoming();
@@ -130,10 +130,43 @@ public sealed class RowCountTests(SqlServerFixture sqlServer) : SqlServerProof(s
                 Harness.DeleteProcessedAsync(transaction, Subscription, message.ProducerKey, cutoff)
             )
         );
+
+        var unwanted = Incoming();
+        await ReceiveAsync(unwanted);
+        Assert.Equal(
+            new InboxProcessingResult(0, 1),
+            await InTransactionAsync(session, transaction =>
+                processor.ProcessAsync(
+                    transaction,
+                    Subscription,
+                    new RecordingHandler<Billing> { Failing = true },
+                    batchSize: 1,
+                    Token
+                )
+            )
+        );
+        receipt = await ScalarAsync<Guid>(
+            "SELECT receipt_id FROM billing.inbox WHERE message_id = @id",
+            unwanted.MessageId
+        );
+        Assert.Equal(
+            DeadLetterDiscardResult.Discarded,
+            await InTransactionAsync(session, transaction =>
+                Harness.InboxDeadLetters.DiscardAsync(
+                    transaction,
+                    Subscription,
+                    unwanted.ProducerKey,
+                    unwanted.MessageId,
+                    receipt,
+                    expectedRevision: 1,
+                    Token
+                )
+            )
+        );
     }
 
     // Every outbox result decided on a changed-row count, on one session: failure accounting,
-    // redrive, completion of one message and of several, and retention.
+    // redrive, completion of one message and of several, retention and discard.
     private async Task AssertOutboxRowCountsAsync(SqlConnection session)
     {
         var message = Message();
@@ -185,6 +218,34 @@ public sealed class RowCountTests(SqlServerFixture sqlServer) : SqlServerProof(s
             3,
             await InTransactionAsync(session, transaction =>
                 Harness.DeleteCompletedAsync(transaction, Route, cutoff)
+            )
+        );
+
+        var unwanted = Message();
+        await EnqueueAsync(unwanted);
+        Assert.Equal(
+            new OutboxDispatchResult(0, 1, 0),
+            await Harness
+                .Dispatcher(
+                    new RecordingPublisher { Failing = true },
+                    new OutboxPolicy<Billing>("billing.refused")
+                )
+                .DispatchAsync(session, 1, Token)
+        );
+        revision = await ScalarAsync<long>(
+            "SELECT revision FROM billing.[outbox]]messages] WHERE message_id = @id",
+            unwanted.MessageId
+        );
+        Assert.Equal(
+            DeadLetterDiscardResult.Discarded,
+            await InTransactionAsync(session, transaction =>
+                Harness.OutboxDeadLetters.DiscardAsync(
+                    transaction,
+                    Route,
+                    unwanted.MessageId,
+                    revision,
+                    Token
+                )
             )
         );
     }

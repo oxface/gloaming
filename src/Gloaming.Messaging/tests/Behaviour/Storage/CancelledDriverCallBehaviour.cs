@@ -121,6 +121,22 @@ public abstract class CancelledDriverCallBehaviour<TStore>(
                     Guid.NewGuid(),
                     caller
                 ),
+                "discard inbox" => unopened.InboxDeadLetters.DiscardAsync(
+                    transaction,
+                    Subscription,
+                    Producer,
+                    Guid.NewGuid(),
+                    Guid.NewGuid(),
+                    1,
+                    caller
+                ),
+                "discard outbox" => unopened.OutboxDeadLetters.DiscardAsync(
+                    transaction,
+                    Route,
+                    Guid.NewGuid(),
+                    1,
+                    caller
+                ),
                 "read workflow" => ReadWorkflowAsync(transaction, caller),
                 _ => (Task)unopened.BacklogAsync(transaction, Route, caller),
             }

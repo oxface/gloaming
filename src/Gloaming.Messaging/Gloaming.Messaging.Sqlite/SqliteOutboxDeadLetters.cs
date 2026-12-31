@@ -4,7 +4,7 @@ using Gloaming.Messaging.StorageAuthoring;
 
 namespace Gloaming.Messaging.Sqlite;
 
-/// <summary>SQLite dead-letter inspection and operator redrive for one outbox table.</summary>
+/// <summary>SQLite dead-letter inspection, operator redrive and discard for one outbox table.</summary>
 /// <remarks>
 /// Every operation runs SQL on the caller's transaction; the caller commits. SQLite has no grants or
 /// row security, so reads see every row of the lane: authorize each call in consumer code. Construct
@@ -85,28 +85,71 @@ public sealed class SqliteOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStore>
         CancellationToken cancellationToken = default
     )
     {
+        await using var command = OnObserved(
+            transaction,
+            $"""
+            UPDATE {_table}
+            SET dead_lettered_at = NULL, available_at = {SqliteSql.Now}, failures_since_redrive = 0,
+                revision = revision + 1, redrive_count = redrive_count + 1, last_redriven_at = {SqliteSql.Now}
+            """,
+            routeKey,
+            messageId,
+            expectedRevision
+        );
+        int changed = await DatabaseCancellation.ExecuteNonQueryAsync(command, cancellationToken);
+        return changed == 1 ? DeadLetterRedriveResult.Redriven : DeadLetterRedriveResult.NotApplied;
+    }
+
+    /// <inheritdoc />
+    public async Task<DeadLetterDiscardResult> DiscardAsync(
+        DbTransaction transaction,
+        string routeKey,
+        Guid messageId,
+        long expectedRevision,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await using var command = OnObserved(
+            transaction,
+            $"DELETE FROM {_table}",
+            routeKey,
+            messageId,
+            expectedRevision
+        );
+        int changed = await DatabaseCancellation.ExecuteNonQueryAsync(command, cancellationToken);
+        return changed == 1
+            ? DeadLetterDiscardResult.Discarded
+            : DeadLetterDiscardResult.NotApplied;
+    }
+
+    // The statement on the one dead letter that is still as the operator observed it: a redrive and a
+    // discard apply under the same condition.
+    private static DbCommand OnObserved(
+        DbTransaction transaction,
+        string statement,
+        string routeKey,
+        Guid messageId,
+        long expectedRevision
+    )
+    {
         ArgumentNullException.ThrowIfNull(transaction);
         MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfNegative(expectedRevision);
         DriverTransaction.RequireOpen(transaction, Operation);
 
-        await using var command = SqliteSql.Command(
+        var command = SqliteSql.Command(
             transaction,
             $"""
-            UPDATE {_table}
-            SET dead_lettered_at = NULL, available_at = {SqliteSql.Now}, failures_since_redrive = 0,
-                revision = revision + 1, redrive_count = redrive_count + 1, last_redriven_at = {SqliteSql.Now}
+            {statement}
             WHERE route_key = @route AND message_id = @id AND revision = @revision
-                AND dispatched_at IS NULL AND dead_lettered_at IS NOT NULL
-                AND lease_token IS NULL AND lease_until IS NULL
+                AND dispatched_at IS NULL AND dead_lettered_at IS NOT NULL AND lease_token IS NULL AND lease_until IS NULL
             """
         );
         SqliteSql.Parameter(command, "route", routeKey);
         SqliteSql.Parameter(command, "id", messageId);
         SqliteSql.Parameter(command, "revision", expectedRevision);
-        int changed = await DatabaseCancellation.ExecuteNonQueryAsync(command, cancellationToken);
-        return changed == 1 ? DeadLetterRedriveResult.Redriven : DeadLetterRedriveResult.NotApplied;
+        return command;
     }
 
     private DbCommand DeadLetters(DbTransaction transaction, string routeKey)

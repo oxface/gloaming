@@ -24,6 +24,11 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
             redrive_count, last_redriven_at) ON receiver.inbox TO proof_role;
         """;
 
+    private const string DiscardGrants = """
+        GRANT SELECT(subscription_key, producer_key, message_id, receipt_id, revision, processed_at,
+            dead_lettered_at), DELETE ON receiver.inbox TO proof_role;
+        """;
+
     [Fact]
     public async Task ProcessingStep_UnderTenantRowSecurity_CompletesOnlyItsTenantsDelivery()
     {
@@ -122,6 +127,39 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
         {
             var row = await FailureRecoveryTests.ReadAsync(connection, messageId);
             return await letters.RedriveAsync(
+                "render",
+                "exports",
+                messageId,
+                row.ReceiptId,
+                row.Revision,
+                Token
+            );
+        }
+    }
+
+    [Fact]
+    public async Task InboxDiscard_UnderTenantRowSecurity_DeletesOnlyItsTenantsDeadLetter()
+    {
+        var (connection, runtime, foreign, own) = await CreateAsync(DiscardGrants);
+        await SqlAsync(
+            connection,
+            "UPDATE receiver.inbox SET revision = 1, failure_count = 1, failures_since_redrive = 1, last_failed_at = clock_timestamp(), last_failure_code = 'review', dead_lettered_at = clock_timestamp()"
+        );
+        await using var provider = TenantProvider(runtime, "alpha");
+        await using var scope = provider.CreateAsyncScope();
+        var letters = scope.ServiceProvider.InboxDeadLetters<InboxConsumer>();
+
+        Assert.Equal(DeadLetterDiscardResult.NotApplied, await DiscardAsync(foreign));
+        Assert.Equal(DeadLetterDiscardResult.Discarded, await DiscardAsync(own));
+
+        await using var owner = Context(connection);
+        Assert.Equal(foreign, (await owner.Set<InboxRow>().SingleAsync(Token)).MessageId);
+
+        // The owner reads the receipt and revision, so only the policy can refuse the other tenant.
+        async Task<DeadLetterDiscardResult> DiscardAsync(Guid messageId)
+        {
+            var row = await FailureRecoveryTests.ReadAsync(connection, messageId);
+            return await letters.DiscardAsync(
                 "render",
                 "exports",
                 messageId,

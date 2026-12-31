@@ -2,7 +2,7 @@ using System.Data.Common;
 
 namespace Gloaming.Messaging;
 
-/// <summary>Reads and redrives the dead letters of one owning module's inbox.</summary>
+/// <summary>Reads, redrives and discards the dead letters of one owning module's inbox.</summary>
 /// <remarks>Authorize each invocation in consumer code. Each operation runs on the caller's open
 /// transaction, which the caller commits.</remarks>
 /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
@@ -92,4 +92,44 @@ public interface IInboxDeadLetters<TStore>
         long expectedRevision,
         CancellationToken cancellationToken = default
     );
+
+    /// <summary>Deletes one unprocessed dead letter, if it still has the given receipt and
+    /// revision.</summary>
+    /// <remarks>Intake recognizes a repeat by the stored row, so a later redelivery of a discarded
+    /// message is queued again, with a new receipt. The deletion takes effect when the caller
+    /// commits; a lost commit response does not prove a rollback.</remarks>
+    /// <param name="transaction">The caller's open transaction.</param>
+    /// <param name="subscriptionKey">The exact subscription.</param>
+    /// <param name="producerKey">The exact producer.</param>
+    /// <param name="messageId">The delivery's message ID.</param>
+    /// <param name="expectedReceiptId">The receipt generation the operator observed.</param>
+    /// <param name="expectedRevision">The revision the operator observed.</param>
+    /// <param name="cancellationToken">Cancels the discard.</param>
+    /// <returns>Whether the row was deleted in the transaction.</returns>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the operation
+    /// completed; the driver's exception, if it threw one, is the inner exception. SQLite doesn't
+    /// interrupt a wait for a lock: there this exception comes only when the lock is released or
+    /// the command timeout passes, and the call has then written nothing. A call that gets the lock
+    /// can also complete normally.</exception>
+    /// <exception cref="ArgumentException">A key is one that
+    /// <see cref="MessagingStorageRules.AdmitKey"/> refuses; nothing is read or written.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="messageId"/> or
+    /// <paramref name="expectedReceiptId"/> is empty, or <paramref name="expectedRevision"/> is
+    /// negative; nothing is read or written.</exception>
+    /// <exception cref="InvalidOperationException">An ambient transaction is current or the
+    /// transaction has ended.</exception>
+    /// <exception cref="NotSupportedException">The implementation doesn't override this member. The
+    /// stores of Gloaming's database packages do.</exception>
+    Task<DeadLetterDiscardResult> DiscardAsync(
+        DbTransaction transaction,
+        string subscriptionKey,
+        string producerKey,
+        Guid messageId,
+        Guid expectedReceiptId,
+        long expectedRevision,
+        CancellationToken cancellationToken = default
+    ) =>
+        throw new NotSupportedException(
+            "This inbox dead-letter store does not support discarding."
+        );
 }

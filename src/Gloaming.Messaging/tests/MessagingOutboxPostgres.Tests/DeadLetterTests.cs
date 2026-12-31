@@ -148,4 +148,40 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
             ).SqlState
         );
     }
+
+    // The grants docs/outbox-recovery.md names for a discard, without those of a redrive.
+    [Fact]
+    public async Task OutboxDiscard_UnderTheDocumentedGrants_NeedsDeleteAndNoUpdate()
+    {
+        string connection = await DatabaseAsync(postgres);
+        var message = await EnqueueAsync(connection);
+        await FailAsync(connection, Stop);
+        long revision = (await ReadAsync(connection, message.MessageId)).Revision;
+        string login = "discard_" + Guid.NewGuid().ToString("N");
+        await SqlAsync(
+            connection,
+            $"""
+            CREATE ROLE {login} LOGIN PASSWORD 'proof-only' NOSUPERUSER NOBYPASSRLS;
+            GRANT USAGE ON SCHEMA messages TO {login};
+            GRANT SELECT (route_key, message_id, revision, dispatched_at, dead_lettered_at,
+                lease_token, lease_until) ON messages.pending TO {login};
+            """
+        );
+        string runtime = new NpgsqlConnectionStringBuilder(connection)
+        {
+            Username = login,
+            Password = "proof-only",
+        }.ConnectionString;
+
+        var refused = await Assert.ThrowsAsync<PostgresException>(DiscardAsync);
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, refused.SqlState);
+        await SqlAsync(connection, $"GRANT DELETE ON messages.pending TO {login}");
+        Assert.Equal(DeadLetterDiscardResult.Discarded, await DiscardAsync());
+        Assert.Equal(DeadLetterDiscardResult.NotApplied, await DiscardAsync());
+
+        Task<DeadLetterDiscardResult> DiscardAsync() =>
+            StoreAsync(runtime, store =>
+                store.DiscardAsync("exports", message.MessageId, revision, Token)
+            );
+    }
 }

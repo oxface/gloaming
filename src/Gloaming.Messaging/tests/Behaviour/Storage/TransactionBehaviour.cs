@@ -199,6 +199,7 @@ public abstract class TransactionBehaviour<TStore> : StorageSuite<TStore>
                     () => outbox.ListAsync(tx, Route, new(), Token),
                     () => outbox.GetAsync(tx, Route, id, Token),
                     () => outbox.RedriveAsync(tx, Route, id, 1, Token),
+                    () => outbox.DiscardAsync(tx, Route, id, 1, Token),
                     () => harness.Inbox.ReceiveAsync(tx, Subscription, Incoming(), Token),
                     () =>
                         harness
@@ -208,6 +209,7 @@ public abstract class TransactionBehaviour<TStore> : StorageSuite<TStore>
                     () => inbox.ListAsync(tx, Subscription, Producer, new(), Token),
                     () => inbox.GetAsync(tx, Subscription, Producer, id, Token),
                     () => inbox.RedriveAsync(tx, Subscription, Producer, id, id, 1, Token),
+                    () => inbox.DiscardAsync(tx, Subscription, Producer, id, id, 1, Token),
                 }
             )
                 await Assert.ThrowsAsync<InvalidOperationException>(operation);
