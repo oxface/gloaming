@@ -21,9 +21,10 @@ public static class WorkflowEventListExtensions
     /// <para>
     /// The checkpoint is that of the turn's last superstep. There is none when the turn ran without
     /// checkpoints, or when an executor halted the workflow, because a halt ends the turn before
-    /// its superstep completes. After a halt in the superstep that raised the request, no
-    /// checkpoint holds it. After a halt in a later one, earlier checkpoints can hold it, but they
-    /// lack what happened since.
+    /// its superstep completes. After a halt in the superstep that raised the request, no checkpoint
+    /// that the events name holds it. After a halt in a later one, earlier checkpoints that the
+    /// events name can hold it, but they lack what happened since. MAF may write a checkpoint of
+    /// the halted superstep that the events do not name.
     /// </para>
     /// <para>
     /// A request of a sub-workflow is only among the events when a port of the outer workflow takes

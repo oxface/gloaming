@@ -98,10 +98,11 @@ earlier version of it wrote.
 - **A request matches as in `ResumeAsync`:** its port declares exactly `TRequest`. Only the resume checks the type of the
   answer.
 - **After a halt the method throws,** because the events name no checkpoint of the superstep in which an executor
-  called `RequestHaltAsync`. If it is the superstep that raised the request, the request is lost: the last
-  `SuperStepCompletedEvent` has the checkpoint before it, from which it can't be answered. If it is a later one, the
-  checkpoints from the request's superstep on hold the request, but not what happened in the halted superstep. Whether
-  to resume from one of those is yours to decide.
+  called `RequestHaltAsync`. MAF may still write one, which the events don't show.
+  - If the halted superstep raised the request, no checkpoint that the events name holds it: the last
+    `SuperStepCompletedEvent` has the checkpoint before it, from which the request can't be answered.
+  - If a later superstep halted, the checkpoints that the events name from the request's superstep on hold the request,
+    but not what happened in the halted superstep. Whether to resume from one of those is yours to decide.
 - **A request of a sub-workflow needs a port in the outer workflow,** with an edge from the sub-workflow to the port
   and one back. Without it the events hold no request and the method returns `null`, although the request stays
   pending inside the sub-workflow, as `CompletionInfo.HasPendingRequests` of the last superstep shows.
