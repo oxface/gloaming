@@ -13,6 +13,27 @@ internal sealed class SqliteRegistrations : StorageRegistrations
 
     public override IReadOnlyList<StorageTable?> InvalidTables { get; } = [null];
 
+    // SQLite folds the case of the ASCII letters, beside others too, and of no other letter.
+    public override IReadOnlyList<(
+        StorageTable First,
+        StorageTable Second
+    )> SpellingsOfOneTable { get; } =
+    [
+        (new("main", "messages"), new("main", "MESSAGES")),
+        (new("main", "messages"), new("MAIN", "messages")),
+        (new("main", "Ångström"), new("main", "ÅNGSTRöM")),
+    ];
+
+    public override IReadOnlyList<(
+        StorageTable First,
+        StorageTable Second
+    )> DifferentTables { get; } =
+    [
+        (new("main", "Å"), new("main", "å")),
+        (new("Å", "messages"), new("å", "messages")),
+        (new("main", "messages"), new("main", "messages ")),
+    ];
+
     protected override string CreateSql(Func<string, StorageTable> table) =>
         string.Join(
             '\n',

@@ -1,5 +1,4 @@
 using Gloaming.Json;
-using Gloaming.StorageVerification.StorageAuthoring;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -8,7 +7,7 @@ namespace Gloaming.Messaging.SqlServer;
 /// <summary>Optional registration of the SQL Server inbox roles under a store key.</summary>
 /// <remarks>Each method binds an object that can also be constructed directly to its role under
 /// <c>TStore</c>, and records its table there for <c>VerifyGloamingStorageAsync</c>; none starts a
-/// worker or creates a table.</remarks>
+/// worker or creates a table. The methods for one <c>TStore</c> name one table.</remarks>
 public static class SqlServerInboxServiceCollectionExtensions
 {
     /// <summary>Registers scoped intake into one inbox table.</summary>
@@ -22,7 +21,8 @@ public static class SqlServerInboxServiceCollectionExtensions
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPayloadBytes"/> is not
     /// positive.</exception>
     /// <exception cref="InvalidOperationException">An inbox is already registered for
-    /// <typeparamref name="TStore"/>.</exception>
+    /// <typeparamref name="TStore"/>, or another inbox role of the store is
+    /// registered with a different table.</exception>
     public static IServiceCollection AddSqlServerInbox<TStore>(
         this IServiceCollection services,
         StorageTable table,
@@ -34,10 +34,7 @@ public static class SqlServerInboxServiceCollectionExtensions
 
         MessagingStorageRules.AdmitRegistration<IInbox<TStore>>(services);
 
-        services.AddKeyedSingleton<IStorageVerification>(
-            typeof(TStore),
-            SqlServerMessagingTables.Inbox(table)
-        );
+        SqlServerMessagingTables.AddInbox<TStore>(services, table);
         services.AddScoped<IInbox<TStore>>(_ => new SqlServerInbox<TStore>(table, maxPayloadBytes));
         return services;
     }
@@ -51,7 +48,8 @@ public static class SqlServerInboxServiceCollectionExtensions
     /// <returns>The same service collection.</returns>
     /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units.</exception>
     /// <exception cref="InvalidOperationException">A dead-letter reader is already registered for
-    /// <typeparamref name="TStore"/>.</exception>
+    /// <typeparamref name="TStore"/>, or another inbox role of the store is
+    /// registered with a different table.</exception>
     public static IServiceCollection AddSqlServerInboxDeadLetters<TStore>(
         this IServiceCollection services,
         StorageTable table
@@ -61,10 +59,7 @@ public static class SqlServerInboxServiceCollectionExtensions
 
         MessagingStorageRules.AdmitRegistration<IInboxDeadLetters<TStore>>(services);
 
-        services.AddKeyedSingleton<IStorageVerification>(
-            typeof(TStore),
-            SqlServerMessagingTables.Inbox(table)
-        );
+        SqlServerMessagingTables.AddInbox<TStore>(services, table);
         services.AddScoped<IInboxDeadLetters<TStore>>(_ => new SqlServerInboxDeadLetters<TStore>(
             table
         ));
@@ -90,7 +85,8 @@ public static class SqlServerInboxServiceCollectionExtensions
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="retryDelay"/> is
     /// negative.</exception>
     /// <exception cref="InvalidOperationException">A processor is already registered for
-    /// <typeparamref name="TStore"/>.</exception>
+    /// <typeparamref name="TStore"/>, or another inbox role of the store is
+    /// registered with a different table.</exception>
     public static IServiceCollection AddSqlServerInboxProcessor<TStore>(
         this IServiceCollection services,
         StorageTable table,
@@ -103,10 +99,7 @@ public static class SqlServerInboxServiceCollectionExtensions
         _ = new SqlServerInboxProcessor<TStore>(table, retryDelay);
         MessagingStorageRules.AdmitRegistration<IInboxProcessor<TStore>>(services);
 
-        services.AddKeyedSingleton<IStorageVerification>(
-            typeof(TStore),
-            SqlServerMessagingTables.Inbox(table)
-        );
+        SqlServerMessagingTables.AddInbox<TStore>(services, table);
 
         services.AddScoped<IInboxProcessor<TStore>>(provider => new SqlServerInboxProcessor<TStore>(
             table,

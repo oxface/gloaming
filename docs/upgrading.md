@@ -46,6 +46,12 @@ one, with the sections that they link to. These steps catch what a reading can m
 
 ## From 0.4.0 to 0.5.0
 
+### Messaging registration
+
+| What 0.4.0 accepted | What to change |
+| --- | --- |
+| Under one store key, an outbox, a dispatcher and outbox dead letters with different tables, or an inbox, a processor and inbox dead letters with different tables | The second registration throws `InvalidOperationException`, so the application doesn't start. Name one table. If you use a second table on purpose, for example to drain an old one, register its roles, and the worker, handlers and policies that serve it, [under a second store key](../src/Gloaming.Messaging/Gloaming.Messaging/README.md#registration) |
+
 ### Outbox failure policies
 
 | What 0.4.0 gave a policy | What it gets now, and what to change |

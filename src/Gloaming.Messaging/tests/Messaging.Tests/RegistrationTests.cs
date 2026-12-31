@@ -42,6 +42,54 @@ public sealed class RegistrationTests
         }
     }
 
+    // Storage packages supply the comparer. Without one, neither the first table nor a later one is
+    // compared or recorded.
+    [Fact]
+    public void TableOfAStore_WithoutANameComparer_IsRefusedAndNotRecorded()
+    {
+        StorageTable table = new("billing", "messages");
+        var empty = new ServiceCollection();
+        var populated = new ServiceCollection();
+        MessagingStorageRules.BindOutboxTable<Billing>(populated, table, StringComparer.Ordinal);
+        MessagingStorageRules.BindInboxTable<Billing>(populated, table, StringComparer.Ordinal);
+
+        foreach (var services in new[] { empty, populated })
+        {
+            var registered = services.ToArray();
+
+            Assert.Throws<ArgumentNullException>("nameComparer", () =>
+                MessagingStorageRules.BindOutboxTable<Billing>(services, table, null!)
+            );
+            Assert.Throws<ArgumentNullException>("nameComparer", () =>
+                MessagingStorageRules.BindInboxTable<Billing>(services, table, null!)
+            );
+            Assert.Equal(registered, services);
+        }
+    }
+
+    // Quoted without doubling the quotes in them, both would read "a"."b"."c".
+    [Fact]
+    public void TableOfAStore_WithQuotesInItsNames_IsToldApartInTheRefusal()
+    {
+        var services = new ServiceCollection();
+        MessagingStorageRules.BindOutboxTable<Billing>(
+            services,
+            new("a\".\"b", "c"),
+            StringComparer.Ordinal
+        );
+
+        var refusal = Assert.Throws<InvalidOperationException>(() =>
+            MessagingStorageRules.BindOutboxTable<Billing>(
+                services,
+                new("a", "b\".\"c"),
+                StringComparer.Ordinal
+            )
+        );
+
+        Assert.Contains("\"a\"\".\"\"b\".\"c\"", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("\"a\".\"b\"\".\"\"c\"", refusal.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void FailurePolicies_ResolvedInTwoScopes_AreOnePerScope()
     {

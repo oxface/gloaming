@@ -1,5 +1,4 @@
 using Gloaming.Json;
-using Gloaming.StorageVerification.StorageAuthoring;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -9,7 +8,7 @@ namespace Gloaming.Messaging.Postgres;
 /// <summary>Optional registration of the PostgreSQL outbox roles under a store key.</summary>
 /// <remarks>Each method binds an object that can also be constructed directly to its role under
 /// <c>TStore</c>, and records its table there for <c>VerifyGloamingStorageAsync</c>; none starts a
-/// worker or creates a table.</remarks>
+/// worker or creates a table. The methods for one <c>TStore</c> name one table.</remarks>
 public static class PostgresOutboxServiceCollectionExtensions
 {
     /// <summary>Registers scoped enqueue into one outbox table.</summary>
@@ -22,7 +21,8 @@ public static class PostgresOutboxServiceCollectionExtensions
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPayloadBytes"/> is not
     /// positive.</exception>
     /// <exception cref="InvalidOperationException">An outbox is already registered for
-    /// <typeparamref name="TStore"/>.</exception>
+    /// <typeparamref name="TStore"/>, or another outbox role of the store is
+    /// registered with a different table.</exception>
     public static IServiceCollection AddPostgresOutbox<TStore>(
         this IServiceCollection services,
         StorageTable table,
@@ -34,10 +34,7 @@ public static class PostgresOutboxServiceCollectionExtensions
 
         MessagingStorageRules.AdmitRegistration<IOutbox<TStore>>(services);
 
-        services.AddKeyedSingleton<IStorageVerification>(
-            typeof(TStore),
-            PostgresMessagingTables.Outbox(table)
-        );
+        PostgresMessagingTables.AddOutbox<TStore>(services, table);
         services.AddScoped<IOutbox<TStore>>(_ => new PostgresOutbox<TStore>(
             table,
             maxPayloadBytes
@@ -53,7 +50,8 @@ public static class PostgresOutboxServiceCollectionExtensions
     /// <returns>The same service collection.</returns>
     /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes.</exception>
     /// <exception cref="InvalidOperationException">A dead-letter reader is already registered for
-    /// <typeparamref name="TStore"/>.</exception>
+    /// <typeparamref name="TStore"/>, or another outbox role of the store is
+    /// registered with a different table.</exception>
     public static IServiceCollection AddPostgresOutboxDeadLetters<TStore>(
         this IServiceCollection services,
         StorageTable table
@@ -63,10 +61,7 @@ public static class PostgresOutboxServiceCollectionExtensions
 
         MessagingStorageRules.AdmitRegistration<IOutboxDeadLetters<TStore>>(services);
 
-        services.AddKeyedSingleton<IStorageVerification>(
-            typeof(TStore),
-            PostgresMessagingTables.Outbox(table)
-        );
+        PostgresMessagingTables.AddOutbox<TStore>(services, table);
         services.AddScoped<IOutboxDeadLetters<TStore>>(_ => new PostgresOutboxDeadLetters<TStore>(
             table
         ));
@@ -93,7 +88,8 @@ public static class PostgresOutboxServiceCollectionExtensions
     /// <see cref="MessagingStorageRules.MaxLeaseDuration"/>, or the retry delay is
     /// negative.</exception>
     /// <exception cref="InvalidOperationException">A dispatcher is already registered for
-    /// <typeparamref name="TStore"/>.</exception>
+    /// <typeparamref name="TStore"/>, or another outbox role of the store is
+    /// registered with a different table.</exception>
     public static IServiceCollection AddPostgresOutboxDispatcher<TStore, TPublisher>(
         this IServiceCollection services,
         StorageTable table,
@@ -106,10 +102,7 @@ public static class PostgresOutboxServiceCollectionExtensions
         MessagingStorageRules.AdmitDispatchOptions(options);
         MessagingStorageRules.AdmitRegistration<IOutboxDispatcher<TStore>>(services);
 
-        services.AddKeyedSingleton<IStorageVerification>(
-            typeof(TStore),
-            PostgresMessagingTables.Outbox(table)
-        );
+        PostgresMessagingTables.AddOutbox<TStore>(services, table);
 
         services.TryAddScoped<TPublisher>();
         services.AddScoped<IOutboxDispatcher<TStore>>(

@@ -883,6 +883,8 @@ static Gloaming.Messaging.MessagingStorageRules.AdmitKey(string? key, string! pa
 static Gloaming.Messaging.MessagingStorageRules.AdmitProcessingBatchSize(int batchSize) -> void
 static Gloaming.Messaging.MessagingStorageRules.AdmitRegistration<TService>(Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> void
 static Gloaming.Messaging.MessagingStorageRules.AdmitRetentionBatchSize(int batchSize) -> void
+static Gloaming.Messaging.MessagingStorageRules.BindInboxTable<TStore>(Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.StorageTable! table, System.Collections.Generic.IEqualityComparer<string!>! nameComparer) -> void
+static Gloaming.Messaging.MessagingStorageRules.BindOutboxTable<TStore>(Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.StorageTable! table, System.Collections.Generic.IEqualityComparer<string!>! nameComparer) -> void
 static Gloaming.Messaging.MissedOccurrences.CatchUp(int maxCount) -> Gloaming.Messaging.MissedOccurrences!
 static Gloaming.Messaging.MissedOccurrences.Coalesce.get -> Gloaming.Messaging.MissedOccurrences!
 static Gloaming.Messaging.MissedOccurrences.Skip.get -> Gloaming.Messaging.MissedOccurrences!
