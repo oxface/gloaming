@@ -10,7 +10,7 @@ public abstract class RegistrationBehaviour(StorageRegistrations package)
     private static readonly StorageTable Outbox = new("billing", "outbox");
 
     // Every role is one service for its store. A second call, with the same table or with another
-    // one, names the store and adds nothing.
+    // one, is refused as a repeat, names the store and adds nothing.
     [Fact]
     public void EachRegistration_RepeatedForOneStore_IsRefusedNamingTheStore()
     {
@@ -28,7 +28,7 @@ public abstract class RegistrationBehaviour(StorageRegistrations package)
                 var refusal = Assert.Throws<InvalidOperationException>(() =>
                     repeated.Register(services)
                 );
-                AssertNamesItsKey(refusal, registered);
+                AssertNamesTheRole(refusal, registered);
                 Assert.Equal(registered, services);
             }
         }
@@ -47,7 +47,7 @@ public abstract class RegistrationBehaviour(StorageRegistrations package)
             var refusal = Assert.Throws<InvalidOperationException>(() =>
                 package.AddDispatcher<Billing, RecordingPublisher>(services, table, Options())
             );
-            AssertNamesItsKey(refusal, registered);
+            AssertNamesTheRole(refusal, registered);
             Assert.Equal(registered, services);
         }
     }
@@ -261,17 +261,19 @@ public abstract class RegistrationBehaviour(StorageRegistrations package)
     private static OutboxDispatchOptions Options() =>
         new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero };
 
-    // The refusal names what the role is registered for: its store, or the start input and the
-    // state of a workflow.
-    private static void AssertNamesItsKey(
+    // The refusal of a repeat names the role as a closed type, and with it the store, or the start
+    // input and the state of a workflow. The refusal of another table names the store alone, so it
+    // can't pass for this one.
+    private static void AssertNamesTheRole(
         InvalidOperationException refusal,
         IEnumerable<ServiceDescriptor> registered
     ) =>
-        Assert.All(
+        Assert.Contains(
             Assert
                 .Single(registered, item => item.ServiceType.IsGenericType)
-                .ServiceType.GetGenericArguments(),
-            key => Assert.Contains(key.ToString(), refusal.Message, StringComparison.Ordinal)
+                .ServiceType.ToString(),
+            refusal.Message,
+            StringComparison.Ordinal
         );
 
     private sealed class Billing;
