@@ -456,8 +456,10 @@ an exclusive lock on the whole table until your transaction ends. Every other op
 waits, also a release. While another transaction holds locks in the table, SQL Server keeps the row locks.
 The number isn't fixed and differs from run to run. On SQL Server 2022:
 
-- a release locked the outbox from about 4,500 occurrences, and the due intents too from about 5,000. **Keep
-  its `maxCount` at 2,000 or less**, because a locked outbox blocks every enqueue;
+- a release locked the outbox from about 4,000 occurrences with small messages, and from 2,000 with payloads
+  of 3,000 characters. It locked the due intents too from about 5,000 and 3,000. **Keep its `maxCount` at
+  1,000 or less**, because a locked outbox blocks every enqueue. The number falls with the size of the
+  messages;
 - a batch suppression locked the due intents from about 6,000 pending occurrences in the schedule. It locks
   all of them, so a smaller `maxCount` doesn't help.
 
