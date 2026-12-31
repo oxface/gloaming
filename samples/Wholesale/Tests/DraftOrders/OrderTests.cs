@@ -146,8 +146,8 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
         await using var provider = SalesComposition.CreateProvider(logins);
         Guid other = Guid.NewGuid();
         await using var owner = SalesComposition.OwnerContext(logins.Owner);
-        owner.StageDraft(Request(other));
-        await owner.SaveChangesAsync(Token);
+        owner.Sales.StageDraft(Request(other));
+        await owner.Sales.SaveChangesAsync(Token);
 
         await using (var remove = SalesComposition.CreateScope(provider))
         {
@@ -170,7 +170,7 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
         Assert.Equal(40, otherOrder.Total);
         Assert.Equal(2, otherOrder.Lines.Count);
         Assert.Contains(otherOrder.Lines, line => line.Id == Second);
-        Assert.Equal(3, await owner.DraftOrderLines.CountAsync(Token));
+        Assert.Equal(3, await owner.Sales.DraftOrderLines.CountAsync(Token));
     }
 
     // Each case lacks one of the two, so only the check of that one can refuse.
@@ -241,8 +241,8 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
     {
         var logins = await SetupAsync();
         await using var owner = SalesComposition.OwnerContext(logins.Owner);
-        owner.StageDraft(Request());
-        await owner.SaveChangesAsync(Token);
+        owner.Sales.StageDraft(Request());
+        await owner.Sales.SaveChangesAsync(Token);
         return logins;
     }
 

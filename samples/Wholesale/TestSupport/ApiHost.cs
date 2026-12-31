@@ -67,10 +67,10 @@ internal sealed class ApiHost(ApiFactory factory, ApiHostLogins logins) : IAsync
     {
         foreach (string organization in new[] { "wholesale-alpha", "wholesale-beta" })
         {
-            await using var sales = SalesComposition.OwnerContext(owner, organization);
-            SalesDemoSeed.Stage(sales);
-            DraftOrderAccessDemoSeed.Stage(sales);
-            await sales.SaveChangesAsync(Token);
+            await using var context = SalesComposition.OwnerContext(owner, organization);
+            SalesDemoSeed.Stage(context.Sales);
+            DraftOrderAccessDemoSeed.Stage(context.Sales);
+            await context.Sales.SaveChangesAsync(Token);
         }
 
         await Sql.ExecuteAsync(
@@ -171,7 +171,7 @@ internal sealed class ApiHost(ApiFactory factory, ApiHostLogins logins) : IAsync
 
     // Inspects Sales as the table owner, through the ordinary tenant filters. The host's own Sales
     // login sees only policy-selected rows inside a transaction and cannot read transport tables.
-    internal SalesDbContext OwnerSales(string organization = "wholesale-alpha") =>
+    internal SalesOwnerContext OwnerSales(string organization = "wholesale-alpha") =>
         SalesComposition.OwnerContext(Owner, organization);
 
     // An order allowance is owner-provisioned business data; the HTTP login only reserves it.
@@ -180,9 +180,9 @@ internal sealed class ApiHost(ApiFactory factory, ApiHostLogins logins) : IAsync
         string organization = "wholesale-alpha"
     )
     {
-        await using var sales = OwnerSales(organization);
-        SalesDemoSeed.StageOrderAllowance(sales, ceiling);
-        await sales.SaveChangesAsync(Token);
+        await using var owner = OwnerSales(organization);
+        SalesDemoSeed.StageOrderAllowance(owner.Sales, ceiling);
+        await owner.Sales.SaveChangesAsync(Token);
     }
 
     // Direct module reads under row security run inside a caller-owned Sales transaction.

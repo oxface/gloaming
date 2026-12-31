@@ -112,23 +112,23 @@ public sealed partial class MembershipTests(PostgreSqlFixture postgres)
 
         await using (var inspect = AdministrationScope(app))
         {
-            await using var sales = app.OwnerSales();
+            await using var owner = app.OwnerSales();
             var persisted = await ApiHost.InSalesTransactionAsync(inspect, () =>
                 inspect
                     .ServiceProvider.GetRequiredService<Gloaming.Samples.Wholesale.Sales.Contracts.ICustomerProfiles>()
                     .ReadAsync(profile.CustomerId, Token)
             );
             Assert.Equal(profile, persisted);
-            Assert.Empty(await sales.Set<AuditRecord>().AsNoTracking().ToArrayAsync(Token));
+            Assert.Empty(await owner.Sales.Set<AuditRecord>().AsNoTracking().ToArrayAsync(Token));
             // The one audit row is the other Organization's profile edit.
             Assert.Equal(
                 1,
-                await sales
-                    .Set<AuditRecord>()
+                await owner
+                    .Sales.Set<AuditRecord>()
                     .IgnoreQueryFilters()
                     .CountAsync(row => row.TenantKey == "wholesale-beta", Token)
             );
-            Assert.Empty(await sales.OutboxRows().ToArrayAsync(Token));
+            Assert.Empty(await owner.Sales.OutboxRows().ToArrayAsync(Token));
         }
 
         using (var request = MembershipRequest(administrator, suspend: false, revision: 2))

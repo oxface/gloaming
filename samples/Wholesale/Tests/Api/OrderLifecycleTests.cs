@@ -122,11 +122,11 @@ public sealed class OrderLifecycleTests(PostgreSqlFixture postgres)
         using (var response = await client.SendAsync(request, Token))
             Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
 
-        await using var databaseAfter = app.OwnerSales();
+        await using var owner = app.OwnerSales();
         Assert.Equal(
             40,
-            await databaseAfter
-                .Database.SqlQueryRaw<decimal>(
+            await owner
+                .Sales.Database.SqlQueryRaw<decimal>(
                     "SELECT reserved AS \"Value\" FROM sales.customer_order_allowances WHERE organization_key = 'wholesale-alpha'"
                 )
                 .SingleAsync(Token)
@@ -365,10 +365,10 @@ public sealed class OrderLifecycleTests(PostgreSqlFixture postgres)
         Assert.Equal(betaDraft.Id, (await CreateDraftAsync(client, beta, create)).Id);
 
         // A later release compares a repeated request with this stored text.
-        await using (var sales = app.OwnerSales())
+        await using (var owner = app.OwnerSales())
         {
-            string input = await sales
-                .Database.SqlQuery<string>(
+            string input = await owner
+                .Sales.Database.SqlQuery<string>(
                     $"""
                     SELECT DISTINCT input AS "Value" FROM sales.command_receipts
                     WHERE scope_key = 'wholesale-alpha' AND operation_id = {create.OperationId}

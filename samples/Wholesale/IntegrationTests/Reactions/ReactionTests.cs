@@ -129,12 +129,12 @@ public sealed partial class ReactionTests(PostgreSqlFixture postgres)
     {
         var logins = await SalesComposition.SetupAsync(postgres, Token);
         await using var owner = SalesComposition.OwnerContext(logins.Owner);
-        SalesDemoSeed.StageOrderAllowance(owner, ceiling);
-        owner.StageDraft(SalesStaging.Draft(First, firstAmount));
+        SalesDemoSeed.StageOrderAllowance(owner.Sales, ceiling);
+        owner.Sales.StageDraft(SalesStaging.Draft(First, firstAmount));
         if (secondAmount is not null)
-            owner.StageDraft(SalesStaging.Draft(Second, secondAmount.Value));
+            owner.Sales.StageDraft(SalesStaging.Draft(Second, secondAmount.Value));
 
-        await owner.SaveChangesAsync(Token);
+        await owner.Sales.SaveChangesAsync(Token);
         return logins;
     }
 
@@ -167,7 +167,7 @@ public sealed partial class ReactionTests(PostgreSqlFixture postgres)
         Assert.Equal(submitted, order.IsSubmitted);
         Assert.Equal(submitted ? 2 : 1, order.Version);
         await using var owner = SalesComposition.OwnerContext(logins.Owner);
-        var allowance = await owner.OrderAllowances.AsNoTracking().SingleAsync(Token);
+        var allowance = await owner.Sales.OrderAllowances.AsNoTracking().SingleAsync(Token);
         Assert.Equal(reserved, allowance.Reserved);
         Assert.Equal(version, allowance.Version);
     }

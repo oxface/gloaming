@@ -21,19 +21,20 @@ public sealed class ProfilePersistenceTests(PostgreSqlFixture postgres)
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
         // Apply/seed the prior modules before Sales exists; applying it cannot replace their histories.
-        await using var accessServices = new ServiceCollection()
+        await using var services = new ServiceCollection()
+            .AddTenantContext()
             .AddAccessDatabase(connection)
+            .AddInventoryDatabase(connection)
             .BuildServiceProvider(validateScopes: true);
-        await using var accessScope = accessServices.CreateAsyncScope();
-        var access = accessScope.ServiceProvider.GetRequiredService<AccessDbContext>();
+        await using var scope = services.CreateAsyncScope();
+        scope
+            .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
+            .Initialize(TenantContext.ForTenant(new TenantId("wholesale-alpha")));
+        var access = scope.ServiceProvider.GetRequiredService<AccessDbContext>();
         await access.Database.MigrateAsync(Token);
         Gloaming.Samples.Wholesale.Access.AccessDemoSeed.Stage(access);
         await access.SaveChangesAsync(Token);
-        using var tenant = new TenantContextAccessor();
-        tenant.Initialize(TenantContext.ForTenant(new TenantId("wholesale-alpha")));
-        var inventoryOptions = new DbContextOptionsBuilder<InventoryDbContext>();
-        InventoryDatabase.Configure(inventoryOptions, connection);
-        await using var inventory = new InventoryDbContext(inventoryOptions.Options, tenant);
+        var inventory = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
         await inventory.Database.MigrateAsync(Token);
         InventoryDemoSeed.Stage(inventory, 42);
         await inventory.SaveChangesAsync(Token);
@@ -43,7 +44,10 @@ public sealed class ProfilePersistenceTests(PostgreSqlFixture postgres)
         ).ToArray();
         var salesOptions = new DbContextOptionsBuilder<SalesDbContext>();
         SalesDatabase.Configure(salesOptions, connection);
-        await using var sales = new SalesDbContext(salesOptions.Options, tenant);
+        await using var sales = new SalesDbContext(
+            salesOptions.Options,
+            scope.ServiceProvider.GetRequiredService<ITenantContextAccessor>()
+        );
         await sales.Database.MigrateAsync(Token);
         Assert.False(sales.Database.HasPendingModelChanges());
         Assert.Equal(

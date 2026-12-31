@@ -4,7 +4,6 @@ using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -28,9 +27,9 @@ internal static class SalesComposition
         await DemoSetup.MigrateAsync(logins.Owner, token);
         foreach (string organization in new[] { "wholesale-alpha", "wholesale-beta" })
         {
-            await using var sales = OwnerContext(logins.Owner, organization);
-            SalesDemoSeed.Stage(sales);
-            await sales.SaveChangesAsync(token);
+            await using var owner = OwnerContext(logins.Owner, organization);
+            SalesDemoSeed.Stage(owner.Sales);
+            await owner.Sales.SaveChangesAsync(token);
         }
 
         await Sql.ExecuteAsync(
@@ -95,17 +94,8 @@ internal static class SalesComposition
         return scope;
     }
 
-    // Sales as the table owner, through the ordinary tenant filters. The policies do not hold the
-    // owner, who is the container's superuser.
-    internal static SalesDbContext OwnerContext(
+    internal static SalesOwnerContext OwnerContext(
         string owner,
         string organization = "wholesale-alpha"
-    )
-    {
-        var options = new DbContextOptionsBuilder<SalesDbContext>();
-        SalesDatabase.Configure(options, owner);
-        var tenant = new TenantContextAccessor();
-        tenant.Initialize(TenantContext.ForTenant(new TenantId(organization)));
-        return new SalesDbContext(options.Options, tenant);
-    }
+    ) => new(owner, organization);
 }
