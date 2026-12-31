@@ -134,7 +134,7 @@ public sealed class ProfileAuditTests(PostgreSqlFixture postgres)
         string tenant = "wholesale-alpha"
     )
     {
-        await using var sales = app.OwnerSales(tenant);
-        return await sales.Set<AuditRecord>().AsNoTracking().ToArrayAsync(Token);
+        await using var owner = app.OwnerSales(tenant);
+        return await owner.Sales.Set<AuditRecord>().AsNoTracking().ToArrayAsync(Token);
     }
 }

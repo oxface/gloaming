@@ -147,7 +147,7 @@ public sealed partial class QueryTests(PostgreSqlFixture postgres)
         var logins = await SalesComposition.SetupAsync(postgres, Token);
         await using (var alpha = SalesComposition.OwnerContext(logins.Owner))
         {
-            alpha.Add(
+            alpha.Sales.Add(
                 new CustomerRow
                 {
                     Id = OtherCustomer,
@@ -183,20 +183,20 @@ public sealed partial class QueryTests(PostgreSqlFixture postgres)
                 if (suffix == 60)
                     request = request with { CustomerId = OtherCustomer };
 
-                alpha.StageDraft(request);
+                alpha.Sales.StageDraft(request);
             }
 
-            await alpha.SaveChangesAsync(Token);
+            await alpha.Sales.SaveChangesAsync(Token);
         }
 
         await using var beta = SalesComposition.OwnerContext(logins.Owner, "wholesale-beta");
-        beta.StageDraft(
+        beta.Sales.StageDraft(
             SalesStaging.Draft(Id(20), 90) with
             {
                 CustomerId = SalesDemoSeed.BetaCustomerId,
             }
         );
-        await beta.SaveChangesAsync(Token);
+        await beta.Sales.SaveChangesAsync(Token);
         return logins;
     }
 }

@@ -291,14 +291,14 @@ public sealed partial class QueryTests
                 .ServiceProvider.GetRequiredService<IDraftOrderAuthorization>()
                 .IsAllowedAsync(id, DraftOrderAction.Edit, Token)
         );
-        await using var databaseState = SalesComposition.OwnerContext(logins.Owner);
+        await using var owner = SalesComposition.OwnerContext(logins.Owner);
         Assert.Equal(
             commit ? 1 : 0,
-            await databaseState.DraftOrderGrants.CountAsync(row => row.OrderId == id, Token)
+            await owner.Sales.DraftOrderGrants.CountAsync(row => row.OrderId == id, Token)
         );
         Assert.Equal(
             commit ? 1 : 0,
-            await databaseState.DraftOrders.CountAsync(row => row.Id == id, Token)
+            await owner.Sales.DraftOrders.CountAsync(row => row.Id == id, Token)
         );
     }
 
@@ -353,7 +353,7 @@ public sealed partial class QueryTests
     )
     {
         await using var owner = SalesComposition.OwnerContext(logins.Owner);
-        owner.DraftOrderGrants.Add(
+        owner.Sales.DraftOrderGrants.Add(
             new()
             {
                 OrganizationKey = "wholesale-alpha",
@@ -363,14 +363,16 @@ public sealed partial class QueryTests
                 Permission = permission,
             }
         );
-        await owner.SaveChangesAsync(Token);
+        await owner.Sales.SaveChangesAsync(Token);
     }
 
     private static async Task RevokeAsync(ApiHostLogins logins, string subject, int suffix)
     {
         await using var owner = SalesComposition.OwnerContext(logins.Owner);
         await owner
-            .DraftOrderGrants.Where(row => row.SubjectKey == subject && row.OrderId == Id(suffix))
+            .Sales.DraftOrderGrants.Where(row =>
+                row.SubjectKey == subject && row.OrderId == Id(suffix)
+            )
             .ExecuteDeleteAsync(Token);
     }
 }
