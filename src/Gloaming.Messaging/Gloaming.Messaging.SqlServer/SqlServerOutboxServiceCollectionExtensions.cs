@@ -119,4 +119,55 @@ public static class SqlServerOutboxServiceCollectionExtensions
         );
         return services;
     }
+
+    /// <summary>Registers scoped backlog reads of one outbox table.</summary>
+    /// <remarks>Registers no health check and no gauge: the application calls the read from its own.</remarks>
+    /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <param name="table">The outbox table.</param>
+    /// <returns>The same service collection.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units.</exception>
+    /// <exception cref="InvalidOperationException">A backlog read is already registered for
+    /// <typeparamref name="TStore"/>, or another outbox role of the store is
+    /// registered with a different table.</exception>
+    public static IServiceCollection AddSqlServerOutboxBacklog<TStore>(
+        this IServiceCollection services,
+        StorageTable table
+    )
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        MessagingStorageRules.AdmitRegistration<IOutboxBacklog<TStore>>(services);
+
+        SqlServerMessagingTables.AddOutbox<TStore>(services, table);
+        services.AddScoped<IOutboxBacklog<TStore>>(_ => new SqlServerOutboxBacklog<TStore>(table));
+        return services;
+    }
+
+    /// <summary>Registers scoped retention of one outbox table.</summary>
+    /// <remarks>Registers no worker: rows are deleted only when the application calls it. Authorize each
+    /// invocation in consumer code.</remarks>
+    /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <param name="table">The outbox table.</param>
+    /// <returns>The same service collection.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units.</exception>
+    /// <exception cref="InvalidOperationException">Retention is already registered for
+    /// <typeparamref name="TStore"/>, or another outbox role of the store is
+    /// registered with a different table.</exception>
+    public static IServiceCollection AddSqlServerOutboxRetention<TStore>(
+        this IServiceCollection services,
+        StorageTable table
+    )
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        MessagingStorageRules.AdmitRegistration<IOutboxRetention<TStore>>(services);
+
+        SqlServerMessagingTables.AddOutbox<TStore>(services, table);
+        services.AddScoped<IOutboxRetention<TStore>>(_ => new SqlServerOutboxRetention<TStore>(
+            table
+        ));
+        return services;
+    }
 }

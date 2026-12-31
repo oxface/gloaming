@@ -28,9 +28,6 @@ public sealed record OutboxBacklogSnapshot(
     public TimeSpan? OldestEligibleAge
     {
         get;
-        init => field = NotNegative(value);
-    } = NotNegative(OldestEligibleAge);
-
-    private static TimeSpan? NotNegative(TimeSpan? age) =>
-        age < TimeSpan.Zero ? TimeSpan.Zero : age;
+        init => field = BacklogAge.NotNegative(value);
+    } = BacklogAge.NotNegative(OldestEligibleAge);
 }

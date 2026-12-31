@@ -1,13 +1,13 @@
 using Gloaming.Json;
-using Gloaming.StorageVerification.StorageAuthoring;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Sqlite;
 
-/// <summary>Optional registration of SQLite due intents under a store key.</summary>
-/// <remarks>The method binds an object that can also be constructed directly to its contract under
-/// <c>TStore</c>, and records the tables it takes there for <c>VerifyGloamingStorageAsync</c>; it
-/// starts no worker, reads no clock and creates no table.</remarks>
+/// <summary>Optional registration of the SQLite due-intent roles under a store key.</summary>
+/// <remarks>Each method binds an object that can also be constructed directly to its contract under
+/// <c>TStore</c>, and records the tables it takes there for <c>VerifyGloamingStorageAsync</c>; none
+/// starts a worker or creates a table. The methods for one <c>TStore</c> name one due-intent
+/// table.</remarks>
 public static class SqliteDueIntentServiceCollectionExtensions
 {
     /// <summary>Registers scoped due intents in one table, released into one outbox
@@ -23,8 +23,9 @@ public static class SqliteDueIntentServiceCollectionExtensions
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPayloadBytes"/> is not
     /// positive.</exception>
     /// <exception cref="InvalidOperationException">Due intents are already registered for
-    /// <typeparamref name="TStore"/>, or an outbox role of the store is registered with a different
-    /// table than <paramref name="outbox"/>.</exception>
+    /// <typeparamref name="TStore"/>, or a role of the store is registered with a different due-intent
+    /// table than <paramref name="table"/> or a different outbox table than
+    /// <paramref name="outbox"/>.</exception>
     public static IServiceCollection AddSqliteDueIntents<TStore>(
         this IServiceCollection services,
         StorageTable table,
@@ -38,17 +39,62 @@ public static class SqliteDueIntentServiceCollectionExtensions
         _ = new SqliteDueIntents<TStore>(table, outbox, maxPayloadBytes);
         MessagingStorageRules.AdmitRegistration<IDueIntents<TStore>>(services);
 
-        // First, because it refuses another outbox table than the store's, and a refused call adds
-        // nothing.
-        SqliteMessagingTables.AddOutbox<TStore>(services, outbox);
-        services.AddKeyedSingleton<IStorageVerification>(
-            typeof(TStore),
-            SqliteMessagingTables.DueIntent(table)
-        );
+        SqliteMessagingTables.AddDueIntents<TStore>(services, table, outbox);
         return services.AddScoped<IDueIntents<TStore>>(_ => new SqliteDueIntents<TStore>(
             table,
             outbox,
             maxPayloadBytes
         ));
+    }
+
+    /// <summary>Registers scoped backlog reads of one due-intent table.</summary>
+    /// <remarks>Registers no health check and no gauge: the application calls the read from its own.</remarks>
+    /// <typeparam name="TStore">The key naming the module's registration.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <param name="table">The due-intent table.</param>
+    /// <returns>The same service collection.</returns>
+    /// <exception cref="InvalidOperationException">A backlog read is already registered for
+    /// <typeparamref name="TStore"/>, or another due-intent role of the store is
+    /// registered with a different table.</exception>
+    public static IServiceCollection AddSqliteDueIntentBacklog<TStore>(
+        this IServiceCollection services,
+        StorageTable table
+    )
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        MessagingStorageRules.AdmitRegistration<IDueIntentBacklog<TStore>>(services);
+
+        SqliteMessagingTables.AddDueIntents<TStore>(services, table);
+        services.AddScoped<IDueIntentBacklog<TStore>>(_ => new SqliteDueIntentBacklog<TStore>(
+            table
+        ));
+        return services;
+    }
+
+    /// <summary>Registers scoped retention of one due-intent table.</summary>
+    /// <remarks>Registers no worker: rows are deleted only when the application calls it. Authorize each
+    /// invocation in consumer code.</remarks>
+    /// <typeparam name="TStore">The key naming the module's registration.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <param name="table">The due-intent table.</param>
+    /// <returns>The same service collection.</returns>
+    /// <exception cref="InvalidOperationException">Retention is already registered for
+    /// <typeparamref name="TStore"/>, or another due-intent role of the store is
+    /// registered with a different table.</exception>
+    public static IServiceCollection AddSqliteDueIntentRetention<TStore>(
+        this IServiceCollection services,
+        StorageTable table
+    )
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        MessagingStorageRules.AdmitRegistration<IDueIntentRetention<TStore>>(services);
+
+        SqliteMessagingTables.AddDueIntents<TStore>(services, table);
+        services.AddScoped<IDueIntentRetention<TStore>>(_ => new SqliteDueIntentRetention<TStore>(
+            table
+        ));
+        return services;
     }
 }
