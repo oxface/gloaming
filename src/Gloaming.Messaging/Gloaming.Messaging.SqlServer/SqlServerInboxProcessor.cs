@@ -1,4 +1,6 @@
+using System.Data;
 using System.Data.Common;
+using System.Runtime.CompilerServices;
 using Gloaming.AdoNet.StorageAuthoring;
 using Gloaming.Messaging.StorageAuthoring;
 using Microsoft.Extensions.Logging;
@@ -13,7 +15,9 @@ namespace Gloaming.Messaging.SqlServer;
 /// handler and commits when a result returns. A handler error that SQL Server ends the whole
 /// transaction for (a deadlock, or most errors under <c>XACT_ABORT ON</c>) leaves no savepoint to
 /// roll back to, so it is never charged and the step throws
-/// <see cref="InboxFailureAccountingException"/>. The object holds the table identity, retry delay
+/// <see cref="InboxFailureAccountingException"/>. The step throws it too after a handler that began
+/// a transaction as SQL text and left it open, because the caller's commit would then store
+/// nothing. The object holds the table identity, retry delay
 /// and failure policy and opens no connection, so it can be constructed directly or registered with
 /// <see cref="SqlServerInboxServiceCollectionExtensions.AddSqlServerInboxProcessor{TStore}"/>.
 /// </remarks>
@@ -21,6 +25,10 @@ namespace Gloaming.Messaging.SqlServer;
 public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
 {
     private readonly string _table;
+
+    // @@TRANCOUNT when a step locked its deliveries, by the instance of each. Not by transaction: a
+    // handler can run another step on the same one, which starts with a count of its own.
+    private readonly ConditionalWeakTable<RetainedIncoming, StrongBox<int>> _transactionCounts = [];
 
     /// <summary>Binds processing to one inbox table without opening a connection.</summary>
     /// <param name="table">The inbox table, created from
@@ -78,6 +86,7 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
         await using var command = SqlServerSql.Command(
             transaction,
             $"""
+            {ReadTransactionCount}
             {SqlServerSql.DeclareNow}
             SELECT TOP ({batchSize}) claimed.*
             FROM (
@@ -100,7 +109,18 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
             """
         );
         SqlServerSql.Parameter(command, "subscription", subscriptionKey);
-        return await DriverRows.ReadAsync(command, SqlServerInboxRows.Retained, cancellationToken);
+        var count = TransactionCountParameter(command);
+        var locked = await DriverRows.ReadAsync(
+            command,
+            SqlServerInboxRows.Retained,
+            cancellationToken
+        );
+        // An output parameter has its value once the reader is closed.
+        var before = new StrongBox<int>((int)count.Value!);
+        foreach (var delivery in locked)
+            _transactionCounts.Add(delivery, before);
+
+        return locked;
     }
 
     /// <inheritdoc />
@@ -113,13 +133,13 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
         await using var command = SqlServerSql.Command(
             transaction,
             $"""
+            {ReadTransactionCount}
             {SqlServerSql.DeclareNow}
             UPDATE {_table} SET processed_at = {SqlServerSql.Now}, revision = revision + 1
             WHERE {LockedRow}
             """
         );
-        LockedRowParameters(command, delivery);
-        return await SqlServerSql.ExecuteCountAsync(command, CancellationToken.None) == 1;
+        return await WriteOutcomeAsync(command, delivery);
     }
 
     /// <inheritdoc />
@@ -133,6 +153,7 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
         await using var command = SqlServerSql.Command(transaction, "");
         string available = SqlServerSql.FailureParameters(command, failure);
         command.CommandText = $"""
+            {ReadTransactionCount}
             {SqlServerSql.DeclareNow}
             UPDATE {_table}
             SET failure_count = failure_count + 1, failures_since_redrive = failures_since_redrive + 1,
@@ -141,8 +162,7 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
                 available_at = {available}
             WHERE {LockedRow}
             """;
-        LockedRowParameters(command, delivery);
-        return await SqlServerSql.ExecuteCountAsync(command, CancellationToken.None) == 1;
+        return await WriteOutcomeAsync(command, delivery);
     }
 
     // The row the step holds, by the clustered key it was locked through and nothing else: a predicate
@@ -150,9 +170,37 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
     private const string LockedRow =
         "received_at = @received AND receipt_id = @receipt AND processed_at IS NULL AND dead_lettered_at IS NULL";
 
-    private static void LockedRowParameters(DbCommand command, RetainedIncoming delivery)
+    // Heads a command's text, so that nothing the command itself runs, such as a trigger, counts.
+    private const string ReadTransactionCount = "SET @transactionCount = @@TRANCOUNT;";
+
+    private static DbParameter TransactionCountParameter(DbCommand command)
+    {
+        var count = command.CreateParameter();
+        count.ParameterName = "transactionCount";
+        count.DbType = DbType.Int32;
+        count.Direction = ParameterDirection.Output;
+        command.Parameters.Add(count);
+        return count;
+    }
+
+    // Writes the completion or the failure of the delivery. A BEGIN TRANSACTION that the handler sent
+    // as SQL text and left open only raises the count, and the caller's commit then lowers it and
+    // stores nothing. The rollback to the savepoint doesn't lower it either, so neither outcome can be
+    // stored, and reporting one would hide that.
+    private async Task<bool> WriteOutcomeAsync(DbCommand command, RetainedIncoming delivery)
     {
         SqlServerSql.Parameter(command, "received", delivery.ReceivedAt);
         SqlServerSql.Parameter(command, "receipt", delivery.ReceiptId);
+        var count = TransactionCountParameter(command);
+        int changed = await SqlServerSql.ExecuteCountAsync(command, CancellationToken.None);
+        if (
+            _transactionCounts.TryGetValue(delivery, out var before)
+            && (int)count.Value! > before.Value
+        )
+            throw new InvalidOperationException(
+                "An inbox handler began a transaction as SQL text and left it open, so the caller's commit would store nothing."
+            );
+
+        return changed == 1;
     }
 }

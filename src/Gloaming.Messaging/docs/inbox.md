@@ -204,6 +204,8 @@ saves the tracked changes.
   committed stays, and the delivery stays unprocessed, without a recorded failure. On SQLite, a `COMMIT`
   sent as SQL text can leave the delivery [processed all the
   same](../Gloaming.Messaging.Sqlite/README.md#a-commit-sent-as-sql-text).
+  On SQL Server, a `BEGIN TRANSACTION` sent as SQL text and left open makes the step [throw the same
+  exception](../Gloaming.Messaging.SqlServer/README.md#differences-from-postgresql), and nothing is stored.
   Savepoints of your own are fine, under names that don't start with `gloaming_`.
 - **No effects outside the database.** They stay when the transaction rolls back. Enqueue a message instead.
 - **Write on this transaction only.** Another context from the same scope isn't part of it.

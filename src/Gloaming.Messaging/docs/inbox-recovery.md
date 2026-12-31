@@ -103,6 +103,10 @@ delivery of a step and `gloaming_inbox_work_1` and so on for those after it, or 
 sent as SQL text can leave the delivery [processed all the
 same](../Gloaming.Messaging.Sqlite/README.md#a-commit-sent-as-sql-text).
 
+On SQL Server, a handler that began a transaction as SQL text and [left it
+open](../Gloaming.Messaging.SqlServer/README.md#differences-from-postgresql) causes it as well. Nothing of the
+step is stored.
+
 The [hosted worker](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract) rolls back, logs
 it as critical, waits and tries again. A loop of your own does the same. After a lost connection the next
 attempt simply works. While the cause lasts, each attempt can select the same delivery, run its handler and
