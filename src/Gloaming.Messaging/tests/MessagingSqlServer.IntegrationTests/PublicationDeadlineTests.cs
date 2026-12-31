@@ -28,7 +28,11 @@ public sealed class PublicationDeadlineTests(SqlServerFixture sqlServer) : SqlSe
                 await using var command = new SqlCommand(
                     "SELECT COUNT(*) FROM billing.invoices",
                     session
-                );
+                )
+                {
+                    // SqlClient reports its own timeout as a SqlException too.
+                    CommandTimeout = 0,
+                };
                 thrown = await Record.ExceptionAsync(() => command.ExecuteScalarAsync(token));
                 if (thrown is not null)
                     throw thrown;
@@ -51,7 +55,6 @@ public sealed class PublicationDeadlineTests(SqlServerFixture sqlServer) : SqlSe
         await Harness.WaitForBlockedSessionAsync(session.ServerProcessId);
         clock.Advance(TimeSpan.FromSeconds(45));
 
-        // Below the command timeout of 30 seconds, which would end the wait too.
         Assert.Equal(
             new OutboxDispatchResult(0, 1, 0),
             await dispatched.WaitAsync(TimeSpan.FromSeconds(10), Token)
