@@ -34,56 +34,18 @@ public sealed class PendingRequestTests
     [Fact]
     public async Task Request_WhileAnotherBranchRunsOn_IsReturnedWithTheLastCheckpointAndResumes()
     {
-        var events = await AssertResumesAsync(Graph);
+        var events = await AssertResumesAsync(() => Branching(new Relay("last")));
 
         // Otherwise the case would not differ from the one above.
-        Assert.True(
-            events
-                .SkipWhile(x => x is not RequestInfoEvent)
-                .OfType<SuperStepCompletedEvent>()
-                .Count() > 1
-        );
-
-        static Workflow Graph()
-        {
-            var start = new Relay("start");
-            var ask = new Ask(new Question("publish?"));
-            var port = Questions();
-            var answer = new Answer();
-            var first = new Relay("first");
-            var second = new Relay("second");
-            var third = new Relay("third");
-            var last = new Relay("last");
-            return new WorkflowBuilder(start)
-                .AddEdge(start, ask)
-                .AddEdge(ask, port)
-                .AddEdge(port, answer)
-                .AddEdge(start, first)
-                .AddEdge(first, second)
-                .AddEdge(second, third)
-                .AddEdge(third, last)
-                .WithOutputFrom(answer)
-                .Build();
-        }
+        Assert.True(CompletedAfterTheRequest(events).Length > 1);
     }
 
     [Fact]
     public async Task Request_FromASubWorkflow_IsReturnedWithACheckpointOfTheOuterWorkflowAndResumes()
     {
-        await AssertResumesAsync(Graph);
-
-        static Workflow Graph()
+        await AssertResumesAsync(() =>
         {
-            var ask = new Ask(new Question("publish?"));
-            var port = Questions();
-            var answer = new Answer();
-            var inner = new WorkflowBuilder(ask)
-                .AddEdge(ask, port)
-                .AddEdge(port, answer)
-                .WithOutputFrom(answer)
-                .Build()
-                .BindAsExecutor("inner");
-            // MAF drops the request of a sub-workflow that no port of the outer workflow takes.
+            var inner = SubWorkflow();
             var outer = Questions();
             var start = new Relay("start");
             return new WorkflowBuilder(start)
@@ -92,7 +54,23 @@ public sealed class PendingRequestTests
                 .AddEdge(outer, inner)
                 .WithOutputFrom(inner)
                 .Build();
-        }
+        });
+    }
+
+    // The request waits inside the sub-workflow, and the outer workflow raises none.
+    [Fact]
+    public async Task Request_FromASubWorkflowWithoutAPortInTheOuterWorkflow_IsNullAlthoughOneIsPending()
+    {
+        var inner = SubWorkflow();
+        var start = new Relay("start");
+        var events = await StartAsync(
+            new WorkflowBuilder(start).AddEdge(start, inner).WithOutputFrom(inner).Build()
+        );
+
+        Assert.Null(events.PendingRequest<Question>());
+        Assert.True(
+            events.OfType<SuperStepCompletedEvent>().Last().CompletionInfo?.HasPendingRequests
+        );
     }
 
     [Fact]
@@ -209,6 +187,38 @@ public sealed class PendingRequestTests
         }
     }
 
+    // The checkpoints after the request hold it, but they are not where the turn ended.
+    [Fact]
+    public async Task Request_WhenAnExecutorHaltsInALaterSuperstep_IsRefusedAlthoughEarlierCheckpointsHoldIt()
+    {
+        var checkpoints = CheckpointManager.CreateInMemory();
+        var events = await NativeWorkflowExecution.StartAsync(
+            Branching(new Halt()),
+            "input",
+            checkpoints,
+            cancellationToken: Token
+        );
+        var request = Assert.Single(events.OfType<RequestInfoEvent>()).Request;
+        var completed = CompletedAfterTheRequest(events);
+        Assert.Equal(2, completed.Length);
+        foreach (var superstep in completed)
+        {
+            var checkpoint = superstep.CompletionInfo?.Checkpoint;
+            Assert.NotNull(checkpoint);
+            // Does not throw, so the request is pending there.
+            await NativeWorkflowExecution.ResumeAsync<Question, string>(
+                Branching(new Halt()),
+                checkpoint,
+                checkpoints,
+                request.RequestId,
+                "yes",
+                cancellationToken: Token
+            );
+        }
+
+        Assert.Throws<InvalidOperationException>(() => events.PendingRequest<Question>());
+    }
+
     [Fact]
     public async Task Request_LeftPendingByAResume_IsNotInItsEventsButStillPendingAtItsCheckpoint()
     {
@@ -281,6 +291,11 @@ public sealed class PendingRequestTests
 
         Assert.NotNull(pending);
         Assert.Equal("publish?", pending.Data.Text);
+        // A resume can also work from an earlier checkpoint, so it does not show which one this is.
+        Assert.Equal(
+            events.OfType<SuperStepCompletedEvent>().Last().CompletionInfo?.Checkpoint,
+            pending.Checkpoint
+        );
         var resumed = await NativeWorkflowExecution.ResumeAsync<Question, string>(
             graph(),
             pending.Checkpoint,
@@ -300,6 +315,45 @@ public sealed class PendingRequestTests
             CheckpointManager.CreateInMemory(),
             cancellationToken: Token
         );
+
+    private static SuperStepCompletedEvent[] CompletedAfterTheRequest(
+        IReadOnlyList<WorkflowEvent> events
+    ) => [.. events.SkipWhile(x => x is not RequestInfoEvent).OfType<SuperStepCompletedEvent>()];
+
+    // One branch raises the request in the third superstep, the other reaches last in the fifth.
+    private static Workflow Branching(Executor<string> last)
+    {
+        var start = new Relay("start");
+        var ask = new Ask(new Question("publish?"));
+        var port = Questions();
+        var answer = new Answer();
+        var first = new Relay("first");
+        var second = new Relay("second");
+        var third = new Relay("third");
+        return new WorkflowBuilder(start)
+            .AddEdge(start, ask)
+            .AddEdge(ask, port)
+            .AddEdge(port, answer)
+            .AddEdge(start, first)
+            .AddEdge(first, second)
+            .AddEdge(second, third)
+            .AddEdge(third, last)
+            .WithOutputFrom(answer)
+            .Build();
+    }
+
+    private static ExecutorBinding SubWorkflow()
+    {
+        var ask = new Ask(new Question("publish?"));
+        var port = Questions();
+        var answer = new Answer();
+        return new WorkflowBuilder(ask)
+            .AddEdge(ask, port)
+            .AddEdge(port, answer)
+            .WithOutputFrom(answer)
+            .Build()
+            .BindAsExecutor("inner");
+    }
 
     // Sends each request to the port of its type, and each answer to one output.
     private static Workflow Ports(params object[] requests)

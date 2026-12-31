@@ -11,7 +11,9 @@ public static class WorkflowEventListValueExtensions
 {
     /// <summary>Returns the output of one value type that the turn yielded.</summary>
     /// <remarks>
-    /// The result is nullable, so that no output differs from an output with the default value.
+    /// The result is nullable, so that no output differs from an output with the default value. Name
+    /// the type itself: <c>Output&lt;int&gt;()</c> returns an <c>int?</c>, and
+    /// <c>Output&lt;int?&gt;()</c> does not compile.
     /// Read several outputs of one type from the <see cref="WorkflowOutputEvent"/>s.
     /// </remarks>
     /// <typeparam name="TOutput">The type of the output.</typeparam>

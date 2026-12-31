@@ -93,13 +93,18 @@ earlier version of it wrote.
 | One request of this type, and its last superstep completed with a checkpoint | The request ID, that checkpoint and the data |
 | No request, or only requests of other types | `null` |
 | Several requests of this type | `InvalidOperationException` with their number |
-| One request, but no checkpoint of the turn holds it | `InvalidOperationException` |
+| One request, but its last superstep didn't complete with a checkpoint | `InvalidOperationException` |
 
 - **A request matches as in `ResumeAsync`:** its port declares exactly `TRequest`. Only the resume checks the type of the
   answer.
-- **A halt can lose a request.** When an executor calls `RequestHaltAsync` in the superstep that raises the request, no
-  checkpoint holds it, and the method throws. The last `SuperStepCompletedEvent` then has the checkpoint before the
-  request, from which it can't be answered. Neither can a request of a turn without checkpoints.
+- **After a halt the method throws,** because the superstep in which an executor called `RequestHaltAsync` has no
+  checkpoint. If it is the superstep that raised the request, the request is lost: the last `SuperStepCompletedEvent`
+  has the checkpoint before it, from which it can't be answered. If it is a later one, the checkpoints from the
+  request's superstep on hold the request, but not what happened in the halted superstep. Whether to resume from one
+  of those is yours to decide.
+- **A request of a sub-workflow needs a port in the outer workflow,** with an edge from the sub-workflow to the port
+  and one back. Without it the events hold no request and the method returns `null`, although the request stays
+  pending inside the sub-workflow, as `CompletionInfo.HasPendingRequests` of the last superstep shows.
 - **Two kinds of request in one turn** are read with one call for each type. Several of one type you read from the
   `RequestInfoEvent`s, where each `Request` has its `RequestId`.
 - **A request that an earlier turn raised isn't in the events of a resume,** also when it is still pending. Keep the ID
@@ -117,8 +122,9 @@ earlier version of it wrote.
 ## Read the output
 
 `Output<TOutput>()` returns the one output of a turn whose data is a `TOutput`, and `null` when there is none. For a
-value type the result is nullable, so `Output<int>()` tells no output from the output `0`. The type of the data decides
-and not that of the event, because the response of an agent is a `WorkflowOutputEvent` too.
+value type the result is nullable, so `Output<int>()` returns an `int?` that tells no output from the output `0`;
+`Output<int?>()` doesn't compile. The type of the data decides and not that of the event, because the response of an
+agent is a `WorkflowOutputEvent` too.
 
 Several outputs of the type throw `InvalidOperationException` with their number. Where you expect several, read the
 events:
