@@ -59,7 +59,8 @@ await transaction.CommitAsync(cancellationToken);
 - [Setup](#setup), [staging and saving](#staging-and-saving) and [what the guard refuses](#what-the-guard-refuses).
 - [What an entry holds](#what-an-entry-holds), with [details](#details-admission) and their
   [versions](#payload-schema-versions).
-- [Your own wrapper](#your-own-wrapper) and the [timeline of a subject](#timeline-of-a-subject).
+- [Your own wrapper](#your-own-wrapper), the [timeline of a subject](#timeline-of-a-subject) and
+  [removing old entries](#removing-old-entries).
 - [ADR 0011](../../../docs/adr/0011-explicit-transactional-audit.md): the reasons for the design.
 
 ## Setup
@@ -241,9 +242,57 @@ database reach you unchanged.
 - **Rows on reading.** Rows that SQL or another program wrote were never checked. Check them before your application acts
   on them.
 
+## Removing old entries
+
+The package has no operation that deletes entries. Run SQL of your own, under a login that isn't the application's. Each
+statement deletes at most 1000 entries from before the cutoff, the oldest first. The names are those of
+`ConfigureAudit("operations")`.
+
+PostgreSQL:
+
+```sql
+DELETE FROM operations.audit_entries
+WHERE id IN (
+    SELECT id FROM operations.audit_entries
+    WHERE occurred_at < @before ORDER BY occurred_at LIMIT 1000);
+```
+
+SQL Server:
+
+```sql
+DELETE FROM operations.audit_entries
+WHERE id IN (
+    SELECT TOP (1000) id FROM operations.audit_entries
+    WHERE occurred_at < @before ORDER BY occurred_at);
+```
+
+SQLite, where EF ignores the schema:
+
+```sql
+DELETE FROM audit_entries
+WHERE id IN (
+    SELECT id FROM audit_entries
+    WHERE occurred_at < @before ORDER BY occurred_at LIMIT 1000);
+```
+
+- **Repeat the statement** until it deletes fewer than 1000 rows, and commit each time. Run one such job at a time.
+- **The login needs `SELECT` and `DELETE` on this table,** and on PostgreSQL `USAGE` on the schema. Under PostgreSQL row
+  security it also needs policies for `SELECT` and for `DELETE` that admit the same rows, those without a tenant included.
+  An entry that the login can read but not delete can fill a batch on every run.
+- **The statement covers every tenant** that the login can see. For one tenant, add a condition on `tenant_key` to the
+  inner query.
+- **No index of `ConfigureAudit` starts with the time,** because the one for the timeline starts with the tenant. So each
+  statement reads the whole table. Add an index for a large table in your model, and create a migration:
+  `audit.HasIndex(row => row.OccurredAt)`, on the builder that `ConfigureAudit` returns.
+- **The statements are for the time as `ConfigureAudit` maps it.** If you map it with a conversion or a column type of
+  your own, pass the cutoff in the stored form, which must sort by time, and run the inner `SELECT` first to see what it
+  takes. On SQLite, a cutoff passed as text comes after every time that is stored as a number, so all entries match.
+- **SQLite has no logins, and its times are text.** Pass the cutoff as a `DateTimeOffset` parameter in UTC, with
+  `ToUniversalTime()`. In another offset, the text comparison takes the wrong entries.
+
 ## Not supported
 
 - An entry that stays when its change is rolled back, and one entry for changes in several contexts or modules.
-- Deleting old entries, exporting them, and rights to read them. The guard refuses a delete through the change tracker,
-  so a cleanup needs a path of its own with its own login.
+- An operation that deletes old entries, exporting them, and rights to read them. The guard refuses a delete through the
+  change tracker; [SQL under a login of its own](#removing-old-entries) removes them.
 - Databases other than PostgreSQL, SQL Server and SQLite are untested.

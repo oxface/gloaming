@@ -93,6 +93,22 @@ public sealed class StoreArgumentTests
             await AssertSessionAsync(() => store.RetrieveCheckpointAsync(key, checkpoint).AsTask());
         }
 
+        foreach (string key in RefusedKeys)
+            Assert.Equal(
+                "partitionKey",
+                (
+                    await Assert.ThrowsAsync<ArgumentException>(() =>
+                        ConversationTranscriptRetention.DeleteBatchAsync(
+                            database,
+                            key,
+                            DateTimeOffset.UtcNow,
+                            1,
+                            Token
+                        )
+                    )
+                ).ParamName
+            );
+
         static void AssertKey(string parameter, Action<string> use)
         {
             use(new string('k', 200));
@@ -120,6 +136,9 @@ public sealed class StoreArgumentTests
             "zero-backward-cursor",
             "zero-backward-max-count",
             "large-backward-max-count",
+            "no-removal-context",
+            "zero-removal-batch",
+            "large-removal-batch",
         ];
 
     [Theory]
@@ -145,6 +164,15 @@ public sealed class StoreArgumentTests
                 schemaVersion,
                 payload ?? JsonSerializer.SerializeToElement("value"),
                 DateTimeOffset.UtcNow,
+                Token
+            );
+
+        static Task Remove(DemoContext context, int batchSize) =>
+            ConversationTranscriptRetention.DeleteBatchAsync(
+                context,
+                "demo",
+                DateTimeOffset.UtcNow,
+                batchSize,
                 Token
             );
 
@@ -176,6 +204,15 @@ public sealed class StoreArgumentTests
             ),
             "large-backward-max-count" => (typeof(ArgumentOutOfRangeException), "maxCount", () =>
                 transcript.ReadBeforeAsync(maxCount: 1001, cancellationToken: Token)
+            ),
+            "no-removal-context" => (typeof(ArgumentNullException), "database", () =>
+                Remove(null!, 1)
+            ),
+            "zero-removal-batch" => (typeof(ArgumentOutOfRangeException), "batchSize", () =>
+                Remove(database, 0)
+            ),
+            "large-removal-batch" => (typeof(ArgumentOutOfRangeException), "batchSize", () =>
+                Remove(database, 1001)
             ),
             _ => throw new ArgumentOutOfRangeException(nameof(name)),
         };

@@ -8,6 +8,17 @@ namespace Gloaming.Auditing.Sqlite.Tests;
 public sealed class SqliteGuardTests(SqliteFixture sqlite)
     : GuardBehaviour(new SqliteDatabase(sqlite));
 
+public sealed class SqliteRemovalSqlTests(SqliteFixture sqlite)
+    : RemovalSqlBehaviour(
+        new SqliteDatabase(sqlite),
+        """
+        DELETE FROM audit_entries
+        WHERE id IN (
+            SELECT id FROM audit_entries
+            WHERE occurred_at < @before ORDER BY occurred_at LIMIT 1000);
+        """
+    );
+
 public sealed class SqliteTransactionTests(SqliteFixture sqlite)
     : TransactionBehaviour(new SqliteDatabase(sqlite))
 {
