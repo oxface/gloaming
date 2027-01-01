@@ -32,6 +32,7 @@ public abstract class EfRetentionBehaviour(
     private const string Refused = "billing.refused";
     private const string Later = "billing.later";
     private const string Producer = "orders";
+    private const string Unlisted = "billing.unlisted";
 
     private static readonly TimeSpan Hour = TimeSpan.FromHours(1);
     private static readonly string[] Keys = ["billing.first", "billing.second"];
@@ -44,7 +45,8 @@ public abstract class EfRetentionBehaviour(
         where TPublisher : class, IMessagePublisher;
 
     // Both hosts take the same entry at the same moment, each time. A deadlock or a busy database would
-    // be a logged failure.
+    // be a logged failure. The unfinished rows stay, and so do the finished ones of a key that no host
+    // lists, which are the oldest.
     [Theory]
     [InlineData("outbox")]
     [InlineData("inbox")]
@@ -52,7 +54,8 @@ public abstract class EfRetentionBehaviour(
     public async Task Workers_OfTwoHosts_DeleteTheFinishedRowsOnceWithoutAFailure(string table)
     {
         string connection = await DatabaseAsync();
-        await FinishAsync(connection, table, Backlog);
+        await FinishAsync(connection, table, Kept, Unlisted);
+        await FinishAsync(connection, table, Backlog, Keys);
         await AddAsync(connection, table, Kept, Normal, Due.AddYears(50));
         using var logs = new RecordingLogs();
         using var meeting = new Meeting(Meetings);
@@ -62,15 +65,16 @@ public abstract class EfRetentionBehaviour(
         await RunAsync([first, second], token =>
             UntilAsync(
                 connection,
-                async database => await RowsAsync(database, table) <= Kept,
+                async database => await RowsAsync(database, table) <= 2 * Kept,
                 token
             )
         );
 
         Assert.Empty(logs.Alerts());
         await using var observer = Context(connection);
-        Assert.Equal(Kept, await RowsAsync(observer, table));
+        Assert.Equal(2 * Kept, await RowsAsync(observer, table));
         Assert.Equal(Kept, await RowsAsync(observer, table, Unfinished(table)));
+        Assert.Equal(Kept, await RowsAsync(observer, table, $"{KeyColumn(table)} = '{Unlisted}'"));
     }
 
     // One publication is held, so its batch stays leased while the retention worker deletes everything
@@ -189,7 +193,7 @@ public abstract class EfRetentionBehaviour(
     public async Task Cutoff_AtTheFirstInstant_IsTakenAndDeletesNothing(string table)
     {
         string connection = await DatabaseAsync();
-        await FinishAsync(connection, table, 2);
+        await FinishAsync(connection, table, 2, Keys);
         await using var host = ProcessingHost(connection, new(), new(), _ => { });
         await using var scope = host.CreateAsyncScope();
         var services = scope.ServiceProvider;
@@ -249,6 +253,14 @@ public abstract class EfRetentionBehaviour(
             _ => "closed_at IS NULL",
         };
 
+    private static string KeyColumn(string table) =>
+        table switch
+        {
+            "outbox" => "route_key",
+            "inbox" => "subscription_key",
+            _ => "scope_key",
+        };
+
     // The dead-lettered rows and those that wait for their next attempt, and no worker reported more.
     private async Task AssertKeptAsync(string connection, string table, RecordingLogs logs)
     {
@@ -268,15 +280,18 @@ public abstract class EfRetentionBehaviour(
         );
     }
 
-    // Adds rows under both keys in turn, in one transaction, and returns their message IDs.
+    // Adds rows under the keys in turn, or under the listed ones without any, in one transaction, and
+    // returns their message IDs.
     private async Task<Guid[]> AddAsync(
         string connection,
         string table,
         int count,
         string name,
-        DateTimeOffset? dueAt = null
+        DateTimeOffset? dueAt = null,
+        params string[] keys
     )
     {
+        keys = keys is [] ? Keys : keys;
         Guid[] ids = [.. Enumerable.Range(0, count).Select(_ => Guid.NewGuid())];
         await using var host = ProcessingHost(connection, new(), new(), _ => { });
         await using var scope = host.CreateAsyncScope();
@@ -285,7 +300,7 @@ public abstract class EfRetentionBehaviour(
         {
             foreach (var (index, id) in ids.Index())
             {
-                string key = Keys[index % Keys.Length];
+                string key = keys[index % keys.Length];
                 await (
                     table switch
                     {
@@ -317,9 +332,9 @@ public abstract class EfRetentionBehaviour(
     }
 
     // Adds rows and finishes them as their processing does.
-    private async Task FinishAsync(string connection, string table, int count)
+    private async Task FinishAsync(string connection, string table, int count, params string[] keys)
     {
-        await AddAsync(connection, table, count, Normal);
+        await AddAsync(connection, table, count, Normal, keys: keys);
         await using var host = ProcessingHost(connection, new(), new(), _ => { });
         await using var scope = host.CreateAsyncScope();
         var services = scope.ServiceProvider;
@@ -334,8 +349,8 @@ public abstract class EfRetentionBehaviour(
             return;
         }
 
-        foreach (string key in Keys)
-            for (int done = 0; done < count / Keys.Length; done += 100)
+        foreach (string key in keys)
+            for (int done = 0; done < count / keys.Length; done += 100)
                 await database.InTransactionAsync<object>(
                     async transaction =>
                         table == "inbox"
