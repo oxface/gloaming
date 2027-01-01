@@ -112,9 +112,9 @@ take, and returned the events as if the turn had succeeded. Now `StartAsync` and
 `StartWithoutCheckpointsAsync` throw `ArgumentException` before a checkpoint is saved. Pass an input
 that [the workflow accepts](../src/Gloaming.Agents/Gloaming.Agents.Workflows/README.md#start-and-resume).
 A sub-workflow that itself starts with a sub-workflow, or with an executor that only has a handler for
-every type, never received such an input: let it start with an executor that handles your type and
-sends it on. A `PortableValue`, an `ExternalResponse`, and an input for an executor or a binding with a
-factory of your own are still not checked there.
+every type, never received an input: let it start with an executor that handles your type and sends it
+on. Some inputs are still not checked there, such as a `PortableValue` or one for an executor from a
+factory of your own; the same section lists them.
 
 ### A check of the save guards
 

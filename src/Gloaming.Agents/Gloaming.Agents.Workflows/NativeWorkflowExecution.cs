@@ -56,16 +56,27 @@ public static class NativeWorkflowExecution
     /// An input that the workflow does not accept is refused before a handler runs or a checkpoint is
     /// saved. For a start executor, MAF decides by <typeparamref name="TInput"/> and not by the
     /// runtime type. For a request port or a sub-workflow at the start the runtime type decides: the
-    /// input must be a request of that port or an <see cref="ExternalRequest"/>, or the start of the
-    /// sub-workflow must name and handle its type. MAF passes nothing on to a sub-workflow that
-    /// starts with another sub-workflow or with an executor that only has a handler for every type,
-    /// so such an input is refused there.
+    /// input must be a request of that port, or the start of the sub-workflow must name and handle
+    /// its type. MAF passes nothing on to a sub-workflow that starts with another sub-workflow or
+    /// with an executor that only has a handler for every type, so an input is refused there.
     /// </para>
     /// <para>
-    /// Not checked at a request port or a sub-workflow are a <see cref="PortableValue"/>, an
-    /// <see cref="ExternalResponse"/>, and every input of a binding whose factory is not MAF's own or
-    /// of a sub-workflow that starts with an executor that a factory creates. MAF can drop such an
-    /// input, and the turn then returns its events.
+    /// A request port also takes an <see cref="ExternalRequest"/>, and MAF fails the turn when what
+    /// is in it does not fit the port.
+    /// </para>
+    /// <para>
+    /// Some inputs of a request port or a sub-workflow are not checked: a <see cref="PortableValue"/>,
+    /// an <see cref="ExternalResponse"/>, and every input where the binding of the port, of the
+    /// sub-workflow or of the start in it has a factory of the application, or where a copied
+    /// <see cref="SubworkflowBinding"/> names another workflow than its original. Nor is one checked
+    /// that the executor instance in a sub-workflow can handle but does not name, when it overrides
+    /// <see cref="Executor.InitializeAsync(IWorkflowContext, CancellationToken)"/>, because it can
+    /// name the type there. MAF can drop such an input, and the turn then returns its events.
+    /// </para>
+    /// <para>
+    /// The binding of a sub-workflow or of a function that was copied with only the factory of
+    /// another one contradicts itself: the check goes by the workflow or the input type that the
+    /// copy names, and can refuse an input that the other factory's executor would handle.
     /// </para>
     /// <para>
     /// After a refusal by a request port or a sub-workflow, the graph can be started. After a start

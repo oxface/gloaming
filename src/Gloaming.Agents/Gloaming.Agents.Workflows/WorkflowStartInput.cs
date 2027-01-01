@@ -1,20 +1,35 @@
+using System.Reflection;
 using Microsoft.Agents.AI.Workflows;
 
 namespace Gloaming.Agents.Workflows;
 
 // A request port and a sub-workflow have a handler for every type, which drops what it can't use, so
-// MAF starts the turn whatever the input is. What they can use is read from the executor that the
-// binding really makes, because a copied or derived binding can describe another one. Only MAF's own
-// factories run for that. Whatever can't be told for sure is let through.
+// MAF starts the turn whatever the input is. What they can use is asked of the executor that MAF's own
+// factory makes, which a sample of the library identifies. No factory of the application runs, and
+// whatever can't be told is let through.
 internal static class WorkflowStartInput
 {
+    private static readonly ExecutorBinding Port = RequestPort
+        .Create<object, object>("port")
+        .BindAsExecutor();
+
     private static readonly ExecutorBinding Function = (
         (Action<object>)(static _ => { })
     ).BindAsExecutor("function");
 
+    private static readonly ExecutorBinding Instance = new FunctionExecutor<object>(
+        "instance",
+        static (_, _, _) => { }
+    );
+
     private static readonly ExecutorBinding SubWorkflow = new WorkflowBuilder(Function)
         .Build()
         .BindAsExecutor("sub-workflow");
+
+    private static readonly ExecutorBinding Agent = new WorkflowBuilder(Function)
+        .Build()
+        .AsAIAgent()
+        .BindAsExecutor();
 
     public static async Task ThrowIfDroppedAsync(Workflow graph, object input)
     {
@@ -32,15 +47,13 @@ internal static class WorkflowStartInput
     private static async Task<bool> IsDroppedAsync(Workflow graph, object input)
     {
         var start = Start(graph);
-        if (start is RequestPortBinding)
+        if (HasFactoryOf(start, Port))
         {
             // At this place a port takes every ExternalRequest, whatever its binding allows.
-            return input is not ExternalRequest
-                && await ExecutorAsync(start) is { } port
-                && !Names(port, input);
+            return input is not ExternalRequest && !Names(await MakeAsync(start), input);
         }
 
-        // The raw value is the workflow of the factory, also in a copy with another workflow.
+        // The raw value is the workflow that the binding was made for, also in a copy with another.
         if (
             start is not SubworkflowBinding sub
             || !HasFactoryOf(sub, SubWorkflow)
@@ -51,35 +64,57 @@ internal static class WorkflowStartInput
         // MAF passes on what the inner start names, which a handler for every type doesn't do, and
         // the inner run then takes it by its runtime type. An inner sub-workflow names nothing.
         var inner = Start(sub.WorkflowInstance);
-        return HasFactoryOf(inner, SubWorkflow)
-            || await ExecutorAsync(inner) is { } executor
-                && !(Names(executor, input) && executor.CanHandle(input.GetType()));
+        if (HasFactoryOf(inner, SubWorkflow))
+            return true;
+
+        // MAF binds a function and a factory of the application with the same method, so this one
+        // doesn't run. An input is never a boxed int?, and the inner run finds no handler for the int.
+        if (HasFactoryOf(inner, Function))
+        {
+            return FunctionInput(inner) is { } type
+                && (Nullable.GetUnderlyingType(type) is not null || !type.IsInstanceOfType(input));
+        }
+
+        if (
+            !HasFactoryOf(inner, Port)
+            && !HasFactoryOf(inner, Instance)
+            && !HasFactoryOf(inner, Agent)
+        )
+            return false;
+
+        var executor = await MakeAsync(inner);
+        return !executor.CanHandle(input.GetType())
+            || !Names(executor, input) && !CanNameMoreLater(executor);
     }
 
     private static bool Names(Executor executor, object input) =>
         executor.InputTypes.Any(x => x.IsInstanceOfType(input));
 
-    // Null unless the factory is one of MAF's that only returns or wraps what the binding holds.
-    private static async Task<Executor?> ExecutorAsync(ExecutorBinding binding)
-    {
-        var native = binding switch
-        {
-            RequestPortBinding port => new RequestPortBinding(port.Port),
-            ExecutorInstanceBinding executor => new ExecutorInstanceBinding(
-                executor.ExecutorInstance
-            ),
-            AIAgentBinding agent => new AIAgentBinding(agent.Agent, agent.Options),
-            // MAF's binding of a function has the same factory method as one of a factory.
-            { IsSharedInstance: true } when binding.GetType() == Function.GetType() => Function,
-            _ => null,
-        };
-        return native is not null && HasFactoryOf(binding, native)
-            ? await binding.FactoryAsync!(string.Empty)
-            : null;
-    }
+    // InputTypes is a set that an executor can still add to when MAF initializes it.
+    private static bool CanNameMoreLater(Executor executor) =>
+        executor
+            .GetType()
+            .GetMethod(
+                "InitializeAsync",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                [typeof(IWorkflowContext), typeof(CancellationToken)]
+            )
+            ?.DeclaringType != typeof(Executor);
 
-    private static bool HasFactoryOf(ExecutorBinding binding, ExecutorBinding native) =>
-        binding.FactoryAsync is { } factory && factory.Method == native.FactoryAsync!.Method;
+    private static Type? FunctionInput(ExecutorBinding binding) =>
+        binding is { IsSharedInstance: true, ExecutorType: { IsGenericType: true } type }
+        && type.GetGenericTypeDefinition() is var definition
+        && (definition == typeof(FunctionExecutor<>) || definition == typeof(FunctionExecutor<,>))
+            ? type.GetGenericArguments()[0]
+            : null;
+
+    private static ValueTask<Executor> MakeAsync(ExecutorBinding binding) =>
+        binding.FactoryAsync!(string.Empty);
+
+    // Combined delegates compare by the last one only, but all of them would run.
+    private static bool HasFactoryOf(ExecutorBinding binding, ExecutorBinding sample) =>
+        binding.FactoryAsync is { HasSingleTarget: true } factory
+        && factory.Method == sample.FactoryAsync!.Method;
 
     private static ExecutorBinding Start(Workflow graph) =>
         graph.ReflectExecutors()[graph.StartExecutorId];

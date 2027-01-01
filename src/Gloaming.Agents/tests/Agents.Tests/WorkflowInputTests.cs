@@ -273,6 +273,72 @@ public sealed class WorkflowInputTests
         Assert.Equal(1, handled.Value + Requests(events).Count());
     }
 
+    // A copy can hold a factory of the application beside or behind MAF's own factory method.
+    [Theory]
+    [InlineData("port with two factories")]
+    [InlineData("function with a factory")]
+    public async Task Factories_InACopiedBinding_RunAsOftenAsInMaf(string copied)
+    {
+        var native = new Counter();
+        await using (
+            var run = await InProcessExecution.RunStreamingAsync(
+                Copy(native, new Counter()),
+                new Request(),
+                CheckpointManager.CreateJson(new MemoryCheckpointStore()),
+                cancellationToken: Token
+            )
+        )
+        {
+            await foreach (var _ in run.WatchStreamAsync(false, Token)) { }
+        }
+
+        var started = new Counter();
+        var handled = new Counter();
+        var events = await Start("start", Copy(started, handled), new Request());
+
+        Assert.NotEqual(0, native.Value);
+        Assert.Equal(native.Value, started.Value);
+        Assert.Equal(1, handled.Value + Requests(events).Count());
+
+        Workflow Copy(Counter created, Counter handled) => CopyOf(copied, created, handled);
+    }
+
+    // MAF reads the types after it initialized the executor, which can have added some.
+    [Fact]
+    public async Task Input_ThatAnExecutorNamesWhenItIsInitialized_ReachesItInASubWorkflow()
+    {
+        var handled = new Counter();
+
+        await Start("start", Outer(Graph(new LateNamingExecutor(handled))), new Request());
+
+        Assert.Equal(1, handled.Value);
+    }
+
+    // Naming a type later gives no handler for it.
+    [Fact]
+    public async Task Input_ThatAnInitializedExecutorCannotHandle_IsRefusedInASubWorkflow() =>
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            Start("start", Outer(Graph(new InitializedExecutor())), 1)
+        );
+
+    // The factory of the copy hosts the first agent, so nothing may read the second one.
+    [Fact]
+    public async Task Agent_InACopiedBindingThatHostsAnother_IsNotReadByTheCheck()
+    {
+        var copy = new AIAgentBinding(
+            new ChatClientAgent(new ScriptedClient()),
+            emitEvents: false
+        ) with
+        {
+            Agent = new UnreadableAgent(),
+        };
+
+        var events = await Start("start", Outer(Graph(copy)), "input");
+
+        Assert.Equal(2, events.OfType<ExecutorCompletedEvent>().Count());
+        await Assert.ThrowsAsync<ArgumentException>(() => Start("start", Outer(Graph(copy)), 1));
+    }
+
     // MAF passes an int on to a start that names int?, and the run in it then finds no handler.
     [Theory]
     [InlineData("executor")]
@@ -547,6 +613,37 @@ public sealed class WorkflowInputTests
         return new WorkflowBuilder(start).AddEdge(start, output).WithOutputFrom(output).Build();
     }
 
+    private static Workflow CopyOf(string copied, Counter created, Counter handled)
+    {
+        if (copied == "port with two factories")
+        {
+            var port = Port();
+            Func<string, ValueTask<Executor>> first = _ =>
+            {
+                created.Increment();
+                return ValueTask.FromResult<Executor>(new HandlingExecutor<int>(handled));
+            };
+            return Graph(port with { FactoryAsync = first + port.FactoryAsync });
+        }
+
+        // MAF asks for the types without a session, and runs the executor of the session.
+        var factory = (
+            (Func<string, string, ValueTask<Executor>>)(
+                (id, session) =>
+                {
+                    created.Increment();
+                    return ValueTask.FromResult<Executor>(
+                        session.Length == 0
+                            ? new HandlingExecutor<int>(handled, id)
+                            : new HandlingExecutor<Request>(handled, id)
+                    );
+                }
+            )
+        ).BindExecutor("function");
+        var function = ((Action<Request>)(_ => { })).BindAsExecutor("function");
+        return Outer(Graph(function with { FactoryAsync = factory.FactoryAsync }));
+    }
+
     private static Task<IReadOnlyList<WorkflowEvent>> Start<TInput>(
         string start,
         Executor executor,
@@ -637,6 +734,47 @@ public sealed class WorkflowInputTests
                 if (namesANullable)
                     routes.AddHandler<int?>((_, _) => { });
             });
+    }
+
+    private sealed class LateNamingExecutor(Counter handled) : Executor("late")
+    {
+        protected override ProtocolBuilder ConfigureProtocol(ProtocolBuilder protocolBuilder) =>
+            protocolBuilder.ConfigureRoutes(routes =>
+                routes.AddCatchAll((_, _) => handled.Increment())
+            );
+
+        protected override ValueTask InitializeAsync(
+            IWorkflowContext context,
+            CancellationToken cancellationToken = default
+        )
+        {
+            InputTypes.Add(typeof(Request));
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class InitializedExecutor() : Executor<Request>("initialized")
+    {
+        protected override ValueTask InitializeAsync(
+            IWorkflowContext context,
+            CancellationToken cancellationToken = default
+        )
+        {
+            InputTypes.Add(typeof(int));
+            return ValueTask.CompletedTask;
+        }
+
+        public override ValueTask HandleAsync(
+            Request message,
+            IWorkflowContext context,
+            CancellationToken cancellationToken = default
+        ) => ValueTask.CompletedTask;
+    }
+
+    private sealed class UnreadableAgent()
+        : DelegatingAIAgent(new ChatClientAgent(new ScriptedClient()))
+    {
+        public override string? Name => throw new InvalidOperationException("The agent was read.");
     }
 
     private sealed record PortWithAFactory : RequestPortBinding
