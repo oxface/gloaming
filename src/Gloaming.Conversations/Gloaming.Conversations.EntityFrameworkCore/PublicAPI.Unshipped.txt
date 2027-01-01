@@ -17,6 +17,14 @@ Gloaming.Conversations.EntityFrameworkCore.ConversationEntry.Sequence.get -> lon
 Gloaming.Conversations.EntityFrameworkCore.ConversationEntry.Sequence.init -> void
 Gloaming.Conversations.EntityFrameworkCore.ConversationEntry.Type.get -> string!
 Gloaming.Conversations.EntityFrameworkCore.ConversationEntry.Type.init -> void
+Gloaming.Conversations.EntityFrameworkCore.ConversationHead
+Gloaming.Conversations.EntityFrameworkCore.ConversationHead.ConversationHead() -> void
+Gloaming.Conversations.EntityFrameworkCore.ConversationHead.ConversationKey.get -> string!
+Gloaming.Conversations.EntityFrameworkCore.ConversationHead.ConversationKey.init -> void
+Gloaming.Conversations.EntityFrameworkCore.ConversationHead.LastSequence.get -> long
+Gloaming.Conversations.EntityFrameworkCore.ConversationHead.LastSequence.init -> void
+Gloaming.Conversations.EntityFrameworkCore.ConversationHead.PartitionKey.get -> string!
+Gloaming.Conversations.EntityFrameworkCore.ConversationHead.PartitionKey.init -> void
 Gloaming.Conversations.EntityFrameworkCore.ConversationTranscriptModelBuilderExtensions
 Gloaming.Conversations.EntityFrameworkCore.ConversationTranscriptRetention
 Gloaming.Conversations.EntityFrameworkCore.ConversationTranscripts<TContext>
@@ -29,6 +37,7 @@ Gloaming.Conversations.EntityFrameworkCore.EfConversationTranscript<TContext>.Ef
 Gloaming.Conversations.EntityFrameworkCore.EfConversationTranscript<TContext>.ReadAllAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Gloaming.Conversations.EntityFrameworkCore.ConversationEntry!>!
 Gloaming.Conversations.EntityFrameworkCore.EfConversationTranscript<TContext>.ReadAsync(long afterSequence = 0, int maxCount = 100, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Gloaming.Conversations.EntityFrameworkCore.ConversationEntry!>!>!
 Gloaming.Conversations.EntityFrameworkCore.EfConversationTranscript<TContext>.ReadBeforeAsync(long? beforeSequence = null, int maxCount = 100, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Gloaming.Conversations.EntityFrameworkCore.ConversationEntry!>!>!
+static Gloaming.Conversations.EntityFrameworkCore.ConversationTranscriptModelBuilderExtensions.ConfigureConversationHeads(this Microsoft.EntityFrameworkCore.ModelBuilder! model, string! schema, string! table = "conversation_heads") -> Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<Gloaming.Conversations.EntityFrameworkCore.ConversationHead!>!
 static Gloaming.Conversations.EntityFrameworkCore.ConversationTranscriptModelBuilderExtensions.ConfigureConversationTranscript(this Microsoft.EntityFrameworkCore.ModelBuilder! model, string! schema, string! table = "conversation_entries") -> Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<Gloaming.Conversations.EntityFrameworkCore.ConversationEntry!>!
 static Gloaming.Conversations.EntityFrameworkCore.ConversationTranscriptRetention.DeleteBatchAsync(Microsoft.EntityFrameworkCore.DbContext! database, string! partitionKey, System.DateTimeOffset occurredBefore, int batchSize, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
 static Gloaming.Conversations.EntityFrameworkCore.ConversationTranscriptServiceCollectionExtensions.AddConversationTranscript<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!

@@ -10,6 +10,7 @@ using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.AI;
 
@@ -48,6 +49,7 @@ public abstract class StoreTransactionBehaviour(TestDatabase provider) : Persist
                 options =>
                     Provider
                         .Use(options, connection)
+                        .ReplaceService<IModelCustomizer, ConversationHeadsModel>()
                         .ConfigureWarnings(x =>
                             x.Ignore(RelationalEventId.AmbientTransactionWarning)
                         ),
@@ -138,7 +140,12 @@ public abstract class StoreTransactionBehaviour(TestDatabase provider) : Persist
     )
     {
         var commands = new CommandCount();
-        await using var database = new DemoContext(Options(await DatabaseAsync(), commands));
+        var connection = await DatabaseAsync();
+        // A removal requires the heads.
+        await using var database =
+            record == "removal"
+                ? OpenWithHeads(connection, commands)
+                : new DemoContext(Options(connection, commands));
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         // The first call gives the history a snapshot, which the second one reads.
         var store = await StoreCallAsync(database, record);

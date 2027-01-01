@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Gloaming.Agents.Behaviour;
 using Gloaming.Agents.EntityFrameworkCore;
 using Gloaming.Agents.Workflows.EntityFrameworkCore;
 using Gloaming.Conversations.EntityFrameworkCore;
@@ -9,17 +10,18 @@ using Npgsql;
 
 namespace Gloaming.Agents.Postgres.Tests;
 
-// PostgreSQL-only: a runtime role granted only SELECT and INSERT. SQL Server could express the
+// PostgreSQL-only: a runtime role granted only SELECT and INSERT, and UPDATE on the one column of the
+// heads that an append changes. SQL Server could express the
 // same grants through a login and database user; SQLite has no roles or grants.
 public sealed class PostgresRuntimeRoleTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task RuntimeLogin_WithOnlySelectAndInsert_AppendsAndReadsAndIsDeniedUpdateDeleteAndAlter()
+    public async Task RuntimeLogin_WithTheDocumentedGrants_AppendsAndReadsAndIsDeniedEveryOtherChange()
     {
         var connection = await postgres.CreateDatabaseAsync(Token);
-        await using (var created = DemoContext.Open(connection))
+        await using (var created = Open(connection))
             await created.Database.EnsureCreatedAsync(Token);
 
         string role = "agent_" + Guid.NewGuid().ToString("N");
@@ -28,7 +30,7 @@ public sealed class PostgresRuntimeRoleTests(PostgreSqlFixture postgres)
         await setup.OpenAsync(Token);
         await using (
             var command = new NpgsqlCommand(
-                $"CREATE ROLE {role} LOGIN PASSWORD '{password}'; GRANT USAGE ON SCHEMA documents TO {role}; GRANT SELECT, INSERT ON documents.agent_checkpoints, documents.agent_history, documents.conversation_entries TO {role}",
+                $"CREATE ROLE {role} LOGIN PASSWORD '{password}'; GRANT USAGE ON SCHEMA documents TO {role}; GRANT SELECT, INSERT ON documents.agent_checkpoints, documents.agent_history, documents.conversation_entries, documents.conversation_heads TO {role}; GRANT UPDATE (last_sequence) ON documents.conversation_heads TO {role}",
                 setup
             )
         )
@@ -42,7 +44,7 @@ public sealed class PostgresRuntimeRoleTests(PostgreSqlFixture postgres)
                 Password = password,
                 Pooling = false,
             }.ConnectionString;
-            await using var database = DemoContext.Open(runtime);
+            await using var database = Open(runtime);
             var transcript = new EfConversationTranscript<DemoContext>(
                 database,
                 database.Contexts,
@@ -58,14 +60,17 @@ public sealed class PostgresRuntimeRoleTests(PostgreSqlFixture postgres)
                     "document",
                     cancellationToken: Token
                 ).CreateCheckpointAsync("session", JsonSerializer.SerializeToElement("value"));
-                await transcript.AppendAsync(
-                    Guid.NewGuid(),
-                    "message",
-                    1,
-                    JsonSerializer.SerializeToElement("visible"),
-                    DateTimeOffset.UtcNow,
-                    Token
-                );
+                // The first append inserts the head and the second one updates it.
+                for (int i = 0; i < 2; i++)
+                    await transcript.AppendAsync(
+                        Guid.NewGuid(),
+                        "message",
+                        1,
+                        JsonSerializer.SerializeToElement("visible"),
+                        DateTimeOffset.UtcNow,
+                        Token
+                    );
+
                 var agent = new ChatClientAgent(
                     new RecordingClient(),
                     new ChatClientAgentOptions
@@ -88,7 +93,7 @@ public sealed class PostgresRuntimeRoleTests(PostgreSqlFixture postgres)
                 await transaction.CommitAsync(Token);
             }
 
-            Assert.Single(await transcript.ReadAsync(cancellationToken: Token));
+            Assert.Equal(2, (await transcript.ReadAsync(cancellationToken: Token)).Count);
             await using var native = new NpgsqlConnection(runtime);
             await native.OpenAsync(Token);
             foreach (
@@ -97,6 +102,7 @@ public sealed class PostgresRuntimeRoleTests(PostgreSqlFixture postgres)
                     "agent_checkpoints",
                     "agent_history",
                     "conversation_entries",
+                    "conversation_heads",
                 }
             )
             {
@@ -126,4 +132,7 @@ public sealed class PostgresRuntimeRoleTests(PostgreSqlFixture postgres)
             await cleanup.ExecuteNonQueryAsync(CancellationToken.None);
         }
     }
+
+    private static DemoContext Open(string connection) =>
+        new(ConversationHeadsModel.Options(PostgreSqlDatabase.ModelOnly, connection));
 }
