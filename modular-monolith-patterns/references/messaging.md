@@ -183,7 +183,8 @@ owns its source rules and the transaction that stages or suppresses. Release in 
 module's, which owns the clock, transaction, commit and polling, or register the optional
 [hosted worker](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.Hosting/README.md#release-due-intents).
 The worker releases what is due by the host's clock and commits through the transaction source
-that the application registers. This finite mechanism does not supply a calendar, human
+that the application registers. It releases only the scopes that the application lists: a scope
+that is not listed is never released. This finite mechanism does not supply a calendar, human
 assignment or workflow deadline policy.
 
 Select optional [recurrence](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/docs/recurrence.md)
