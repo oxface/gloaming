@@ -185,6 +185,29 @@ public abstract class EfRetentionBehaviour(
         Assert.Equal(Backlog, await RowsAsync(observer, "outbox"));
     }
 
+    // The inbox worker refuses such a context. These run no query or save of it.
+    [Theory]
+    [InlineData("outbox")]
+    [InlineData("inbox")]
+    [InlineData("due intents")]
+    public async Task Worker_OverAContextWithARetryingStrategy_DeletesTheFinishedRows(string table)
+    {
+        string connection = await DatabaseAsync();
+        await FinishAsync(connection, table, 2, Keys);
+
+        await RunOverRetriesAsync(connection, (services, polling) =>
+        {
+            services.AddSingleton(new Work());
+            services.AddOutboxFailurePolicy<WorkflowDatabase, Policy>();
+            services.AddInboxFailurePolicy<WorkflowDatabase, Policy>();
+            AddStorage<Publisher>(services);
+            AddRetentionWorker(services, table, polling);
+        });
+
+        await using var observer = Context(connection);
+        Assert.Equal(0, await RowsAsync(observer, table));
+    }
+
     // The cutoff of a period that reaches back before the calendar.
     [Theory]
     [InlineData("outbox")]
@@ -385,25 +408,34 @@ public abstract class EfRetentionBehaviour(
                 services.AddScoped<IInboxTransactionSource<WorkflowDatabase>, MeetingSource>();
             }
 
-            _ = table switch
-            {
-                "outbox" => services
-                    .AddOutboxRetentionRoutes<WorkflowDatabase>(
-                        Keys.Select(key => new OutboxRetentionRoute(key, Hour))
-                    )
-                    .AddOutboxRetentionWorker<WorkflowDatabase>(polling, BatchSize),
-                "inbox" => services
-                    .AddInboxRetentionLanes<WorkflowDatabase>(
-                        Keys.Select(key => new InboxRetentionLane(key, Producer, Hour))
-                    )
-                    .AddInboxRetentionWorker<WorkflowDatabase>(polling, BatchSize),
-                _ => services
-                    .AddDueIntentRetentionScopes<WorkflowDatabase>(
-                        Keys.Select(key => new DueIntentRetentionScope(key, Hour))
-                    )
-                    .AddDueIntentRetentionWorker<WorkflowDatabase>(polling, BatchSize),
-            };
+            AddRetentionWorker(services, table, polling);
         });
+    }
+
+    private static void AddRetentionWorker(
+        IServiceCollection services,
+        string table,
+        WorkerPollingOptions polling
+    )
+    {
+        _ = table switch
+        {
+            "outbox" => services
+                .AddOutboxRetentionRoutes<WorkflowDatabase>(
+                    Keys.Select(key => new OutboxRetentionRoute(key, Hour))
+                )
+                .AddOutboxRetentionWorker<WorkflowDatabase>(polling, BatchSize),
+            "inbox" => services
+                .AddInboxRetentionLanes<WorkflowDatabase>(
+                    Keys.Select(key => new InboxRetentionLane(key, Producer, Hour))
+                )
+                .AddInboxRetentionWorker<WorkflowDatabase>(polling, BatchSize),
+            _ => services
+                .AddDueIntentRetentionScopes<WorkflowDatabase>(
+                    Keys.Select(key => new DueIntentRetentionScope(key, Hour))
+                )
+                .AddDueIntentRetentionWorker<WorkflowDatabase>(polling, BatchSize),
+        };
     }
 
     private ServiceProvider ProcessingHost(
