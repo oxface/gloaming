@@ -61,19 +61,16 @@ internal static class WorkflowStartInput
         )
             return false;
 
-        // MAF passes on what the inner start names, which a handler for every type doesn't do, and
-        // the inner run then takes it by its runtime type. An inner sub-workflow names nothing.
+        // MAF passes on what the inner start names, which a handler for every type alone doesn't do,
+        // and the inner run then takes it by its runtime type. An inner sub-workflow names nothing.
         var inner = Start(sub.WorkflowInstance);
         if (HasFactoryOf(inner, SubWorkflow))
             return true;
 
         // MAF binds a function and a factory of the application with the same method, so this one
-        // doesn't run. An input is never a boxed int?, and the inner run finds no handler for the int.
+        // doesn't run.
         if (HasFactoryOf(inner, Function))
-        {
-            return FunctionInput(inner) is { } type
-                && (Nullable.GetUnderlyingType(type) is not null || !type.IsInstanceOfType(input));
-        }
+            return FunctionInput(inner) is { } type && !Handles(type, input.GetType());
 
         if (
             !HasFactoryOf(inner, Port)
@@ -90,12 +87,20 @@ internal static class WorkflowStartInput
     private static bool Names(Executor executor, object input) =>
         executor.InputTypes.Any(x => x.IsInstanceOfType(input));
 
+    // As the inner run looks for a handler: an array or a delegate of a more derived type doesn't
+    // count, and neither does an int for int?.
+    private static bool Handles(Type type, Type actual) =>
+        type.IsInterface
+            ? type.IsAssignableFrom(actual)
+            : actual == type || actual.IsSubclassOf(type);
+
     // InputTypes is a set that an executor can still add to when MAF initializes it.
     private static bool CanNameMoreLater(Executor executor) =>
         executor
             .GetType()
             .GetMethod(
                 "InitializeAsync",
+                genericParameterCount: 0,
                 BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
                 [typeof(IWorkflowContext), typeof(CancellationToken)]
             )

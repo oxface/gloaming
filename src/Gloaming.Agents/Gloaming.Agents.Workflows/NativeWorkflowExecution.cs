@@ -57,8 +57,9 @@ public static class NativeWorkflowExecution
     /// saved. For a start executor, MAF decides by <typeparamref name="TInput"/> and not by the
     /// runtime type. For a request port or a sub-workflow at the start the runtime type decides: the
     /// input must be a request of that port, or the start of the sub-workflow must name and handle
-    /// its type. MAF passes nothing on to a sub-workflow that starts with another sub-workflow or
-    /// with an executor that only has a handler for every type, so an input is refused there.
+    /// its type. MAF passes nothing on to a sub-workflow that starts with another sub-workflow, or
+    /// with an executor that has a handler for every type and names no type that fits, so an input
+    /// is refused there.
     /// </para>
     /// <para>
     /// A request port also takes an <see cref="ExternalRequest"/>, and MAF fails the turn when what

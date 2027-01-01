@@ -72,8 +72,8 @@ var events = await NativeWorkflowExecution.StartWithoutCheckpointsAsync(
   | --- | --- |
   | An executor or an agent | An input whose declared type `TInput` it handles, because MAF goes by that and not by the runtime type. Don't declare the input as `object` |
   | A request port | An input whose runtime type is the request type of the port or derived from it, and an `ExternalRequest`. MAF looks into that one later, and the turn fails with `WorkflowTurnFailedException` when its data doesn't fit the port |
-  | A sub-workflow | An input whose runtime type the start of the sub-workflow names and handles: an executor instance, a function, an agent or a port. A port bound with `allowWrappedRequests: false` names no `ExternalRequest` here |
-  | A sub-workflow that starts with another sub-workflow, or with an executor that only has a handler for every type (`AddCatchAll`) | None, because MAF passes none on to it. Let the sub-workflow start with an executor that handles your type and sends it on |
+  | A sub-workflow | An input whose runtime type the start of the sub-workflow names and handles: an executor instance, a function, an agent or a port. A port bound with `allowWrappedRequests: false` names only its own request type here, so it takes an `ExternalRequest` only when that type covers it |
+  | A sub-workflow that starts with another sub-workflow, or with an executor that has a handler for every type (`AddCatchAll`) and names no type that fits | None, because MAF passes none on to it. Let the sub-workflow start with an executor that handles your type and sends it on |
 
 - **Some inputs of a request port or a sub-workflow aren't checked.** MAF can drop one that nothing handles, and the
   turn then returns its events as if it had succeeded:
@@ -84,7 +84,7 @@ var events = await NativeWorkflowExecution.StartWithoutCheckpointsAsync(
   - every input where the binding of the port, of the sub-workflow or of the start in it has a factory of your own, or
     where a copied `SubworkflowBinding` names another workflow than its original;
   - an input that the executor instance in a sub-workflow can handle but doesn't name, when it overrides
-    `InitializeAsync`, because it can name the type there.
+    `InitializeAsync`, because it can name the type there. An executor with `AddCatchAll` can handle every type.
 - **Don't copy only the factory of another binding** into that of a sub-workflow or a function (`with { FactoryAsync = … }`).
   The check goes by the workflow or the input type that the copy names, and can refuse an input that the other factory's
   executor would handle.
