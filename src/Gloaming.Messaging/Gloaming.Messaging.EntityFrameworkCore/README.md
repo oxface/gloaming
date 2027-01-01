@@ -212,7 +212,7 @@ code never asks for them: [turn them off](#turn-retries-off) there.
 - **In your own loop,** begin the transaction, run the step and commit inside
   `Database.CreateExecutionStrategy().ExecuteAsync(...)`, which repeats all three; use a fresh context for each
   repeat.
-- **Dispatch, the due-intent worker and the recurring-intent worker work with either.** They run no query or
+- **Dispatch and the due-intent, recurring-intent and retention workers work with either.** They run no query or
   save of the context in their transactions.
 
 ### Turn retries off
