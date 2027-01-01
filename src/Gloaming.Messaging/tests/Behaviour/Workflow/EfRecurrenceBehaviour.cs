@@ -112,8 +112,7 @@ public abstract class EfRecurrenceBehaviour(
         await RunUntilAsync(
             [firstHost, secondHost],
             connection,
-            dueIntentTable,
-            keys.Length * (Passed + 1)
+            (dueIntentTable, keys.Length * (Passed + 1))
         );
 
         Assert.Empty(logs.Alerts());
@@ -134,7 +133,14 @@ public abstract class EfRecurrenceBehaviour(
         var planned = new ConcurrentQueue<RecurringOccurrence>();
         await using var host = Host(connection, logs, meeting, keys, planned, releases: true);
 
-        await RunUntilAsync([host], connection, outboxTable, keys.Length * Passed);
+        // The planning that stages the last passed occurrences leaves the next one to another, and the
+        // outbox can be full before that.
+        await RunUntilAsync(
+            [host],
+            connection,
+            (outboxTable, keys.Length * Passed),
+            (dueIntentTable, keys.Length * (Passed + 1))
+        );
 
         Assert.Empty(logs.Alerts());
         AssertEachOnce(planned, keys.Length);
@@ -239,8 +245,7 @@ public abstract class EfRecurrenceBehaviour(
     private async Task RunUntilAsync(
         IEnumerable<ServiceProvider> hosts,
         string connection,
-        StorageTable table,
-        int rows
+        params (StorageTable Table, int Rows)[] expected
     )
     {
         IHostedService[] workers =
@@ -253,8 +258,9 @@ public abstract class EfRecurrenceBehaviour(
             using var bounded = CancellationTokenSource.CreateLinkedTokenSource(Token);
             bounded.CancelAfter(TimeSpan.FromSeconds(60));
             await using var observer = Context(connection);
-            while (await CountAsync(observer, table) < rows)
-                await Task.Delay(50, bounded.Token);
+            foreach (var (table, rows) in expected)
+                while (await CountAsync(observer, table) < rows)
+                    await Task.Delay(50, bounded.Token);
         }
         finally
         {
