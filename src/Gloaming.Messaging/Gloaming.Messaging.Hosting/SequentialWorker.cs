@@ -15,6 +15,9 @@ internal abstract class SequentialWorker(
     TimeProvider timeProvider
 ) : BackgroundService
 {
+    // Task.Delay cuts a shorter delay to zero, and the loop would spin.
+    private static readonly TimeSpan MinDelay = TimeSpan.FromMilliseconds(1);
+
     public override async Task StartAsync(CancellationToken cancellationToken)
     {
         // Resolve once before the loop: unsupported model/provider and missing bindings fail
@@ -59,7 +62,7 @@ internal abstract class SequentialWorker(
             }
 
             if (delay > TimeSpan.Zero)
-                await Task.Delay(delay, timeProvider, stoppingToken);
+                await Task.Delay(delay < MinDelay ? MinDelay : delay, timeProvider, stoppingToken);
         }
     }
 

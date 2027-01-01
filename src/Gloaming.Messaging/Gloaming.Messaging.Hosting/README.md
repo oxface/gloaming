@@ -226,8 +226,8 @@ The worker stages, suppresses and plans nothing, and deletes no released occurre
 | threw, or its services could not be resolved, or its scope or the scope of a delivery could not be disposed | after `FailureDelay` |
 
 Both delays are positive and at most `int.MaxValue` milliseconds; another value throws
-`ArgumentOutOfRangeException` at registration. They only pace the worker. When a failed message is tried
-again is stored with the message.
+`ArgumentOutOfRangeException` at registration. They only pace the worker, which waits at least 1 millisecond,
+also when a delay is shorter. When a failed message is tried again is stored with the message.
 
 ### A zero retry delay runs without pause
 
