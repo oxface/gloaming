@@ -256,9 +256,22 @@ public sealed class EfConversationTranscript<TContext>
     /// <see cref="ConversationTranscriptModelBuilderExtensions.ConfigureConversationHeads"/>, an
     /// append takes the higher of the head and the last stored sequence, plus one. It is refused when
     /// another append has changed the head since it was read, or since the transaction's older view of
-    /// it, so no sequence is used twice, also after entries were removed. Without them, an append
-    /// takes the last stored sequence plus one, and only the unique index refuses a used one, while
-    /// its entry is stored.
+    /// it. So no sequence is used twice, also after entries were removed, when the caller rolls back the
+    /// transaction of a refused append. Without the heads, an append takes the last stored sequence plus
+    /// one, and only the unique index refuses a used one, while its entry is stored.
+    /// </para>
+    /// <para>
+    /// Every context that appends to the transcript, those of the context factory included, has to map
+    /// the same table of heads, keep its concurrency token and see its rows. The login needs
+    /// <c>SELECT</c>, <c>INSERT</c> and <c>UPDATE</c> on that table. Apply the migration and grant the
+    /// rights before a host with the mapping appends. An append without the mapping leaves the head
+    /// behind, so pause all appends once after the last such host stopped, before entries are removed
+    /// (<see cref="ConversationTranscriptRetention.DeleteBatchAsync"/>).
+    /// </para>
+    /// <para>
+    /// After the application has deleted all entries of a conversation, an append continues from the
+    /// head if it was kept, and starts at 1 if it was deleted too. A kept head counts only what appends
+    /// with the heads mapped have stored in it.
     /// </para>
     /// </remarks>
     /// <param name="id">The entry's ID, unique within the conversation.</param>

@@ -104,6 +104,26 @@ public abstract class ConversationHeadBehaviour(TestDatabase provider)
         Assert.Equal(next, await AppendNextAsync(connection));
     }
 
+    // A head that no append has kept up to date would lose the numbers of the entries above it. The
+    // README has the application append once more before it deletes the last entry.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Append_AfterAClosingAppendAndTheDeletionOfAllEntries_ContinuesPastEveryUsedNumber(
+        bool startsWithAHead
+    )
+    {
+        var connection = await StartedAsync(startsWithAHead);
+        await AppendNextWithoutHeadsAsync(connection);
+        await AppendNextWithoutHeadsAsync(connection);
+
+        Assert.Equal(4, await AppendNextAsync(connection));
+        await using (var database = OpenWithHeads(connection))
+            await database.Set<ConversationEntry>().ExecuteDeleteAsync(Token);
+
+        Assert.Equal(5, await AppendNextAsync(connection));
+    }
+
     // One query and one insert, and neither names the heads.
     [Fact]
     public async Task Append_WithoutTheHeadsMapped_SendsTwoCommandsForTheEntriesAlone()

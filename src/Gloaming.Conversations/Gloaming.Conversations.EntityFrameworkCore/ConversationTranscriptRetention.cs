@@ -35,11 +35,25 @@ public static class ConversationTranscriptRetention
     /// tracks stay tracked.
     /// </para>
     /// <para>
-    /// No sequence is used twice, at any isolation level and also when appends overlap, once every
-    /// host that appends maps the heads and the transactions of earlier appends without them have
-    /// ended. Start the removal only then. The call sees only the model of
-    /// <paramref name="database"/>, so it can't tell whether another host lacks the mapping. The
-    /// removal neither reads nor writes the heads.
+    /// No sequence is used twice, at any isolation level and also when appends overlap, under three
+    /// conditions. Every context that appends maps the same table of heads. The application rolls back
+    /// the transaction of a refused append. And it has paused all appends once after the last host
+    /// without the heads stopped: every open transaction that can append has ended, on the hosts with
+    /// the heads too, before the next one begins. So apply the migration, grant the rights, deploy every
+    /// host that appends, pause the appends, and only then start the removal. The call checks only the
+    /// model of <paramref name="database"/>, and can't tell whether the rest was done.
+    /// </para>
+    /// <para>
+    /// The removal neither reads nor writes the heads. Its login needs <c>SELECT</c> and <c>DELETE</c>
+    /// on the entries and no right on the heads. The login that appends needs <c>SELECT</c>,
+    /// <c>INSERT</c> and <c>UPDATE</c> on the heads.
+    /// </para>
+    /// <para>
+    /// To remove a whole conversation, the application deletes its rows itself. The numbering continues
+    /// if it keeps the head, which has to be up to date before the last entry is deleted: when the head
+    /// is missing or lower than that entry, append one more entry first. The numbering starts at 1 again
+    /// if the application deletes the head too, which is safe only when no reader keeps a cursor and no
+    /// append is open.
     /// </para>
     /// <para>
     /// The mapping has no index on the time, so a batch can read the whole table. Where the database
