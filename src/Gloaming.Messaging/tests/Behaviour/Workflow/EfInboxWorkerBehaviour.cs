@@ -83,7 +83,7 @@ public abstract class EfInboxWorkerBehaviour(WorkflowHarness harness) : Workflow
         await using var provider = Host(
             new TimerSignallingTimeProvider(),
             calls,
-            options => Harness.SetRetries(Provider.Use(options, connection), maxRetryCount: 3),
+            options => Provider.UseRetries(options, connection, maxRetryCount: 3),
             batchSize
         );
         await ReceiveAsync(connection, "notes.kept");
@@ -111,7 +111,7 @@ public abstract class EfInboxWorkerBehaviour(WorkflowHarness harness) : Workflow
         await using var provider = Host(
             clock,
             new Calls(),
-            options => Harness.SetRetries(Provider.Use(options, connection), maxRetryCount: 0),
+            options => Provider.UseRetries(options, connection, maxRetryCount: 0),
             batchSize
         );
         await ReceiveAsync(connection, "notes.kept");

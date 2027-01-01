@@ -1,6 +1,5 @@
 using Gloaming.Messaging.WorkflowBehaviour;
 using Gloaming.Tests.Infrastructure;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -13,9 +12,6 @@ internal sealed class PostgresWorkflowHarness(PostgreSqlFixture postgres)
         PostgresMessagingSchema.CreateWorkflowTableSql(Processes)
         + PostgresMessagingSchema.CreateOutboxTableSql(Outbox)
         + PostgresMessagingSchema.CreateInboxTableSql(Inbox);
-
-    public override void SetRetries(DbContextOptionsBuilder options, int maxRetryCount) =>
-        options.UseNpgsql(provider => provider.EnableRetryOnFailure(maxRetryCount));
 
     public override IWorkflow<TStart, TState> CreateWorkflow<TStore, TStart, TState>(
         WorkflowDefinition<TStart, TState> definition

@@ -2,6 +2,7 @@ using System.Data;
 using System.Data.Common;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Tests.Infrastructure;
@@ -17,6 +18,15 @@ public sealed class SqliteDatabase(SqliteFixture sqlite) : TestDatabase
         DbContextOptionsBuilder options,
         string connection
     ) => options.UseSqlite(connection);
+
+    public override DbContextOptionsBuilder UseRetries(
+        DbContextOptionsBuilder options,
+        string connection,
+        int maxRetryCount
+    ) =>
+        options.UseSqlite(connection, provider =>
+            provider.ExecutionStrategy(dependencies => new BusyRetries(dependencies, maxRetryCount))
+        );
 
     public override string UnreachableConnection =>
         "Data Source=/nonexistent/gloaming/unused.db;Mode=ReadOnly";
@@ -112,4 +122,12 @@ public sealed class SqliteDatabase(SqliteFixture sqlite) : TestDatabase
         requested == IsolationLevel.ReadUncommitted
             ? IsolationLevel.ReadUncommitted
             : IsolationLevel.Serializable;
+
+    // The provider has no retrying strategy, so this is one as a consumer writes it.
+    private sealed class BusyRetries(ExecutionStrategyDependencies dependencies, int maxRetryCount)
+        : ExecutionStrategy(dependencies, maxRetryCount, TimeSpan.Zero)
+    {
+        protected override bool ShouldRetryOn(Exception exception) =>
+            exception is SqliteException { SqliteErrorCode: 5 };
+    }
 }

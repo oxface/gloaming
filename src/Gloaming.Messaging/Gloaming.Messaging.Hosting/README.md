@@ -85,8 +85,9 @@ generations](#plan-recurring-intents). The other two sources are yours, or those
   inbox worker, the due-intent worker and the recurring-intent worker of one store share its source.
 
 The inbox worker doesn't start with the EF adapter's transaction source over a context that has
-`EnableRetryOnFailure`, or another strategy that retries. Leave it off on that context; the other workers run
-with it ([retrying execution
+`EnableRetryOnFailure`, or another strategy that retries, also when a provider or an integration turns that on
+by default. [Turn it off](../Gloaming.Messaging.EntityFrameworkCore/README.md#turn-retries-off) for that
+context; the other workers run with it ([retrying execution
 strategies](../Gloaming.Messaging.EntityFrameworkCore/README.md#retrying-execution-strategies)). A transaction
 source of your own can refuse the start of the inbox worker too, in its `VerifyInboxStep`.
 

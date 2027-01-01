@@ -65,7 +65,7 @@ public sealed class EfInboxTransactionSource<TContext> : IInboxTransactionSource
     {
         if (_database.Database.CreateExecutionStrategy().RetriesOnFailure)
             throw new InvalidOperationException(
-                $"The inbox worker can't run with a retrying execution strategy on {typeof(TContext).Name}: EF would refuse the queries and saves of its handlers, and each refusal would count against the delivery. Remove EnableRetryOnFailure, or your own retrying strategy, from this context in the host that runs the worker. The worker tries a failed delivery again without it."
+                $"The inbox worker can't run with a retrying execution strategy on {typeof(TContext).Name}: EF would refuse the queries and saves of its handlers, and each refusal would count against the delivery. Configure this context without one in the host that runs the worker: remove EnableRetryOnFailure or your own strategy, or turn retries off where the provider or an integration turns them on by default. The worker tries a failed delivery again without them."
             );
     }
 
