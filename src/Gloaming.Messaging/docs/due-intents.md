@@ -213,7 +213,9 @@ do
 
 For a job that names no database and no table, register the call with
 `AddPostgresDueIntentRetention<TStore>(table)`, or its `AddSqlServer` or `AddSqlite` counterpart, and take
-`IDueIntentRetention<TStore>`.
+`IDueIntentRetention<TStore>`. The
+[hosted retention worker](../Gloaming.Messaging.Hosting/README.md#delete-finished-rows) repeats that role for the
+scopes that you list, each with its period.
 
 - A batch takes at most `batchSize` (1 through 1000) occurrences of the exact scope that were released or
   suppressed before `closedBefore`, the earliest closed first. PostgreSQL and SQL Server skip those that they

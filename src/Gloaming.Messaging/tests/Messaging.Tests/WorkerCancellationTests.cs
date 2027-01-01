@@ -25,6 +25,12 @@ public sealed class WorkerCancellationTests
     [InlineData("due intents", false)]
     [InlineData("recurring intents", true)]
     [InlineData("recurring intents", false)]
+    [InlineData("outbox retention", true)]
+    [InlineData("outbox retention", false)]
+    [InlineData("inbox retention", true)]
+    [InlineData("inbox retention", false)]
+    [InlineData("due-intent retention", true)]
+    [InlineData("due-intent retention", false)]
     public async Task Worker_StoppedDuringAnAttempt_EndsWithoutALoggedFailure(
         string role,
         bool withItsToken
@@ -66,6 +72,24 @@ public sealed class WorkerCancellationTests
     [InlineData("recurring generations", false, false)]
     [InlineData("recurring generations", true, false)]
     [InlineData("recurring generations", true, true)]
+    [InlineData("outbox retention", false, false)]
+    [InlineData("outbox retention", true, false)]
+    [InlineData("outbox retention", true, true)]
+    [InlineData("inbox retention", false, false)]
+    [InlineData("inbox retention", true, false)]
+    [InlineData("inbox retention", true, true)]
+    [InlineData("due-intent retention", false, false)]
+    [InlineData("due-intent retention", true, false)]
+    [InlineData("due-intent retention", true, true)]
+    [InlineData("outbox retention list", false, false)]
+    [InlineData("outbox retention list", true, false)]
+    [InlineData("outbox retention list", true, true)]
+    [InlineData("inbox retention list", false, false)]
+    [InlineData("inbox retention list", true, false)]
+    [InlineData("inbox retention list", true, true)]
+    [InlineData("due-intent retention list", false, false)]
+    [InlineData("due-intent retention list", true, false)]
+    [InlineData("due-intent retention list", true, true)]
     public async Task Worker_StoppedWhileItsSourceConnects_EndsWithoutALoggedFailure(
         string role,
         bool statement,
@@ -92,6 +116,12 @@ public sealed class WorkerCancellationTests
     [InlineData("due-intent scopes")]
     [InlineData("recurring intents")]
     [InlineData("recurring generations")]
+    [InlineData("outbox retention")]
+    [InlineData("outbox retention list")]
+    [InlineData("inbox retention")]
+    [InlineData("inbox retention list")]
+    [InlineData("due-intent retention")]
+    [InlineData("due-intent retention list")]
     public async Task Worker_WhoseSourceFailsWithoutADatabaseErrorAfterTheStop_LogsThatFailure(
         string role
     )
@@ -116,6 +146,9 @@ public sealed class WorkerCancellationTests
     [InlineData("inbox", "statement", LogLevel.Error)]
     [InlineData("due intents", "statement", LogLevel.Error)]
     [InlineData("recurring intents", "statement", LogLevel.Error)]
+    [InlineData("outbox retention", "statement", LogLevel.Error)]
+    [InlineData("inbox retention", "statement", LogLevel.Error)]
+    [InlineData("due-intent retention", "statement", LogLevel.Error)]
     public async Task Worker_WhoseStepFailsWithADatabaseErrorAfterTheStop_LogsThatFailure(
         string role,
         string step,
@@ -200,7 +233,9 @@ public sealed class WorkerCancellationTests
     {
         var services = new ServiceCollection();
         logs.Install(services);
-        if (role == "outbox")
+        if (role.Contains("retention", StringComparison.Ordinal))
+            AddRetention(services, role, work);
+        else if (role == "outbox")
         {
             services.AddSingleton<IOutboxDispatcher<Store>>(work);
             services.AddSingleton<IOutboxConnectionSource<Store>>(work);
@@ -239,6 +274,46 @@ public sealed class WorkerCancellationTests
         return services;
     }
 
+    private static void AddRetention(ServiceCollection services, string role, Work work)
+    {
+        var hourly = new WorkerPollingOptions { IdleDelay = TimeSpan.FromHours(1) };
+        services.AddSingleton<IInboxTransactionSource<Store>>(work);
+        switch (role)
+        {
+            case "outbox retention":
+                services.AddOutboxRetentionRoutes<Store>([Work.Route]);
+                break;
+            case "outbox retention list":
+                services.AddSingleton<IOutboxRetentionSource<Store>>(work);
+                break;
+            case "inbox retention":
+                services.AddInboxRetentionLanes<Store>([Work.Lane]);
+                break;
+            case "inbox retention list":
+                services.AddSingleton<IInboxRetentionSource<Store>>(work);
+                break;
+            case "due-intent retention":
+                services.AddDueIntentRetentionScopes<Store>([Work.Scope]);
+                break;
+            default:
+                services.AddSingleton<IDueIntentRetentionSource<Store>>(work);
+                break;
+        }
+
+        if (role.StartsWith("outbox", StringComparison.Ordinal))
+            services
+                .AddSingleton<IOutboxRetention<Store>>(work)
+                .AddOutboxRetentionWorker<Store>(hourly);
+        else if (role.StartsWith("inbox", StringComparison.Ordinal))
+            services
+                .AddSingleton<IInboxRetention<Store>>(work)
+                .AddInboxRetentionWorker<Store>(hourly);
+        else
+            services
+                .AddSingleton<IDueIntentRetention<Store>>(work)
+                .AddDueIntentRetentionWorker<Store>(hourly);
+    }
+
     private sealed class Store;
 
     private sealed class CancelledStatement() : DbException("Operation cancelled by user.");
@@ -259,8 +334,22 @@ public sealed class WorkerCancellationTests
             IDueIntentScopeSource<Store>,
             IRecurringIntents<Store>,
             IRecurringGenerationSource<Store>,
+            IOutboxRetention<Store>,
+            IOutboxRetentionSource<Store>,
+            IInboxRetention<Store>,
+            IInboxRetentionSource<Store>,
+            IDueIntentRetention<Store>,
+            IDueIntentRetentionSource<Store>,
             IInboxTransaction
     {
+        internal static OutboxRetentionRoute Route { get; } = new("orders", TimeSpan.FromDays(30));
+
+        internal static InboxRetentionLane Lane { get; } =
+            new("orders", "producer", TimeSpan.FromDays(30));
+
+        internal static DueIntentRetentionScope Scope { get; } =
+            new("orders", TimeSpan.FromDays(30));
+
         internal static RecurringGeneration Generation { get; } =
             new(
                 new("orders", Guid.NewGuid(), Guid.NewGuid()),
@@ -372,6 +461,53 @@ public sealed class WorkerCancellationTests
             int maxCount,
             CancellationToken cancellationToken
         ) => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<OutboxRetentionRoute>> ListRoutesAsync(
+            CancellationToken cancellationToken
+        ) =>
+            inSource
+                ? CancelledAsync<IReadOnlyList<OutboxRetentionRoute>>(cancellationToken)
+                : Task.FromResult<IReadOnlyList<OutboxRetentionRoute>>([Route]);
+
+        public Task<int> DeleteDispatchedBatchAsync(
+            DbTransaction transaction,
+            string routeKey,
+            DateTimeOffset dispatchedBefore,
+            int batchSize,
+            CancellationToken cancellationToken
+        ) => CancelledAsync<int>(cancellationToken);
+
+        public Task<IReadOnlyList<InboxRetentionLane>> ListLanesAsync(
+            CancellationToken cancellationToken
+        ) =>
+            inSource
+                ? CancelledAsync<IReadOnlyList<InboxRetentionLane>>(cancellationToken)
+                : Task.FromResult<IReadOnlyList<InboxRetentionLane>>([Lane]);
+
+        public Task<int> DeleteProcessedBatchAsync(
+            DbTransaction transaction,
+            string subscriptionKey,
+            string producerKey,
+            DateTimeOffset processedBefore,
+            int batchSize,
+            CancellationToken cancellationToken
+        ) => CancelledAsync<int>(cancellationToken);
+
+        // The source of the release worker's scopes has a method of the same name.
+        Task<
+            IReadOnlyList<DueIntentRetentionScope>
+        > IDueIntentRetentionSource<Store>.ListScopesAsync(CancellationToken cancellationToken) =>
+            inSource
+                ? CancelledAsync<IReadOnlyList<DueIntentRetentionScope>>(cancellationToken)
+                : Task.FromResult<IReadOnlyList<DueIntentRetentionScope>>([Scope]);
+
+        public Task<int> DeleteClosedBatchAsync(
+            DbTransaction transaction,
+            string scopeKey,
+            DateTimeOffset closedBefore,
+            int batchSize,
+            CancellationToken cancellationToken
+        ) => CancelledAsync<int>(cancellationToken);
 
         public Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken) =>
             throw new NotSupportedException();

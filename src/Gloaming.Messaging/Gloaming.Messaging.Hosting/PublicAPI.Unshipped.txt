@@ -3,6 +3,7 @@ Gloaming.Messaging.Hosting.DueIntentServiceCollectionExtensions
 Gloaming.Messaging.Hosting.InboxServiceCollectionExtensions
 Gloaming.Messaging.Hosting.OutboxServiceCollectionExtensions
 Gloaming.Messaging.Hosting.RecurringIntentServiceCollectionExtensions
+Gloaming.Messaging.Hosting.RetentionServiceCollectionExtensions
 Gloaming.Messaging.Hosting.WorkerPollingOptions
 Gloaming.Messaging.Hosting.WorkerPollingOptions.<Clone>$() -> Gloaming.Messaging.Hosting.WorkerPollingOptions!
 Gloaming.Messaging.Hosting.WorkerPollingOptions.Equals(Gloaming.Messaging.Hosting.WorkerPollingOptions? other) -> bool
@@ -18,5 +19,8 @@ static Gloaming.Messaging.Hosting.DueIntentServiceCollectionExtensions.AddDueInt
 static Gloaming.Messaging.Hosting.InboxServiceCollectionExtensions.AddInboxWorker<TStore>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! subscriptionKey, Gloaming.Messaging.Hosting.WorkerPollingOptions! options, int batchSize = 1) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.Hosting.OutboxServiceCollectionExtensions.AddOutboxWorker<TStore>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.Hosting.WorkerPollingOptions! options, int batchSize = 1) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.Hosting.RecurringIntentServiceCollectionExtensions.AddRecurringIntentWorker<TStore>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.Hosting.WorkerPollingOptions! options, int maxExamined = 100) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Gloaming.Messaging.Hosting.RetentionServiceCollectionExtensions.AddDueIntentRetentionWorker<TStore>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.Hosting.WorkerPollingOptions! options, int batchSize = 100) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Gloaming.Messaging.Hosting.RetentionServiceCollectionExtensions.AddInboxRetentionWorker<TStore>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.Hosting.WorkerPollingOptions! options, int batchSize = 100) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Gloaming.Messaging.Hosting.RetentionServiceCollectionExtensions.AddOutboxRetentionWorker<TStore>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.Hosting.WorkerPollingOptions! options, int batchSize = 100) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.Hosting.WorkerPollingOptions.operator !=(Gloaming.Messaging.Hosting.WorkerPollingOptions? left, Gloaming.Messaging.Hosting.WorkerPollingOptions? right) -> bool
 static Gloaming.Messaging.Hosting.WorkerPollingOptions.operator ==(Gloaming.Messaging.Hosting.WorkerPollingOptions? left, Gloaming.Messaging.Hosting.WorkerPollingOptions? right) -> bool

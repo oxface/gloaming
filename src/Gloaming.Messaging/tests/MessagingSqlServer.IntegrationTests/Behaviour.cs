@@ -6,6 +6,7 @@ using Gloaming.Messaging.WorkflowBehaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 
@@ -646,6 +647,30 @@ public sealed class EfRecurrenceTests(SqlServerFixture sqlServer)
             Recurring,
             new SqlServerDueIntents<WorkflowDatabase>(Intents, Outbox)
         );
+}
+
+public sealed class EfRetentionTests(SqlServerFixture sqlServer)
+    : EfRetentionBehaviour(new SqlServerDatabase(sqlServer), Outbox, Inbox, Intents)
+{
+    private static readonly StorageTable Outbox = new("operations", "outbox");
+    private static readonly StorageTable Inbox = new("operations", "inbox");
+    private static readonly StorageTable Intents = new("operations", "due_intents");
+
+    protected override string SchedulingTablesSql =>
+        SqlServerMessagingSchema.CreateOutboxTableSql(Outbox)
+        + SqlServerMessagingSchema.CreateInboxTableSql(Inbox)
+        + SqlServerMessagingSchema.CreateDueIntentTableSql(Intents);
+
+    protected override void AddStorage<TPublisher>(IServiceCollection services) =>
+        services
+            .AddSqlServerOutbox<WorkflowDatabase>(Outbox)
+            .AddSqlServerOutboxDispatcher<WorkflowDatabase, TPublisher>(Outbox, new())
+            .AddSqlServerOutboxRetention<WorkflowDatabase>(Outbox)
+            .AddSqlServerInbox<WorkflowDatabase>(Inbox)
+            .AddSqlServerInboxProcessor<WorkflowDatabase>(Inbox, TimeSpan.FromMinutes(1))
+            .AddSqlServerInboxRetention<WorkflowDatabase>(Inbox)
+            .AddSqlServerDueIntents<WorkflowDatabase>(Intents, Outbox)
+            .AddSqlServerDueIntentRetention<WorkflowDatabase>(Intents);
 }
 
 public sealed class EfContributionTests(SqlServerFixture sqlServer)
