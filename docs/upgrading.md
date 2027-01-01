@@ -53,6 +53,25 @@ one, with the sections that they link to. These steps catch what a reading can m
 | Under one store key, an outbox, a dispatcher and outbox dead letters with different tables, or an inbox, a processor and inbox dead letters with different tables | The second registration throws `InvalidOperationException`, so the application doesn't start. Name one table. If you use a second table on purpose, for example to drain an old one, register its roles, and the worker, handlers and policies that serve it, [under a second store key](../src/Gloaming.Messaging/Gloaming.Messaging/README.md#registration) |
 | Under one store key, due intents whose `outbox` is another table than that of the outbox, the dispatcher or the outbox dead letters | The second registration throws `InvalidOperationException`. Name the store's own outbox table. Messages already released into the other table stay there: if you still want them, dispatch that table under a second store key until it is empty. If the separate outbox is on purpose, register the due intents under the store key of the dispatcher that reads it, resolve `IDueIntents<TStore>` with that key, and move the recurring intents and contribution sets that use them too. Contribution sets then also write their notices to that key's outbox. To keep the split under one key, construct the due-intent store and register it yourself, and call `VerifyDueIntentTableAsync` for its table, which `VerifyGloamingStorageAsync` then doesn't cover |
 
+### The inbox table on SQL Server
+
+**The inbox's dead-letter index on SQL Server includes `processed_at`.** Change it on every inbox table
+before you deploy. A mapped table gets the change in its next migration. For a table created from the DDL
+text, run this with your table's name:
+
+```sql
+CREATE INDEX [ix_dead_letters] ON [billing].[inbox] (subscription_key, producer_key, dead_lettered_at, message_id)
+    INCLUDE (processed_at)
+    WHERE processed_at IS NULL AND dead_lettered_at IS NOT NULL
+    WITH (DROP_EXISTING = ON);
+```
+
+The statement blocks every read and write of the inbox until its transaction ends, and may read the whole
+table. Give it a migration of its own and run it when the inbox is quiet. On Enterprise edition and Azure
+SQL, use `WITH (DROP_EXISTING = ON, ONLINE = ON)` for a large inbox in use: it blocks only briefly at its
+start and end, but waits for open write transactions there. In an EF migration, set this on the index
+operation. The storage verification fails until the index is changed.
+
 ### Outbox failure policies
 
 | What 0.4.0 gave a policy | What it gets now, and what to change |

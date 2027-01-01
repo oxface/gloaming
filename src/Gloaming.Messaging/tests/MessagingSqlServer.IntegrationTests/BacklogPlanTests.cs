@@ -18,13 +18,14 @@ public sealed class BacklogPlanTests(SqlServerFixture sqlServer) : DueIntentSuit
     private static readonly XNamespace Plans =
         "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
 
-    // Processed deliveries are the history that retention keeps. The index on dead letters doesn't hold
-    // processed_at, so SQL Server looks each dead letter up in the table. With a hundred dead letters for each of the ten
-    // subscriptions it would scan the table instead if the read let it choose.
+    // Processed deliveries are the history that retention keeps. The read takes the waiting and the
+    // dead-lettered ones from their filtered indexes alone, however many dead letters there are. It never
+    // goes to a row, so it can't deadlock with a redrive or a discard, which lock the row first.
     [Theory]
     [InlineData(3)]
     [InlineData(100)]
-    public async Task InboxBacklogRead_OverAProcessedHistory_ReadsNoProcessedDelivery(
+    [InlineData(1000)]
+    public async Task InboxBacklogRead_OverAProcessedHistory_ReadsOnlyTheFilteredIndexes(
         long deadLetters
     )
     {
@@ -57,10 +58,7 @@ public sealed class BacklogPlanTests(SqlServerFixture sqlServer) : DueIntentSuit
             );
         });
 
-        Assert.Equal(
-            [("[ix_dead_letters]", stopped), ("[ix_pending]", 200L), ("[ix_received]", stopped)],
-            reads
-        );
+        Assert.Equal([("[ix_dead_letters]", stopped), ("[ix_pending]", 200L)], reads);
     }
 
     // Closed occurrences are the history that retention keeps.
