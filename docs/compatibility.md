@@ -231,6 +231,7 @@ composition suite proves that call over two families:
 [an outbox and tenant row security](../tests/StorageComposition.Tests/RowSecurityStorageTests.cs) on
 PostgreSQL. PostgreSQL alone proves the
 [registration of tenant row security](../src/Gloaming.Tenancy/tests/TenancyPostgres.Tests/RegisteredRowSecurityTests.cs),
+and of [a tenantless lane](../src/Gloaming.Tenancy/tests/TenancyPostgres.Tests/RegisteredLaneTests.cs),
 which no other database has. All three prove cancelling a comparison that waits on a lock; on SQLite
 outside WAL mode the wait is not interrupted and ends at the command timeout. PostgreSQL and SQL
 Server alone prove what a login without the needed right gets; SQLite alone that a file opened
