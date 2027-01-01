@@ -13,7 +13,9 @@ namespace Gloaming.Messaging;
 public interface IDueIntentScopeSource<TStore>
 {
     /// <summary>Lists the scopes of one round, in the order in which the worker takes them.</summary>
-    /// <remarks>An exception ends the attempt: the worker logs it, waits and asks again.</remarks>
+    /// <remarks>A scope that is listed more than once has one turn, at its first place. An
+    /// exception, also while the list is read, ends the attempt: the worker logs it, waits and asks
+    /// again.</remarks>
     /// <param name="cancellationToken">Cancels the listing.</param>
     /// <returns>The scope keys, empty when there is nothing to release. Each is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> admits.</returns>

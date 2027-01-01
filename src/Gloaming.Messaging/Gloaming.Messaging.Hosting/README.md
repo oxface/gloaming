@@ -23,6 +23,7 @@ A host that dispatches the outbox of one store, processes one subscription of it
 intents of one scope, on EF Core:
 
 ```csharp
+using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Hosting;
 
@@ -192,7 +193,8 @@ sealed class ShopScopes(OrdersDbContext database) : IDueIntentScopeSource<Orders
 }
 ```
 
-The worker lists the scopes at the start of each round, and then takes them in that order:
+The worker lists the scopes at the start of each round, and then takes them in that order, each once however
+often it is listed:
 
 - **One attempt releases one batch of one scope, in a transaction of its own.** Nothing else runs in that
   transaction, as [recurrence](../docs/recurrence.md#transactions-and-storage) and [contribution
@@ -209,7 +211,8 @@ The worker lists the scopes at the start of each round, and then takes them in t
   1,000 or less](../Gloaming.Messaging.SqlServer/README.md#due-intents).
 - **What is due is decided by the host's clock,** the `TimeProvider` of the container, and not by the database's.
 - **Several hosts can run the worker for one store.** No occurrence is released twice. On PostgreSQL and SQL
-  Server they share the backlog, and on SQLite they [take turns](../Gloaming.Messaging.Sqlite/README.md#limits).
+  Server they share the backlog. On SQLite they take turns, and all of them must run on [the one machine that
+  has the database file](../Gloaming.Messaging.Sqlite/README.md#limits).
 
 The worker stages, suppresses and plans nothing, and deletes no released occurrence.
 

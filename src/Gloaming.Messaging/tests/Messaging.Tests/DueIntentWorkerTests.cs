@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Data.Common;
 using Gloaming.Messaging.Hosting;
 using Gloaming.Messaging.TestSupport;
@@ -122,6 +123,40 @@ public sealed class DueIntentWorkerTests
         Assert.Equal([("a", 1), ("a", 0)], store.Committed);
     }
 
+    // The listing breaks after its first key. The source is asked again before anything is released, so
+    // a scope that it no longer lists isn't.
+    [Fact]
+    public async Task Scopes_WhoseListingBreaksPartway_AreListedAgainBeforeARelease()
+    {
+        var store = new MemoryStore { Due = { ["a"] = 1, ["b"] = 1 } };
+        var fault = new IOException("list broken");
+        var source = new ChangingScopes { Scopes = new BrokenList("a", fault) };
+        await using var host = new Running(store, services =>
+            services.AddSingleton<IDueIntentScopeSource<Store>>(source)
+        );
+        Assert.Equal(Failure, await host.DelayAsync());
+        Assert.Same(fault, Assert.Single(host.Logs.Alerts()).Exception);
+
+        source.Scopes = ["b"];
+        host.Clock.Advance(Failure);
+        Assert.Equal(Idle, await host.DelayAsync());
+
+        Assert.Equal([("b", 1), ("b", 0)], store.Committed);
+    }
+
+    [Fact]
+    public async Task Scope_ListedTwice_HasOneTurnInEachRoundAtItsFirstPlace()
+    {
+        var store = new MemoryStore { Due = { ["a"] = 3 } };
+        await using var host = new Running(store, services =>
+            services.AddDueIntentScopes<Store>(["a", "b", "a"])
+        );
+
+        Assert.Equal(Idle, await host.DelayAsync());
+
+        Assert.Equal([("a", 2), ("b", 0), ("a", 1), ("b", 0), ("a", 0), ("b", 0)], store.Committed);
+    }
+
     // The store refuses a finer cutoff, and a real clock nearly always has one.
     [Fact]
     public async Task Cutoff_OfAClockFinerThanAMicrosecond_IsTheWholeMicrosecondBefore()
@@ -161,14 +196,18 @@ public sealed class DueIntentWorkerTests
         Assert.Null(Assert.IsAssignableFrom<BackgroundService>(worker).ExecuteTask);
     }
 
-    private static ServiceCollection Services(MemoryStore store, TimeProvider clock)
+    private static ServiceCollection Services(
+        MemoryStore store,
+        TimeProvider clock,
+        WorkerPollingOptions? polling = null
+    )
     {
         var services = new ServiceCollection();
         services.AddSingleton(clock);
         services.AddSingleton<IDueIntents<Store>>(store);
         services.AddSingleton<IInboxTransactionSource<Store>>(store);
         services.AddDueIntentWorker<Store>(
-            new() { IdleDelay = Idle, FailureDelay = Failure },
+            polling ?? new() { IdleDelay = Idle, FailureDelay = Failure },
             batchSize: 2
         );
         return services;
@@ -186,11 +225,12 @@ public sealed class DueIntentWorkerTests
         public Running(
             MemoryStore store,
             Action<IServiceCollection> registerScopes,
-            TimerSignallingTimeProvider? clock = null
+            TimerSignallingTimeProvider? clock = null,
+            WorkerPollingOptions? polling = null
         )
         {
             Clock = clock ?? new();
-            var services = Services(store, Clock);
+            var services = Services(store, Clock, polling);
             Logs.Install(services);
             registerScopes(services);
             _provider = services.BuildServiceProvider(validateScopes: true);
@@ -202,13 +242,16 @@ public sealed class DueIntentWorkerTests
         public RecordingLogs Logs { get; } = new();
 
         // The next delay that the worker waits.
-        public async Task<TimeSpan> DelayAsync()
+        public Task<TimeSpan> DelayAsync() => DelayAsync([Idle, Failure]);
+
+        // The next delay that is one of these.
+        public async Task<TimeSpan> DelayAsync(IReadOnlyCollection<TimeSpan> delays)
         {
             if (!_started)
                 await _worker.StartAsync(Token);
 
             _started = true;
-            return await Clock.TimerStartedAsync([Idle, Failure], Token).WaitAsync(Patience, Token);
+            return await Clock.TimerStartedAsync(delays, Token).WaitAsync(Patience, Token);
         }
 
         public async ValueTask DisposeAsync()
@@ -227,6 +270,21 @@ public sealed class DueIntentWorkerTests
 
         public Task<IReadOnlyList<string>> ListScopesAsync(CancellationToken cancellationToken) =>
             Fault is null ? Task.FromResult(Scopes) : throw Fault;
+    }
+
+    private sealed class BrokenList(string first, Exception fault) : IReadOnlyList<string>
+    {
+        public int Count => 2;
+
+        public string this[int index] => index == 0 ? first : throw fault;
+
+        public IEnumerator<string> GetEnumerator()
+        {
+            yield return first;
+            throw fault;
+        }
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
     // Counts what is due in each scope. A release counts only once its transaction commits. The scope
