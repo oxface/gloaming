@@ -77,7 +77,7 @@ start and end, but waits for open write transactions there. In an EF migration, 
 `WITH (ONLINE = ON, DROP_EXISTING = ON)`.
 
 The storage verification of 0.5.0 fails until the index is changed. A host still on 0.4.0 works with the
-changed index, but its verification reports the index as different. If it verifies at startup, it can't
+changed index, but its verification reports the old index as missing. If it verifies at startup, it can't
 start again after the migration.
 
 ### Outbox failure policies
