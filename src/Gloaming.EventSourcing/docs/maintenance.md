@@ -246,6 +246,9 @@ and a context from that scope. The strategy decides which failures it repeats, h
 operation takes it from a context in a further scope, which your scope factory creates once for each turn, activation or
 attempt of `MaxAttempts`.
 
+- **A value that your scope factory or a constructor sets in an `AsyncLocal`,** such as a tenant, holds for the whole
+  attempt, until its scope is disposed, and for no other attempt. What the further scope sets is where each attempt
+  starts.
 - **Your code can run more than once in one call:** the scope factory, `Rehydrate`, `Evolve` and the reducer. The
   transaction of the earlier run is rolled back, but the reducer is the same object, so it keeps nothing in its fields
   between runs. None of them may have an outside effect.
