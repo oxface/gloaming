@@ -114,6 +114,12 @@ released, so nothing then prompts the timeout.
   than the set.
 - When a database operation throws, roll the transaction back and try again in a new one. Adding the same
   content after a lost commit response returns `Duplicate`.
+- **Release in a transaction of its own.** The same goes for suppressing a signal yourself and for a retention
+  batch of the due intents. On PostgreSQL and SQL Server, a transaction that does one of these to a set's signal
+  and then adds to the set or times it out deadlocks with a call that is closing the set and waits for that
+  signal. A release takes what is due in its whole scope, so it can hold the signal of any set there. The
+  database ends one of the two transactions, and its caller gets the driver's exception: error 40P01 on
+  PostgreSQL, 1205 on SQL Server. Roll that transaction back and run all of it again in a new one.
 - **A set that other SQL left unreadable** throws `InvalidDataException` before any write, and so does the
   contributor's own earlier contribution. The others are only counted, so an unreadable one doesn't stop the
   set. Move to a new generation, or repair the rows, and suppress a signal that is still pending by its key.
