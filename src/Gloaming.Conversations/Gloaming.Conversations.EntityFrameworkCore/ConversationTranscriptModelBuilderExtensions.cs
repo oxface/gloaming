@@ -86,12 +86,14 @@ public static class ConversationTranscriptModelBuilderExtensions
     /// schema.</summary>
     /// <remarks>
     /// <para>
-    /// For an application that removes old entries:
-    /// <see cref="ConversationTranscriptRetention.DeleteBatchAsync"/> requires this mapping. Map the
-    /// heads beside the transcript in every context that appends, those of a context factory included,
-    /// and to the same schema and table in each. Keep the concurrency token, and hide no row from an
-    /// append with a query filter. Each append then also writes the head of its conversation. The
-    /// remarks of the removal say what has to happen before the first one.
+    /// For an application that removes old entries: <see
+    /// cref="ConversationTranscriptRetention.DeleteBatchAsync"/> requires this mapping. Map the
+    /// heads beside the transcript in every context that appends, those of a context factory
+    /// included, and to the same schema and table in each. Keep the concurrency token. Neither a
+    /// query filter nor a row security policy may hide the head or the highest stored entry of a
+    /// conversation from a context that appends, also when that entry is old and the application's
+    /// own screens hide it. Each append then also writes the head of its conversation. The remarks
+    /// of the removal say what has to happen before the first one.
     /// </para>
     /// <para>
     /// Names every column in <c>snake_case</c>, the partition column <c>partition_key</c>. Maps the

@@ -35,13 +35,16 @@ public static class ConversationTranscriptRetention
     /// tracks stay tracked.
     /// </para>
     /// <para>
-    /// No sequence is used twice, at any isolation level and also when appends overlap, under three
-    /// conditions. Every context that appends maps the same table of heads. The application rolls back
-    /// the transaction of a refused append. And it has paused all appends once after the last host
-    /// without the heads stopped: every open transaction that can append has ended, on the hosts with
-    /// the heads too, before the next one begins. So apply the migration, grant the rights, deploy every
-    /// host that appends, pause the appends, and only then start the removal. The call checks only the
-    /// model of <paramref name="database"/>, and can't tell whether the rest was done.
+    /// No sequence is used twice, at any isolation level and also when appends overlap, under four
+    /// conditions. Every context that appends maps the same table of heads. Neither a query filter
+    /// nor a row security policy hides the head or the highest stored entry of a conversation from
+    /// such a context, also when that entry is old and the application's own screens hide it. The
+    /// application rolls back the transaction of a refused append. And it has paused all appends
+    /// once after the last host without the heads stopped: every open transaction that can append
+    /// has ended, on the hosts with the heads too, before the next one begins. So apply the
+    /// migration, grant the rights, deploy every host that appends, pause the appends, and only
+    /// then start the removal. The call checks only the model of <paramref name="database"/>, and
+    /// can't tell whether the rest was done.
     /// </para>
     /// <para>
     /// The removal neither reads nor writes the heads. Its login needs <c>SELECT</c> and <c>DELETE</c>
