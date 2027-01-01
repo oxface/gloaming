@@ -1,13 +1,15 @@
 # Gloaming.Messaging.Hosting
 
-Three hosted workers for Gloaming.Messaging: one dispatches a module's outbox, one processes a subscription of
-its inbox, and one releases its due intents. Each runs one attempt after another, in a fresh scope.
+Four hosted workers for Gloaming.Messaging: one dispatches a module's outbox, one processes a subscription of
+its inbox, one releases its due intents, and one plans its recurring intents. Each runs one attempt after
+another, in a fresh scope.
 
 ## When to use it
 
-Your host runs dispatch, processing or the release of due intents as an `IHostedService`. Only that host
-references this package. A module that enqueues, stages, handles or decides on failures doesn't, and neither
-does an application that calls the dispatcher, the processor and the release in a loop of its own.
+Your host runs dispatch, processing, the release of due intents or the planning of recurring ones as an
+`IHostedService`. Only that host references this package. A module that enqueues, stages, handles or decides on
+failures doesn't, and neither does an application that calls the dispatcher, the processor, the release and the
+planning in a loop of its own.
 
 ## Install
 
@@ -20,7 +22,7 @@ It brings `Gloaming.Messaging`, and no storage package, EF Core or transport.
 ## Example
 
 A host that dispatches the outbox of one store, processes one subscription of its inbox and releases the due
-intents of one scope, on EF Core:
+intents of one scope, on EF Core. [Planning recurring intents](#plan-recurring-intents) has an example of its own:
 
 ```csharp
 using Gloaming.Messaging;
@@ -63,30 +65,32 @@ startup, where a missing one fails the host's start:
 | `AddOutboxWorker<TStore>(options, batchSize)` | `IOutboxDispatcher<TStore>` and `IOutboxConnectionSource<TStore>` |
 | `AddInboxWorker<TStore>(subscriptionKey, options, batchSize)` | `IInboxProcessor<TStore>`, the subscription's keyed `IInboxHandler<TStore>` and `IInboxTransactionSource<TStore>`. With a batch size above 1 [each delivery's scope](#process-several-deliveries-in-one-step) resolves the handler, and the store's `IInboxTransactionJoin<TStore>` if there is one |
 | `AddDueIntentWorker<TStore>(options, batchSize)` | `IDueIntents<TStore>`, `IDueIntentScopeSource<TStore>` and `IInboxTransactionSource<TStore>` |
+| `AddRecurringIntentWorker<TStore>(options, maxExamined)` | `IRecurringIntents<TStore>`, `IRecurringGenerationSource<TStore>` and `IInboxTransactionSource<TStore>` |
 
-The storage package registers the dispatcher, the processor and the due intents, and
+The storage package registers the dispatcher, the processor, the due intents and the recurring intents, and
 [`AddInboxHandler`](../Gloaming.Messaging/README.md#registration) the handler. The source of the scopes is a
-[fixed list or yours](#release-due-intents). The other two sources are yours, or those of the EF adapter:
+[fixed list or yours](#release-due-intents), and so is the [source of the
+generations](#plan-recurring-intents). The other two sources are yours, or those of the EF adapter:
 
 - `IOutboxConnectionSource<TStore>` returns an open connection with no transaction on it. Neither the worker
   nor the dispatcher closes it, so the disposal of the scope must, for example through a scoped context or a
   scoped connection.
 - `IInboxTransactionSource<TStore>` begins one transaction on a connection that the scope owns, at an
-  isolation level that the storage package accepts for processing and release
+  isolation level that the storage package accepts for processing, release and planning
   ([PostgreSQL](../Gloaming.Messaging.Postgres/README.md#transactions-and-isolation), [SQL
   Server](../Gloaming.Messaging.SqlServer/README.md#transactions-and-isolation),
-  [SQLite](../Gloaming.Messaging.Sqlite/README.md#transactions)). The worker runs the step or the release once
-  on it, commits with `CommitAsync` when that returns, and disposes it either way, which must roll back a
-  transaction that is not committed. It never runs any of them a second time in an attempt. The inbox worker and
-  the due-intent worker of one store share its source.
+  [SQLite](../Gloaming.Messaging.Sqlite/README.md#transactions)). The worker runs the step, the release or the
+  planning once on it, commits with `CommitAsync` when that returns, and disposes it either way, which must
+  roll back a transaction that is not committed. It never runs any of them a second time in an attempt. The
+  inbox worker, the due-intent worker and the recurring-intent worker of one store share its source.
 
 An EF context with `EnableRetryOnFailure` fails every attempt of an EF inbox handler ([retrying execution
 strategies](../Gloaming.Messaging.EntityFrameworkCore/README.md#retrying-execution-strategies)).
 
 Each call adds a worker. A second call for the same store or subscription polls beside the first, so two
 messages, or two deliveries of one subscription, can be handled at the same time, and two batches of due
-intents released. Nothing here limits
-concurrency across workers or processes, or keeps an order.
+intents released. Two planners of one generation take turns. Nothing here limits concurrency across workers or
+processes, or keeps an order.
 
 The workers wait on the `TimeProvider` of the container, or on the system's when none is registered.
 Register it as a singleton: with a scoped one the host doesn't start under scope validation, as in
@@ -216,11 +220,88 @@ often it is listed:
 
 The worker stages, suppresses and plans nothing, and deletes no released occurrence.
 
+### Plan recurring intents
+
+`AddRecurringIntentWorker` repeats the [planning](../docs/recurrence.md#register-plan-and-release) of a module's
+recurring intents. It only stages occurrences as due intents: run a [due-intent worker](#release-due-intents) for
+their scopes and an outbox worker, in this host or another.
+
+List the generations that it plans, each with the calendar and the policy that it was registered with. **A
+generation that is not listed is never planned.** A fixed list is enough when you know them at startup:
+
+```csharp
+var rotation = new RecurringGeneration(
+    new RecurringIntentKey("orders.rotation", scheduleId, generationId),
+    new IntervalRecurrenceCalendar("rotation-v1", anchor, TimeSpan.FromHours(1)),
+    MissedOccurrences.Coalesce,
+    new RotationEnvelopes()); // your IRecurrenceEnvelopeFactory
+
+services.AddRecurringGenerations<OrdersDbContext>([rotation]);
+services.AddRecurringIntentWorker<OrdersDbContext>(
+    new WorkerPollingOptions { IdleDelay = TimeSpan.FromSeconds(5) },
+    maxExamined: 100); // the default
+```
+
+When they change while the host runs, register a source of your own in place of `AddRecurringGenerations`:
+
+```csharp
+services.AddScoped<IRecurringGenerationSource<OrdersDbContext>, ShopRotations>();
+
+sealed class ShopRotations(OrdersDbContext database) : IRecurringGenerationSource<OrdersDbContext>
+{
+    public async Task<IReadOnlyList<RecurringGeneration>> ListGenerationsAsync(
+        CancellationToken cancellationToken)
+    {
+        var shops = await database.Shops.Where(shop => shop.Rotates).ToListAsync(cancellationToken);
+        return
+        [
+            .. shops.Select(shop => new RecurringGeneration(
+                new RecurringIntentKey(shop.ScopeKey, shop.ScheduleId, shop.GenerationId),
+                new IntervalRecurrenceCalendar("rotation-v1", shop.RotatesFrom, TimeSpan.FromHours(1)),
+                MissedOccurrences.Coalesce,
+                new RotationEnvelopes())),
+        ];
+    }
+}
+```
+
+The worker lists the generations at the start of each round, and then takes them in that order, each key once
+however often it is listed:
+
+- **Register each generation yourself, before it is listed.** Your code calls `RegisterAsync` once, with the
+  business change that starts the schedule. Planning a generation that isn't stored, or with another calendar or
+  policy than the stored one, fails in every round.
+- **One attempt plans one generation once, in a transaction of its own.** It releases nothing there, as
+  [recurrence](../docs/recurrence.md#transactions-and-storage) asks. `maxExamined`, at least 1, bounds the passed
+  occurrences that it steps through, so a generation with a large backlog gives the others their turn.
+- **While a generation has more work, the next round follows at once.** A round after which none has any, or that
+  listed none, is followed by `IdleDelay`.
+- **Keep `IdleDelay` shorter than the shortest time between two occurrences of a schedule.** The worker stages
+  the next occurrence once the one before it is due. One that passes before that is missed, and the [policy of its
+  generation](../docs/recurrence.md#bounds-and-missed-occurrences) decides: `Skip` omits it. Each
+  generation that fails adds a `FailureDelay` to the round, so count those pauses too.
+- **Don't keep the default of 100 ms without a reason.** Each round locks and updates the row of every listed
+  generation, also when it stages nothing. A few seconds serve most schedules, because the next occurrence is
+  staged ahead of its time.
+- **A generation that fails holds back no other one.** The worker logs it, waits `FailureDelay`, goes on with the
+  next one and comes back to the failed one in the next round. Until you repair one that fails every time, each
+  round has that pause.
+- **The observed instant is the host's clock,** the `TimeProvider` of the container. Hosts whose clocks differ
+  plan at the latest instant that the generation has seen.
+- **Several hosts can run the worker for one store.** They take turns on a generation, and no occurrence is staged
+  twice. On SQLite all of them must run on [the one machine that has the database
+  file](../Gloaming.Messaging.Sqlite/README.md#limits).
+
+To end a schedule, [stop the generation](../docs/recurrence.md#stop-and-replace) and drop it from the list. While
+a stopped one is still listed, the worker plans nothing for it, but only with the calendar and the policy that it
+was registered with: with others, its planning fails in every round. Dropping one without a stop leaves its
+pending occurrence to be released.
+
 ## Execution and failure contract
 
 | An attempt | The next attempt starts |
 | --- | --- |
-| found nothing to do; of a due-intent worker, the last one of a round that released nothing | after `IdleDelay` |
+| found nothing to do; of a due-intent worker, the last one of a round that released nothing; of a recurring-intent worker, the last one of a round that left no generation with more work | after `IdleDelay` |
 | published or processed nothing and recorded a failure, with a batch size above 1 | after `FailureDelay` |
 | returned anything else, with a batch size of 1 a recorded failure too | at once |
 | threw, or its services could not be resolved, or its scope or the scope of a delivery could not be disposed | after `FailureDelay` |
@@ -255,6 +336,7 @@ have, so a logger that throws at one still gets the others.
 | `InboxFailureAccountingException` | Critical | The failure could not be recorded. The worker's transaction rolls back, so the delivery is not charged and its handler can run again. |
 | What the join or the resolution of the handler throws for a delivery, with a batch size above 1 | Error | Nothing was recorded for the delivery, and it holds back those behind it. The entry names it with `SubscriptionKey`, `ProducerKey` and `MessageId`, and carries the exception. |
 | What a batch of due intents, or the listing of their scopes, throws | Error | The entry of a batch names its scope as `ScopeKey`. Its transaction rolls back, so its occurrences stay pending, unless the commit had succeeded after all. They are then in the outbox and not selected again. |
+| What the planning of a generation, or the listing of the generations, throws | Error | The entry of a planning names its generation as `ScopeKey`, `ScheduleId` and `GenerationId`. Its transaction rolls back, so the next planning starts from the same progress, unless the commit had succeeded after all. It then continues from there and stages nothing twice. |
 | Anything else, a failed connection or commit included | Error | A failed commit can still have stored the outcome, and a dispatcher can throw an exception of your logger or of a telemetry listener after it has stored it. Read the table again before you repair anything, and don't write failure columns yourself. |
 
 None of them says that a receiver rejected the message. See [outbox](../docs/outbox-recovery.md) and
@@ -276,8 +358,9 @@ whatever it quotes, and so is one of yours that wraps an accounting exception. F
 itself](../Gloaming.Messaging/README.md#logging-a-thrown-failure).
 
 Alert on the logger category, `Gloaming.Messaging.Hosting.OutboxWorker`,
-`Gloaming.Messaging.Hosting.InboxWorker` or `Gloaming.Messaging.Hosting.DueIntentWorker`, and the level. The
-event names and IDs are derived from the names of internal log methods, so a release can change them.
+`Gloaming.Messaging.Hosting.InboxWorker`, `Gloaming.Messaging.Hosting.DueIntentWorker` or
+`Gloaming.Messaging.Hosting.RecurringIntentWorker`, and the level. The event names and IDs are derived from
+the names of internal log methods, so a release can change them.
 
 ### Shutdown
 
@@ -289,13 +372,13 @@ another process.
 After the stop, an `OperationCanceledException` of the attempt ends the worker without a log entry.
 For any other exception it depends on who threw it:
 
-- **Your source of connections, transactions or scopes, or your join.** An exception with a `DbException` in its
-  chain counts as the cancelled call, because a driver can report it so, and is not logged. An outage of
-  the database at that moment is then not logged either. Any other exception of the source or join is
-  logged.
-- **The dispatcher, the processing step or the release.** Gloaming's own turn the cancelled statements and the
-  cancelled publisher or handler into an `OperationCanceledException` themselves. Whatever else they
-  throw is logged at the level in the table above, also with a `DbException` in it: a claim, an
+- **Your source of connections, transactions, scopes or generations, or your join.** An exception with a
+  `DbException` in its chain counts as the cancelled call, because a driver can report it so, and is not
+  logged. An outage of the database at that moment is then not logged either. Any other exception of the
+  source or join is logged.
+- **The dispatcher, the processing step, the release or the planning.** Gloaming's own turn the cancelled
+  statements and the cancelled publisher or handler into an `OperationCanceledException` themselves. Whatever
+  else they throw is logged at the level in the table above, also with a `DbException` in it: a claim, an
   outcome or a failure may not be stored. An implementation of your own has to do the same.
 
 The worker doesn't undo what the attempt did: a message can have been published. A publisher or

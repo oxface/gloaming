@@ -2,12 +2,12 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging;
 
-/// <summary>Registers inbox handlers by subscription key, each store's failure policies and the
-/// scopes of its due intents.</summary>
-/// <remarks>A module that owns a handler, a policy or a list of scopes registers it here without
+/// <summary>Registers inbox handlers by subscription key, each store's failure policies, the scopes of
+/// its due intents and the generations of its recurring schedules.</summary>
+/// <remarks>A module that owns a handler, a policy or one of these lists registers it here without
 /// referencing a worker package. The storage packages' processor and dispatcher registrations
 /// resolve the policies; a worker or the consumer's own loop resolves the keyed handler, and a worker
-/// the scopes.</remarks>
+/// the scopes and the generations.</remarks>
 public static class MessagingServiceCollectionExtensions
 {
     /// <summary>Registers a fixed list of scopes as the store's
@@ -39,6 +39,38 @@ public static class MessagingServiceCollectionExtensions
 
         return services.AddSingleton<IDueIntentScopeSource<TStore>>(
             new FixedDueIntentScopes<TStore>(copy)
+        );
+    }
+
+    /// <summary>Registers a fixed list of generations as the store's
+    /// <see cref="IRecurringGenerationSource{TStore}"/>.</summary>
+    /// <remarks>For generations that change while the host runs, register an
+    /// <see cref="IRecurringGenerationSource{TStore}"/> of your own instead. Writes nothing to the
+    /// database: register each generation there once with
+    /// <see cref="IRecurringIntents{TStore}.RegisterAsync"/>. Starts no worker.</remarks>
+    /// <typeparam name="TStore">The key naming the module's recurring-intent registration.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <param name="generations">The generations to plan, in the order in which a worker takes them. The
+    /// list is copied.</param>
+    /// <returns>The same service collection.</returns>
+    /// <exception cref="ArgumentException"><paramref name="generations"/> contains null.</exception>
+    /// <exception cref="InvalidOperationException">A generation source is already registered for this
+    /// store.</exception>
+    public static IServiceCollection AddRecurringGenerations<TStore>(
+        this IServiceCollection services,
+        IEnumerable<RecurringGeneration> generations
+    )
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(generations);
+        RecurringGeneration[] copy = [.. generations];
+        if (copy.Contains(null))
+            throw new ArgumentException("List no null generation.", nameof(generations));
+
+        MessagingStorageRules.AdmitRegistration<IRecurringGenerationSource<TStore>>(services);
+
+        return services.AddSingleton<IRecurringGenerationSource<TStore>>(
+            new FixedRecurringGenerations<TStore>(copy)
         );
     }
 

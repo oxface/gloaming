@@ -20,6 +20,10 @@ internal static class TenantRlsMetadata
 
     internal static IReadOnlyList<PolicyTarget> Targets(IModel model) => Selected(model).Targets;
 
+    // Without the tenant-owned entities, whose owner the ownership guard compares.
+    internal static IReadOnlyDictionary<IEntityType, IProperty> SavedKeys(IModel model) =>
+        Selected(model).SavedKeys;
+
     // Unquoted lowercase identifiers only. PostgreSQL treats even a quoted "public" in a role
     // list as PUBLIC, which would exempt every session, and reserves "none" and pg_ roles.
     internal static void ValidateRole(string? role, string parameterName)
@@ -73,8 +77,9 @@ internal static class TenantRlsMetadata
             // The values were read from annotations, so no argument of the caller is at fault.
             try
             {
-                var targets = SelectedTables(model);
-                return new(targets.FirstOrDefault()?.Setting, targets);
+                var savedKeys = new Dictionary<IEntityType, IProperty>();
+                var targets = SelectedTables(model, savedKeys);
+                return new(targets.FirstOrDefault()?.Setting, targets, savedKeys);
             }
             catch (ArgumentException invalid)
             {
@@ -88,7 +93,10 @@ internal static class TenantRlsMetadata
 
     // Validation of every selected table of a completed model, shared by runtime setup,
     // ApplyAsync and the verifier.
-    private static List<PolicyTarget> SelectedTables(IModel model)
+    private static List<PolicyTarget> SelectedTables(
+        IModel model,
+        Dictionary<IEntityType, IProperty> savedKeys
+    )
     {
         var targets = new List<PolicyTarget>();
         foreach (var entity in model.GetEntityTypes())
@@ -121,6 +129,8 @@ internal static class TenantRlsMetadata
             targets.Add(
                 new(schema, table, column, setting, columnType, exemptRoles, entity.DisplayName())
             );
+            if (property != entity.FindTenantOwnershipProperty())
+                savedKeys.Add(entity, (IProperty)property);
         }
 
         return targets;

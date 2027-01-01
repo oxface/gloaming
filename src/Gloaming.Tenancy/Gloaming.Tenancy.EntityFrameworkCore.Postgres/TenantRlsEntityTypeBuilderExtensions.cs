@@ -61,6 +61,11 @@ public static class TenantRlsEntityTypeBuilderExtensions
     /// uses the setting that <see cref="TenantRlsModelBuilderExtensions.HasRlsSetting"/> declares
     /// and the context's tenant setup, and <see cref="TenantRls.ApplyAsync"/> deploys the
     /// policy.</para>
+    /// <para>Where the tenant setup is installed, a save throws
+    /// <see cref="InvalidOperationException"/> before it sends a statement when an added or changed
+    /// row contains another value of the property than the current <see cref="TenantId.Value"/>. A
+    /// value that the database supplies, a deleted row and a write that skips the change tracker are
+    /// not compared. A read for another value returns nothing.</para>
     /// </remarks>
     /// <param name="entity">The entity whose table the policy scopes.</param>
     /// <param name="propertyName">The mapped policy property.</param>

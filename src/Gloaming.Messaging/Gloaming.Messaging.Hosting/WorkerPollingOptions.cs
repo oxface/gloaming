@@ -1,13 +1,15 @@
 namespace Gloaming.Messaging.Hosting;
 
-/// <summary>Polling delays for an optional sequential outbox, inbox or due-intent worker.</summary>
+/// <summary>Polling delays for an optional sequential outbox, inbox, due-intent or recurring-intent
+/// worker.</summary>
 public sealed record WorkerPollingOptions
 {
     // Below the longest delay that Task.Delay accepts, so it never refuses an admitted delay.
     private const int MaxDelayMilliseconds = int.MaxValue;
 
-    /// <summary>The delay after an attempt finds no claimable work, or a whole round of a due-intent
-    /// worker releases nothing.</summary>
+    /// <summary>The delay after an attempt finds no claimable work, or after a whole round in
+    /// which a due-intent worker released nothing or a recurring-intent worker left no more
+    /// work.</summary>
     /// <remarks>Greater than zero and at most <see cref="int.MaxValue"/> milliseconds; 100
     /// milliseconds by default. Registering a worker checks it. A worker waits at least 1
     /// millisecond.</remarks>

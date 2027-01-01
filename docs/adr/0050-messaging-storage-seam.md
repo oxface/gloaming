@@ -165,12 +165,13 @@ consults them.
 
 **Hosting is EF-free.** A worker resolves its role and a source that the consumer registers: an
 `IOutboxConnectionSource<TStore>` yields an open connection, and an `IInboxTransactionSource<TStore>`
-begins a transaction. With a batch size above 1 the inbox worker also awaits an
-`IInboxTransactionJoin<TStore>` in each delivery's scope, if one is registered. The worker, not a
-consumer callback, sequences begin, step, commit and dispose, and runs neither the step nor the commit
-twice. The commit goes through the source's object, so with a context EF's interceptors still run. The
-source and join interfaces live in `Gloaming.Messaging`, so that the EF adapter implements them without
-referencing Hosting.
+begins a transaction. The due-intent worker also takes its scopes from an `IDueIntentScopeSource<TStore>` of
+`Gloaming.Messaging`, for which the consumer registers an implementation of its own or a fixed list. With a
+batch size above 1 the inbox worker also awaits an `IInboxTransactionJoin<TStore>` in each delivery's scope,
+if one is registered. The worker, not a consumer callback, sequences begin, step, commit and dispose, and
+runs neither the step nor the commit twice. The commit goes through the source's object, so with a context
+EF's interceptors still run. The connection source, transaction source and join interfaces live in
+`Gloaming.Messaging`, so that the EF adapter implements them without referencing Hosting.
 
 ### Packages: one storage package per database, one thin EF adapter
 

@@ -23,6 +23,8 @@ public sealed class WorkerCancellationTests
     [InlineData("inbox", false)]
     [InlineData("due intents", true)]
     [InlineData("due intents", false)]
+    [InlineData("recurring intents", true)]
+    [InlineData("recurring intents", false)]
     public async Task Worker_StoppedDuringAnAttempt_EndsWithoutALoggedFailure(
         string role,
         bool withItsToken
@@ -58,6 +60,12 @@ public sealed class WorkerCancellationTests
     [InlineData("due-intent scopes", false, false)]
     [InlineData("due-intent scopes", true, false)]
     [InlineData("due-intent scopes", true, true)]
+    [InlineData("recurring intents", false, false)]
+    [InlineData("recurring intents", true, false)]
+    [InlineData("recurring intents", true, true)]
+    [InlineData("recurring generations", false, false)]
+    [InlineData("recurring generations", true, false)]
+    [InlineData("recurring generations", true, true)]
     public async Task Worker_StoppedWhileItsSourceConnects_EndsWithoutALoggedFailure(
         string role,
         bool statement,
@@ -82,6 +90,8 @@ public sealed class WorkerCancellationTests
     [InlineData("inbox")]
     [InlineData("due intents")]
     [InlineData("due-intent scopes")]
+    [InlineData("recurring intents")]
+    [InlineData("recurring generations")]
     public async Task Worker_WhoseSourceFailsWithoutADatabaseErrorAfterTheStop_LogsThatFailure(
         string role
     )
@@ -105,6 +115,7 @@ public sealed class WorkerCancellationTests
     [InlineData("inbox", "accounting", LogLevel.Critical)]
     [InlineData("inbox", "statement", LogLevel.Error)]
     [InlineData("due intents", "statement", LogLevel.Error)]
+    [InlineData("recurring intents", "statement", LogLevel.Error)]
     public async Task Worker_WhoseStepFailsWithADatabaseErrorAfterTheStop_LogsThatFailure(
         string role,
         string step,
@@ -206,6 +217,17 @@ public sealed class WorkerCancellationTests
 
             services.AddDueIntentWorker<Store>(new());
         }
+        else if (role.StartsWith("recurring", StringComparison.Ordinal))
+        {
+            services.AddSingleton<IRecurringIntents<Store>>(work);
+            services.AddSingleton<IInboxTransactionSource<Store>>(work);
+            if (role == "recurring intents")
+                services.AddRecurringGenerations<Store>([Work.Generation]);
+            else
+                services.AddSingleton<IRecurringGenerationSource<Store>>(work);
+
+            services.AddRecurringIntentWorker<Store>(new());
+        }
         else
         {
             services.AddSingleton<IInboxProcessor<Store>>(work);
@@ -235,8 +257,22 @@ public sealed class WorkerCancellationTests
             IInboxHandler<Store>,
             IDueIntents<Store>,
             IDueIntentScopeSource<Store>,
+            IRecurringIntents<Store>,
+            IRecurringGenerationSource<Store>,
             IInboxTransaction
     {
+        internal static RecurringGeneration Generation { get; } =
+            new(
+                new("orders", Guid.NewGuid(), Guid.NewGuid()),
+                new IntervalRecurrenceCalendar(
+                    "hourly-v1",
+                    DateTimeOffset.UnixEpoch,
+                    TimeSpan.FromHours(1)
+                ),
+                MissedOccurrences.Skip,
+                new EnvelopeFactory(_ => throw new NotSupportedException())
+            );
+
         private readonly TaskCompletionSource _started = new(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
@@ -300,6 +336,39 @@ public sealed class WorkerCancellationTests
             DbTransaction transaction,
             string scopeKey,
             Guid scheduleId,
+            int maxCount,
+            CancellationToken cancellationToken
+        ) => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<RecurringGeneration>> ListGenerationsAsync(
+            CancellationToken cancellationToken
+        ) =>
+            inSource
+                ? CancelledAsync<IReadOnlyList<RecurringGeneration>>(cancellationToken)
+                : Task.FromResult<IReadOnlyList<RecurringGeneration>>([Generation]);
+
+        public Task<RecurrencePlan> PlanAsync(
+            DbTransaction transaction,
+            RecurringIntentKey key,
+            IRecurrenceCalendar calendar,
+            MissedOccurrences missed,
+            DateTimeOffset observedAt,
+            int maxExamined,
+            IRecurrenceEnvelopeFactory envelopeFactory,
+            CancellationToken cancellationToken
+        ) => CancelledAsync<RecurrencePlan>(cancellationToken);
+
+        public Task RegisterAsync(
+            DbTransaction transaction,
+            RecurringIntentKey key,
+            IRecurrenceCalendar calendar,
+            MissedOccurrences missed,
+            CancellationToken cancellationToken
+        ) => throw new NotSupportedException();
+
+        public Task<RecurrenceStop> StopAsync(
+            DbTransaction transaction,
+            RecurringIntentKey key,
             int maxCount,
             CancellationToken cancellationToken
         ) => throw new NotSupportedException();

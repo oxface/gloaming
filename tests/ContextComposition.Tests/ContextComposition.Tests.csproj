@@ -1,11 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="../../src/Gloaming.ActorIdentity/Gloaming.ActorIdentity/Gloaming.ActorIdentity.csproj" />
+    <ProjectReference Include="../../src/Gloaming.Agents/Gloaming.Agents.EntityFrameworkCore/Gloaming.Agents.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="../../src/Gloaming.Agents/Gloaming.Agents.Workflows.EntityFrameworkCore/Gloaming.Agents.Workflows.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/Gloaming.Auditing.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres.csproj" />
     <ProjectReference Include="../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Sqlite/Gloaming.CommandReceipts.EntityFrameworkCore.Sqlite.csproj" />
     <ProjectReference Include="../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.Postgres/Gloaming.CommandReceipts.Postgres.csproj" />
     <ProjectReference Include="../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.Sqlite/Gloaming.CommandReceipts.Sqlite.csproj" />
+    <ProjectReference Include="../../src/Gloaming.Conversations/Gloaming.Conversations.EntityFrameworkCore/Gloaming.Conversations.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore/Gloaming.Messaging.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/Gloaming.Messaging.EntityFrameworkCore.Postgres.csproj" />
     <ProjectReference Include="../../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Sqlite/Gloaming.Messaging.EntityFrameworkCore.Sqlite.csproj" />

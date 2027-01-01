@@ -352,6 +352,8 @@ Gloaming.Messaging.IRecurrenceCalendar.Descriptor.get -> string!
 Gloaming.Messaging.IRecurrenceCalendar.NextAfter(System.DateTimeOffset after) -> System.DateTimeOffset?
 Gloaming.Messaging.IRecurrenceEnvelopeFactory
 Gloaming.Messaging.IRecurrenceEnvelopeFactory.Create(Gloaming.Messaging.RecurringOccurrence! occurrence) -> Gloaming.Messaging.OutgoingMessage!
+Gloaming.Messaging.IRecurringGenerationSource<TStore>
+Gloaming.Messaging.IRecurringGenerationSource<TStore>.ListGenerationsAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Gloaming.Messaging.RecurringGeneration!>!>!
 Gloaming.Messaging.IRecurringIntents<TStore>
 Gloaming.Messaging.IRecurringIntents<TStore>.PlanAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.RecurringIntentKey! key, Gloaming.Messaging.IRecurrenceCalendar! calendar, Gloaming.Messaging.MissedOccurrences! missed, System.DateTimeOffset observedAt, int maxExamined, Gloaming.Messaging.IRecurrenceEnvelopeFactory! envelopeFactory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.RecurrencePlan!>!
 Gloaming.Messaging.IRecurringIntents<TStore>.RegisterAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.RecurringIntentKey! key, Gloaming.Messaging.IRecurrenceCalendar! calendar, Gloaming.Messaging.MissedOccurrences! missed, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
@@ -527,6 +529,12 @@ Gloaming.Messaging.RecurrenceStop.MoreWork.init -> void
 Gloaming.Messaging.RecurrenceStop.RecurrenceStop(int Suppressed, bool MoreWork) -> void
 Gloaming.Messaging.RecurrenceStop.Suppressed.get -> int
 Gloaming.Messaging.RecurrenceStop.Suppressed.init -> void
+Gloaming.Messaging.RecurringGeneration
+Gloaming.Messaging.RecurringGeneration.Calendar.get -> Gloaming.Messaging.IRecurrenceCalendar!
+Gloaming.Messaging.RecurringGeneration.EnvelopeFactory.get -> Gloaming.Messaging.IRecurrenceEnvelopeFactory!
+Gloaming.Messaging.RecurringGeneration.Key.get -> Gloaming.Messaging.RecurringIntentKey!
+Gloaming.Messaging.RecurringGeneration.Missed.get -> Gloaming.Messaging.MissedOccurrences!
+Gloaming.Messaging.RecurringGeneration.RecurringGeneration(Gloaming.Messaging.RecurringIntentKey! key, Gloaming.Messaging.IRecurrenceCalendar! calendar, Gloaming.Messaging.MissedOccurrences! missed, Gloaming.Messaging.IRecurrenceEnvelopeFactory! envelopeFactory) -> void
 Gloaming.Messaging.RecurringIntentKey
 Gloaming.Messaging.RecurringIntentKey.<Clone>$() -> Gloaming.Messaging.RecurringIntentKey!
 Gloaming.Messaging.RecurringIntentKey.Equals(Gloaming.Messaging.RecurringIntentKey? other) -> bool
@@ -958,6 +966,7 @@ static Gloaming.Messaging.MessagingServiceCollectionExtensions.AddDueIntentScope
 static Gloaming.Messaging.MessagingServiceCollectionExtensions.AddInboxFailurePolicy<TStore, TPolicy>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.MessagingServiceCollectionExtensions.AddInboxHandler<TStore, THandler>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! subscriptionKey) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.MessagingServiceCollectionExtensions.AddOutboxFailurePolicy<TStore, TPolicy>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Gloaming.Messaging.MessagingServiceCollectionExtensions.AddRecurringGenerations<TStore>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Collections.Generic.IEnumerable<Gloaming.Messaging.RecurringGeneration!>! generations) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.MessagingStorageRules.AdmitDispatchBatchSize(int batchSize) -> void
 static Gloaming.Messaging.MessagingStorageRules.AdmitDispatchOptions(Gloaming.Messaging.OutboxDispatchOptions! options) -> void
 static Gloaming.Messaging.MessagingStorageRules.AdmitKey(string? key, string! paramName) -> void

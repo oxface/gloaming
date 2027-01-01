@@ -18,8 +18,9 @@ PostgreSQL, SQL Server and SQLite packages implement them without EF
 
 **Every operation writes at once on the caller's transaction and never commits.** The caller's change, once
 it is written, and the due intent commit or roll back together, and no save guard is needed. The caller
-supplies the due instants and the cutoffs of a release. There is no host, worker or lease, and nothing is
-published while rows are locked.
+supplies the due instants and the cutoffs of a release. The stores start no host or worker and take no lease,
+and nothing is published while rows are locked. A consumer calls the release in a loop of its own, or registers
+the optional [hosted worker](../../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/README.md#release-due-intents) of `Gloaming.Messaging.Hosting`.
 
 **A release copies the message inside the database.** It takes a bounded number of due occurrences, marks
 them released and inserts their envelopes into the outbox, all in the caller's transaction. The envelope
@@ -63,8 +64,10 @@ stay refused.
   SQLite they wait for the one write lock.
 - A scope selects what a release takes and isolates no tenant. On PostgreSQL the consumer can restrict
   occurrences with row security.
-- Consumers own calendars, recipients, polling and the commit. Recurrence
-  ([0025](0025-bounded-recurring-intents.md)) is a separate choice.
+- Consumers own calendars and recipients. A consumer that releases in a loop of its own also owns the polling
+  and the commit; the hosted worker polls, and commits through the transaction source that the consumer
+  registers.
+- Recurrence ([0025](0025-bounded-recurring-intents.md)) is a separate choice.
 - A release before 1.0 may change the stored form ([0037](0037-pre-1.0-distribution.md#retained-data-before-10)).
 
 The [due intents guide](../../src/Gloaming.Messaging/docs/due-intents.md) has the setup, results and limits.

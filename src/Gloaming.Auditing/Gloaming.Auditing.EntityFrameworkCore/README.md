@@ -148,8 +148,9 @@ an index entry within PostgreSQL's limit. Text is kept exactly.
   no initiator. An anonymous initiator and no initiator are stored differently, and so are a person and a system with
   the same key. Initiators don't arrive with messages; you supply them.
 - **There is no field for correlation or tracing.** Keep that in your telemetry.
-- **Under a PostgreSQL row security policy on `tenant_key`,** an entry with a null key can neither be inserted nor read in
-  a tenant's context
+- **Under a PostgreSQL row security policy on `tenant_key`,** an entry with a null key, or with another key than
+  exactly the tenant's, can neither be inserted nor read in a tenant's context. The save refuses it, and a read
+  doesn't return it
   ([policy-only tables](../../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#policy-only-tables)).
 
 ### Details admission

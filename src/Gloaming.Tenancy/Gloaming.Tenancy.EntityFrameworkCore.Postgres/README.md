@@ -71,7 +71,7 @@ them](#deploy-policies-apply-then-verify), after every migration.
 | Subject | Use it for | What it costs or asks |
 | --- | --- | --- |
 | [Tenant-owned tables](#tenant-owned-tables) | A table with EF tenant ownership | A restricted runtime login and a deployment step |
-| [Policy-only tables](#policy-only-tables) | A table that another Gloaming package configures: audit, agent history and checkpoints, conversations | No EF filter and no save guard. Rows with NULL are hidden |
+| [Policy-only tables](#policy-only-tables) | A table that another Gloaming package configures: audit, agent history and checkpoints, conversations | No EF filter. A save refuses another key than the tenant's; a read finds nothing under one. Rows with NULL are hidden |
 | [The transaction carries the tenant](#the-transaction-carries-the-tenant) | The default | Every command of the context needs a transaction, reads too |
 | [Opt-in connection scope](#opt-in-connection-scope) | Reads outside a transaction | One more round trip for each connection that EF opens; no transaction or statement pooler |
 | [Same-tenant adoption](#same-tenant-adoption) | One atomic write by two contexts on one connection | Only the owner ends the transaction |
@@ -127,19 +127,52 @@ modelBuilder.ConfigureAgentHistory("workspace")
 ```
 
 `HasRlsPolicy(propertyName)` works on any `EntityTypeBuilder`. The property has the types above and may be
-nullable. It adds **no EF filter and no save guard**. The table uses the context's one setting, and it makes
-the context a protected one like `HasRls` does, so its reads fail without a transaction too, unless the context
-opts in to [connection scope](#opt-in-connection-scope).
+nullable. It adds **no EF filter**, and a save compares the key [as described below](#what-a-save-compares).
+The table uses the context's one setting, and it makes the context a protected one like `HasRls` does, so its
+reads fail without a transaction too, unless the context opts in to [connection
+scope](#opt-in-connection-scope).
 
 - **A row whose column is NULL is invisible, and inserting one is refused.** Audit rows without a
   `tenant_key` disappear when the policy is deployed. Fill in or remove them before; afterwards the runtime
   login can't reach them, only a [tenantless lane](#tenantless-lanes).
 - **A text column must hold exactly the text of the setting**, which is the current `TenantId.Value`. Rows
-  with any other text are hidden. Gloaming doesn't check the `PartitionKey` that you give to agent and
-  conversation stores, so write the tenant's exact text in every context that uses the setting, for example
-  `tenantGuid.ToString("D")` where tenant IDs are created so. A `uuid` column compares the value, so any
-  spelling matches that PostgreSQL reads as the same `uuid`. It doesn't read every .NET format:
-  `ToString("P")`, with parentheses, fails. Use one spelling here too.
+  with any other text are hidden. So give agent and conversation stores the tenant's exact text as the
+  `PartitionKey`, in every context that uses the setting, for example `tenantGuid.ToString("D")` where tenant
+  IDs are created so.
+- **A read with another key returns nothing,** and no error says why: the history, checkpoint or transcript
+  looks empty. Only a save compares the key.
+- **A `uuid` column** compares the value, so any spelling matches that PostgreSQL reads as the same `uuid`. It
+  doesn't read every .NET format: `ToString("P")`, with parentheses, fails. Use one spelling here too.
+
+#### What a save compares
+
+Before `SaveChanges` or `SaveChangesAsync` sends a statement, it compares the policy property of each added or
+changed row of these tables with the current tenant, as the policy does. Where they differ, it throws
+`InvalidOperationException`, which names the entity, the property and `TenantId.Value`, and neither value.
+Nothing was saved, and the same context can save again with the right key, unless another feature of it asks for
+a new scope after an error, as event reactions do
+([failures of a save](../../Gloaming.EntityFrameworkCore/README.md#failures-transactions-and-other-interceptors)).
+
+| Row | What is compared |
+| --- | --- |
+| Added | The key that the insert contains. A null key is refused |
+| Changed | The key, if the update writes it or if it is part of the primary key. A row that you attached without its key is left to the policy |
+| Deleted | Nothing. Under another key PostgreSQL finds no row, and EF throws `DbUpdateConcurrencyException` |
+
+- **A key that the database supplies is not compared,** if the model says so, as `HasDefaultValueSql` does, and
+  you leave the property unset. Map a key that a trigger fills in with `ValueGeneratedOnAdd`. Otherwise the save
+  sees a null key and refuses it.
+- **An interceptor of yours that sets the key has to run first.** Register every save capability of the context
+  after `AddDbContext`: row security, the save guards, such as `AddAuditSaveGuard`, and event reactions. The first
+  of them decides when all of them run, so one that stands before `AddDbContext` is enough to refuse the save. On
+  options that you build by hand, call `UseRls` and `UseGloamingSaveCoordinator` after `AddInterceptors`
+  ([the order of a save](../../Gloaming.EntityFrameworkCore/README.md#registration)).
+- **The comparison also runs where no policy is deployed,** because it reads only the model.
+- **It sees only what the change tracker saves.** `ExecuteUpdate`, `ExecuteDelete`, SQL and bulk writes, and a
+  context without the interceptor, meet only the policy in the database. The comparison doesn't replace it.
+
+On [tenant-owned tables](#tenant-owned-tables) the save guard for ownership compares the owner instead, and
+throws its own exception.
 
 ## Registration
 

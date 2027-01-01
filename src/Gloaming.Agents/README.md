@@ -90,7 +90,7 @@ check first that the caller may use the partition and the conversation.
   History table names can take 60 bytes on PostgreSQL, 125 on SQL Server and 32,764 on SQLite.
   Checkpoint table names can take 51, 116 and 32,755 bytes respectively.
 - Under a PostgreSQL row security policy on `partition_key`, the partition key must be exactly the value of the
-  tenant setting
+  tenant setting. With another spelling, a write is refused, and a read finds nothing and doesn't say why
   ([policy-only tables](../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#policy-only-tables)).
 
 ## Not supported

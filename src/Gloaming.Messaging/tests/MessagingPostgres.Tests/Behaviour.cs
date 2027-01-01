@@ -525,19 +525,24 @@ public sealed class EfDueIntentTests(PostgreSqlFixture postgres)
 }
 
 public sealed class EfRecurrenceTests(PostgreSqlFixture postgres)
-    : EfRecurrenceBehaviour(new PostgreSqlDatabase(postgres), Intents, Recurring)
+    : EfRecurrenceBehaviour(new PostgreSqlDatabase(postgres), Outbox, Intents, Recurring)
 {
+    private static readonly StorageTable Outbox = new("operations", "outbox");
     private static readonly StorageTable Intents = new("operations", "due_intents");
     private static readonly StorageTable Recurring = new("operations", "recurring_intents");
 
     protected override string SchedulingTablesSql =>
-        PostgresMessagingSchema.CreateDueIntentTableSql(Intents)
+        PostgresMessagingSchema.CreateOutboxTableSql(Outbox)
+        + PostgresMessagingSchema.CreateDueIntentTableSql(Intents)
         + PostgresMessagingSchema.CreateRecurringIntentTableSql(Recurring);
+
+    protected override IDueIntents<WorkflowDatabase> DueIntents { get; } =
+        new PostgresDueIntents<WorkflowDatabase>(Intents, Outbox);
 
     protected override IRecurringIntents<WorkflowDatabase> Recurrence { get; } =
         new PostgresRecurringIntents<WorkflowDatabase>(
             Recurring,
-            new PostgresDueIntents<WorkflowDatabase>(Intents, new("operations", "outbox"))
+            new PostgresDueIntents<WorkflowDatabase>(Intents, Outbox)
         );
 }
 

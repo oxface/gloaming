@@ -116,6 +116,20 @@ type and names no type that fits, never received the input: let it start with an
 your type and sends it on. Some inputs are still not checked there, such as a `PortableValue` or one for
 an executor from a factory of your own; the same section lists them.
 
+### Keys under row security
+
+A save on a context with `AddPostgresTenantRls` now compares the key of each added or changed row with the
+current tenant, on the tables that you selected with `HasRlsPolicy`. An application that writes exactly
+`TenantId.Value` changes nothing, unless a row below applies. The README says
+[what a save compares](../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#what-a-save-compares).
+
+| What 0.4.0 did | What to change |
+| --- | --- |
+| A key that differs from the tenant's failed in PostgreSQL, with `DbUpdateException`, or with `DbUpdateConcurrencyException` for a changed row whose primary key contains it | The save throws `InvalidOperationException` and sends nothing. Write the tenant's exact text, and change code that catches the old exceptions for this case |
+| Without deployed policies, or under a login that bypasses them, such as in a test, a row with another key was stored | The save refuses it. Write the tenant's key, or write other tenants' rows on a context without `AddPostgresTenantRls` and `UseRls` |
+| An interceptor of yours set the key, wherever it was registered | Let it run before the comparison: register every save capability of the context after `AddDbContext`, which are `AddPostgresTenantRls`, each `Add…SaveGuard` and `AddEventReactions`. One that stands before it is enough to refuse the save. On options that you build by hand, call `UseRls` and `UseGloamingSaveCoordinator` after `AddInterceptors` |
+| A trigger in the database filled in a null key | Map the property with `ValueGeneratedOnAdd`, so that the save leaves it to the database |
+
 ### A check of the save guards
 
 `VerifySaveCapabilities()` of `Gloaming.EntityFrameworkCore` is new, and nothing calls it for you. It
