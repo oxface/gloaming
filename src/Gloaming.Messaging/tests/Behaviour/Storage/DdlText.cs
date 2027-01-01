@@ -66,9 +66,6 @@ public sealed partial class DdlText
             )
             .ToString();
 
-    public string WithOnly(Column column, string definition) =>
-        WithLine(column.Line, Line(column.Name, definition, _lines[column.Line]));
-
     public string WithColumns(IEnumerable<string> definitions) =>
         WithLine(
             Columns[0].Line,

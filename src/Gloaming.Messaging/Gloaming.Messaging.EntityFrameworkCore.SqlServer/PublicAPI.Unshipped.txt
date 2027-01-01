@@ -1,5 +1,6 @@
 #nullable enable
 Gloaming.Messaging.EntityFrameworkCore.SqlServer.SqlServerMessagingModelBuilderExtensions
+static Gloaming.Messaging.EntityFrameworkCore.SqlServer.SqlServerMessagingModelBuilderExtensions.ConfigureSqlServerContributionTables(this Microsoft.EntityFrameworkCore.ModelBuilder! model, Gloaming.Messaging.StorageTable! sets, Gloaming.Messaging.StorageTable! contributions) -> Microsoft.EntityFrameworkCore.ModelBuilder!
 static Gloaming.Messaging.EntityFrameworkCore.SqlServer.SqlServerMessagingModelBuilderExtensions.ConfigureSqlServerDueIntentTable(this Microsoft.EntityFrameworkCore.ModelBuilder! model, Gloaming.Messaging.StorageTable! table) -> Microsoft.EntityFrameworkCore.ModelBuilder!
 static Gloaming.Messaging.EntityFrameworkCore.SqlServer.SqlServerMessagingModelBuilderExtensions.ConfigureSqlServerInboxTable(this Microsoft.EntityFrameworkCore.ModelBuilder! model, Gloaming.Messaging.StorageTable! table) -> Microsoft.EntityFrameworkCore.ModelBuilder!
 static Gloaming.Messaging.EntityFrameworkCore.SqlServer.SqlServerMessagingModelBuilderExtensions.ConfigureSqlServerOutboxTable(this Microsoft.EntityFrameworkCore.ModelBuilder! model, Gloaming.Messaging.StorageTable! table) -> Microsoft.EntityFrameworkCore.ModelBuilder!

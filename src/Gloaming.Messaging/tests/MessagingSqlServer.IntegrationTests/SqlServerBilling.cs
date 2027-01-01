@@ -78,7 +78,7 @@ public static class SqlServerBilling
                 TestContext.Current.CancellationToken
             );
 
-        // A statement conflicted with a constraint. The tables have no foreign key. The inbox and
+        // A statement conflicted with a constraint. No case breaks a foreign key. The inbox and
         // the outbox have check constraints of their own, and this cannot tell those apart from the
         // installed one: the driver names the constraint only in its message.
         public override bool IsRefusedWrite(DbException failure) =>

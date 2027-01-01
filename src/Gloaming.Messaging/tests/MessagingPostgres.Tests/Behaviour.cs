@@ -298,6 +298,13 @@ public sealed class NpgsqlContributionTests(PostgreSqlFixture postgres)
         await PostgresScheduling.CreateAsync<BillingStore>(postgres);
 }
 
+public sealed class NpgsqlContributionCompetitionTests(PostgreSqlFixture postgres)
+    : ServerContributionCompetitionBehaviour<BillingStore>
+{
+    protected override async Task<SchedulingHarness<BillingStore>> HarnessAsync() =>
+        await PostgresScheduling.CreateAsync<BillingStore>(postgres);
+}
+
 // The recurrence behaviour suite on PostgreSQL through plain Npgsql, as a consumer without EF calls
 // it.
 public sealed class NpgsqlRecurrenceTests(PostgreSqlFixture postgres)
@@ -531,6 +538,28 @@ public sealed class EfRecurrenceTests(PostgreSqlFixture postgres)
         new PostgresRecurringIntents<WorkflowDatabase>(
             Recurring,
             new PostgresDueIntents<WorkflowDatabase>(Intents, new("operations", "outbox"))
+        );
+}
+
+public sealed class EfContributionTests(PostgreSqlFixture postgres)
+    : EfContributionBehaviour(new PostgreSqlDatabase(postgres), Sets, Contributed, Outbox, Intents)
+{
+    private static readonly StorageTable Sets = new("operations", "contribution_sets");
+    private static readonly StorageTable Contributed = new("operations", "contributions");
+    private static readonly StorageTable Outbox = new("operations", "outbox");
+    private static readonly StorageTable Intents = new("operations", "due_intents");
+
+    protected override string SchedulingTablesSql =>
+        PostgresMessagingSchema.CreateOutboxTableSql(Outbox)
+        + PostgresMessagingSchema.CreateDueIntentTableSql(Intents)
+        + PostgresMessagingSchema.CreateContributionTablesSql(Sets, Contributed);
+
+    protected override IContributionSets<WorkflowDatabase> Contributions { get; } =
+        new PostgresContributionSets<WorkflowDatabase>(
+            Sets,
+            Contributed,
+            new PostgresOutbox<WorkflowDatabase>(Outbox),
+            new PostgresDueIntents<WorkflowDatabase>(Intents, Outbox)
         );
 }
 

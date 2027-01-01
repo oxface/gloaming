@@ -237,7 +237,7 @@ earlier version, and no verification reports it. Drop what a changed definition 
 
 | | |
 | --- | --- |
-| Reported | A missing table or column; another type, length, collation, nullability or default; a missing or different primary key, check or index, including its included columns, its filter and whether it is clustered; a check that is disabled or not trusted; a disabled index; a key or unique index with `IGNORE_DUP_KEY = ON`, which drops a duplicate row instead of refusing it; a column of your own that is `NOT NULL` without a default, because the stores' inserts leave it out |
+| Reported | A missing table or column; another type, length, collation, nullability or default; a missing or different primary key, foreign key, check or index, including an index's included columns, its filter and whether it is clustered; a check or foreign key that is disabled or not trusted; a disabled index; a key or unique index with `IGNORE_DUP_KEY = ON`, which drops a duplicate row instead of refusing it; a column of your own that is `NOT NULL` without a default, because the stores' inserts leave it out |
 | Accepted | Your other columns, indexes and constraints, also a `rowversion` or `IDENTITY` column; other names for constraints and indexes; a masked column, from which a login without `UNMASK` reads masked data |
 | Not seen | Grants, security policies, triggers, rows, and index options such as `FILLFACTOR` and compression |
 
@@ -279,6 +279,10 @@ await StorageVerifications.VerifyAsync([verification], connection, cancellationT
 
 `TightenableColumns`, and `NamedIndexes` on SQL Server, hold what differs from
 [the lists above](#what-a-verification-reports) for one table.
+
+`ReferencedSchema` and `ReferencedTable` name the live table that a foreign key must reference. SQL Server gives
+a temporary table no foreign key, so there `ForeignKeyColumns` declares the key too, and the live one is compared
+with that instead of the DDL text.
 
 `StorageVerifications.VerifyAsync` runs each verification in turn on one connection and writes the one
 message. It runs a verification also when an earlier one had the same name, because a name doesn't always
