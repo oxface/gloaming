@@ -8,7 +8,8 @@ namespace Gloaming.EventSourcing.EntityFrameworkCore;
 /// <remarks>Each attempt begins a ReadCommitted transaction. SQLite runs it serializable, and its
 /// <c>BEGIN</c> can wait for another writer and fail before any load. The scope factory returns
 /// scopes in which any operation context that the context needs, such as a tenant, is already
-/// established.</remarks>
+/// established. When the context's execution strategy retries, each attempt runs inside it, and the
+/// strategy can repeat the attempt in another scope until its commit begins.</remarks>
 /// <typeparam name="TAggregate">The aggregate, whose <see cref="IAggregateRebuilder{TAggregate}"/>
 /// each scope provides.</typeparam>
 /// <typeparam name="TContext">The context that the rebuilder saves through.</typeparam>
@@ -37,7 +38,8 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
     /// <summary>Rebuilds a stream's inline state and commits it, retrying a lost race up to
     /// <see cref="AggregateRegenerationOptions.MaxAttempts"/> attempts in total.</summary>
     /// <remarks>Any failure other than a lost race is thrown after the attempt's transaction and
-    /// scope are disposed, and a cleanup failure never replaces it. When nothing was committed and
+    /// scope are disposed, unless the context's execution strategy repeats the attempt. The strategy
+    /// never repeats a commit that was not acknowledged. A cleanup failure never replaces another one. When nothing was committed and
     /// only cleanup failed, that failure is thrown. An exception from the event decoding passes
     /// unchanged; with <c>JsonEventCodec</c> that is an <c>EventDecodingException</c>.</remarks>
     /// <param name="id">The stream to regenerate.</param>
@@ -59,6 +61,9 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
     /// rebuild refused what its history reader or <c>Rehydrate</c> returned.</exception>
     /// <exception cref="Gloaming.Events.History.EventHistoryException">The stream's events have a
     /// gap, a missing or extra version, or recorded times that go back.</exception>
+    /// <exception cref="Microsoft.EntityFrameworkCore.Storage.RetryLimitExceededException">A transient
+    /// failure outlasted the retries of the context's execution strategy; it is the inner
+    /// exception.</exception>
     /// <exception cref="DbUpdateException">The rebuild's save failed for another reason than a lost
     /// race.</exception>
     public async Task<AggregateRegenerationResult> RegenerateAsync(

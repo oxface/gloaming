@@ -11,7 +11,9 @@ namespace Gloaming.EventSourcing.EntityFrameworkCore;
 /// and transaction that it owns.</summary>
 /// <remarks>
 /// <para>It saves the reducer's EF output and commits it with the checkpoint. No worker or retry
-/// loop is installed.</para>
+/// loop is installed. When the context's execution strategy retries, each call runs inside it: the
+/// strategy can repeat a turn or activation in another scope until its commit begins, and never
+/// after.</para>
 /// <para>The runner works with any database package's <see cref="EventFeed"/>. It begins a
 /// ReadCommitted transaction through the context (SQLite runs every transaction serializable),
 /// passes that transaction to the feed, and commits only an
@@ -51,7 +53,8 @@ public sealed class ProjectionRunner<TContext>
     /// or through SQL on its connection; it must not end that transaction, append source events or
     /// perform external effects. The turn then saves what is still staged, under the context's own
     /// change-detection setting.</para>
-    /// <para>A failed turn's scope is discarded and nothing retries it.</para>
+    /// <para>A failed turn's scope is discarded. Only an execution strategy of the context repeats the
+    /// turn, and then the reducer runs again, on another context.</para>
     /// </remarks>
     /// <param name="generation">The generation to advance.</param>
     /// <param name="projection">The reducer that writes a page's output.</param>
@@ -73,6 +76,8 @@ public sealed class ProjectionRunner<TContext>
     /// <exception cref="InvalidDataException">The checkpoint's stored cursor, the installed feed's
     /// identity or a stored event can no longer be read; the inner exception can quote a fragment
     /// of it.</exception>
+    /// <exception cref="RetryLimitExceededException">A transient failure outlasted the retries of the
+    /// context's execution strategy; it is the inner exception.</exception>
     /// <exception cref="DbUpdateException">Saving the reducer's staged output failed.</exception>
     public async Task<ProjectionTurnResult> ProjectNextAsync(
         ProjectionGeneration generation,
@@ -126,6 +131,8 @@ public sealed class ProjectionRunner<TContext>
     /// <exception cref="InvalidDataException">The checkpoint's stored cursor or the installed
     /// feed's identity can no longer be read; the inner exception can quote a fragment of
     /// it.</exception>
+    /// <exception cref="RetryLimitExceededException">A transient failure outlasted the retries of the
+    /// context's execution strategy; it is the inner exception.</exception>
     public async Task<ActivationResult> ActivateAsync(
         string name,
         string generation,

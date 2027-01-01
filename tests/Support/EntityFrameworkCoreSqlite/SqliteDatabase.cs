@@ -28,6 +28,8 @@ public sealed class SqliteDatabase(SqliteFixture sqlite) : TestDatabase
             provider.ExecutionStrategy(dependencies => new BusyRetries(dependencies, maxRetryCount))
         );
 
+    public override DbException TransientFailure() => new SqliteException("database is locked", 5);
+
     public override string UnreachableConnection =>
         "Data Source=/nonexistent/gloaming/unused.db;Mode=ReadOnly";
 

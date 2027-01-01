@@ -36,6 +36,9 @@ public sealed class PostgreSqlDatabase : TestDatabase
         int maxRetryCount
     ) => options.UseNpgsql(connection, provider => provider.EnableRetryOnFailure(maxRetryCount));
 
+    public override DbException TransientFailure() =>
+        new NpgsqlException("Exception while reading from stream", new IOException("reset"));
+
     public override string UnreachableConnection =>
         "Host=localhost;Port=1;Database=unused;Username=unused";
 

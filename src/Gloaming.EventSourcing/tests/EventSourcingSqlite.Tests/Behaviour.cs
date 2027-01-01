@@ -39,6 +39,9 @@ public sealed class SqliteRebuildTests(SqliteFixture sqlite)
 public sealed class SqliteRegenerationTests(SqliteFixture sqlite)
     : RegenerationBehaviour(new SqliteDatabase(sqlite));
 
+public sealed class SqliteRegenerationRetryTests(SqliteFixture sqlite)
+    : RegenerationRetryBehaviour(new SqliteDatabase(sqlite));
+
 public sealed class SqliteRegenerationConnectionTests(SqliteFixture sqlite)
     : RegenerationConnectionBehaviour(new SqliteDatabase(sqlite));
 
@@ -52,6 +55,9 @@ public sealed class SqliteFeedReadTests(SqliteFixture sqlite)
 
 public sealed class SqliteFeedProjectionTests(SqliteFixture sqlite)
     : FeedProjectionBehaviour(new SqliteFeedHarness(sqlite));
+
+public sealed class SqliteFeedRetryTests(SqliteFixture sqlite)
+    : FeedRetryBehaviour(new SqliteFeedHarness(sqlite));
 
 public sealed class SqliteFeedSourceTests(SqliteFixture sqlite)
     : FeedSourceBehaviour(new SqliteFeedHarness(sqlite));

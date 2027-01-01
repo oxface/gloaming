@@ -210,8 +210,7 @@ a header, an event or an inline state row. That covers a stale header, a lost ev
 With `EnableRetryOnFailure` on the context, EF refuses a query or save in a transaction that was not begun inside its
 execution strategy, so `GetForWritingAsync` throws `InvalidOperationException`. Begin, load, decide, append, save and
 commit inside `Database.CreateExecutionStrategy().ExecuteAsync(...)`, with a fresh context and aggregate for each
-repeat. A regeneration, and a projection turn that has events, fail on such a context: see
-[what to do there](../docs/maintenance.md#retrying-execution-strategies).
+repeat. A regeneration and a projection turn [do this themselves](../docs/maintenance.md#retrying-execution-strategies).
 
 **The strategy can repeat a commit that took effect but was not acknowledged,** and so decide twice. To prevent that,
 pass `expectedVersion`, 0 for a stream that must not exist yet, from outside the delegate: one read inside is read

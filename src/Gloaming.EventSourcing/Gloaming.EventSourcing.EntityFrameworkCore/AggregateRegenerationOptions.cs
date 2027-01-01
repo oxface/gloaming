@@ -6,6 +6,8 @@ namespace Gloaming.EventSourcing.EntityFrameworkCore;
 public sealed record AggregateRegenerationOptions
 {
     /// <summary>The most attempts, at least 1.</summary>
+    /// <remarks>It bounds the repeats after a lost race. What the context's execution strategy repeats
+    /// within an attempt does not count.</remarks>
     public int MaxAttempts { get; init; } = 1;
 
     /// <summary>The delay before the next attempt after a lost race.</summary>

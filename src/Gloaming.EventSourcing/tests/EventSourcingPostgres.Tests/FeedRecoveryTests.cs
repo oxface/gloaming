@@ -1,4 +1,6 @@
+using System.Data.Common;
 using System.Transactions;
+using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.EventSourcing.FeedBehaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -78,6 +80,66 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
             PostgresErrorCodes.AdminShutdown,
             Assert.IsType<PostgresException>(failure).SqlState
         );
+    }
+
+    // The same death under a strategy that retries: what the driver really reports of a lost session
+    // repeats the turn in another one.
+    [Theory]
+    [InlineData("staged")]
+    [InlineData("saved")]
+    public async Task Turn_WhenItsSessionDiesBeforeCommitOnARetryingContext_IsRepeatedAndAppliesOnce(
+        string phase
+    )
+    {
+        string connection = await _harness.CreateAsync();
+        await _harness.LedgerAsync(connection, 1, 10);
+        var death = new SessionDeath(phase, pid => TerminateAsync(connection, pid));
+        await using var services = Retrying(connection, death);
+
+        var result = await _harness
+            .Runner(services)
+            .ProjectNextAsync(Ledger(), LedgerProjection, Limits, Token);
+
+        Assert.Equal(ProjectionTurnStatus.Applied, result.Status);
+        Assert.Equal(2, death.Contexts.Distinct().Count());
+        Assert.Equal(10, await AmountAsync(services));
+    }
+
+    // The session dies as the commit is sent, so the database never applied it, and the caller learns
+    // only that the outcome is unknown.
+    [Fact]
+    public async Task Turn_WhenItsSessionDiesAtTheCommitOnARetryingContext_IsUnconfirmedAndNotRepeated()
+    {
+        string connection = await _harness.CreateAsync();
+        await _harness.LedgerAsync(connection, 1, 10);
+        var death = new SessionDeath("committing", pid => TerminateAsync(connection, pid));
+        await using var services = Retrying(connection, death);
+        var runner = _harness.Runner(services);
+
+        var uncertain = await Assert.ThrowsAsync<CommitNotConfirmedException>(() =>
+            runner.ProjectNextAsync(Ledger(), LedgerProjection, Limits, Token)
+        );
+
+        Assert.IsType<PostgresException>(uncertain.InnerException);
+        Assert.Single(death.Contexts);
+        Assert.Equal(0, await _harness.CountAsync(connection, _harness.Table("ledger_view")));
+        Assert.Equal(
+            ProjectionTurnStatus.Applied,
+            (await runner.ProjectNextAsync(Ledger(), LedgerProjection, Limits, Token)).Status
+        );
+        Assert.Equal(10, await AmountAsync(services));
+    }
+
+    private ServiceProvider Retrying(string connection, SessionDeath death) =>
+        _harness.RetryingServices(connection, maxRetryCount: 1, options =>
+            options.AddInterceptors(death)
+        );
+
+    private static async Task<int> AmountAsync(ServiceProvider services)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var views = scope.ServiceProvider.GetRequiredService<Views>();
+        return (await views.Set<LedgerView>().SingleAsync(Token)).Amount;
     }
 
     [Fact]
@@ -380,19 +442,23 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
         return (session, transaction);
     }
 
-    // Ends the session of the context that saves, before its save or after it.
+    // Ends the session of the first context that saves: before its save, after it, or as its commit
+    // begins.
     private sealed class SessionDeath(string phase, Func<int, Task> terminate)
-        : SaveChangesInterceptor
+        : SaveChangesInterceptor,
+            IDbTransactionInterceptor
     {
+        // The contexts that reached a save.
+        public List<DbContext> Contexts { get; } = [];
+
         public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
             DbContextEventData eventData,
             InterceptionResult<int> result,
             CancellationToken cancellationToken = default
         )
         {
-            if (phase == "staged")
-                await terminate(Session(eventData));
-
+            Contexts.Add(eventData.Context!);
+            await DieAsync("staged", eventData);
             return result;
         }
 
@@ -402,14 +468,28 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
             CancellationToken cancellationToken = default
         )
         {
-            if (phase == "saved")
-                await terminate(Session(eventData));
-
+            await DieAsync("saved", eventData);
             return result;
         }
 
-        private static int Session(DbContextEventData eventData) =>
-            ((NpgsqlConnection)eventData.Context!.Database.GetDbConnection()).ProcessID;
+        public async ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction,
+            TransactionEventData eventData,
+            InterceptionResult result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            await DieAsync("committing", eventData);
+            return result;
+        }
+
+        private async Task DieAsync(string reached, DbContextEventData eventData)
+        {
+            if (reached == phase && Contexts.Count == 1)
+                await terminate(
+                    ((NpgsqlConnection)eventData.Context!.Database.GetDbConnection()).ProcessID
+                );
+        }
     }
 
     // Returns once the server process is gone, and with it the session's transaction and locks.

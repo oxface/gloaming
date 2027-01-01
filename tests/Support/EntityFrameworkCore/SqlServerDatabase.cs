@@ -41,6 +41,10 @@ public sealed class SqlServerDatabase : TestDatabase
         int maxRetryCount
     ) => options.UseSqlServer(connection, provider => provider.EnableRetryOnFailure(maxRetryCount));
 
+    // 10054: the server closed the connection.
+    public override DbException TransientFailure() =>
+        SqlClientCancellation.SqlFailure(10054, 20, "A transport-level error has occurred.");
+
     public override string UnreachableConnection =>
         "Server=localhost,1;Database=unused;User Id=unused;Password=unused;Connect Timeout=1";
 

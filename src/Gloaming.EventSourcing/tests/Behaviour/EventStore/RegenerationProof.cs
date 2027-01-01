@@ -18,11 +18,19 @@ public abstract class RegenerationProof(TestDatabase provider)
     // The isolation level the regenerator's ReadCommitted transaction reports on this database.
     protected IsolationLevel Isolation => provider.ReportedIsolation(IsolationLevel.ReadCommitted);
 
-    protected ServiceCollection Services(string connection, params IInterceptor[] interceptors)
+    protected ServiceCollection Services(string connection, params IInterceptor[] interceptors) =>
+        Services(connection, maxRetryCount: 0, interceptors);
+
+    // The same over a context whose execution strategy has this many retries.
+    protected ServiceCollection Services(
+        string connection,
+        int maxRetryCount,
+        params IInterceptor[] interceptors
+    )
     {
         var services = new ServiceCollection();
         services.AddDbContext<LedgerDatabase>(options =>
-            options.UseLedger(provider, connection).AddInterceptors(interceptors)
+            options.UseLedger(provider, connection, maxRetryCount).AddInterceptors(interceptors)
         );
         services.AddAggregateRebuilder<Ledger, LedgerRebuilder>();
         return services;

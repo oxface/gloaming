@@ -44,6 +44,9 @@ public sealed class PostgresRebuildTests(PostgreSqlFixture postgres)
 public sealed class PostgresKeyConfigurationTests(PostgreSqlFixture postgres)
     : KeyConfigurationBehaviour(new PostgreSqlDatabase(postgres));
 
+public sealed class PostgresRegenerationRetryTests(PostgreSqlFixture postgres)
+    : RegenerationRetryBehaviour(new PostgreSqlDatabase(postgres));
+
 public sealed class PostgresRegenerationConnectionTests(PostgreSqlFixture postgres)
     : RegenerationConnectionBehaviour(new PostgreSqlDatabase(postgres));
 
@@ -61,6 +64,9 @@ public sealed class PostgresFeedReadTests(PostgreSqlFixture postgres)
 
 public sealed class PostgresFeedProjectionTests(PostgreSqlFixture postgres)
     : FeedProjectionBehaviour(new PostgresFeedHarness(postgres));
+
+public sealed class PostgresFeedRetryTests(PostgreSqlFixture postgres)
+    : FeedRetryBehaviour(new PostgresFeedHarness(postgres));
 
 public sealed class PostgresFeedSourceTests(PostgreSqlFixture postgres)
     : FeedSourceBehaviour(new PostgresFeedHarness(postgres));

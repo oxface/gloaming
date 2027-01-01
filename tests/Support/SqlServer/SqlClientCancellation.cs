@@ -28,7 +28,7 @@ public static class SqlClientCancellation
         };
 
     // SqlClient has no public way to construct its exception.
-    private static SqlException SqlFailure(int number, byte severity, string message)
+    public static SqlException SqlFailure(int number, byte severity, string message)
     {
         const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
         var error = typeof(SqlError)

@@ -3,6 +3,7 @@ using System.Globalization;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.EventSourcing.FeedProof;
 using Gloaming.Tests.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using static Gloaming.EventSourcing.FeedProof.FeedConsumer;
@@ -123,6 +124,18 @@ public abstract class FeedHarness(TestDatabase database)
         new ServiceCollection()
             .AddDbContext<Views>(options =>
                 database.Use(options, connection).AddInterceptors(interceptors)
+            )
+            .BuildServiceProvider();
+
+    // The same over a context whose execution strategy retries.
+    public ServiceProvider RetryingServices(
+        string connection,
+        int maxRetryCount,
+        Action<DbContextOptionsBuilder> configure
+    ) =>
+        new ServiceCollection()
+            .AddDbContext<Views>(options =>
+                configure(database.UseRetries(options, connection, maxRetryCount))
             )
             .BuildServiceProvider();
 

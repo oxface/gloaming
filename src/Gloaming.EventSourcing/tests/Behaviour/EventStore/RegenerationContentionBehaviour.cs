@@ -108,6 +108,41 @@ public abstract class RegenerationContentionBehaviour(TestDatabase provider)
         await AssertCommittedAsync(Provider, connection, id);
     }
 
+    // EF's strategy doesn't take the lost race for transient, so MaxAttempts alone decides about it. A
+    // transient failure of the second attempt is the strategy's, and does not count as an attempt.
+    [Theory]
+    [InlineData(1, AggregateRegenerationStatus.Conflict)]
+    [InlineData(2, AggregateRegenerationStatus.Completed)]
+    public async Task LostRace_OnAContextThatRetries_IsRepeatedOnlyWithinMaxAttempts(
+        int maxAttempts,
+        AggregateRegenerationStatus expected
+    )
+    {
+        var (connection, id) = await SeedAsync(Provider);
+        int saves = 0;
+        var native = new SaveObservation(Isolation)
+        {
+            BeforeSave = async () =>
+            {
+                saves++;
+                if (saves == 1)
+                    await MoveAsync(connection, id);
+                if (saves == 2)
+                    throw Provider.TransientFailure();
+            },
+        };
+        await using var container = Services(connection, maxRetryCount: 1, native)
+            .BuildServiceProvider();
+
+        var result = await Executor(container)
+            .RegenerateAsync(id, new() { MaxAttempts = maxAttempts }, Token);
+
+        Assert.Equal((expected, maxAttempts), (result.Status, result.Attempts));
+        Assert.Equal(maxAttempts == 1 ? 1 : 3, native.Contexts.Distinct().Count());
+        AssertDisposed(native.Contexts);
+        await AssertCommittedAsync(Provider, connection, id, 16, 3);
+    }
+
     [Fact]
     public async Task Cancellation_DuringTheRetryDelay_StartsNoNewAttempt()
     {

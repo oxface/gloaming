@@ -44,6 +44,10 @@ public abstract class TestDatabase
         int maxRetryCount
     );
 
+    // A new failure of the driver that the strategy of UseRetries takes for transient, as of a lost
+    // connection or a busy database.
+    public abstract DbException TransientFailure();
+
     public DbContextOptionsBuilder<TContext> Use<TContext>(
         DbContextOptionsBuilder<TContext> options,
         string connection
