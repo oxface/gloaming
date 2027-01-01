@@ -66,11 +66,19 @@ CREATE INDEX [ix_dead_letters] ON [billing].[inbox] (subscription_key, producer_
     WITH (DROP_EXISTING = ON);
 ```
 
+The index is filtered, so the session needs `QUOTED_IDENTIFIER` on. `sqlcmd` connects with it off, and the
+statement then fails with error 1934: run it with `sqlcmd -I`.
+
 The statement blocks every read and write of the inbox until its transaction ends, and may read the whole
 table. Give it a migration of its own and run it when the inbox is quiet. On Enterprise edition and Azure
 SQL, use `WITH (DROP_EXISTING = ON, ONLINE = ON)` for a large inbox in use: it blocks only briefly at its
-start and end, but waits for open write transactions there. In an EF migration, set this on the index
-operation. The storage verification fails until the index is changed.
+start and end, but waits for open write transactions there. In an EF migration, add
+`.Annotation("SqlServer:Online", true)` to the `CreateIndex` call; EF then writes
+`WITH (ONLINE = ON, DROP_EXISTING = ON)`.
+
+The storage verification of 0.5.0 fails until the index is changed. A host still on 0.4.0 works with the
+changed index, but its verification reports the index as different. If it verifies at startup, it can't
+start again after the migration.
 
 ### Outbox failure policies
 
