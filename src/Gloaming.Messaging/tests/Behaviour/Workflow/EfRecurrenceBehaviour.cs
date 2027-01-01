@@ -228,7 +228,7 @@ public abstract class EfRecurrenceBehaviour(
         try
         {
             using var bounded = CancellationTokenSource.CreateLinkedTokenSource(Token);
-            bounded.CancelAfter(TimeSpan.FromSeconds(60));
+            bounded.CancelAfter(Patience);
             await using var observer = Context(connection);
             foreach (var (table, rows) in expected)
                 while (await CountAsync(observer, table) < rows)
