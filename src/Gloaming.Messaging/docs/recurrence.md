@@ -2,7 +2,8 @@
 
 This guide is for a module that repeats work on a schedule. Recurrence keeps how far a calendar is planned
 and stages each occurrence as a [due intent](due-intents.md), in one transaction. Nothing runs by itself:
-your code polls, passes the current instant and owns the transaction.
+your code polls, passes the current instant and owns the transaction, or registers the [hosted
+worker](#plan-in-a-hosted-worker) that does.
 
 It needs the storage package of [PostgreSQL](../Gloaming.Messaging.Postgres/README.md), [SQL
 Server](../Gloaming.Messaging.SqlServer/README.md#recurrence) or
@@ -103,6 +104,30 @@ intents' budget throws `JsonException`.
 Every operation writes at once and never commits, so the progress and its occurrences last or vanish
 together, also after a rollback to a savepoint. When an operation throws, roll the transaction back and
 decide again on a new one.
+
+### Plan in a hosted worker
+
+The [hosting package](../Gloaming.Messaging.Hosting/README.md#plan-recurring-intents) has a worker that
+repeats the planning, in place of the first loop. On EF Core, where the context is the store key:
+
+```csharp
+services.AddPostgresDueIntents<MaintenanceDbContext>(dueIntentTable, outboxTable);
+services.AddPostgresRecurringIntents<MaintenanceDbContext>(generationTable);
+services.AddEfInboxTransactionSource<MaintenanceDbContext>();
+
+var polling = new WorkerPollingOptions { IdleDelay = TimeSpan.FromSeconds(5) };
+services.AddRecurringGenerations<MaintenanceDbContext>([new(key, calendar, missed, envelopes)]);
+services.AddRecurringIntentWorker<MaintenanceDbContext>(polling, maxExamined: 100);
+
+// The worker that releases what the other one staged, in transactions of its own.
+services.AddDueIntentScopes<MaintenanceDbContext>([key.ScopeKey]);
+services.AddDueIntentWorker<MaintenanceDbContext>(polling, batchSize: 100);
+```
+
+It plans at the host's clock, one generation in each transaction, and comes back at once while a generation has
+more work. It registers and stops none: `RegisterAsync` and `StopAsync` stay with your code. Several hosts can
+run it side by side. A store without an EF context registers an `IInboxTransactionSource<TStore>` of its own, and
+generations that change while the host runs come from an `IRecurringGenerationSource<TStore>` of your own.
 
 ## Calendars
 

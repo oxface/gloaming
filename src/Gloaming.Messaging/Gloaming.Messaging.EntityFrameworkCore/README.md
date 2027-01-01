@@ -92,11 +92,12 @@ of a delivery's context](#joining-the-steps-transaction):
 
 - `EfOutboxConnectionSource<TContext>` opens the context's connection with `OpenDispatchConnectionAsync`.
 - `EfInboxTransactionSource<TContext>` begins a transaction through the context, so EF's transaction
-  interceptors see the begin and the commit. The due-intent worker takes its transactions from it too. It is ReadCommitted on PostgreSQL and SQL Server. On SQLite this
-  source's transaction is Serializable and holds the write lock from its begin, so no other writer proceeds
-  until it ends. The commit ignores cancellation, and disposal without a commit rolls back. The
-  source throws `InvalidOperationException` when the context's connection is not closed, because an open one
-  can have a transaction begun as SQL text that EF doesn't know.
+  interceptors see the begin and the commit. The due-intent worker and the recurring-intent worker take their
+  transactions from it too. It is ReadCommitted on PostgreSQL and SQL Server. On SQLite this source's
+  transaction is Serializable and holds the write lock from its begin, so no other writer proceeds until it
+  ends. The commit ignores cancellation, and disposal without a commit rolls back. The source throws
+  `InvalidOperationException` when the context's connection is not closed, because an open one can have a
+  transaction begun as SQL text that EF doesn't know.
 
 A source of your own, with or without EF, is registered with
 `AddScoped<IOutboxConnectionSource<TStore>, …>` or its inbox counterpart. The calls above keep a source or a

@@ -627,19 +627,24 @@ public sealed class EfDueIntentTests(SqlServerFixture sqlServer)
 }
 
 public sealed class EfRecurrenceTests(SqlServerFixture sqlServer)
-    : EfRecurrenceBehaviour(new SqlServerDatabase(sqlServer), Intents, Recurring)
+    : EfRecurrenceBehaviour(new SqlServerDatabase(sqlServer), Outbox, Intents, Recurring)
 {
+    private static readonly StorageTable Outbox = new("operations", "outbox");
     private static readonly StorageTable Intents = new("operations", "due_intents");
     private static readonly StorageTable Recurring = new("operations", "recurring_intents");
 
     protected override string SchedulingTablesSql =>
-        SqlServerMessagingSchema.CreateDueIntentTableSql(Intents)
+        SqlServerMessagingSchema.CreateOutboxTableSql(Outbox)
+        + SqlServerMessagingSchema.CreateDueIntentTableSql(Intents)
         + SqlServerMessagingSchema.CreateRecurringIntentTableSql(Recurring);
+
+    protected override IDueIntents<WorkflowDatabase> DueIntents { get; } =
+        new SqlServerDueIntents<WorkflowDatabase>(Intents, Outbox);
 
     protected override IRecurringIntents<WorkflowDatabase> Recurrence { get; } =
         new SqlServerRecurringIntents<WorkflowDatabase>(
             Recurring,
-            new SqlServerDueIntents<WorkflowDatabase>(Intents, new("operations", "outbox"))
+            new SqlServerDueIntents<WorkflowDatabase>(Intents, Outbox)
         );
 }
 

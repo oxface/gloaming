@@ -13,7 +13,7 @@ outside it.
 | [Gloaming.Messaging.Sqlite](Gloaming.Messaging.Sqlite/README.md) | The same stores as on PostgreSQL, on SQLite, which has one writer per database: one dispatcher, and a running inbox handler blocks every other writer |
 | [Gloaming.Messaging.EntityFrameworkCore](Gloaming.Messaging.EntityFrameworkCore/README.md) | For EF Core on each of the three: the dispatch connection, a base class for inbox handlers, and the sources of the hosted workers |
 | [Gloaming.Messaging.EntityFrameworkCore.Postgres](Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md), [Gloaming.Messaging.EntityFrameworkCore.SqlServer](Gloaming.Messaging.EntityFrameworkCore.SqlServer/README.md), [Gloaming.Messaging.EntityFrameworkCore.Sqlite](Gloaming.Messaging.EntityFrameworkCore.Sqlite/README.md) | An EF mapping of the tables, for migrations only |
-| [Gloaming.Messaging.Hosting](Gloaming.Messaging.Hosting/README.md) | Hosted workers that poll the outbox, the inbox and the due intents |
+| [Gloaming.Messaging.Hosting](Gloaming.Messaging.Hosting/README.md) | Hosted workers that poll the outbox, the inbox, the due intents and the recurring intents |
 | [Gloaming.Messaging.Cronos](Gloaming.Messaging.Cronos/README.md) | A cron calendar for recurring intents |
 | [Gloaming.Messaging.RabbitMQ](Gloaming.Messaging.RabbitMQ/README.md) | The envelope as AMQP properties, and a connection with its channels |
 | [Gloaming.Messaging.Kafka](Gloaming.Messaging.Kafka/README.md) | The envelope as a Kafka record |
