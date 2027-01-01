@@ -1,15 +1,15 @@
 # Gloaming.Messaging.Hosting
 
-Four hosted workers for Gloaming.Messaging: one dispatches a module's outbox, one processes a subscription of
-its inbox, one releases its due intents, and one plans its recurring intents. Each runs one attempt after
-another, in a fresh scope.
+Hosted workers for Gloaming.Messaging: they dispatch a module's outbox, process a subscription of its inbox,
+release its due intents, plan its recurring intents, and delete what is finished by age. Each runs one attempt
+after another, in a fresh scope.
 
 ## When to use it
 
-Your host runs dispatch, processing, the release of due intents or the planning of recurring ones as an
-`IHostedService`. Only that host references this package. A module that enqueues, stages, handles or decides on
-failures doesn't, and neither does an application that calls the dispatcher, the processor, the release and the
-planning in a loop of its own.
+Your host runs dispatch, processing, the release of due intents, the planning of recurring ones or retention as
+an `IHostedService`. Only that host references this package. A module that enqueues, stages, handles or decides on
+failures doesn't, and neither does an application that calls the dispatcher, the processor, the release, the
+planning and the deletion in a loop of its own.
 
 ## Install
 
@@ -22,7 +22,8 @@ It brings `Gloaming.Messaging`, and no storage package, EF Core or transport.
 ## Example
 
 A host that dispatches the outbox of one store, processes one subscription of its inbox and releases the due
-intents of one scope, on EF Core. [Planning recurring intents](#plan-recurring-intents) has an example of its own:
+intents of one scope, on EF Core. [Planning recurring intents](#plan-recurring-intents) and [deleting finished
+rows](#delete-finished-rows) have examples of their own:
 
 ```csharp
 using Gloaming.Messaging;
@@ -66,23 +67,27 @@ startup, where a missing one fails the host's start:
 | `AddInboxWorker<TStore>(subscriptionKey, options, batchSize)` | `IInboxProcessor<TStore>`, the subscription's keyed `IInboxHandler<TStore>` and `IInboxTransactionSource<TStore>`. With a batch size above 1 [each delivery's scope](#process-several-deliveries-in-one-step) resolves the handler, and the store's `IInboxTransactionJoin<TStore>` if there is one |
 | `AddDueIntentWorker<TStore>(options, batchSize)` | `IDueIntents<TStore>`, `IDueIntentScopeSource<TStore>` and `IInboxTransactionSource<TStore>` |
 | `AddRecurringIntentWorker<TStore>(options, maxExamined)` | `IRecurringIntents<TStore>`, `IRecurringGenerationSource<TStore>` and `IInboxTransactionSource<TStore>` |
+| `AddOutboxRetentionWorker<TStore>(options, batchSize)` | `IOutboxRetention<TStore>`, `IOutboxRetentionSource<TStore>` and `IInboxTransactionSource<TStore>` |
+| `AddInboxRetentionWorker<TStore>(options, batchSize)` | `IInboxRetention<TStore>`, `IInboxRetentionSource<TStore>` and `IInboxTransactionSource<TStore>` |
+| `AddDueIntentRetentionWorker<TStore>(options, batchSize)` | `IDueIntentRetention<TStore>`, `IDueIntentRetentionSource<TStore>` and `IInboxTransactionSource<TStore>` |
 
-The storage package registers the dispatcher, the processor, the due intents and the recurring intents, and
-[`AddInboxHandler`](../Gloaming.Messaging/README.md#registration) the handler. The source of the scopes is a
-[fixed list or yours](#release-due-intents), and so is the [source of the
-generations](#plan-recurring-intents). The other two sources are yours, or those of the EF adapter:
+The storage package registers the dispatcher, the processor, the due intents, the recurring intents and the
+retention roles, and [`AddInboxHandler`](../Gloaming.Messaging/README.md#registration) the handler. The source
+of the scopes is a [fixed list or yours](#release-due-intents), and so are the [source of the
+generations](#plan-recurring-intents) and the [sources of the retention periods](#delete-finished-rows). The
+other two sources are yours, or those of the EF adapter:
 
 - `IOutboxConnectionSource<TStore>` returns an open connection with no transaction on it. Neither the worker
   nor the dispatcher closes it, so the disposal of the scope must, for example through a scoped context or a
   scoped connection.
 - `IInboxTransactionSource<TStore>` begins one transaction on a connection that the scope owns, at an
-  isolation level that the storage package accepts for processing, release and planning
+  isolation level that the storage package accepts for processing, release, planning and retention
   ([PostgreSQL](../Gloaming.Messaging.Postgres/README.md#transactions-and-isolation), [SQL
   Server](../Gloaming.Messaging.SqlServer/README.md#transactions-and-isolation),
-  [SQLite](../Gloaming.Messaging.Sqlite/README.md#transactions)). The worker runs the step, the release or the
-  planning once on it, commits with `CommitAsync` when that returns, and disposes it either way, which must
-  roll back a transaction that is not committed. It never runs any of them a second time in an attempt. The
-  inbox worker, the due-intent worker and the recurring-intent worker of one store share its source.
+  [SQLite](../Gloaming.Messaging.Sqlite/README.md#transactions)). The worker runs the step, the release, the
+  planning or the deletion once on it, commits with `CommitAsync` when that returns, and disposes it either way,
+  which must roll back a transaction that is not committed. It never runs any of them a second time in an
+  attempt. All workers of one store except the outbox worker share its source.
 
 The inbox worker doesn't start with the EF adapter's transaction source over a context that has
 `EnableRetryOnFailure`, or another strategy that retries, also when a provider or an integration turns that on
@@ -93,7 +98,8 @@ source of your own can refuse the start of the inbox worker too, in its `VerifyI
 
 Each call adds a worker. A second call for the same store or subscription polls beside the first, so two
 messages, or two deliveries of one subscription, can be handled at the same time, and two batches of due
-intents released. Two planners of one generation take turns. Nothing here limits concurrency across workers or
+intents released. Two planners of one generation take turns, and two retention
+workers of one table share the work. Nothing here limits concurrency across workers or
 processes, or keeps an order.
 
 The workers wait on the `TimeProvider` of the container, or on the system's when none is registered.
@@ -301,16 +307,114 @@ a stopped one is still listed, the worker plans nothing for it, but only with th
 was registered with: with others, its planning fails in every round. Dropping one without a stop leaves its
 pending occurrence to be released.
 
+### Delete finished rows
+
+The stores keep every dispatched message, processed receipt and closed due intent until you delete it. A
+retention worker repeats the [outbox](../docs/outbox-retention.md), [inbox](../docs/inbox-retention.md) or
+[due-intent](../docs/due-intents.md#retention) retention of a module. There is one worker for each table, and a
+host deletes nothing until you register one.
+
+**What is deleted is gone, and so is its protection against a repeat.** Read what the table loses before you
+choose its period:
+
+| Worker | Deletes | What you give up | Choose a period that covers |
+| --- | --- | --- | --- |
+| `AddOutboxRetentionWorker` | dispatched messages | The record of the message's attempts. A producer can enqueue the same message ID again. | the time in which you still look into a delivery, and in which a producer can repeat an ID |
+| `AddInboxRetentionWorker` | processed receipts | **A delivery that arrives again runs its handler again.** | [the time that a repeat can take to arrive](../docs/inbox-retention.md#what-expiry-means), with the transport's dead-letter queue and redrives of the producer |
+| `AddDueIntentRetentionWorker` | released and suppressed due intents | The same occurrence key and message ID can be staged again. **While the outbox still has that message, its release fails in every round and [holds up the whole scope](../docs/due-intents.md#release).** When the outbox has deleted it too, the message is sent again. | every retry of the change that staged it, and the time for which the outbox keeps the message |
+
+Waiting, leased, dead-lettered and pending rows stay, however old they are.
+
+So give a scope of due intents a longer period than the outbox route of its messages, by more than a message can
+wait for its publication. A retry after both periods then sends its message twice, but holds up no scope. The
+outbox keeps some messages for good: the dead-lettered ones, and those of a route that isn't listed. When the
+occurrence of such a message is staged again after its deletion, its scope is held up until you suppress that
+occurrence by its key.
+
+List the routes, the lanes or the scopes, each with a period of its own. There is no default period, and **nothing
+of an entry that is not listed is deleted.** On EF Core and PostgreSQL:
+
+```csharp
+services.AddEfInboxTransactionSource<OrdersDbContext>();
+services.AddPostgresOutboxRetention<OrdersDbContext>(OrdersDbContext.Outbox);
+services.AddPostgresInboxRetention<OrdersDbContext>(OrdersDbContext.Inbox);
+services.AddPostgresDueIntentRetention<OrdersDbContext>(OrdersDbContext.DueIntents);
+
+services.AddOutboxRetentionRoutes<OrdersDbContext>([new("orders.export", TimeSpan.FromDays(14))]);
+services.AddInboxRetentionLanes<OrdersDbContext>([new("orders.replies", "billing", TimeSpan.FromDays(90))]);
+services.AddDueIntentRetentionScopes<OrdersDbContext>([new("orders.reminders", TimeSpan.FromDays(30))]);
+
+var hourly = new WorkerPollingOptions
+{
+    IdleDelay = TimeSpan.FromHours(1),
+    FailureDelay = TimeSpan.FromMinutes(1),
+};
+services.AddOutboxRetentionWorker<OrdersDbContext>(hourly, batchSize: 100); // 100 is the default
+services.AddInboxRetentionWorker<OrdersDbContext>(hourly);
+services.AddDueIntentRetentionWorker<OrdersDbContext>(hourly);
+```
+
+When the entries or their periods change while the host runs, register an `IOutboxRetentionSource<TStore>`, an
+`IInboxRetentionSource<TStore>` or an `IDueIntentRetentionSource<TStore>` of your own in place of the fixed list:
+
+```csharp
+services.AddScoped<IDueIntentRetentionSource<OrdersDbContext>, ShopRetention>();
+
+sealed class ShopRetention(OrdersDbContext database) : IDueIntentRetentionSource<OrdersDbContext>
+{
+    public async Task<IReadOnlyList<DueIntentRetentionScope>> ListScopesAsync(
+        CancellationToken cancellationToken)
+    {
+        // Closed shops too: their last reminders are still in the table.
+        var scopes = await database.Shops.Select(shop => shop.ScopeKey).ToListAsync(cancellationToken);
+        return [.. scopes.Select(scope => new DueIntentRetentionScope(scope, TimeSpan.FromDays(30)))];
+    }
+}
+```
+
+The worker lists the entries at the start of each round, and then takes them in that order:
+
+- **A period of zero or less is refused** with `ArgumentOutOfRangeException` when the entry is created. To keep
+  rows for good, don't list them.
+- **An entry that is listed twice has one turn, with the longest of its periods.** When the list can't be read to
+  its end, the worker deletes nothing by it and asks again after `FailureDelay`.
+- **The age of a row is measured with two clocks.** The cutoff is the host's present, from the `TimeProvider` of
+  the container, less the period. The database's clock wrote the time at which the row was finished. A host whose
+  clock is ahead deletes that much too early, and one that is ahead by more than the period deletes every
+  finished row of its entries. Keep the clocks synchronized, and choose a period far longer than they can differ.
+- **One attempt deletes one batch of one entry, in a transaction of its own.** The batch size is from 1 through
+  1,000 and bounds the rows that the transaction locks.
+- **While a batch of a round is full, the next round follows at once.** So the first run after a long time
+  deletes the whole backlog without a pause. A round without a full batch is followed by `IdleDelay`. On
+  PostgreSQL and SQL Server it can leave rows that another transaction held, and the next round deletes them.
+- **`IdleDelay` is at least one minute here,** and a shorter one is refused at registration, the default of 100 ms
+  included. So give these workers options of their own. An hour serves most tables.
+- **An entry that fails holds back no other one.** The worker logs it, waits `FailureDelay`, goes on with the next
+  entry and comes back to the failed one in the next round. While the last one of the list fails, the next round
+  starts after `FailureDelay`, so don't keep the default of one second.
+- **Several hosts can run the worker for one table.** On PostgreSQL and SQL Server they share the backlog. On
+  SQLite they take turns, and all of them must run on [the one machine that has the database
+  file](../Gloaming.Messaging.Sqlite/README.md#limits).
+
+List the scopes of due intents for retention apart from those for the [release](#release-due-intents). A scope
+that is no longer released can still hold closed occurrences.
+
+The guides advise [a login of its own](../docs/outbox-retention.md#authority) for deletion, because no other worker
+needs `DELETE`. The workers of a store share its transaction source, so register retention under another store
+key, such as a marker class, with a source that opens its connection with that login. Or run it in a host of its
+own.
+
 ## Execution and failure contract
 
 | An attempt | The next attempt starts |
 | --- | --- |
-| found nothing to do; of a due-intent worker, the last one of a round that released nothing; of a recurring-intent worker, the last one of a round that left no generation with more work | after `IdleDelay` |
+| found nothing to do; of a due-intent worker, the last one of a round that released nothing; of a recurring-intent worker, the last one of a round that left no generation with more work; of a retention worker, the last one of a round that deleted no full batch | after `IdleDelay` |
 | published or processed nothing and recorded a failure, with a batch size above 1 | after `FailureDelay` |
 | returned anything else, with a batch size of 1 a recorded failure too | at once |
 | threw, or its services could not be resolved, or its scope or the scope of a delivery could not be disposed | after `FailureDelay` |
 
-Both delays are positive and at most `int.MaxValue` milliseconds; another value throws
+Both delays are positive and at most `int.MaxValue` milliseconds, and the `IdleDelay` of a [retention
+worker](#delete-finished-rows) is at least one minute; another value throws
 `ArgumentOutOfRangeException` at registration. They only pace the worker, which waits at least 1 millisecond,
 also when a delay is shorter. When a failed message is tried again is stored with the message.
 
@@ -341,6 +445,7 @@ have, so a logger that throws at one still gets the others.
 | What the join or the resolution of the handler throws for a delivery, with a batch size above 1 | Error | Nothing was recorded for the delivery, and it holds back those behind it. The entry names it with `SubscriptionKey`, `ProducerKey` and `MessageId`, and carries the exception. |
 | What a batch of due intents, or the listing of their scopes, throws | Error | The entry of a batch names its scope as `ScopeKey`. Its transaction rolls back, so its occurrences stay pending, unless the commit had succeeded after all. They are then in the outbox and not selected again. |
 | What the planning of a generation, or the listing of the generations, throws | Error | The entry of a planning names its generation as `ScopeKey`, `ScheduleId` and `GenerationId`. Its transaction rolls back, so the next planning starts from the same progress, unless the commit had succeeded after all. It then continues from there and stages nothing twice. |
+| What a batch of retention, or the listing of its entries, throws | Error | The entry of a batch names its route as `RouteKey`, its lane as `SubscriptionKey` and `ProducerKey`, or its scope as `ScopeKey`. Its transaction rolls back, so its rows stay, unless the commit had succeeded after all. The next round deletes what is left. |
 | Anything else, a failed connection or commit included | Error | A failed commit can still have stored the outcome, and a dispatcher can throw an exception of your logger or of a telemetry listener after it has stored it. Read the table again before you repair anything, and don't write failure columns yourself. |
 
 None of them says that a receiver rejected the message. See [outbox](../docs/outbox-recovery.md) and
@@ -362,8 +467,10 @@ whatever it quotes, and so is one of yours that wraps an accounting exception. F
 itself](../Gloaming.Messaging/README.md#logging-a-thrown-failure).
 
 Alert on the logger category, `Gloaming.Messaging.Hosting.OutboxWorker`,
-`Gloaming.Messaging.Hosting.InboxWorker`, `Gloaming.Messaging.Hosting.DueIntentWorker` or
-`Gloaming.Messaging.Hosting.RecurringIntentWorker`, and the level. The event names and IDs are derived from
+`Gloaming.Messaging.Hosting.InboxWorker`, `Gloaming.Messaging.Hosting.DueIntentWorker`,
+`Gloaming.Messaging.Hosting.RecurringIntentWorker`, `Gloaming.Messaging.Hosting.OutboxRetentionWorker`,
+`Gloaming.Messaging.Hosting.InboxRetentionWorker` or
+`Gloaming.Messaging.Hosting.DueIntentRetentionWorker`, and the level. The event names and IDs are derived from
 the names of internal log methods, so a release can change them.
 
 ### Shutdown
@@ -376,12 +483,12 @@ another process.
 After the stop, an `OperationCanceledException` of the attempt ends the worker without a log entry.
 For any other exception it depends on who threw it:
 
-- **Your source of connections, transactions, scopes or generations, or your join.** An exception with a
-  `DbException` in its chain counts as the cancelled call, because a driver can report it so, and is not
-  logged. An outage of the database at that moment is then not logged either. Any other exception of the
+- **Your source of connections, transactions, scopes, generations or retention periods, or your join.** An
+  exception with a `DbException` in its chain counts as the cancelled call, because a driver can report it so,
+  and is not logged. An outage of the database at that moment is then not logged either. Any other exception of the
   source or join is logged.
-- **The dispatcher, the processing step, the release or the planning.** Gloaming's own turn the cancelled
-  statements and the cancelled publisher or handler into an `OperationCanceledException` themselves. Whatever
+- **The dispatcher, the processing step, the release, the planning or the deletion.** Gloaming's own turn the
+  cancelled statements and the cancelled publisher or handler into an `OperationCanceledException` themselves. Whatever
   else they throw is logged at the level in the table above, also with a `DbException` in it: a claim, an
   outcome or a failure may not be stored. An implementation of your own has to do the same.
 

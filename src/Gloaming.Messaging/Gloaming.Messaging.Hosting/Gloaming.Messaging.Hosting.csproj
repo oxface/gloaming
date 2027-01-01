@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Four hosted workers for Gloaming.Messaging: one dispatches a module's outbox, one processes a subscription of its inbox, one releases its due intents, one plans its recurring intents.</Description>
-    <PackageTags>messaging;outbox;inbox;hosting</PackageTags>
+    <Description>Hosted workers for Gloaming.Messaging: they dispatch a module's outbox, process a subscription of its inbox, release its due intents, plan its recurring intents, and delete what is finished by age.</Description>
+    <PackageTags>messaging;outbox;inbox;retention;hosting</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Gloaming.Messaging/Gloaming.Messaging.csproj" />

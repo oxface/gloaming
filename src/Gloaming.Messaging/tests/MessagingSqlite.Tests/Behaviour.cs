@@ -7,6 +7,7 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Sqlite.Tests;
 
@@ -282,6 +283,30 @@ public sealed class EfRecurrenceTests(SqliteFixture sqlite)
             Recurring,
             new SqliteDueIntents<WorkflowDatabase>(Intents, Outbox)
         );
+}
+
+public sealed class EfRetentionTests(SqliteFixture sqlite)
+    : EfRetentionBehaviour(new SqliteDatabase(sqlite), Outbox, Inbox, Intents)
+{
+    private static readonly StorageTable Outbox = new("main", "outbox");
+    private static readonly StorageTable Inbox = new("main", "inbox");
+    private static readonly StorageTable Intents = new("main", "due_intents");
+
+    protected override string SchedulingTablesSql =>
+        SqliteMessagingSchema.CreateOutboxTableSql(Outbox)
+        + SqliteMessagingSchema.CreateInboxTableSql(Inbox)
+        + SqliteMessagingSchema.CreateDueIntentTableSql(Intents);
+
+    protected override void AddStorage<TPublisher>(IServiceCollection services) =>
+        services
+            .AddSqliteOutbox<WorkflowDatabase>(Outbox)
+            .AddSqliteOutboxDispatcher<WorkflowDatabase, TPublisher>(Outbox, new())
+            .AddSqliteOutboxRetention<WorkflowDatabase>(Outbox)
+            .AddSqliteInbox<WorkflowDatabase>(Inbox)
+            .AddSqliteInboxProcessor<WorkflowDatabase>(Inbox, TimeSpan.FromMinutes(1))
+            .AddSqliteInboxRetention<WorkflowDatabase>(Inbox)
+            .AddSqliteDueIntents<WorkflowDatabase>(Intents, Outbox)
+            .AddSqliteDueIntentRetention<WorkflowDatabase>(Intents);
 }
 
 public sealed class EfContributionTests(SqliteFixture sqlite)

@@ -120,7 +120,7 @@ public abstract class EfDueIntentBehaviour(
         try
         {
             using var bounded = CancellationTokenSource.CreateLinkedTokenSource(Token);
-            bounded.CancelAfter(TimeSpan.FromSeconds(60));
+            bounded.CancelAfter(Patience);
             while (first.MessageIds.Count + second.MessageIds.Count < staged.Count)
                 await Task.Delay(20, bounded.Token);
         }
