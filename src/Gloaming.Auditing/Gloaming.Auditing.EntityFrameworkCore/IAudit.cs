@@ -16,7 +16,7 @@ public interface IAudit<TContext>
     /// idempotent: staging an entry that the context already tracks is refused.
     /// </para>
     /// <para>
-    /// Register the save guard with
+    /// <c>AddAudit</c> registers the save guard too; beside a registration of your own, call
     /// <see cref="AuditServiceCollectionExtensions.AddAuditSaveGuard{TContext}"/>. A save then
     /// throws <see cref="InvalidOperationException"/> when a tracked audit record was modified or
     /// deleted, or when an added one is saved outside the transaction that staged it.
