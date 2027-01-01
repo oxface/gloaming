@@ -82,8 +82,10 @@ requires a context that tracks nothing, because its save would write everything 
 transaction and commit. The consumer's `IServiceScopeFactory` is where a tenant or another context is
 established before the database is resolved, so the operation needs no callback and no tenant or actor type.
 
-- **Only a lost stream race in the attempt's own context is retried**, within the consumer's number of
-  attempts and delay. Repeating anything else would hide damage or a failure that needs a decision.
+- **Gloaming itself retries only a lost stream race in the attempt's own context**, within the consumer's
+  number of attempts and delay. Repeating anything else would hide damage or a failure that needs a decision.
+  When the consumer configured a retrying execution strategy on the context, each attempt runs inside it, and
+  the strategy decides which failures it repeats. A commit that is not acknowledged is never repeated.
 - **The result has three outcomes** (completed, not found, conflict), and every other failure is thrown, as
   other asynchronous .NET operations do. A caller that checks only for completion can't lose one.
 - **The commit doesn't take the caller's token**, so that a cancellation never leaves its outcome in doubt.
