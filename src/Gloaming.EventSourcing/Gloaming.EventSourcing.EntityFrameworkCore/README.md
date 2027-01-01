@@ -299,7 +299,9 @@ var added = await history.ReadAfterAsync(current, latest[^1].StreamVersion, 50, 
   history, and never to rebuild state.
 
 The rest is as for `ReadAsync`. Your own `IEventHistoryReader` has both methods through default bodies, which call its
-`ReadAsync` from version 1 to the end of the part. Implement them when its streams are long.
+`ReadAsync` from version 1 to the end of the part. Implement them when its streams are long. For an empty part they
+call nothing: they check the header's version and times, but refuse neither a header of another stream type nor a
+transaction that has ended.
 
 ## Payload admission
 
