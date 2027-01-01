@@ -279,6 +279,28 @@ public sealed class EfRecurrenceTests(SqliteFixture sqlite)
         );
 }
 
+public sealed class EfContributionTests(SqliteFixture sqlite)
+    : EfContributionBehaviour(new SqliteDatabase(sqlite), Sets, Contributed, Outbox, Intents)
+{
+    private static readonly StorageTable Sets = new("main", "contribution_sets");
+    private static readonly StorageTable Contributed = new("main", "contributions");
+    private static readonly StorageTable Outbox = new("main", "outbox");
+    private static readonly StorageTable Intents = new("main", "due_intents");
+
+    protected override string SchedulingTablesSql =>
+        SqliteMessagingSchema.CreateOutboxTableSql(Outbox)
+        + SqliteMessagingSchema.CreateDueIntentTableSql(Intents)
+        + SqliteMessagingSchema.CreateContributionTablesSql(Sets, Contributed);
+
+    protected override IContributionSets<WorkflowDatabase> Contributions { get; } =
+        new SqliteContributionSets<WorkflowDatabase>(
+            Sets,
+            Contributed,
+            new SqliteOutbox<WorkflowDatabase>(Outbox),
+            new SqliteDueIntents<WorkflowDatabase>(Intents, Outbox)
+        );
+}
+
 // The shared workflow classes. SqliteWorkflowCompetitionTests and SqliteWorkflowCancellationTests
 // have cases of their own and are in their own files.
 public sealed class SqliteWorkflowTurnTests(SqliteFixture sqlite)

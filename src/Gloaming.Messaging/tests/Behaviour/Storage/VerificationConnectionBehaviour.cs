@@ -101,7 +101,11 @@ public abstract class VerificationConnectionBehaviour : TableVerificationSuite
         await using var migration = other.CreateCommand();
         migration.Transaction = transaction;
         migration.CommandText = """
-            CREATE TABLE added (id int NOT NULL PRIMARY KEY CHECK (id > 0), note int NULL DEFAULT 1);
+            CREATE TABLE added (
+                id int NOT NULL PRIMARY KEY CHECK (id > 0),
+                note int NULL DEFAULT 1,
+                parent int NULL REFERENCES added (id)
+            );
             CREATE INDEX noted ON added (note) WHERE note IS NOT NULL;
             ALTER TABLE changed ADD region int NOT NULL DEFAULT 1 CHECK (region > 0);
             CREATE INDEX regions ON changed (region) WHERE note IS NOT NULL;

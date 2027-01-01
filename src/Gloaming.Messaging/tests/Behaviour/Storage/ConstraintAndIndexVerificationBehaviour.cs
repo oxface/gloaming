@@ -11,6 +11,28 @@ public abstract class ConstraintAndIndexVerificationBehaviour : TableVerificatio
     public Task AnyIndex_MissingOrChanged_FailsVerificationByItsColumns() =>
         AssertBrokenAsync(text => text.BrokenIndexes());
 
+    // The contributions reference the sets they were verified with, not another application's.
+    [Fact]
+    public async Task ContributionForeignKey_ToAnotherSetsTable_FailsVerificationByTheTableItNeeds()
+    {
+        await using var harness = await HarnessAsync();
+        var ddl = harness.Texts.Single(text => text.Role == "contributions");
+        string schema = harness.NewTables(ddl)[0].Schema;
+        StorageTable[] tables = [new(schema, "own_sets"), new(schema, "contributions")];
+        StorageTable[] others = [new(schema, "other_sets"), new(schema, "other_contributions")];
+
+        string difference = Assert.Single(
+            await harness.DifferencesAsync(
+                ddl,
+                tables,
+                ddl.Create([others[0], tables[1]]) + '\n' + ddl.Create([tables[0], others[1]])
+            )
+        );
+
+        Assert.Contains("foreign key", difference, StringComparison.Ordinal);
+        Assert.Contains("own_sets", difference, StringComparison.Ordinal);
+    }
+
     // Both enforce the same, and an existing table can often take only one of them.
     [Fact]
     public async Task UniqueConstraintOrIndex_InPlaceOfTheOther_PassesVerification()
