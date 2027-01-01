@@ -66,7 +66,7 @@ public static class SalesDatabase
     private static IServiceCollection AddCapabilities(IServiceCollection services)
     {
         services.AddTenantOwnershipSaveGuard<SalesDbContext>();
-        services.AddAuditSaveGuard<SalesDbContext>();
+        services.AddAudit<SalesDbContext>();
         services.AddPostgresCommandReceipts<SalesDbContext>("sales");
         return services.AddEventReactions<SalesDbContext, SalesModule>(events =>
             events.AddReaction<
