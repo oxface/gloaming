@@ -157,6 +157,37 @@ public sealed class DueIntentWorkerTests
         Assert.Equal([("a", 2), ("b", 0), ("a", 1), ("b", 0), ("a", 0), ("b", 0)], store.Committed);
     }
 
+    // Task.Delay cuts such a delay to zero and starts no timer, so the loop would spin. The first timer
+    // starts after the batches that found work: those follow each other without one.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Delay_BelowAMillisecond_IsWaitedAsOneMillisecond(bool failing)
+    {
+        var shortest = TimeSpan.FromMilliseconds(1);
+        var below = TimeSpan.FromTicks(1);
+        var store = new MemoryStore
+        {
+            Due = { ["sound"] = 3, ["broken"] = 1 },
+            Failing = failing ? "release" : null,
+        };
+        await using var host = new Running(
+            store,
+            services =>
+                services.AddDueIntentScopes<Store>(failing ? ["sound", "broken"] : ["sound"]),
+            polling: failing
+                ? new() { IdleDelay = Idle, FailureDelay = below }
+                : new() { IdleDelay = below, FailureDelay = Failure }
+        );
+
+        Assert.Equal(shortest, await host.DelayAsync([shortest, Idle, Failure]));
+
+        Assert.Equal(
+            failing ? [("sound", 2)] : [("sound", 2), ("sound", 1), ("sound", 0)],
+            store.Committed
+        );
+    }
+
     // The store refuses a finer cutoff, and a real clock nearly always has one.
     [Fact]
     public async Task Cutoff_OfAClockFinerThanAMicrosecond_IsTheWholeMicrosecondBefore()
