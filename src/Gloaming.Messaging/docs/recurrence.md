@@ -180,6 +180,11 @@ progress, so it still works.
 - Planning and stopping lock the generation until the transaction ends. A second caller waits, then decides
   on what the first committed. PostgreSQL and SQL Server lock no other generation; SQLite holds its one write
   lock.
+- **Release in a transaction of its own.** On PostgreSQL and SQL Server, a transaction that releases an
+  occurrence and then plans or stops its generation deadlocks with a `StopAsync` that waits for that
+  occurrence. A release takes what is due in its whole scope, so it can hold occurrences of any generation
+  there. The database ends one of the two transactions, and its caller gets the driver's exception: error
+  40P01 on PostgreSQL, 1205 on SQL Server. Roll that transaction back and run all of it again in a new one.
 - A key with no visible generation throws `InvalidOperationException`. SQL Server and SQLite first wait for an
   open registration of the key.
 - After a lost commit response, plan again: it continues from whatever was committed and stages nothing

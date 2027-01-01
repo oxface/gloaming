@@ -44,11 +44,8 @@ public static class SqlServerInboxDiagnostics
 
         // Each subquery repeats one filtered index's predicate, so the planner can use the pending and
         // dead-letter indexes and pass over the processed rows that retention keeps. With many waiting
-        // rows it can still choose a scan of the table for them. The dead-letter index doesn't hold
-        // processed_at, so SQL Server looks each dead letter up in the table. From some hundred of them it
-        // would scan the whole table instead: the range that every key is in and FORCESEEK keep it from
-        // that. The outer join gives the time also when there is no work:
-        // one row without a subscription.
+        // rows it can still choose a scan of the table for them. The outer join gives the time also when
+        // there is no work: one row without a subscription.
         await using var command = SqlServerSql.Command(
             transaction,
             $"""
@@ -70,8 +67,8 @@ public static class SqlServerInboxDiagnostics
                 ) AS pending
                 FULL JOIN (
                     SELECT subscription_key, COUNT_BIG(*) AS total
-                    FROM {quoted} WITH (FORCESEEK)
-                    WHERE subscription_key >= N'' AND processed_at IS NULL AND dead_lettered_at IS NOT NULL
+                    FROM {quoted}
+                    WHERE processed_at IS NULL AND dead_lettered_at IS NOT NULL
                     GROUP BY subscription_key
                 ) AS stopped ON stopped.subscription_key = pending.subscription_key
             ) AS work ON 1 = 1
