@@ -8,8 +8,9 @@ namespace Gloaming.Messaging;
 /// Planning stages each occurrence as one of the module's due intents. Every operation writes the
 /// generation and its occurrences at once on the caller's open transaction and never commits, so
 /// its result is provisional until the caller commits. Commit only when every write in the
-/// transaction succeeded; when an operation throws, roll the transaction back. No scheduler runs:
-/// the caller repeats the planning and supplies the current instant. An EF caller begins the
+/// transaction succeeded; when an operation throws, roll the transaction back. Nothing runs
+/// by itself: the caller supplies the current instant and repeats the planning, or registers the
+/// optional Hosting worker, which does. An EF caller begins the
 /// transaction through its context and passes <c>GetDbTransaction()</c>.
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's registration, such as its EF context type;

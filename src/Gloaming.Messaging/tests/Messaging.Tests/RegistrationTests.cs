@@ -10,7 +10,7 @@ public sealed class RegistrationTests
     private const string Subscription = "billing";
 
     [Fact]
-    public void HandlerPolicyOrScopes_RegisteredTwiceForOneStore_IsRefusedNamingTheStore()
+    public void HandlerPolicyOrList_RegisteredTwiceForOneStore_IsRefusedNamingTheStore()
     {
         (Action<IServiceCollection> First, Action<IServiceCollection> Second)[] registrations =
         [
@@ -29,6 +29,10 @@ public sealed class RegistrationTests
             (
                 services => services.AddDueIntentScopes<Billing>(["reminders"]),
                 services => services.AddDueIntentScopes<Billing>(["renewals"])
+            ),
+            (
+                services => services.AddRecurringGenerations<Billing>([]),
+                services => services.AddRecurringGenerations<Billing>([])
             ),
         ];
         foreach (var (first, second) in registrations)
@@ -149,8 +153,11 @@ public sealed class RegistrationTests
             .AddInboxWorker<Billing>(Subscription, polling)
             .AddInboxWorker<Billing>(Subscription, polling);
         services.AddDueIntentWorker<Billing>(polling).AddDueIntentWorker<Billing>(polling);
+        services
+            .AddRecurringIntentWorker<Billing>(polling)
+            .AddRecurringIntentWorker<Billing>(polling);
 
-        Assert.Equal(6, services.Count);
+        Assert.Equal(8, services.Count);
     }
 
     // Every worker takes the one options record and applies the same bounds.
@@ -179,6 +186,7 @@ public sealed class RegistrationTests
             services => services.AddOutboxWorker<Billing>(options),
             services => services.AddInboxWorker<Billing>("render", options),
             services => services.AddDueIntentWorker<Billing>(options),
+            services => services.AddRecurringIntentWorker<Billing>(options),
         ];
 
         foreach (var register in registrations)
@@ -278,6 +286,44 @@ public sealed class RegistrationTests
 
         services.AddDueIntentWorker<Billing>(new(), batchSize);
         Assert.Equal(typeof(IHostedService), Assert.Single(services).ServiceType);
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(-1, false)]
+    [InlineData(1, true)]
+    [InlineData(int.MaxValue, true)]
+    public void RecurringMaxExamined_OnRegistration_IsAdmittedOnlyFromOne(
+        int maxExamined,
+        bool admitted
+    )
+    {
+        var services = new ServiceCollection();
+
+        if (!admitted)
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(nameof(maxExamined), () =>
+                services.AddRecurringIntentWorker<Billing>(new(), maxExamined)
+            );
+            Assert.Empty(services);
+            return;
+        }
+
+        services.AddRecurringIntentWorker<Billing>(new(), maxExamined);
+        Assert.Equal(typeof(IHostedService), Assert.Single(services).ServiceType);
+    }
+
+    // A listing with it would fail in every round.
+    [Fact]
+    public void NullGeneration_InAFixedList_IsRejectedWithoutARegistration()
+    {
+        var services = new ServiceCollection();
+
+        Assert.Throws<ArgumentException>("generations", () =>
+            services.AddRecurringGenerations<Billing>([null!])
+        );
+
+        Assert.Empty(services);
     }
 
     // A release would refuse the same key in every round.

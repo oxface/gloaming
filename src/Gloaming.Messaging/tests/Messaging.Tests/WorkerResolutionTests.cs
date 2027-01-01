@@ -25,6 +25,8 @@ public sealed class WorkerResolutionTests
     [InlineData("inbox", "disposal")]
     [InlineData("due intents", "resolution")]
     [InlineData("due intents", "disposal")]
+    [InlineData("recurring intents", "resolution")]
+    [InlineData("recurring intents", "disposal")]
     public async Task WorkerAttempt_WhoseScopeFailsAfterStartup_IsLoggedAndRetriedAfterTheFailureDelay(
         string role,
         string failing
@@ -104,6 +106,8 @@ public sealed class WorkerResolutionTests
     [InlineData("inbox", "resolution")]
     [InlineData("due intents", "attempt")]
     [InlineData("due intents", "resolution")]
+    [InlineData("recurring intents", "attempt")]
+    [InlineData("recurring intents", "resolution")]
     public async Task FailedAttempt_WhoseLoggerThrows_IsRetriedAfterTheFailureDelay(
         string role,
         string failing
@@ -146,6 +150,7 @@ public sealed class WorkerResolutionTests
     [InlineData("outbox")]
     [InlineData("inbox")]
     [InlineData("due intents")]
+    [InlineData("recurring intents")]
     public async Task FailureDelay_AfterALoggerFault_EndsWithTheStop(string role)
     {
         var scopes = new FailingScopes("attempt", failingScope: 3, new IOException("attempt"));
@@ -264,6 +269,26 @@ public sealed class WorkerResolutionTests
             services.AddScoped<IInboxTransactionSource<Store>, Source>();
             services.AddDueIntentWorker<Store>(new() { IdleDelay = Idle, FailureDelay = Failure });
         }
+        else if (role == "recurring intents")
+        {
+            services.AddScoped<IRecurringIntents<Store>>(scope => scope.GetRequiredService<Work>());
+            services.AddRecurringGenerations<Store>([
+                new(
+                    new("orders", Guid.NewGuid(), Guid.NewGuid()),
+                    new IntervalRecurrenceCalendar(
+                        "hourly-v1",
+                        DateTimeOffset.UnixEpoch,
+                        TimeSpan.FromHours(1)
+                    ),
+                    MissedOccurrences.Skip,
+                    new EnvelopeFactory(_ => throw new NotSupportedException())
+                ),
+            ]);
+            services.AddScoped<IInboxTransactionSource<Store>, Source>();
+            services.AddRecurringIntentWorker<Store>(
+                new() { IdleDelay = Idle, FailureDelay = Failure }
+            );
+        }
         else
         {
             services.AddScoped<IInboxProcessor<Store>>(scope => scope.GetRequiredService<Work>());
@@ -332,6 +357,7 @@ public sealed class WorkerResolutionTests
         : IOutboxDispatcher<Store>,
             IInboxProcessor<Store>,
             IDueIntents<Store>,
+            IRecurringIntents<Store>,
             IAsyncDisposable
     {
         public Task<OutboxDispatchResult> DispatchAsync(
@@ -387,6 +413,32 @@ public sealed class WorkerResolutionTests
             DbTransaction transaction,
             string scopeKey,
             Guid scheduleId,
+            int maxCount,
+            CancellationToken cancellationToken
+        ) => throw new NotSupportedException();
+
+        public Task<RecurrencePlan> PlanAsync(
+            DbTransaction transaction,
+            RecurringIntentKey key,
+            IRecurrenceCalendar calendar,
+            MissedOccurrences missed,
+            DateTimeOffset observedAt,
+            int maxExamined,
+            IRecurrenceEnvelopeFactory envelopeFactory,
+            CancellationToken cancellationToken
+        ) => Task.FromResult(new RecurrencePlan(0, 0, MoreWork: scopes.Attempt(scope)));
+
+        public Task RegisterAsync(
+            DbTransaction transaction,
+            RecurringIntentKey key,
+            IRecurrenceCalendar calendar,
+            MissedOccurrences missed,
+            CancellationToken cancellationToken
+        ) => throw new NotSupportedException();
+
+        public Task<RecurrenceStop> StopAsync(
+            DbTransaction transaction,
+            RecurringIntentKey key,
             int maxCount,
             CancellationToken cancellationToken
         ) => throw new NotSupportedException();
