@@ -3,6 +3,7 @@ using Gloaming.EventSourcing.EventStoreBehaviour;
 using Gloaming.EventSourcing.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using static Gloaming.EventSourcing.EventStoreBehaviour.RebuildConsumer;
 
@@ -100,10 +101,7 @@ public sealed class CustomStrategyTests(SqliteFixture sqlite) : ScriptedRegenera
         var result = await Executor(container).RegenerateAsync(id, new(), caller.Token);
 
         Assert.Equal(AggregateRegenerationStatus.Completed, result.Status);
-        Assert.Same(
-            fault == StrategyFault.OnceInTheLoop ? null : thrown[^1],
-            result.CleanupFailure
-        );
+        AssertStrategys(fault, thrown, result.CleanupFailure);
         Assert.Single(faults.Begun);
         Assert.Equal(1, faults.Commits);
         await AssertCommittedAsync(Provider, connection, id, Repaired);
@@ -130,13 +128,35 @@ public sealed class CustomStrategyTests(SqliteFixture sqlite) : ScriptedRegenera
             result = await Executor(container).RegenerateAsync(Guid.NewGuid(), new(), caller.Token)
         );
 
-        if (fault == StrategyFault.OnceInTheLoop)
-            Assert.Equal(AggregateRegenerationStatus.NotFound, result?.Status);
-        else
-            Assert.Same(thrown[^1], failure);
-
+        AssertStrategys(fault, thrown, failure);
+        Assert.Equal(
+            fault == StrategyFault.OnceInTheLoop ? AggregateRegenerationStatus.NotFound : null,
+            result?.Status
+        );
         Assert.Single(faults.Begun);
         Assert.Equal(0, faults.Commits);
+    }
+
+    // The second attempt ended, so the failure of the first one no longer counts.
+    [Fact]
+    public async Task StrategyFailure_AfterARepeatOfAnUnknownStream_IsThrownInsteadOfTheFirstFailure()
+    {
+        var (connection, _) = await SeedDamagedAsync();
+        var failure = new IOException("The strategy failed.");
+        var faults = new TransactionFaults(FaultPoint.Begun, Provider.TransientFailure);
+        await using var container = Scripted(
+            connection,
+            new() { AfterExecution = () => throw failure },
+            faults
+        );
+
+        var thrown = await Record.ExceptionAsync(() =>
+            Executor(container).RegenerateAsync(Guid.NewGuid(), new(), Token)
+        );
+
+        Assert.Same(failure, thrown);
+        Assert.Single(faults.Thrown);
+        Assert.Equal(2, faults.Begun.Count);
     }
 
     // The strategy would repeat the cancellation too, and wraps what it gives up on.
@@ -237,6 +257,25 @@ public sealed class CustomStrategyTests(SqliteFixture sqlite) : ScriptedRegenera
         Assert.Same(failure, thrown);
         Assert.Single(contexts);
         AssertDisposed(contexts);
+    }
+
+    // The strategy's failure arrives as it threw it, so with EF's exception for exhausted retries
+    // where it repeated its own failure to the end.
+    private static void AssertStrategys(
+        StrategyFault fault,
+        List<Exception> thrown,
+        Exception? reported
+    )
+    {
+        if (fault == StrategyFault.OnceInTheLoop)
+            Assert.Null(reported);
+        else if (fault == StrategyFault.AlwaysInTheLoop)
+            Assert.Same(
+                thrown[^1],
+                Assert.IsType<RetryLimitExceededException>(reported).InnerException
+            );
+        else
+            Assert.Same(thrown[^1], reported);
     }
 
     // When the strategy itself fails.

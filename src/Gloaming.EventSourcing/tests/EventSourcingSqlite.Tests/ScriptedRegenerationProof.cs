@@ -33,7 +33,8 @@ public abstract class ScriptedRegenerationProof(SqliteFixture sqlite)
         string connection,
         StrategyScript script,
         IInterceptor interceptor,
-        Action? retrying = null
+        Action? retrying = null,
+        Action<IServiceCollection>? register = null
     )
     {
         var services = Services(connection, interceptor);
@@ -51,6 +52,7 @@ public abstract class ScriptedRegenerationProof(SqliteFixture sqlite)
                 )
         );
 
+        register?.Invoke(services);
         return services.BuildServiceProvider();
     }
 }

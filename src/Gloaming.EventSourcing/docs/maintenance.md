@@ -220,6 +220,7 @@ This applies to a regeneration, a turn and an activation.
 - **Before the commit,** a cancelled call throws `OperationCanceledException` with your token on every database. When
   the driver reported a failure instead, or the driver or your code threw a cancellation with another token, that
   exception is the inner one. The operation recognizes a failure by a `DbException` in its chain.
+  This covers everything before the commit, also the creation of the scope and its services.
   In its own calls to EF it also recognizes an `InvalidOperationException` or a `DbUpdateException`,
   because SqlClient can, rarely, report a cancelled command without a `DbException`. So the
   cancellation can also stand for a real database error or a conflict that arrived after it, or for
@@ -253,12 +254,14 @@ attempt of `MaxAttempts`.
   the current history, so either case ends the same. For a turn, the next one goes on from the stored checkpoint and
   applies no event twice. For an activation, [read the stored pointer](#how-a-turn-ends) first.
 - **When the strategy gives up,** the failure of the last attempt is thrown as it occurred, such as the driver's
-  exception. EF's `RetryLimitExceededException`, or what a strategy of your own makes of the failure, doesn't reach you.
-- **A failure of the strategy itself** after the operation ended counts as a cleanup failure: it is in `CleanupFailure`
-  after an acknowledged commit, and is thrown when nothing was committed.
+  exception. EF's `RetryLimitExceededException`, or what a strategy of your own makes of the failure, doesn't replace it.
+- **A failure of the strategy itself** after the operation ended counts as a cleanup failure, as the strategy threw it:
+  it is in `CleanupFailure` after an acknowledged commit, and is thrown when nothing was committed.
 - **Your cancellation between two attempts** starts no other one. You get `OperationCanceledException` with your token,
   whatever the strategy makes of it, also when you cancel after the last attempt failed and before the call has ended.
-  What the strategy threw is then the inner exception.
+  The inner exception is what the strategy threw, such as `RetryLimitExceededException`, or the last attempt's failure
+  when it threw nothing. A strategy's own `OperationCanceledException` with your token reaches you as it is.
+  When the operation had ended without a commit, a failed cleanup is a second cause, in an `AggregateException` inside.
 - **`MaxAttempts` counts lost races only.** EF's strategies don't repeat a lost race. Each of these attempts has the
   strategy's full number of retries, and `Attempts` in the result doesn't count those.
 

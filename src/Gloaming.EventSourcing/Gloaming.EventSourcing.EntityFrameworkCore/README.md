@@ -214,7 +214,7 @@ repeat. A regeneration and a projection turn [do this themselves](../docs/mainte
 
 A read of the [history reader](#bounded-event-history), of the whole stream or a part, needs no wrapper outside a
 transaction: it is one query, which the strategy repeats. In a transaction the same holds for it as for
-`GetForWritingAsync`.
+`GetForWritingAsync`. An empty part runs no query, so the strategy has nothing to repeat or refuse there.
 
 **The strategy can repeat a commit that took effect but was not acknowledged,** and so decide twice. To prevent that,
 pass `expectedVersion`, 0 for a stream that must not exist yet, from outside the delegate: one read inside is read
