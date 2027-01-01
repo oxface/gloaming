@@ -42,6 +42,8 @@ public sealed class CloseMonth(ITenantContextAccessor tenants)
 }
 ```
 
+An operation that creates its own scopes takes a [scope factory for one tenant](#scopes-that-another-operation-creates).
+
 ## Guides
 
 - [Actor and tenant in one operation](../README.md#actor-and-tenant-in-one-operation): this package
@@ -76,6 +78,28 @@ finds or checks the tenant: a worker, a console command or a test host initializ
 Calling `AddTenantContext()` again changes nothing that a scope resolves. A host whose scopes must start
 initialized, such as a worker that begins a row security transaction before any handler runs, registers its
 own scoped `TenantContextAccessor` after this call. A later `AddTenantContext()` replaces that registration.
+
+## Scopes that another operation creates
+
+Some operations take an `IServiceScopeFactory` and create their scopes themselves, such as a
+[regeneration](../../Gloaming.EventSourcing/docs/maintenance.md#regenerate-one-stream) with one scope for each attempt.
+`ForTenantContext` wraps the factory, so that every scope starts with the tenant that you admitted:
+
+```csharp
+var tenant = TenantContext.ForTenant(new TenantId(admittedTenantKey));
+var regenerator = new AggregateRegenerator<Ledger, LedgerDatabase>(scopes.ForTenantContext(tenant));
+```
+
+- **It initializes the scope's `ITenantContextInitializer`** before it returns the scope, so `AddTenantContext()` or a
+  registration of your own has to be there. In a scope that already starts initialized, that fails.
+- **When that fails, the scope is disposed** and the exception reaches the caller. If disposing fails too, an
+  `AggregateException` has both.
+- **Only the scopes of this factory** get the tenant. An `IServiceScopeFactory` that is injected inside one of them
+  creates empty scopes.
+
+It sets nothing else. For a scope that needs more, such as an actor, write an `IServiceScopeFactory` of your own that
+creates the scope, initializes both and disposes the scope when that fails. In a scope that you create yourself,
+initialize the holder as in the [example](#example).
 
 ## Not supported
 
