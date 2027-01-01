@@ -1,7 +1,9 @@
 using System.Data;
 using Gloaming.Agents.Behaviour;
+using Gloaming.Samples.AgentPersistenceDemo;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Agents.Postgres.Tests;
 
@@ -35,4 +37,64 @@ public sealed class PostgresCompetingRemovalTests(PostgreSqlFixture postgres)
                 startsWithAHead
             )
         );
+
+    // The changeover from hosts that don't map the heads, which leave the head as it was. A
+    // transaction that read before their last append can take a removed number, also on a host that
+    // maps the heads. So the README has every such transaction end before the first removal.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Changeover_WithATransactionFromBeforeTheLastUnmappedAppend_LetsItTakeARemovedNumber(
+        bool startsWithAHead
+    )
+    {
+        var connection = await StartedAsync(startsWithAHead);
+        await using var late = OpenWithHeads(connection);
+        await using var appending = await BeginOlderViewAsync(late);
+        await AppendNextWithoutHeadsAsync(connection);
+        await AppendNextWithoutHeadsAsync(connection);
+        await RemoveAndCommitAsync(connection);
+
+        Assert.Equal(2, await AppendAsync(late));
+        await appending.CommitAsync(Token);
+
+        long[] stored = [2, 3];
+        Assert.Equal(stored, await SequencesAsync(connection));
+    }
+
+    // The same with the pause: the transaction begins after the last append without the heads.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Changeover_WithEveryTransactionFromAfterTheLastUnmappedAppend_RefusesAUsedNumber(
+        bool startsWithAHead
+    )
+    {
+        var connection = await StartedAsync(startsWithAHead);
+        await AppendNextWithoutHeadsAsync(connection);
+        await AppendNextWithoutHeadsAsync(connection);
+        await using (var late = OpenWithHeads(connection))
+        {
+            await using var appending = await BeginOlderViewAsync(late);
+            Assert.Equal(4, await AppendNextAsync(connection));
+            Assert.Equal(5, await AppendNextAsync(connection));
+            await RemoveAndCommitAsync(connection);
+
+            await Assert.ThrowsAnyAsync<DbUpdateException>(() => AppendAsync(late));
+        }
+
+        long[] stored = [5];
+        Assert.Equal(stored, await SequencesAsync(connection));
+        Assert.Equal(6, await AppendNextAsync(connection));
+    }
+
+    private static async Task<IDbContextTransaction> BeginOlderViewAsync(DemoContext database)
+    {
+        var transaction = await database.Database.BeginTransactionAsync(
+            IsolationLevel.RepeatableRead,
+            Token
+        );
+        await Transcript(database).ReadAsync(cancellationToken: Token);
+        return transaction;
+    }
 }

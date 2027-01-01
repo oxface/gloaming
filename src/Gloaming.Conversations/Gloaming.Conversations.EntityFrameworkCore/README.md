@@ -200,30 +200,44 @@ modelBuilder.ConfigureConversationHeads("documents");
 ```
 
 Each append then also saves the head, in the table `conversation_heads`, and is refused when another append has changed it
-meanwhile. So **no sequence is used twice,** at any isolation level and also when two appends overlap. Without the heads, an
-append that works from an older view could take the sequence of a removed entry. Its entry would stand before newer ones,
-where a reader that is already past them never sees it. `DeleteBatchAsync` therefore throws `InvalidOperationException`
-before a command runs when the model of its context doesn't map the heads.
+meanwhile. So **no sequence is used twice,** at any isolation level and also when two appends overlap, as long as the
+application:
 
-Introduce them in this order:
+- maps the heads as this section says, in every context that appends;
+- has finished the changeover below before the first removal;
+- rolls back the transaction of a refused append.
 
-1. Apply the migration. From then on, and not before, an append with the heads mapped works.
+Without the heads, an append that works from an older view could take the sequence of a removed entry. Its entry would stand
+before newer ones, where a reader that is already past them never sees it. `DeleteBatchAsync` therefore throws
+`InvalidOperationException` before a command runs when the model of its context doesn't map the heads. It sees no other
+context and no other host.
+
+**All contexts that append to one transcript share one table of heads.** This includes the contexts that the factory creates.
+Map the same schema and table in each, leave `LastSequence` the concurrency token that the mapping makes it, and give the keys
+the same conversions and collations as those of the transcript. An append must also see the head that is stored: a query
+filter or a row security policy that hides it makes the append count from the entries and then fail on the primary key.
+
+Introduce the heads in this order:
+
+1. Apply the migration. An append with the heads mapped fails before that.
 2. Give the application's login `SELECT`, `INSERT` and `UPDATE` on the table. `UPDATE` on the column `last_sequence` is
    enough. Without it, the first append to a conversation works and the second one fails. Under PostgreSQL row security, add
    the policy: `ConfigureConversationHeads` returns the builder for
    [`HasRlsPolicy`](../../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#policy-only-tables) with
    `nameof(ConversationHead.PartitionKey)`.
-3. Deploy every host that appends. **A host without the mapping isn't protected,** and the removal can't see that one is
-   left.
-4. Start the removal when the transactions of the hosts from before have ended.
+3. Deploy every host that appends, and stop the old ones. An append without the mapping doesn't change the head.
+4. **Pause all appends once.** When no old host is left, let every open transaction that can append end, on the new hosts
+   too, before the next one begins. A transaction that read before the last append of an old host could otherwise still take
+   the sequence of a removed entry, because that append left the head as it was.
+5. Resume the appends, and start the removal.
 
 Existing conversations need no data migration. The first append to one creates its head from the highest stored entry. An
-append takes the higher of the head and the stored entries, so a head that fell behind corrects itself.
+append takes the higher of the head and the stored entries, so it also corrects a head that fell behind.
 
 ### Delete a batch
 
-One call deletes one batch of old entries from all
-conversations of a partition, in a transaction that you begin and commit:
+One call deletes one batch of old entries from all conversations of a partition, in a transaction that you begin and
+commit:
 
 ```csharp
 int deleted;
@@ -260,9 +274,9 @@ After a failure or a cancellation, roll back. Then run the job again: it deletes
 
 Give the job a login of its own, with `SELECT` and `DELETE` on the table, and on PostgreSQL `USAGE` on the schema. The
 application's login keeps only `SELECT` and `INSERT` there. The job's login needs no right on the table of the heads, but
-the context that it uses must map them. Under PostgreSQL row security, the job's login also needs policies
-for `SELECT` and for `DELETE` that admit the same entries. An entry that it can read but not delete can fill a batch on
-every run, and the call then returns 0 while old entries remain.
+the context that it uses must map them. Under PostgreSQL row security, the job's login also needs policies for `SELECT` and
+for `DELETE` that admit the same entries. An entry that it can read but not delete can fill a batch on every run, and the
+call then returns 0 while old entries remain.
 
 ### What readers see
 
@@ -272,10 +286,14 @@ every run, and the call then returns 0 while old entries remain.
 
 ### Removing a whole conversation
 
-To remove a whole conversation, its last entry included, delete its rows yourself. You decide about its head:
+To remove a whole conversation, its last entry included, delete its rows yourself, after the
+[changeover](#map-the-heads-first). You decide about its head:
 
 - **Keep the head** whenever the conversation key can be used again. The numbering then continues, and a reader with an old
-  cursor misses nothing.
+  cursor misses nothing. **The head must be up to date before you delete the last entry,** because it is then all that is
+  left to count from. It can be missing or too low when nothing was appended to the conversation since the changeover. In
+  that case, append one more entry first, such as one that says that the conversation was closed, and commit it. This
+  brings the head up to date. Then delete the entries.
 - **Delete the head too** only when no reader keeps a cursor of the conversation and no append to it is open. The numbering
   then starts at 1 again, as for a new conversation. A conversation key that holds personal data is a reason to delete it.
 

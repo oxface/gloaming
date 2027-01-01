@@ -38,21 +38,26 @@ public abstract class TranscriptRemovalProof(TestDatabase provider) : Persistenc
         return refused;
     }
 
-    // The same with a late append that has already chosen 2 when the others start.
+    // The same with a late append that has already chosen 2 when the others start. Its connection can
+    // have settings of its own, and its open transaction can be inspected after the refusal.
     protected async Task<Exception> RefuseOverlappingAppendAsync(
         Func<DemoContext, Task<IDbContextTransaction>> begin,
         bool removes,
-        bool startsWithAHead = true
+        bool startsWithAHead = true,
+        Func<string, string>? connectLate = null,
+        Func<DemoContext, Task>? inspectRefused = null
     )
     {
         var connection = await StartedAsync(startsWithAHead);
         var gate = new SaveGate();
         Exception refused;
-        await using (var late = OpenWithHeads(connection, gate))
+        await using (var late = OpenWithHeads(connectLate?.Invoke(connection) ?? connection, gate))
         {
             await using var appending = await begin(late);
             var append = AppendAsync(late);
-            await gate.Reached.WaitAsync(Token);
+            // An append that fails before its save never reaches the gate.
+            await await Task.WhenAny(gate.Reached, append);
+            Assert.True(gate.Reached.IsCompletedSuccessfully);
             try
             {
                 await FollowAsync(connection, begin, removes);
@@ -64,6 +69,8 @@ public abstract class TranscriptRemovalProof(TestDatabase provider) : Persistenc
             }
 
             refused = await Assert.ThrowsAnyAsync<Exception>(() => append);
+            if (inspectRefused is not null)
+                await inspectRefused(late);
         }
 
         await AssertNumberingGoesOnAsync(connection, removes);
@@ -118,7 +125,7 @@ public abstract class TranscriptRemovalProof(TestDatabase provider) : Persistenc
     private static Task<IDbContextTransaction> BeginAsync(DemoContext database) =>
         database.Database.BeginTransactionAsync(Token);
 
-    private async Task<string> StartedAsync(bool withAHead)
+    protected async Task<string> StartedAsync(bool withAHead)
     {
         var connection = await DatabaseAsync();
         Assert.Equal(
