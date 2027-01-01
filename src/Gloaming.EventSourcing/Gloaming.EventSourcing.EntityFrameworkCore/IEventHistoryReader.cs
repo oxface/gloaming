@@ -1,3 +1,5 @@
+using Gloaming.Events.History;
+
 namespace Gloaming.EventSourcing.EntityFrameworkCore;
 
 /// <summary>Reads a stream's decoded events, all or a part of them, up to a version of an
@@ -23,9 +25,16 @@ public interface IEventHistoryReader<TEvent, TStreamRecord>
 
     /// <summary>Reads and checks the last events of a stream before a version, oldest
     /// first.</summary>
-    /// <remarks>The stream has earlier events when the first returned version is above 1. The
-    /// default body calls <see cref="ReadAsync"/> through the last version of the part and returns
-    /// the part, so it costs as much as that read. Implement it for long streams.</remarks>
+    /// <remarks>
+    /// <para>The stream has earlier events when the first returned version is above 1.</para>
+    /// <para>Events outside the part need not be checked, so a part is for showing history and never
+    /// for rebuilding state.</para>
+    /// <para>The default body calls <see cref="ReadAsync"/> through the last version of the part and
+    /// returns the part, so it costs as much as that read. Implement it for long streams. The body
+    /// itself checks only the arguments and the header's version and times, and leaves the rest to
+    /// <see cref="ReadAsync"/>. It doesn't call that for an empty part, so there a header of another
+    /// stream type or a transaction that has ended is not refused.</para>
+    /// </remarks>
     /// <param name="observedStream">The stream's header, as read earlier.</param>
     /// <param name="beforeVersion">Only events with a lower version are returned, from 1 to the
     /// header's version + 1; null starts with the event at the header's version.</param>
@@ -35,8 +44,12 @@ public interface IEventHistoryReader<TEvent, TStreamRecord>
     /// 1.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="beforeVersion"/> or
     /// <paramref name="maxCount"/> is out of its range.</exception>
-    /// <exception cref="InvalidDataException">The header's version or times are not
-    /// valid.</exception>
+    /// <exception cref="InvalidDataException">The header is not valid, the event times disagree
+    /// with it, or an event was decoded to null.</exception>
+    /// <exception cref="EventHistoryException">The events that were read have a gap, a missing
+    /// version or recorded times that go back.</exception>
+    /// <exception cref="InvalidOperationException">The transaction to read in has
+    /// ended.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled before the read
     /// completed.</exception>
     async Task<IReadOnlyList<ReplayedEvent<TEvent>>> ReadBeforeAsync(
@@ -57,10 +70,17 @@ public interface IEventHistoryReader<TEvent, TStreamRecord>
 
     /// <summary>Reads and checks the first events of a stream after a version, oldest
     /// first.</summary>
-    /// <remarks>The observed header has later events when the last returned version is below its
-    /// version. The default body calls <see cref="ReadAsync"/> through the last version of the part
-    /// and returns the part, so it costs as much as that read. Implement it for long
-    /// streams.</remarks>
+    /// <remarks>
+    /// <para>The observed header has later events when the last returned version is below its
+    /// version.</para>
+    /// <para>Events outside the part need not be checked, so a part is for showing history and never
+    /// for rebuilding state.</para>
+    /// <para>The default body calls <see cref="ReadAsync"/> through the last version of the part and
+    /// returns the part, so it costs as much as that read. Implement it for long streams. The body
+    /// itself checks only the arguments and the header's version and times, and leaves the rest to
+    /// <see cref="ReadAsync"/>. It doesn't call that for an empty part, so there a header of another
+    /// stream type or a transaction that has ended is not refused.</para>
+    /// </remarks>
     /// <param name="observedStream">The stream's header, as read earlier.</param>
     /// <param name="afterVersion">Only events with a higher version are returned, from 0 to the
     /// header's version; 0 starts with the first event.</param>
@@ -70,8 +90,12 @@ public interface IEventHistoryReader<TEvent, TStreamRecord>
     /// the header's version.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="afterVersion"/> or
     /// <paramref name="maxCount"/> is out of its range.</exception>
-    /// <exception cref="InvalidDataException">The header's version or times are not
-    /// valid.</exception>
+    /// <exception cref="InvalidDataException">The header is not valid, the event times disagree
+    /// with it, or an event was decoded to null.</exception>
+    /// <exception cref="EventHistoryException">The events that were read have a gap, a missing
+    /// version or recorded times that go back.</exception>
+    /// <exception cref="InvalidOperationException">The transaction to read in has
+    /// ended.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled before the read
     /// completed.</exception>
     async Task<IReadOnlyList<ReplayedEvent<TEvent>>> ReadAfterAsync(

@@ -134,8 +134,8 @@ public abstract class EventHistoryReader<TEvent, TStreamRecord, TStoredEventReco
     )
     {
         RequireHeader(observedStream, cancellationToken);
-        var part = HistoryPart.Before(observedStream, beforeVersion, maxCount);
 
+        var part = HistoryPart.Before(observedStream, beforeVersion, maxCount);
         return await ReadPartAsync(observedStream, part, cancellationToken);
     }
 
@@ -172,8 +172,8 @@ public abstract class EventHistoryReader<TEvent, TStreamRecord, TStoredEventReco
     )
     {
         RequireHeader(observedStream, cancellationToken);
-        var part = HistoryPart.After(observedStream, afterVersion, maxCount);
 
+        var part = HistoryPart.After(observedStream, afterVersion, maxCount);
         return await ReadPartAsync(observedStream, part, cancellationToken);
     }
 

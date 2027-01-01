@@ -260,7 +260,8 @@ public abstract class EventHistoryReaderBehaviour(TestDatabase provider)
     [Theory]
     [InlineData("regression within", 4, 2, typeof(EventHistoryException))]
     [InlineData("regression before", 2, 2, typeof(EventHistoryException))]
-    [InlineData("outside the header", 5, 20, typeof(InvalidDataException))]
+    [InlineData("before the header", 2, -2, typeof(InvalidDataException))]
+    [InlineData("after the header", 5, 20, typeof(InvalidDataException))]
     public async Task Part_WithATimeThatGoesBackOrLeavesTheHeader_IsRejectedBeforeDecoding(
         string damage,
         long version,
