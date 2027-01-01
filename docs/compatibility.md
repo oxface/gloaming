@@ -111,9 +111,10 @@ The suites of Agents and Conversations prove the following about them:
 - **All three databases:** an append continues the numbering of a conversation that has no head, or
   whose head is behind its entries. It saves the entry and the head and nothing else that the caller
   tracks, and the caller's rollback leaves the head unchanged. After all entries of a conversation
-  were deleted, the next append continues if the head was kept and gets 1 if it was deleted too. It
-  also continues when the kept head had been missing or behind and one more append came before the
-  deletion. Without the heads mapped, an append sends two commands, which name only the entries.
+  were deleted, the next append continues if the head was kept and was up to date before the last
+  entry was deleted, and gets 1 if the head was deleted too. One more append before the deletion
+  brings a head up to date that is missing or behind. Without the heads mapped, an append sends two
+  commands, which name only the entries.
 - **An append from an older view of the conversation** is refused, with and without a removal
   meanwhile, and the next append gets an unused number. PostgreSQL proves it at `RepeatableRead`,
   `Snapshot` and `Serializable` beside `ReadCommitted` transactions, and with every transaction at
@@ -127,8 +128,9 @@ The suites of Agents and Conversations prove the following about them:
 - **PostgreSQL only:** the changeover from hosts that don't map the heads. A `RepeatableRead`
   transaction that read before the last append of such a host can take the number of a removed entry;
   one that began after it is refused a used number.
-- **SQL Server only:** with multiple active result sets, a refused append has written its entry in the
-  open transaction, and the caller's rollback removes it.
+- **SQL Server only:** with multiple active result sets, a refused append can already have written its
+  entry in the open transaction, and the caller's rollback removes it. This is proven for an append
+  that chose its number before later appends and a removal committed.
 - **SQLite only,** because the outcome depends on nothing the database does: a removal whose model
   doesn't map the heads is refused before any command.
 
@@ -299,11 +301,13 @@ database with the same budget ([size budget](../src/Gloaming.Json/README.md#size
   The transcript removal compares and orders the stored text instead, which is right for the UTC
   times that an append stores. A consumer query that uses a range or an ordering on one, such as the
   audit subject timeline ordered by `OccurredAt`, throws; order in memory.
-- One writer at a time. Microsoft.Data.Sqlite begins transactions `IMMEDIATE`, which takes the
-  database write lock at `BEGIN`, so a second writer waits up to the busy timeout and then fails
-  with `SQLITE_BUSY`. Proofs that need a losing concurrent writer instead assert that the
-  competitor's `BEGIN` fails with `SQLITE_BUSY` while the first transaction is open, so conflict
-  classification and retries are not exercised on SQLite.
+- One writer at a time. Microsoft.Data.Sqlite begins transactions `IMMEDIATE` by default, which takes
+  the database write lock at `BEGIN`, so a second such writer waits up to the busy timeout and then
+  fails with `SQLITE_BUSY`. Proofs that need a losing concurrent writer with such transactions instead
+  assert that the competitor's `BEGIN` fails with `SQLITE_BUSY` while the first transaction is open,
+  so conflict classification and retries are not exercised on SQLite. A deferred transaction begins
+  without the lock. If another writer commits after it has read, its own write fails with
+  `SQLITE_BUSY_SNAPSHOT`, as the proof of a transcript append from an older view asserts.
 - Every string and `Guid` column is `TEXT` with no declared length, so the key length limits hold
   only through the packages' own checks. A time is `TEXT` in a table written through EF and
   `INTEGER` in a table that Gloaming writes with SQL.

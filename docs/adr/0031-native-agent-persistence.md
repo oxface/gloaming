@@ -71,8 +71,10 @@ a lower budget leaves stored rows readable.
 
 - The budget bounds one copy and not a conversation. Pruning of histories and checkpoints, quotas, and
   histories stored as differences are not covered.
-- An application that starts to keep heads pauses all appends once before its first removal. An append without
-  the mapping leaves the head as it was, so a transaction from before it could still take a removed number.
+- An application that starts to keep heads pauses all appends once before its first removal: after the last
+  host without the heads has stopped, every open transaction that can append ends, on the new hosts too, before
+  appends start again. An append without the mapping leaves the head as it was, so a transaction that read
+  before it could still take a removed number.
 - The heads refuse an append and don't make it wait for its turn. The caller still lets one append to a
   conversation run at a time.
 - State in memory is discarded after a rollback. Calls to models and tools can't be rolled back, and nothing
