@@ -13,7 +13,7 @@ public abstract class ServerColumnBehaviour(TestDatabase provider) : ColumnBehav
         await using var database = Open(connection);
         string sql = Provider.TextColumnLengthsSql(
             "documents",
-            ["agent_history", "agent_checkpoints", "conversation_entries"]
+            ["agent_history", "agent_checkpoints", "conversation_entries", "conversation_heads"]
         );
         var columns = await database.Database.SqlQueryRaw<string>(sql).ToArrayAsync(Token);
         string[] bounded =
@@ -35,6 +35,8 @@ public abstract class ServerColumnBehaviour(TestDatabase provider) : ColumnBehav
             "conversation_entries.partition_key=200",
             "conversation_entries.payload=",
             "conversation_entries.type=100",
+            "conversation_heads.conversation_key=200",
+            "conversation_heads.partition_key=200",
         ];
 
         Assert.Equal(bounded, columns.Order(StringComparer.Ordinal));

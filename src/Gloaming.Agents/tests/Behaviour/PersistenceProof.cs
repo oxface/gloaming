@@ -22,7 +22,8 @@ public abstract class PersistenceProof(TestDatabase provider)
     protected async Task<string> DatabaseAsync()
     {
         var connection = await provider.CreateDatabaseAsync(Token);
-        await using var database = Open(connection);
+        // With the table of the heads, which the sample's own model doesn't map.
+        await using var database = OpenWithHeads(connection);
         await database.Database.EnsureCreatedAsync(Token);
         return connection;
     }
@@ -35,6 +36,10 @@ public abstract class PersistenceProof(TestDatabase provider)
 
     protected DemoContext Open(string connection, string partition = "demo") =>
         new(Options(connection), partition);
+
+    // For a proof that removes entries, which requires the heads.
+    protected DemoContext OpenWithHeads(string connection, params IInterceptor[] interceptors) =>
+        new(ConversationHeadsModel.Options(provider, connection, interceptors));
 
     protected static ChatClientAgent Agent(
         DemoContext database,

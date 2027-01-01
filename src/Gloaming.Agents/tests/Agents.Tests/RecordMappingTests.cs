@@ -86,6 +86,11 @@ public sealed class RecordMappingTests
             "pk_messages",
             "ix_messages_sequence"
         );
+        AssertNames(
+            model => model.ConfigureConversationHeads("documents"),
+            "pk_conversation_heads"
+        );
+        AssertNames(model => model.ConfigureConversationHeads("documents", "tops"), "pk_tops");
 
         static void AssertNames(Action<ModelBuilder> configure, params string[] names)
         {
@@ -106,6 +111,7 @@ public sealed class RecordMappingTests
     [InlineData("history", 60)]
     [InlineData("checkpoint", 51)]
     [InlineData("transcript", 51)]
+    [InlineData("heads", 60)]
     public void RecordMapping_NameOverTheProvidersLimit_IsRefused(string record, int longest)
     {
         Configure(new string('t', longest));
@@ -121,9 +127,55 @@ public sealed class RecordMappingTests
                 model.ConfigureAgentHistory("documents", table);
             else if (record == "checkpoint")
                 model.ConfigureAgentCheckpoints("documents", table);
+            else if (record == "heads")
+                model.ConfigureConversationHeads("documents", table);
             else
                 model.ConfigureConversationTranscript("documents", table);
         }
+    }
+
+    [Fact]
+    public void ConfigureConversationHeads_MissingName_IsRefusedNamingItsParameter()
+    {
+        var model = new ModelBuilder();
+        foreach (string? name in new[] { null, "", " " })
+        {
+            Assert.Equal(
+                "schema",
+                Assert
+                    .ThrowsAny<ArgumentException>(() => model.ConfigureConversationHeads(name!))
+                    .ParamName
+            );
+            Assert.Equal(
+                "table",
+                Assert
+                    .ThrowsAny<ArgumentException>(() =>
+                        model.ConfigureConversationHeads("documents", name!)
+                    )
+                    .ParamName
+            );
+        }
+
+        Assert.Empty(model.Model.GetEntityTypes());
+    }
+
+    [Fact]
+    public void ConfigureConversationHeads_Columns_AreKeyedByConversationAndGuardTheLastSequence()
+    {
+        var head = NpgsqlConventionSetBuilder
+            .CreateModelBuilder()
+            .ConfigureConversationHeads("documents")
+            .Metadata;
+
+        Assert.Equal("documents", head.GetSchema());
+        Assert.Equal(
+            ["partition_key", "conversation_key"],
+            head.FindPrimaryKey()!.Properties.Select(x => x.GetColumnName())
+        );
+        Assert.All(head.FindPrimaryKey()!.Properties, x => Assert.Equal(200, x.GetMaxLength()));
+        var last = head.FindProperty(nameof(ConversationHead.LastSequence))!;
+        Assert.Equal("last_sequence", last.GetColumnName());
+        Assert.True(last.IsConcurrencyToken);
     }
 
     private static async Task AssertRefusedAsync<TRecord>(TRecord record)

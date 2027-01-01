@@ -63,5 +63,5 @@ public sealed class PostgresDuplicateSequenceTests(PostgreSqlFixture postgres)
 public sealed class PostgresTranscriptRemovalTests(PostgreSqlFixture postgres)
     : TranscriptRemovalBehaviour(new PostgreSqlDatabase(postgres));
 
-public sealed class PostgresCompetingRemovalTests(PostgreSqlFixture postgres)
-    : CompetingRemovalBehaviour(new PostgreSqlDatabase(postgres));
+public sealed class PostgresConversationHeadTests(PostgreSqlFixture postgres)
+    : ServerConversationHeadBehaviour(new PostgreSqlDatabase(postgres));

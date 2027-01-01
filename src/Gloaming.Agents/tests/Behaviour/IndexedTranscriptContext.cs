@@ -66,6 +66,7 @@ public sealed class IndexedTranscriptContext(DbContextOptions<IndexedTranscriptC
                 x.Sequence,
             })
             .HasDatabaseName(Index);
+        modelBuilder.ConfigureConversationHeads("documents");
     }
 
     private sealed class RunInstead(Func<DbCommand, Task> run) : DbCommandInterceptor

@@ -31,7 +31,7 @@ public sealed class EfConversationTranscript<TContext>
     /// <param name="database">The caller-owned context the store reads through; an append uses its
     /// connection and current transaction.</param>
     /// <param name="contexts">
-    /// Creates the context each append saves its one entry in, so the caller's own pending changes
+    /// Creates the context each append saves its entry in, so the caller's own pending changes
     /// stay pending. Its contexts must be set to the same partition as <paramref name="database"/>.
     /// A pooled factory is refused.
     /// </param>
@@ -244,11 +244,22 @@ public sealed class EfConversationTranscript<TContext>
     /// Saves one entry after the last one, in the caller's transaction and without committing.
     /// </summary>
     /// <remarks>
-    /// Saves only the entry: the caller's pending changes stay pending. The returned entry is not
-    /// tracked by the caller's context: attach it before relating an entity of your own to it. Of
-    /// the payload, only its size and its UTF-8 encoding are checked, and its text is stored as
-    /// given. A caller that needs the other limits of <see cref="JsonAdmission.Admit"/>, such as
-    /// depth, applies them first.
+    /// <para>
+    /// Saves only the entry, and with it the head of the conversation when the model maps the heads:
+    /// the caller's pending changes stay pending. The returned entry is not tracked by the caller's
+    /// context: attach it before relating an entity of your own to it. Of the payload, only its size
+    /// and its UTF-8 encoding are checked, and its text is stored as given. A caller that needs the
+    /// other limits of <see cref="JsonAdmission.Admit"/>, such as depth, applies them first.
+    /// </para>
+    /// <para>
+    /// With the heads mapped by
+    /// <see cref="ConversationTranscriptModelBuilderExtensions.ConfigureConversationHeads"/>, an
+    /// append takes the higher of the head and the last stored sequence, plus one. It is refused when
+    /// another append has changed the head since it was read, or since the transaction's older view of
+    /// it, so no sequence is used twice, also after entries were removed. Without them, an append
+    /// takes the last stored sequence plus one, and only the unique index refuses a used one, while
+    /// its entry is stored.
+    /// </para>
     /// </remarks>
     /// <param name="id">The entry's ID, unique within the conversation.</param>
     /// <param name="type">
@@ -269,11 +280,16 @@ public sealed class EfConversationTranscript<TContext>
     /// </exception>
     /// <exception cref="InvalidOperationException">The context has no open transaction, the store's
     /// context factory pools its contexts, or the save guard refused the record, as for another
-    /// partition; nothing is saved.</exception>
+    /// partition; nothing is saved. EF also wraps a <see cref="DbUpdateException"/> in this type when its
+    /// provider takes the failure for a transient one, as on SQL Server for a concurrent append that a
+    /// <c>Snapshot</c> transaction meets.</exception>
     /// <exception cref="JsonException">The payload's JSON text is longer than the store's budget or
     /// contains invalid UTF-8; refused before any query.</exception>
-    /// <exception cref="DbUpdateException">The database refused the insert, for example because the
-    /// ID is already used in the conversation or a concurrent append took the sequence.</exception>
+    /// <exception cref="DbUpdateException">The database refused the save, for example because the ID
+    /// is already used in the conversation or a concurrent append took the sequence. With the heads
+    /// mapped, a concurrent append is often reported as the derived
+    /// <see cref="DbUpdateConcurrencyException"/>. Roll the transaction back: where EF makes no
+    /// savepoint, the entry can already be written in it.</exception>
     /// <exception cref="OperationCanceledException">
     /// The token was cancelled, and the append then failed: in EF or the driver, by a refusal of
     /// the save guard, or because the context factory ended with a cancellation of another token or
@@ -313,10 +329,10 @@ public sealed class EfConversationTranscript<TContext>
                 "A transcript append requires the caller's open transaction."
             );
 
-        var sequence = await CallerCancellation.AwaitAndTranslateAsync(
-            Query.Select(x => (long?)x.Sequence).MaxAsync(cancellationToken),
-            cancellationToken
-        ) ?? 0;
+        bool keepsHead = _database.Model.FindEntityType(typeof(ConversationHead)) is not null;
+        var (head, sequence) = keepsHead
+            ? await ReadHeadAsync(cancellationToken)
+            : (null, await ReadLastSequenceAsync(cancellationToken));
         var entry = new ConversationEntry
         {
             PartitionKey = _partitionKey,
@@ -337,11 +353,61 @@ public sealed class EfConversationTranscript<TContext>
             cancellationToken
         );
         own.Add(entry);
+        if (keepsHead)
+            SetHead(own, head, entry.Sequence);
+
         await CallerCancellation.AwaitAndTranslateAsync(SaveAsync(), cancellationToken);
 
         return entry;
 
         // The save is virtual, and an override can throw before it returns its task.
         async Task<int> SaveAsync() => await own.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task<long> ReadLastSequenceAsync(CancellationToken cancellationToken) =>
+        await CallerCancellation.AwaitAndTranslateAsync(
+            Query.Select(x => (long?)x.Sequence).MaxAsync(cancellationToken),
+            cancellationToken
+        ) ?? 0;
+
+    // The stored head, or null without one, and the highest sequence used so far. An entry is above
+    // the head when a host appended it that doesn't map the heads.
+    private async Task<(long? Head, long Last)> ReadHeadAsync(CancellationToken cancellationToken)
+    {
+        var entries = Query;
+        var stored = await CallerCancellation.AwaitAndTranslateAsync(
+            _database
+                .Set<ConversationHead>()
+                .AsNoTracking()
+                .Where(x =>
+                    x.PartitionKey == _partitionKey && x.ConversationKey == _conversationKey
+                )
+                .Select(x => new
+                {
+                    x.LastSequence,
+                    LastEntry = entries.Max(entry => (long?)entry.Sequence),
+                })
+                .SingleOrDefaultAsync(cancellationToken),
+            cancellationToken
+        );
+        return stored is null
+            ? (null, await ReadLastSequenceAsync(cancellationToken))
+            : (stored.LastSequence, Math.Max(stored.LastSequence, stored.LastEntry ?? 0));
+    }
+
+    // The update names the head that was read, and the insert meets the primary key. So the save
+    // fails when another append has committed since, also one that the transaction can't see.
+    private void SetHead(TContext own, long? read, long sequence)
+    {
+        var head = new ConversationHead
+        {
+            PartitionKey = _partitionKey,
+            ConversationKey = _conversationKey,
+            LastSequence = read ?? sequence,
+        };
+        if (read is null)
+            own.Add(head);
+        else
+            own.Attach(head).Property(x => x.LastSequence).CurrentValue = sequence;
     }
 }
