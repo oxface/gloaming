@@ -48,7 +48,9 @@ Gloaming.EventSourcing.EntityFrameworkCore.AggregateStateMapping<TAggregate, TIn
 Gloaming.EventSourcing.EntityFrameworkCore.AggregateStateMapping<TAggregate, TInlineStateRecord>.AggregateStateMapping() -> void
 Gloaming.EventSourcing.EntityFrameworkCore.EventHistoryReader<TEvent, TStreamRecord, TStoredEventRecord>
 Gloaming.EventSourcing.EntityFrameworkCore.EventHistoryReader<TEvent, TStreamRecord, TStoredEventRecord>.EventHistoryReader(Microsoft.EntityFrameworkCore.DbContext! database, string! streamType) -> void
+Gloaming.EventSourcing.EntityFrameworkCore.EventHistoryReader<TEvent, TStreamRecord, TStoredEventRecord>.ReadAfterAsync(TStreamRecord! observedStream, long afterVersion, int maxCount = 100, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Gloaming.EventSourcing.EntityFrameworkCore.ReplayedEvent<TEvent!>!>!>!
 Gloaming.EventSourcing.EntityFrameworkCore.EventHistoryReader<TEvent, TStreamRecord, TStoredEventRecord>.ReadAsync(TStreamRecord! observedStream, long? throughVersion = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Gloaming.EventSourcing.EntityFrameworkCore.ReplayedEvent<TEvent!>!>!>!
+Gloaming.EventSourcing.EntityFrameworkCore.EventHistoryReader<TEvent, TStreamRecord, TStoredEventRecord>.ReadBeforeAsync(TStreamRecord! observedStream, long? beforeVersion = null, int maxCount = 100, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Gloaming.EventSourcing.EntityFrameworkCore.ReplayedEvent<TEvent!>!>!>!
 Gloaming.EventSourcing.EntityFrameworkCore.EventRecordMapping<TEvent, TStreamRecord, TStoredEventRecord>
 Gloaming.EventSourcing.EntityFrameworkCore.EventRecordMapping<TEvent, TStreamRecord, TStoredEventRecord>.EventRecordMapping() -> void
 Gloaming.EventSourcing.EntityFrameworkCore.EventSourcingStorageModelBuilderExtensions
@@ -71,7 +73,9 @@ Gloaming.EventSourcing.EntityFrameworkCore.EventStore<TAggregate, TEvent, TStrea
 Gloaming.EventSourcing.EntityFrameworkCore.EventStoreServiceCollectionExtensions
 Gloaming.EventSourcing.EntityFrameworkCore.EventStreamConflicts
 Gloaming.EventSourcing.EntityFrameworkCore.IEventHistoryReader<TEvent, TStreamRecord>
+Gloaming.EventSourcing.EntityFrameworkCore.IEventHistoryReader<TEvent, TStreamRecord>.ReadAfterAsync(TStreamRecord! observedStream, long afterVersion, int maxCount = 100, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Gloaming.EventSourcing.EntityFrameworkCore.ReplayedEvent<TEvent!>!>!>!
 Gloaming.EventSourcing.EntityFrameworkCore.IEventHistoryReader<TEvent, TStreamRecord>.ReadAsync(TStreamRecord! observedStream, long? throughVersion = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Gloaming.EventSourcing.EntityFrameworkCore.ReplayedEvent<TEvent!>!>!>!
+Gloaming.EventSourcing.EntityFrameworkCore.IEventHistoryReader<TEvent, TStreamRecord>.ReadBeforeAsync(TStreamRecord! observedStream, long? beforeVersion = null, int maxCount = 100, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Gloaming.EventSourcing.EntityFrameworkCore.ReplayedEvent<TEvent!>!>!>!
 Gloaming.EventSourcing.EntityFrameworkCore.IEventStreamRecord
 Gloaming.EventSourcing.EntityFrameworkCore.IEventStreamRecord.ConcurrencyStamp.get -> System.Guid
 Gloaming.EventSourcing.EntityFrameworkCore.IEventStreamRecord.ConcurrencyStamp.set -> void
