@@ -91,6 +91,9 @@ public sealed class EndedTransactionTests(SqliteFixture sqlite)
     // A read may run without a transaction, but not outside the one that the caller believes it is in.
     [Theory]
     [InlineData("history")]
+    [InlineData("history before")]
+    [InlineData("history after")]
+    [InlineData("empty part")]
     [InlineData("state")]
     public async Task Read_AfterTheTransactionEndedUnderneathEf_IsRejectedBeforeAnyQuery(
         string read
@@ -100,15 +103,17 @@ public sealed class EndedTransactionTests(SqliteFixture sqlite)
         var commands = new CommandTrace();
         await using var database = Open(_provider, connection, commands);
         var stream = await database.Set<LedgerStream>().AsNoTracking().SingleAsync(Token);
-        Func<Task> reading =
-            read == "history"
-                ? () =>
-                    new LedgerHistoryReader(database).ReadAsync(stream, cancellationToken: Token)
-                : () =>
-                    new InlineStateReader<LedgerStream, BalanceRow>(database).ReadAsync(
-                        stream,
-                        Token
-                    );
+        var history = new LedgerHistoryReader(database);
+        Func<Task> reading = read switch
+        {
+            "history" => () => history.ReadAsync(stream, cancellationToken: Token),
+            "history before" => () => history.ReadBeforeAsync(stream, cancellationToken: Token),
+            "history after" => () => history.ReadAfterAsync(stream, 0, cancellationToken: Token),
+            "empty part" => () =>
+                history.ReadAfterAsync(stream, stream.Version, cancellationToken: Token),
+            _ => () =>
+                new InlineStateReader<LedgerStream, BalanceRow>(database).ReadAsync(stream, Token),
+        };
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         await reading();
         await transaction.GetDbTransaction().CommitAsync(Token);

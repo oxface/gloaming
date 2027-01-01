@@ -128,7 +128,7 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
         if (persistedStateRow is not null && persistedStateRow.Version > observedStream.Version)
             throw new InvalidDataException("Rebuild state cannot be ahead of its captured stream.");
 
-        var prefix = CapturedPrefix.Capture(observedStream, observedStream.Version);
+        var range = CapturedRange.Capture(observedStream, 0, observedStream.Version);
         // The consumer's reader can return a list that it fills only while it is read.
         var replayedEvents = await DatabaseCancellation.AwaitAndTranslateAsync(
             ReadHistoryAsync(),
@@ -138,7 +138,7 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
             throw new InvalidDataException("IEventHistoryReader.ReadAsync returned a null event.");
 
         // Checked again here, because a consumer's own history reader may not have checked.
-        prefix.Validate(
+        range.Validate(
             replayedEvents
                 .Select(replayedEvent => new HistoryPosition(
                     replayedEvent.StreamVersion,

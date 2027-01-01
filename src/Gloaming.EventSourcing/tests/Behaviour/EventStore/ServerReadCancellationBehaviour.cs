@@ -16,6 +16,8 @@ public abstract class ServerReadCancellationBehaviour(TestDatabase provider)
     [InlineData("load from events", "event_streams")]
     [InlineData("state", "balances")]
     [InlineData("history", "events")]
+    [InlineData("history before", "events")]
+    [InlineData("history after", "events")]
     [InlineData("rebuild", "event_streams")]
     public Task Operation_CancelledWhileItsReadWaits_ThrowsTheCallersCancellation(
         string operation,
@@ -89,6 +91,15 @@ public abstract class ServerReadCancellationBehaviour(TestDatabase provider)
                 ),
                 "history" => new LedgerHistoryReader(database).ReadAsync(
                     stream,
+                    cancellationToken: caller.Token
+                ),
+                "history before" => new LedgerHistoryReader(database).ReadBeforeAsync(
+                    stream,
+                    cancellationToken: caller.Token
+                ),
+                "history after" => new LedgerHistoryReader(database).ReadAfterAsync(
+                    stream,
+                    0,
                     cancellationToken: caller.Token
                 ),
                 _ => new LedgerRebuilder(database).RebuildAsync(id, caller.Token),

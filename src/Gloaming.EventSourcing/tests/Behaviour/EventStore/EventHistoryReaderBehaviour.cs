@@ -132,6 +132,206 @@ public abstract class EventHistoryReaderBehaviour(TestDatabase provider)
         Assert.Empty(database.ChangeTracker.Entries());
     }
 
+    [Fact]
+    public async Task Parts_ReadInBothDirections_CoverEachEventOnceInAscendingOrder()
+    {
+        var (connection, id) = await SeedAsync(provider);
+        await AppendAsync(connection, id, 4, 3, 2);
+        var commands = new CommandTrace();
+        await using var database = Open(provider, connection, commands);
+        var stream = await ObserveAsync(database, id);
+        commands.Commands.Clear();
+        var reader = new ObservedDecoder(database);
+
+        var newest = await reader.ReadBeforeAsync(stream, maxCount: 2, cancellationToken: Token);
+        var middle = await reader.ReadBeforeAsync(stream, newest[0].StreamVersion, 2, Token);
+        var oldest = await reader.ReadBeforeAsync(stream, middle[0].StreamVersion, 2, Token);
+        var first = await reader.ReadAfterAsync(stream, 0, 2, Token);
+        var second = await reader.ReadAfterAsync(stream, first[^1].StreamVersion, 2, Token);
+        var last = await reader.ReadAfterAsync(stream, second[^1].StreamVersion, 2, Token);
+
+        Assert.Equal([(4L, 3), (5L, 2)], Shown(newest));
+        Assert.Equal([(2L, 5), (3L, 4)], Shown(middle));
+        Assert.Equal([(1L, 10)], Shown(oldest));
+        Assert.Equal([(1L, 10), (2L, 5)], Shown(first));
+        Assert.Equal([(3L, 4), (4L, 3)], Shown(second));
+        Assert.Equal([(5L, 2)], Shown(last));
+        // The event before a part is read, but not decoded.
+        Assert.Equal(10, reader.DecodedCount);
+        Assert.Equal(6, commands.Commands.Count);
+        Assert.All(commands.Commands, sql => AssertSelectsWithBothBounds(database, sql));
+        Assert.Empty(database.ChangeTracker.Entries());
+
+        static IEnumerable<(long, int)> Shown(IReadOnlyList<ReplayedEvent<Movement>> part) =>
+            part.Select(item => (item.StreamVersion, item.Event.Amount));
+    }
+
+    [Fact]
+    public async Task Part_BeforeTheFirstOrAfterTheLastEvent_IsEmptyWithoutAQuery()
+    {
+        var (connection, id) = await SeedAsync(provider);
+        var commands = new CommandTrace();
+        await using var database = Open(provider, connection, commands);
+        var stream = await ObserveAsync(database, id);
+        commands.Commands.Clear();
+        var reader = new LedgerHistoryReader(database);
+
+        Assert.Empty(await reader.ReadBeforeAsync(stream, 1, cancellationToken: Token));
+        Assert.Empty(await reader.ReadAfterAsync(stream, stream.Version, cancellationToken: Token));
+        Assert.Empty(commands.Commands);
+    }
+
+    [Fact]
+    public async Task Parts_WithAnAppendBetweenTwoReads_IncludeItOnlyWithTheNewHeader()
+    {
+        var (connection, id) = await SeedAsync(provider);
+        await using var database = Open(provider, connection);
+        var stream = await ObserveAsync(database, id);
+        await AppendAsync(connection, id, 4);
+        var reader = new LedgerHistoryReader(database);
+
+        var latest = await reader.ReadBeforeAsync(stream, cancellationToken: Token);
+        var following = await reader.ReadAfterAsync(stream, 0, cancellationToken: Token);
+        var added = await reader.ReadAfterAsync(
+            await ObserveAsync(database, id),
+            latest[^1].StreamVersion,
+            cancellationToken: Token
+        );
+
+        Assert.Equal([1L, 2L], latest.Select(item => item.StreamVersion));
+        Assert.Equal([1L, 2L], following.Select(item => item.StreamVersion));
+        var appended = Assert.Single(added);
+        Assert.Equal(3, appended.StreamVersion);
+        Assert.Equal(4, appended.Event.Amount);
+    }
+
+    // The part holds versions 3 to 5 of 6, so version 2 is the event directly before it.
+    [Theory]
+    [InlineData("= 2")]
+    [InlineData("= 3")]
+    [InlineData("= 4")]
+    [InlineData("= 5")]
+    [InlineData(">= 1")]
+    public async Task Part_MissingAnEventOfItsOwnOrTheOneBefore_IsRejectedBeforeDecoding(
+        string missing
+    )
+    {
+        var (connection, id) = await SeedSixAsync();
+        await ExecuteAsync(
+            provider,
+            connection,
+            $"DELETE FROM {LedgerTable(provider, "events")} WHERE stream_version {missing}"
+        );
+        await using var database = Open(provider, connection);
+        var reader = new ObservedDecoder(database);
+        var stream = await ObserveAsync(database, id);
+
+        await Assert.ThrowsAsync<EventHistoryException>(() =>
+            reader.ReadBeforeAsync(stream, 6, 3, Token)
+        );
+        await Assert.ThrowsAsync<EventHistoryException>(() =>
+            reader.ReadAfterAsync(stream, 2, 3, Token)
+        );
+        Assert.Equal(0, reader.DecodedCount);
+    }
+
+    [Fact]
+    public async Task Part_WithEventsMissingFurtherAway_IsReturned()
+    {
+        var (connection, id) = await SeedSixAsync();
+        await ExecuteAsync(
+            provider,
+            connection,
+            $"DELETE FROM {LedgerTable(provider, "events")} WHERE stream_version IN (1, 6)"
+        );
+        await using var database = Open(provider, connection);
+        var reader = new LedgerHistoryReader(database);
+        var stream = await ObserveAsync(database, id);
+
+        var before = await reader.ReadBeforeAsync(stream, 6, 3, Token);
+        var after = await reader.ReadAfterAsync(stream, 2, 3, Token);
+
+        Assert.Equal([3L, 4L, 5L], before.Select(item => item.StreamVersion));
+        Assert.Equal([3L, 4L, 5L], after.Select(item => item.StreamVersion));
+    }
+
+    // Every event and the header have one time. The case moves the time of one event, and the end of
+    // the header with the last event, so that only the named rule is broken.
+    [Theory]
+    [InlineData("regression within", 4, 2, typeof(EventHistoryException))]
+    [InlineData("regression before", 2, 2, typeof(EventHistoryException))]
+    [InlineData("outside the header", 5, 20, typeof(InvalidDataException))]
+    public async Task Part_WithATimeThatGoesBackOrLeavesTheHeader_IsRejectedBeforeDecoding(
+        string damage,
+        long version,
+        int seconds,
+        Type expected
+    )
+    {
+        var (connection, id) = await SeedSixAsync();
+        await ExecuteAsync(
+            provider,
+            connection,
+            MoveEventSql(6, 10),
+            MoveHeaderSql("updated_at", 10),
+            MoveEventSql(version, seconds)
+        );
+        await using var database = Open(provider, connection);
+        var reader = new ObservedDecoder(database);
+        var stream = await ObserveAsync(database, id);
+
+        Assert.True(
+            expected.IsInstanceOfType(
+                await Record.ExceptionAsync(() => reader.ReadBeforeAsync(stream, 6, 3, Token))
+            ),
+            damage
+        );
+        Assert.True(
+            expected.IsInstanceOfType(
+                await Record.ExceptionAsync(() => reader.ReadAfterAsync(stream, 2, 3, Token))
+            ),
+            damage
+        );
+        Assert.Equal(0, reader.DecodedCount);
+    }
+
+    [Fact]
+    public async Task Part_ReachingAnEndThatDiffersFromTheHeader_IsRejectedBeforeDecoding()
+    {
+        var (connection, id) = await SeedSixAsync();
+        await ExecuteAsync(
+            provider,
+            connection,
+            MoveHeaderSql("created_at", -1),
+            MoveHeaderSql("updated_at", 1)
+        );
+        await using var database = Open(provider, connection);
+        var reader = new ObservedDecoder(database);
+        var stream = await ObserveAsync(database, id);
+
+        // The first event, as part of the result and as the event before it.
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            reader.ReadBeforeAsync(stream, 4, 3, Token)
+        );
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            reader.ReadAfterAsync(stream, 0, 3, Token)
+        );
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            reader.ReadAfterAsync(stream, 1, 3, Token)
+        );
+        // The last event.
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            reader.ReadBeforeAsync(stream, null, 3, Token)
+        );
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            reader.ReadAfterAsync(stream, 3, 3, Token)
+        );
+        Assert.Equal(0, reader.DecodedCount);
+
+        // A part that reaches neither end doesn't compare them.
+        Assert.Equal(3, (await reader.ReadAfterAsync(stream, 2, 3, Token)).Count);
+    }
+
     [Theory]
     [InlineData("alias")]
     [InlineData("schema")]
@@ -240,6 +440,24 @@ public abstract class EventHistoryReaderBehaviour(TestDatabase provider)
                 StringComparison.Ordinal
             );
             Assert.Contains("ORDER BY", sql, StringComparison.Ordinal);
+
+            commands.Commands.Clear();
+            var last = await new OwnedReader(database).ReadBeforeAsync(stream, null, 2, Token);
+            var first = await new OwnedReader(database).ReadAfterAsync(stream, 0, 2, Token);
+
+            Assert.Equal(amounts[1..], last.Select(item => item.Event.Amount));
+            Assert.Equal(amounts[..2], first.Select(item => item.Event.Amount));
+            Assert.Empty(database.ChangeTracker.Entries());
+            Assert.Equal(2, commands.Commands.Count);
+            Assert.All(commands.Commands, part =>
+            {
+                AssertSelectsWithBothBounds(database, part);
+                Assert.Contains(
+                    Generated(database, "Owner") + " =",
+                    part,
+                    StringComparison.Ordinal
+                );
+            });
         }
     }
 
@@ -275,6 +493,27 @@ public abstract class EventHistoryReaderBehaviour(TestDatabase provider)
                 item => item.Event.Amount
             )
         );
+    }
+
+    private static void AssertSelectsWithBothBounds(DbContext database, string sql)
+    {
+        string version = Generated(database, "stream_version");
+        Assert.StartsWith("SELECT", sql, StringComparison.Ordinal);
+        Assert.Contains(version + " >=", sql, StringComparison.Ordinal);
+        Assert.Contains(version + " <=", sql, StringComparison.Ordinal);
+    }
+
+    private string MoveEventSql(long version, int seconds) =>
+        $"UPDATE {LedgerTable(provider, "events")} SET recorded_at = {provider.AddSecondsSql("recorded_at", seconds)} WHERE stream_version = {version}";
+
+    private string MoveHeaderSql(string column, int seconds) =>
+        $"UPDATE {LedgerTable(provider, "event_streams")} SET {column} = {provider.AddSecondsSql(column, seconds)}";
+
+    private async Task<(string Connection, Guid Id)> SeedSixAsync()
+    {
+        var (connection, id) = await SeedAsync(provider);
+        await AppendAsync(connection, id, 4, 3, 2, 1);
+        return (connection, id);
     }
 
     private async Task<(string Connection, Guid Id)> SeedOwnedAsync()
@@ -340,13 +579,15 @@ public abstract class EventHistoryReaderBehaviour(TestDatabase provider)
     private static Task<LedgerStream> ObserveAsync(LedgerDatabase database, Guid id) =>
         database.Set<LedgerStream>().AsNoTracking().SingleAsync(row => row.Id == id, Token);
 
-    private async Task AppendAsync(string connection, Guid id, int amount)
+    private async Task AppendAsync(string connection, Guid id, params int[] amounts)
     {
         await using var database = Open(provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var store = new LedgerStore(database);
         var aggregate = (await store.GetForWritingAsync(id, cancellationToken: Token))!;
-        aggregate.Move(amount);
+        foreach (int amount in amounts)
+            aggregate.Move(amount);
+
         await store.AppendAsync(aggregate, Token);
         await database.SaveChangesAsync(Token);
         await transaction.CommitAsync(Token);
