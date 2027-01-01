@@ -522,8 +522,7 @@ other. `LOCK_TIMEOUT`, the command timeout and the cancellation token bound the 
 
 - **Closing a set waits for an open release** that holds the set's timeout signal, and holds the set meanwhile.
   A release locks no set, so a transaction that only releases can't deadlock with the closing call over the
-  set. Don't add to a set or time it out in a transaction that has released its signal: it and a closing call
-  that waits for the signal deadlock (error 1205). Release in a transaction of its own.
+  set. [Release in a transaction of its own](../docs/contributions.md#transactions-and-failures).
 - **Several sets in one transaction.** Two transactions that lock the same sets in different orders can deadlock.
   Use one transaction for each, or one order everywhere.
 - **When a call throws, roll the transaction back.** SQL Server keeps the transaction open after most errors. The
