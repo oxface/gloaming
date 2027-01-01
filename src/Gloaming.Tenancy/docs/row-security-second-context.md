@@ -238,6 +238,12 @@ await TenantRls.VerifyLaneAsync(connection, "accounts_lane", cancellationToken);
 - the exempt role doesn't exist;
 - the login doesn't hold the role's privileges, because it was granted the role without `INHERIT` or not at all.
 
+`AddPostgresTenantRlsLane<AccountsLane>("accounts_lane")` records the same checks for the
+[one storage verification](../../Gloaming.StorageVerification/README.md#tenantless-lanes), under the lane's own
+store key. `VerifyGloamingStorageAsync<AccountsLane>(connection)` then makes them on a connection of the lane's
+login, together with the comparison of the tables that you registered under that key. It installs nothing on the
+lane's context.
+
 The lane's login needs `SELECT` on `pg_stat_activity`, as the runtime login does for `VerifyAsync`. Every role has
 it unless it was revoked. Without it the call ends with Npgsql's `PostgresException`, code `42501`, before it
 reports any violation.

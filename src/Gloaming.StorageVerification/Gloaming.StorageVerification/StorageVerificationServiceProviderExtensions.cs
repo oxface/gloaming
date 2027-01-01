@@ -9,7 +9,8 @@ namespace Gloaming.StorageVerification;
 /// <remarks>
 /// <para>
 /// Each registration method that takes a table records it under its store key, and the registration
-/// of tenant row security records its policies under the type of its context. Nothing calls these
+/// of tenant row security records its policies under the type of its context. A tenantless lane is
+/// recorded under a store key of its own, because its login is another one. Nothing calls these
 /// methods for the application: it chooses when.
 /// </para>
 /// <para>
