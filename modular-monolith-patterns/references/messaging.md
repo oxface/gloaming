@@ -179,8 +179,12 @@ A due-time signal is an invitation to reconsider current business state, not aut
 complete a task. Generation/current-state checks remain necessary after cancellation or reassignment.
 Select [finite due intents](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/docs/due-intents.md) when a module
 needs retained occurrence identity, suppression and bounded outbox handoff. The module still
-owns its clock, source rules, transaction, commit and polling. This finite mechanism does
-not supply a calendar, human assignment or workflow deadline policy.
+owns its source rules and the transaction that stages or suppresses. Release in a loop of the
+module's, which owns the clock, transaction, commit and polling, or register the optional
+[hosted worker](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.Hosting/README.md#release-due-intents).
+The worker releases what is due by the host's clock and commits through the transaction source
+that the application registers. This finite mechanism does not supply a calendar, human
+assignment or workflow deadline policy.
 
 Select optional [recurrence](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/docs/recurrence.md)
 when repeated technical work needs retained planning progress. Pin and verify calendar inputs,
