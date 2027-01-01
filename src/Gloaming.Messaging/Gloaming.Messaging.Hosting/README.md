@@ -1,13 +1,13 @@
 # Gloaming.Messaging.Hosting
 
-Two hosted workers for Gloaming.Messaging: one dispatches a module's outbox, one processes a subscription of
-its inbox. Each runs one attempt after another, in a fresh scope.
+Three hosted workers for Gloaming.Messaging: one dispatches a module's outbox, one processes a subscription of
+its inbox, and one releases its due intents. Each runs one attempt after another, in a fresh scope.
 
 ## When to use it
 
-Your host runs dispatch or processing as an `IHostedService`. Only that host references this package. A
-module that enqueues, handles or decides on failures doesn't, and neither does an application that calls
-the dispatcher and the processor in a loop of its own.
+Your host runs dispatch, processing or the release of due intents as an `IHostedService`. Only that host
+references this package. A module that enqueues, stages, handles or decides on failures doesn't, and neither
+does an application that calls the dispatcher, the processor and the release in a loop of its own.
 
 ## Install
 
@@ -19,13 +19,14 @@ It brings `Gloaming.Messaging`, and no storage package, EF Core or transport.
 
 ## Example
 
-A host that dispatches the outbox of one store and processes one subscription of its inbox, on EF Core:
+A host that dispatches the outbox of one store, processes one subscription of its inbox and releases the due
+intents of one scope, on EF Core:
 
 ```csharp
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Hosting;
 
-// Register the context, the dispatcher, the processor and the inbox handler as well.
+// Register the context, the dispatcher, the processor, the inbox handler and the due intents as well.
 services.AddEfOutboxConnectionSource<OrdersDbContext>();
 services.AddEfInboxTransactionSource<OrdersDbContext>();
 
@@ -36,6 +37,9 @@ var polling = new WorkerPollingOptions
 };
 services.AddOutboxWorker<OrdersDbContext>(polling);
 services.AddInboxWorker<OrdersDbContext>("orders.replies", polling);
+
+services.AddDueIntentScopes<OrdersDbContext>(["orders.reminders"]);
+services.AddDueIntentWorker<OrdersDbContext>(polling);
 ```
 
 ## Guides
@@ -50,34 +54,37 @@ services.AddInboxWorker<OrdersDbContext>("orders.replies", polling);
 
 ## Select a worker
 
-Either worker works without the other. Each resolves these services in every attempt's scope, and once at
+Each worker works without the others. It resolves these services in every attempt's scope, and once at
 startup, where a missing one fails the host's start:
 
 | Registration | Resolves for the store |
 | --- | --- |
 | `AddOutboxWorker<TStore>(options, batchSize)` | `IOutboxDispatcher<TStore>` and `IOutboxConnectionSource<TStore>` |
 | `AddInboxWorker<TStore>(subscriptionKey, options, batchSize)` | `IInboxProcessor<TStore>`, the subscription's keyed `IInboxHandler<TStore>` and `IInboxTransactionSource<TStore>`. With a batch size above 1 [each delivery's scope](#process-several-deliveries-in-one-step) resolves the handler, and the store's `IInboxTransactionJoin<TStore>` if there is one |
+| `AddDueIntentWorker<TStore>(options, batchSize)` | `IDueIntents<TStore>`, `IDueIntentScopeSource<TStore>` and `IInboxTransactionSource<TStore>` |
 
-The storage package registers the dispatcher and the processor, and
-[`AddInboxHandler`](../Gloaming.Messaging/README.md#registration) the handler. The two sources are yours, or
-those of the EF adapter:
+The storage package registers the dispatcher, the processor and the due intents, and
+[`AddInboxHandler`](../Gloaming.Messaging/README.md#registration) the handler. The source of the scopes is a
+[fixed list or yours](#release-due-intents). The other two sources are yours, or those of the EF adapter:
 
 - `IOutboxConnectionSource<TStore>` returns an open connection with no transaction on it. Neither the worker
   nor the dispatcher closes it, so the disposal of the scope must, for example through a scoped context or a
   scoped connection.
 - `IInboxTransactionSource<TStore>` begins one transaction on a connection that the scope owns, at an
-  isolation level that the storage package accepts for processing
+  isolation level that the storage package accepts for processing and release
   ([PostgreSQL](../Gloaming.Messaging.Postgres/README.md#transactions-and-isolation), [SQL
   Server](../Gloaming.Messaging.SqlServer/README.md#transactions-and-isolation),
-  [SQLite](../Gloaming.Messaging.Sqlite/README.md#transactions)). The worker runs the step once on it,
-  commits with `CommitAsync` when the step returns, and disposes it either way, which must roll back a
-  transaction that is not committed. It never runs the step or the commit a second time in an attempt.
+  [SQLite](../Gloaming.Messaging.Sqlite/README.md#transactions)). The worker runs the step or the release once
+  on it, commits with `CommitAsync` when that returns, and disposes it either way, which must roll back a
+  transaction that is not committed. It never runs any of them a second time in an attempt. The inbox worker and
+  the due-intent worker of one store share its source.
 
 An EF context with `EnableRetryOnFailure` fails every attempt of an EF inbox handler ([retrying execution
 strategies](../Gloaming.Messaging.EntityFrameworkCore/README.md#retrying-execution-strategies)).
 
 Each call adds a worker. A second call for the same store or subscription polls beside the first, so two
-messages, or two deliveries of one subscription, can be handled at the same time. Nothing here limits
+messages, or two deliveries of one subscription, can be handled at the same time, and two batches of due
+intents released. Nothing here limits
 concurrency across workers or processes, or keeps an order.
 
 The workers wait on the `TimeProvider` of the container, or on the system's when none is registered.
@@ -159,11 +166,58 @@ the attempt's scope. With a larger one:
 An exception from the disposal of a delivery's scope changes no outcome, because the handler has ended by
 then. The worker logs it, commits the step and waits `FailureDelay`.
 
+### Release due intents
+
+`AddDueIntentWorker` repeats the [release](../docs/due-intents.md#release) of a module's due intents into its
+outbox. It publishes nothing: run an outbox worker for the same store, in this host or another.
+
+Register the [scopes](../docs/due-intents.md#stage-and-suppress) that it releases, because nothing else tells
+it which ones the module uses. **A scope that is not listed is never released.** A fixed list is enough when you
+know them at startup:
+
+```csharp
+services.AddDueIntentScopes<OrdersDbContext>(["orders.reminders", "orders.renewals"]);
+services.AddDueIntentWorker<OrdersDbContext>(polling, batchSize: 100); // 100 is the default
+```
+
+When they change while the host runs, register a source of your own in place of `AddDueIntentScopes`:
+
+```csharp
+services.AddScoped<IDueIntentScopeSource<OrdersDbContext>, ShopScopes>();
+
+sealed class ShopScopes(OrdersDbContext database) : IDueIntentScopeSource<OrdersDbContext>
+{
+    public async Task<IReadOnlyList<string>> ListScopesAsync(CancellationToken cancellationToken) =>
+        await database.Shops.Select(shop => shop.ScopeKey).ToListAsync(cancellationToken);
+}
+```
+
+The worker lists the scopes at the start of each round, and then takes them in that order:
+
+- **One attempt releases one batch of one scope, in a transaction of its own.** Nothing else runs in that
+  transaction, as [recurrence](../docs/recurrence.md#transactions-and-storage) and [contribution
+  sets](../docs/contributions.md#transactions-and-failures) ask. A scope with a large backlog gives the others
+  their turn after each batch.
+- **While a round releases anything, the next one follows at once.** A round that released nothing, or listed no
+  scope, is followed by `IdleDelay`. Each round queries every listed scope, so choose a longer delay when there
+  are many: a message then leaves up to that much later.
+- **A batch that fails holds back no other scope.** The worker logs it, waits `FailureDelay`, goes on with the
+  next scope and comes back to the failed one in the next round. Until you repair a scope that fails every time,
+  as with [a message ID that is already in the outbox](../docs/due-intents.md#release), each round has that
+  pause.
+- **The batch size is at least 1,** and bounds the rows that one transaction locks. On SQL Server, [keep it at
+  1,000 or less](../Gloaming.Messaging.SqlServer/README.md#due-intents).
+- **What is due is decided by the host's clock,** the `TimeProvider` of the container, and not by the database's.
+- **Several hosts can run the worker for one store.** No occurrence is released twice. On PostgreSQL and SQL
+  Server they share the backlog, and on SQLite they [take turns](../Gloaming.Messaging.Sqlite/README.md#limits).
+
+The worker stages, suppresses and plans nothing, and deletes no released occurrence.
+
 ## Execution and failure contract
 
 | An attempt | The next attempt starts |
 | --- | --- |
-| found nothing to do | after `IdleDelay` |
+| found nothing to do; of a due-intent worker, the last one of a round that released nothing | after `IdleDelay` |
 | published or processed nothing and recorded a failure, with a batch size above 1 | after `FailureDelay` |
 | returned anything else, with a batch size of 1 a recorded failure too | at once |
 | threw, or its services could not be resolved, or its scope or the scope of a delivery could not be disposed | after `FailureDelay` |
@@ -197,6 +251,7 @@ have, so a logger that throws at one still gets the others.
 | `OutboxClaimNotConfirmedException` | Error | The commit of a claim could not be confirmed. Nothing was published. A claim that was written expires with its lease, and the message is then claimed again. The entry names the message as `MessageId`, or several with `MessageCount` and `MessageIds`. |
 | `InboxFailureAccountingException` | Critical | The failure could not be recorded. The worker's transaction rolls back, so the delivery is not charged and its handler can run again. |
 | What the join or the resolution of the handler throws for a delivery, with a batch size above 1 | Error | Nothing was recorded for the delivery, and it holds back those behind it. The entry names it with `SubscriptionKey`, `ProducerKey` and `MessageId`, and carries the exception. |
+| What a batch of due intents, or the listing of their scopes, throws | Error | The entry of a batch names its scope as `ScopeKey`. Its transaction rolls back, so its occurrences stay pending, unless the commit had succeeded after all. They are then in the outbox and not selected again. |
 | Anything else, a failed connection or commit included | Error | A failed commit can still have stored the outcome, and a dispatcher can throw an exception of your logger or of a telemetry listener after it has stored it. Read the table again before you repair anything, and don't write failure columns yourself. |
 
 None of them says that a receiver rejected the message. See [outbox](../docs/outbox-recovery.md) and
@@ -217,9 +272,9 @@ whatever it quotes, and so is one of yours that wraps an accounting exception. F
 [A loop of your own logs thrown failures
 itself](../Gloaming.Messaging/README.md#logging-a-thrown-failure).
 
-Alert on the logger category, `Gloaming.Messaging.Hosting.OutboxWorker` or
-`Gloaming.Messaging.Hosting.InboxWorker`, and the level. The event names and IDs are derived from the names
-of internal log methods, so a release can change them.
+Alert on the logger category, `Gloaming.Messaging.Hosting.OutboxWorker`,
+`Gloaming.Messaging.Hosting.InboxWorker` or `Gloaming.Messaging.Hosting.DueIntentWorker`, and the level. The
+event names and IDs are derived from the names of internal log methods, so a release can change them.
 
 ### Shutdown
 
@@ -231,14 +286,14 @@ another process.
 After the stop, an `OperationCanceledException` of the attempt ends the worker without a log entry.
 For any other exception it depends on who threw it:
 
-- **Your connection or transaction source, or your join.** An exception with a `DbException` in its
+- **Your source of connections, transactions or scopes, or your join.** An exception with a `DbException` in its
   chain counts as the cancelled call, because a driver can report it so, and is not logged. An outage of
   the database at that moment is then not logged either. Any other exception of the source or join is
   logged.
-- **The dispatcher or the processing step.** Gloaming's own turn the cancelled statements and the
+- **The dispatcher, the processing step or the release.** Gloaming's own turn the cancelled statements and the
   cancelled publisher or handler into an `OperationCanceledException` themselves. Whatever else they
   throw is logged at the level in the table above, also with a `DbException` in it: a claim, an
-  outcome or a failure may not be stored. A dispatcher or processor of your own has to do the same.
+  outcome or a failure may not be stored. An implementation of your own has to do the same.
 
 The worker doesn't undo what the attempt did: a message can have been published. A publisher or
 handler that ignores its token holds the shutdown, because this package sets no deadline of its own.

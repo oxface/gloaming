@@ -21,6 +21,8 @@ public sealed class WorkerCancellationTests
     [InlineData("outbox", false)]
     [InlineData("inbox", true)]
     [InlineData("inbox", false)]
+    [InlineData("due intents", true)]
+    [InlineData("due intents", false)]
     public async Task Worker_StoppedDuringAnAttempt_EndsWithoutALoggedFailure(
         string role,
         bool withItsToken
@@ -50,6 +52,12 @@ public sealed class WorkerCancellationTests
     [InlineData("inbox", false, false)]
     [InlineData("inbox", true, false)]
     [InlineData("inbox", true, true)]
+    [InlineData("due intents", false, false)]
+    [InlineData("due intents", true, false)]
+    [InlineData("due intents", true, true)]
+    [InlineData("due-intent scopes", false, false)]
+    [InlineData("due-intent scopes", true, false)]
+    [InlineData("due-intent scopes", true, true)]
     public async Task Worker_StoppedWhileItsSourceConnects_EndsWithoutALoggedFailure(
         string role,
         bool statement,
@@ -72,6 +80,8 @@ public sealed class WorkerCancellationTests
     [Theory]
     [InlineData("outbox")]
     [InlineData("inbox")]
+    [InlineData("due intents")]
+    [InlineData("due-intent scopes")]
     public async Task Worker_WhoseSourceFailsWithoutADatabaseErrorAfterTheStop_LogsThatFailure(
         string role
     )
@@ -94,6 +104,7 @@ public sealed class WorkerCancellationTests
     [InlineData("outbox", "statement", LogLevel.Error)]
     [InlineData("inbox", "accounting", LogLevel.Critical)]
     [InlineData("inbox", "statement", LogLevel.Error)]
+    [InlineData("due intents", "statement", LogLevel.Error)]
     public async Task Worker_WhoseStepFailsWithADatabaseErrorAfterTheStop_LogsThatFailure(
         string role,
         string step,
@@ -184,6 +195,17 @@ public sealed class WorkerCancellationTests
             services.AddSingleton<IOutboxConnectionSource<Store>>(work);
             services.AddOutboxWorker<Store>(new());
         }
+        else if (role.StartsWith("due", StringComparison.Ordinal))
+        {
+            services.AddSingleton<IDueIntents<Store>>(work);
+            services.AddSingleton<IInboxTransactionSource<Store>>(work);
+            if (role == "due intents")
+                services.AddDueIntentScopes<Store>(["orders"]);
+            else
+                services.AddSingleton<IDueIntentScopeSource<Store>>(work);
+
+            services.AddDueIntentWorker<Store>(new());
+        }
         else
         {
             services.AddSingleton<IInboxProcessor<Store>>(work);
@@ -211,6 +233,8 @@ public sealed class WorkerCancellationTests
             IInboxProcessor<Store>,
             IInboxTransactionSource<Store>,
             IInboxHandler<Store>,
+            IDueIntents<Store>,
+            IDueIntentScopeSource<Store>,
             IInboxTransaction
     {
         private readonly TaskCompletionSource _started = new(
@@ -244,6 +268,41 @@ public sealed class WorkerCancellationTests
             int batchSize,
             CancellationToken cancellationToken
         ) => CancelledAsync<InboxProcessingResult>(cancellationToken);
+
+        public Task<IReadOnlyList<string>> ListScopesAsync(CancellationToken cancellationToken) =>
+            inSource
+                ? CancelledAsync<IReadOnlyList<string>>(cancellationToken)
+                : Task.FromResult<IReadOnlyList<string>>(["orders"]);
+
+        public Task<IReadOnlyList<Guid>> ReleaseAsync(
+            DbTransaction transaction,
+            string scopeKey,
+            DateTimeOffset cutoff,
+            int maxCount,
+            CancellationToken cancellationToken
+        ) => CancelledAsync<IReadOnlyList<Guid>>(cancellationToken);
+
+        public Task StageAsync(
+            DbTransaction transaction,
+            DueIntentKey key,
+            DateTimeOffset dueAt,
+            OutgoingMessage message,
+            CancellationToken cancellationToken
+        ) => throw new NotSupportedException();
+
+        public Task<DueIntentSuppression> SuppressAsync(
+            DbTransaction transaction,
+            DueIntentKey key,
+            CancellationToken cancellationToken
+        ) => throw new NotSupportedException();
+
+        public Task<DueIntentBatchSuppression> SuppressPendingAsync(
+            DbTransaction transaction,
+            string scopeKey,
+            Guid scheduleId,
+            int maxCount,
+            CancellationToken cancellationToken
+        ) => throw new NotSupportedException();
 
         public Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken) =>
             throw new NotSupportedException();

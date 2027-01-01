@@ -3,13 +3,13 @@ using System.Data.Common;
 namespace Gloaming.Messaging;
 
 /// <summary>A transaction that an <see cref="IInboxTransactionSource{TStore}"/> began for one inbox
-/// processing step.</summary>
+/// processing step or one release of due intents.</summary>
 /// <remarks>Disposing it without a commit rolls it back. The commit goes through this object rather
 /// than <see cref="Transaction"/>, so a source that began the transaction through a framework,
 /// such as an EF context, commits it through the same framework.</remarks>
 public interface IInboxTransaction : IAsyncDisposable
 {
-    /// <summary>The database transaction the step and its handler run in.</summary>
+    /// <summary>The database transaction that the step and its handler, or the release, run in.</summary>
     DbTransaction Transaction { get; }
 
     /// <summary>Commits the transaction.</summary>

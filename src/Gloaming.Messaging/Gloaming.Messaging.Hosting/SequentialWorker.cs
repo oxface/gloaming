@@ -3,7 +3,7 @@ using Microsoft.Extensions.Hosting;
 
 namespace Gloaming.Messaging.Hosting;
 
-// The polling loop of both workers. Each attempt resolves what it calls in a fresh async scope,
+// The polling loop of every worker. Each attempt resolves what it calls in a fresh async scope,
 // disposed before any delay. Every exception of an attempt, its scope included, is reported to the
 // logger and waits the failure delay, so that one store's faults, or a logger's, never stop the
 // host's other workers.

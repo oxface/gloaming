@@ -171,6 +171,8 @@ Gloaming.Messaging.IDueIntentBacklog<TStore>
 Gloaming.Messaging.IDueIntentBacklog<TStore>.ReadBacklogAsync(System.Data.Common.DbTransaction! transaction, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.DueIntentBacklogSnapshot!>!
 Gloaming.Messaging.IDueIntentRetention<TStore>
 Gloaming.Messaging.IDueIntentRetention<TStore>.DeleteClosedBatchAsync(System.Data.Common.DbTransaction! transaction, string! scopeKey, System.DateTimeOffset closedBefore, int batchSize, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+Gloaming.Messaging.IDueIntentScopeSource<TStore>
+Gloaming.Messaging.IDueIntentScopeSource<TStore>.ListScopesAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<string!>!>!
 Gloaming.Messaging.IDueIntents<TStore>
 Gloaming.Messaging.IDueIntents<TStore>.ReleaseAsync(System.Data.Common.DbTransaction! transaction, string! scopeKey, System.DateTimeOffset cutoff, int maxCount, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<System.Guid>!>!
 Gloaming.Messaging.IDueIntents<TStore>.StageAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.DueIntentKey! key, System.DateTimeOffset dueAt, Gloaming.Messaging.OutgoingMessage! message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
@@ -952,6 +954,7 @@ static Gloaming.Messaging.InboxProcessingResult.operator ==(Gloaming.Messaging.I
 static Gloaming.Messaging.InboxSubscriptionBacklog.operator !=(Gloaming.Messaging.InboxSubscriptionBacklog? left, Gloaming.Messaging.InboxSubscriptionBacklog? right) -> bool
 static Gloaming.Messaging.InboxSubscriptionBacklog.operator ==(Gloaming.Messaging.InboxSubscriptionBacklog? left, Gloaming.Messaging.InboxSubscriptionBacklog? right) -> bool
 static Gloaming.Messaging.MessagingFailureRules.AdmitCode(string? code, string! paramName) -> void
+static Gloaming.Messaging.MessagingServiceCollectionExtensions.AddDueIntentScopes<TStore>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Collections.Generic.IEnumerable<string!>! scopeKeys) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.MessagingServiceCollectionExtensions.AddInboxFailurePolicy<TStore, TPolicy>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.MessagingServiceCollectionExtensions.AddInboxHandler<TStore, THandler>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! subscriptionKey) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.MessagingServiceCollectionExtensions.AddOutboxFailurePolicy<TStore, TPolicy>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!

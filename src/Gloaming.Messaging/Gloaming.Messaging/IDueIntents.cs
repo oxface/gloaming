@@ -9,8 +9,8 @@ namespace Gloaming.Messaging;
 /// releases the due ones into the module's outbox. Every operation writes at once on the caller's
 /// open transaction and never commits, so its result is provisional until the caller commits.
 /// Commit only when every write in the transaction succeeded; when an operation throws, roll the
-/// transaction back. No worker or publisher runs: the caller supplies the due instants and release
-/// cutoffs, and repeats the release. The database's clock supplies only the time an occurrence was
+/// transaction back. Nothing runs by itself: the caller supplies the due instants and release
+/// cutoffs, and repeats the release, or registers the optional Hosting worker, which does. The database's clock supplies only the time an occurrence was
 /// released or suppressed, which retention compares. An EF caller begins the transaction through
 /// its context and passes <c>GetDbTransaction()</c>.
 /// </remarks>

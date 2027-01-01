@@ -43,7 +43,7 @@ public sealed class EfInboxTransactionSource<TContext> : IInboxTransactionSource
         // nothing and its rollback ends both. EF itself refuses an enlisted context.
         if (_database.Database.GetDbConnection().State != ConnectionState.Closed)
             throw new InvalidOperationException(
-                "Inbox processing begins its transaction on the context's closed connection; use a context whose connection is closed."
+                "The inbox transaction source begins its transaction on the context's closed connection; use a context whose connection is closed."
             );
 
         return new ContextTransaction(

@@ -126,6 +126,7 @@ convention the EF context type or a marker class; Gloaming never resolves it.
 | `IOutboxRetention<TStore>`, `IInboxRetention<TStore>`, `IDueIntentRetention<TStore>` | `DeleteDispatchedBatchAsync`, `DeleteProcessedBatchAsync` and `DeleteClosedBatchAsync` delete one batch of old work. | Your transaction. | [Outbox](../docs/outbox-retention.md), [inbox](../docs/inbox-retention.md) and [due-intent](../docs/due-intents.md#retention) retention |
 | `IOutboxFailurePolicy<TStore>`, `IInboxFailurePolicy<TStore>` | `Decide` chooses a retry or a dead letter. | No transaction. | [Outbox](../docs/outbox-recovery.md#consumer-failure-policy) and [inbox](../docs/inbox-recovery.md#consumer-classification-and-stop-policy) recovery |
 | `IOutboxConnectionSource<TStore>`, `IInboxTransactionSource<TStore>` | Open what one attempt of a hosted worker runs on. | | [Hosting](../Gloaming.Messaging.Hosting/README.md#select-a-worker) |
+| `IDueIntentScopeSource<TStore>` | `ListScopesAsync` names the scopes that the hosted due-intent worker releases. | No transaction. | [Hosting](../Gloaming.Messaging.Hosting/README.md#release-due-intents) |
 | `IInboxTransactionJoin<TStore>` | `JoinAsync` lets the scope of one delivery work in the step's transaction. | The step's transaction, in `InboxDelivery.Transaction`. | [Hosting](../Gloaming.Messaging.Hosting/README.md#process-several-deliveries-in-one-step) |
 
 Where the transaction is yours, you commit it. Some operations refuse an isolation level; the storage
@@ -139,9 +140,9 @@ work would stay committed after the ambient transaction rolled back. Every state
 transaction's `Connection`, so a connection that wraps a driver's must be what its transactions return
 there.
 
-You implement the two sources of the hosted workers and the join, or the [EF
+You implement the connection and the transaction source of the hosted workers and the join, or the [EF
 adapter](../Gloaming.Messaging.EntityFrameworkCore/README.md#hosting-sources) does for a store with a
-context. No storage package does.
+context. No storage package does. The scope source is yours too, or the fixed list of `AddDueIntentScopes`.
 
 ### Registration
 
@@ -176,7 +177,7 @@ under a second store key. Only registrations in one service collection are compa
 module the same tables. Register the roles of one store from one storage package, because each package
 compares names by the rule of its own database.
 
-This package registers your own handlers and policies, each as scoped:
+This package registers your own handlers and policies, each as scoped, and a fixed list of due-intent scopes:
 
 ```csharp
 using Gloaming.Messaging;
@@ -184,10 +185,11 @@ using Gloaming.Messaging;
 services.AddInboxHandler<RenderDbContext, RenderExportHandler>("rendering.jobs");
 services.AddInboxFailurePolicy<RenderDbContext, RenderInboxFailurePolicy>();
 services.AddOutboxFailurePolicy<ExportDbContext, ExportFailurePolicy>();
+services.AddDueIntentScopes<ExportDbContext>(["export.reminders"]);
 ```
 
-A handler is a keyed service under its subscription key. A second policy for a store, or a second handler
-for a store and subscription, throws `InvalidOperationException`. The [hosted
+A handler is a keyed service under its subscription key. A second policy or a second list of
+scopes for a store, or a second handler for a store and subscription, throws `InvalidOperationException`. The [hosted
 worker](../Gloaming.Messaging.Hosting/README.md) resolves the handler; your own loop does it from each
 attempt's scope with `GetRequiredKeyedService<IInboxHandler<TStore>>(subscriptionKey)`.
 
