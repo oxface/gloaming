@@ -9,6 +9,8 @@ public sealed class RegistrationTests
 {
     private const string Subscription = "billing";
 
+    private static readonly TimeSpan Month = TimeSpan.FromDays(30);
+
     [Fact]
     public void HandlerPolicyOrList_RegisteredTwiceForOneStore_IsRefusedNamingTheStore()
     {
@@ -33,6 +35,20 @@ public sealed class RegistrationTests
             (
                 services => services.AddRecurringGenerations<Billing>([]),
                 services => services.AddRecurringGenerations<Billing>([])
+            ),
+            (
+                services => services.AddOutboxRetentionRoutes<Billing>([new("render", Month)]),
+                services => services.AddOutboxRetentionRoutes<Billing>([])
+            ),
+            (
+                services =>
+                    services.AddInboxRetentionLanes<Billing>([new(Subscription, "orders", Month)]),
+                services => services.AddInboxRetentionLanes<Billing>([])
+            ),
+            (
+                services =>
+                    services.AddDueIntentRetentionScopes<Billing>([new("reminders", Month)]),
+                services => services.AddDueIntentRetentionScopes<Billing>([])
             ),
         ];
         foreach (var (first, second) in registrations)
@@ -156,8 +172,16 @@ public sealed class RegistrationTests
         services
             .AddRecurringIntentWorker<Billing>(polling)
             .AddRecurringIntentWorker<Billing>(polling);
+        var hourly = new WorkerPollingOptions { IdleDelay = TimeSpan.FromHours(1) };
+        services
+            .AddOutboxRetentionWorker<Billing>(hourly)
+            .AddOutboxRetentionWorker<Billing>(hourly);
+        services.AddInboxRetentionWorker<Billing>(hourly).AddInboxRetentionWorker<Billing>(hourly);
+        services
+            .AddDueIntentRetentionWorker<Billing>(hourly)
+            .AddDueIntentRetentionWorker<Billing>(hourly);
 
-        Assert.Equal(8, services.Count);
+        Assert.Equal(14, services.Count);
     }
 
     // Every worker takes the one options record and applies the same bounds.
@@ -313,6 +337,105 @@ public sealed class RegistrationTests
         Assert.Equal(typeof(IHostedService), Assert.Single(services).ServiceType);
     }
 
+    // The default of 100 milliseconds suits the workers that deliver messages. Here it is refused, so
+    // that no host gets it by leaving the delay out or by sharing the options of another worker.
+    [Theory]
+    [InlineData(null, 1000, false)]
+    [InlineData(59_999L, 1000, false)]
+    [InlineData(int.MaxValue + 1L, 1000, false)]
+    [InlineData(60_000L, 0, false)]
+    [InlineData(60_000L, 1, true)]
+    [InlineData((long)int.MaxValue, 1, true)]
+    public void RetentionPollingDelay_OnRegistration_IsAdmittedOnlyFromAMinuteOfIdleDelay(
+        long? idleMilliseconds,
+        long failureMilliseconds,
+        bool admitted
+    )
+    {
+        var options = new WorkerPollingOptions
+        {
+            FailureDelay = TimeSpan.FromMilliseconds(failureMilliseconds),
+        };
+        if (idleMilliseconds is { } idle)
+            options = options with { IdleDelay = TimeSpan.FromMilliseconds(idle) };
+
+        foreach (var register in RetentionWorkers)
+            AssertAdmission("options", admitted, services => register(services, options, 1));
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(-1, false)]
+    [InlineData(1001, false)]
+    [InlineData(1, true)]
+    [InlineData(1000, true)]
+    public void RetentionBatchSize_OnRegistration_IsAdmittedOnlyFromOneThroughOneThousand(
+        int batchSize,
+        bool admitted
+    )
+    {
+        var hourly = new WorkerPollingOptions { IdleDelay = TimeSpan.FromHours(1) };
+
+        foreach (var register in RetentionWorkers)
+            AssertAdmission("batchSize", admitted, services =>
+                register(services, hourly, batchSize)
+            );
+    }
+
+    // Its cutoff would be the present or later, and every finished row older than that.
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(-1L)]
+    [InlineData(long.MinValue)]
+    public void RetentionPeriod_ThatIsNotPositive_IsRejected(long ticks)
+    {
+        var period = TimeSpan.FromTicks(ticks);
+
+        Assert.Throws<ArgumentOutOfRangeException>("period", () =>
+            new OutboxRetentionRoute("render", period)
+        );
+        Assert.Throws<ArgumentOutOfRangeException>("period", () =>
+            new InboxRetentionLane(Subscription, "orders", period)
+        );
+        Assert.Throws<ArgumentOutOfRangeException>("period", () =>
+            new DueIntentRetentionScope("reminders", period)
+        );
+    }
+
+    // The deletion would refuse the same key in every round.
+    [Fact]
+    public void RetentionKey_OutsideTheKeyRule_IsRejected()
+    {
+        Assert.Throws<ArgumentException>("routeKey", () => new OutboxRetentionRoute("a ", Month));
+        Assert.Throws<ArgumentException>("subscriptionKey", () =>
+            new InboxRetentionLane("a ", "orders", Month)
+        );
+        Assert.Throws<ArgumentException>("producerKey", () =>
+            new InboxRetentionLane(Subscription, "a ", Month)
+        );
+        Assert.Throws<ArgumentException>("scopeKey", () =>
+            new DueIntentRetentionScope("a ", Month)
+        );
+    }
+
+    [Fact]
+    public void NullRetentionEntry_InAFixedList_IsRejectedWithoutARegistration()
+    {
+        var services = new ServiceCollection();
+
+        Assert.Throws<ArgumentException>("routes", () =>
+            services.AddOutboxRetentionRoutes<Billing>([null!])
+        );
+        Assert.Throws<ArgumentException>("lanes", () =>
+            services.AddInboxRetentionLanes<Billing>([null!])
+        );
+        Assert.Throws<ArgumentException>("scopes", () =>
+            services.AddDueIntentRetentionScopes<Billing>([null!])
+        );
+
+        Assert.Empty(services);
+    }
+
     // A listing with it would fail in every round.
     [Fact]
     public void NullGeneration_InAFixedList_IsRejectedWithoutARegistration()
@@ -363,6 +486,33 @@ public sealed class RegistrationTests
             services.AddInboxWorker<Billing>("billing\t", polling)
         );
         Assert.Empty(services);
+    }
+
+    private static Action<IServiceCollection, WorkerPollingOptions, int>[] RetentionWorkers =>
+        [
+            (services, options, size) => services.AddOutboxRetentionWorker<Billing>(options, size),
+            (services, options, size) => services.AddInboxRetentionWorker<Billing>(options, size),
+            (services, options, size) =>
+                services.AddDueIntentRetentionWorker<Billing>(options, size),
+        ];
+
+    // One worker is registered, or the argument is refused and nothing is.
+    private static void AssertAdmission(
+        string argument,
+        bool admitted,
+        Action<IServiceCollection> register
+    )
+    {
+        var services = new ServiceCollection();
+        if (!admitted)
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(argument, () => register(services));
+            Assert.Empty(services);
+            return;
+        }
+
+        register(services);
+        Assert.Equal(typeof(IHostedService), Assert.Single(services).ServiceType);
     }
 
     private sealed class Billing;

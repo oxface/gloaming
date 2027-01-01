@@ -5,6 +5,7 @@ using Gloaming.Messaging.TestSupport;
 using Gloaming.Messaging.WorkflowBehaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace Gloaming.Messaging.Postgres.Tests;
@@ -544,6 +545,30 @@ public sealed class EfRecurrenceTests(PostgreSqlFixture postgres)
             Recurring,
             new PostgresDueIntents<WorkflowDatabase>(Intents, Outbox)
         );
+}
+
+public sealed class EfRetentionTests(PostgreSqlFixture postgres)
+    : EfRetentionBehaviour(new PostgreSqlDatabase(postgres), Outbox, Inbox, Intents)
+{
+    private static readonly StorageTable Outbox = new("operations", "outbox");
+    private static readonly StorageTable Inbox = new("operations", "inbox");
+    private static readonly StorageTable Intents = new("operations", "due_intents");
+
+    protected override string SchedulingTablesSql =>
+        PostgresMessagingSchema.CreateOutboxTableSql(Outbox)
+        + PostgresMessagingSchema.CreateInboxTableSql(Inbox)
+        + PostgresMessagingSchema.CreateDueIntentTableSql(Intents);
+
+    protected override void AddStorage<TPublisher>(IServiceCollection services) =>
+        services
+            .AddPostgresOutbox<WorkflowDatabase>(Outbox)
+            .AddPostgresOutboxDispatcher<WorkflowDatabase, TPublisher>(Outbox, new())
+            .AddPostgresOutboxRetention<WorkflowDatabase>(Outbox)
+            .AddPostgresInbox<WorkflowDatabase>(Inbox)
+            .AddPostgresInboxProcessor<WorkflowDatabase>(Inbox, TimeSpan.FromMinutes(1))
+            .AddPostgresInboxRetention<WorkflowDatabase>(Inbox)
+            .AddPostgresDueIntents<WorkflowDatabase>(Intents, Outbox)
+            .AddPostgresDueIntentRetention<WorkflowDatabase>(Intents);
 }
 
 public sealed class EfContributionTests(PostgreSqlFixture postgres)

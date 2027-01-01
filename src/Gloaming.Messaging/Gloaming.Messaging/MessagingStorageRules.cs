@@ -317,4 +317,8 @@ public static class MessagingStorageRules
                 $"Use a batch size from 1 through {MaxRetentionBatchSize}."
             );
     }
+
+    // Zero or less would put the cutoff at or after the present, where every finished row is eligible.
+    internal static void AdmitRetentionPeriod(TimeSpan period, string paramName) =>
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(period, TimeSpan.Zero, paramName);
 }

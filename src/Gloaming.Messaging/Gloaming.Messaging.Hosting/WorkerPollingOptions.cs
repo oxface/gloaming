@@ -1,18 +1,21 @@
 namespace Gloaming.Messaging.Hosting;
 
-/// <summary>Polling delays for an optional sequential outbox, inbox, due-intent or recurring-intent
-/// worker.</summary>
+/// <summary>Polling delays for an optional sequential outbox, inbox, due-intent,
+/// recurring-intent or retention worker.</summary>
 public sealed record WorkerPollingOptions
 {
     // Below the longest delay that Task.Delay accepts, so it never refuses an admitted delay.
     private const int MaxDelayMilliseconds = int.MaxValue;
 
+    // Far above the default, so that no retention worker polls at the pace of the other workers.
+    private static readonly TimeSpan MinRetentionIdleDelay = TimeSpan.FromMinutes(1);
+
     /// <summary>The delay after an attempt finds no claimable work, or after a whole round in
-    /// which a due-intent worker released nothing or a recurring-intent worker left no more
-    /// work.</summary>
+    /// which a due-intent worker released nothing, a recurring-intent worker left no more work or a
+    /// retention worker deleted no full batch.</summary>
     /// <remarks>Greater than zero and at most <see cref="int.MaxValue"/> milliseconds; 100
-    /// milliseconds by default. Registering a worker checks it. A worker waits at least 1
-    /// millisecond.</remarks>
+    /// milliseconds by default. A retention worker needs at least one minute, so set it there.
+    /// Registering a worker checks it. A worker waits at least 1 millisecond.</remarks>
     public TimeSpan IdleDelay { get; init; } = TimeSpan.FromMilliseconds(100);
 
     /// <summary>The delay after an attempt that threw, or that published or processed nothing and
@@ -31,6 +34,17 @@ public sealed record WorkerPollingOptions
     {
         Admit(IdleDelay, nameof(IdleDelay), paramName);
         Admit(FailureDelay, nameof(FailureDelay), paramName);
+    }
+
+    internal void AdmitForRetention(string paramName)
+    {
+        Admit(paramName);
+        if (IdleDelay < MinRetentionIdleDelay)
+            throw new ArgumentOutOfRangeException(
+                paramName,
+                IdleDelay,
+                $"{nameof(IdleDelay)} of a retention worker must be at least {MinRetentionIdleDelay.TotalMinutes} minute, such as an hour."
+            );
     }
 
     private static void Admit(TimeSpan delay, string setting, string paramName)
