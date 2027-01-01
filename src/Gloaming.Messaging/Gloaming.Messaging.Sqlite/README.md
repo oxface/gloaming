@@ -148,10 +148,11 @@ Messaging's tables also accept a `tenant_key` tightened to `NOT NULL`.
 | Dead-letter `RedriveAsync`, `DiscardAsync` | The caller's transaction | Its update or delete takes the write lock | The caller |
 | `SqliteOutboxDiagnostics.ReadBacklogAsync`, `SqliteInboxDiagnostics.ReadBacklogAsync`, `SqliteDueIntentDiagnostics.ReadBacklogAsync` | The caller's transaction | Reads only | The caller |
 | `SqliteMessagingSchema.Verify…Async` | An open connection with no transaction on it | Takes no write lock on the table's database | Nobody; the method rolls it back |
-| `SqliteOutboxRetention.DeleteDispatchedBatchAsync`, `SqliteInboxRetention.DeleteProcessedBatchAsync`, `SqliteDueIntentRetention.DeleteClosedBatchAsync` | The caller's transaction | Its delete takes the write lock | The caller |
+| `SqliteOutboxRetention.DeleteDispatchedBatchAsync`, `SqliteInboxRetention.DeleteProcessedBatchAsync`, `SqliteDueIntentRetention.DeleteClosedBatchAsync`, `SqliteWorkflowRetention.DeleteCompletedBatchAsync` | The caller's transaction | Its delete takes the write lock | The caller |
 
 The backlog reads and retention are static methods that need no registration. `AddSqliteOutboxBacklog`,
-`AddSqliteOutboxRetention` and their `Inbox` and `DueIntent` counterparts register the same operations [as
+`AddSqliteOutboxRetention` and their `Inbox` and `DueIntent` counterparts, and
+`AddSqliteWorkflowRetention`, register the same operations [as
 roles](../Gloaming.Messaging/README.md#role-contracts), for code that names no database.
 
 Microsoft.Data.Sqlite's `BeginTransaction()` and EF's `BeginTransaction` begin `IMMEDIATE`: the caller
@@ -255,6 +256,7 @@ End a transaction only through the driver or EF.
 | `AddSqliteContributionSets<TStore>(sets, contributions, maxPayloadBytes, maxExpected)` | `IContributionSets<TStore>`, over the store's registered `IOutbox` and `IDueIntents` | Scoped |
 | `AddSqliteRecurringIntents<TStore>(table)` | `IRecurringIntents<TStore>`, over the store's registered `IDueIntents` | Scoped |
 | `AddSqliteWorkflow<TStore, TStart, TState>(table, definition)` | `IWorkflow<TStart, TState>`, over the store's registered `IOutbox` | Scoped |
+| `AddSqliteWorkflowRetention<TStore>(table)` | `IWorkflowRetention<TStore>` | Scoped |
 
 They resolve their dependencies as the
 [role contracts](../Gloaming.Messaging/README.md#role-contracts) state. Invalid options and route keys fail

@@ -189,6 +189,63 @@ public abstract class WorkflowSuite(WorkflowHarness harness)
         );
     }
 
+    // The role as an application resolves it. It holds only its table.
+    protected IWorkflowRetention<WorkflowDatabase> Retention()
+    {
+        using var provider = harness
+            .AddWorkflowRetention<WorkflowDatabase>(new ServiceCollection())
+            .BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        return scope.ServiceProvider.GetRequiredService<IWorkflowRetention<WorkflowDatabase>>();
+    }
+
+    // Starts a workflow that its first reply completes, and sets the time at which it did.
+    protected async Task<WorkflowSnapshot<WorkspaceState>> Complete(
+        string connection,
+        WorkflowKey key,
+        DateTimeOffset completedAt
+    )
+    {
+        var methods = new WorkspaceMethods();
+        var started = await Start(connection, methods, key);
+        var completed = await Continue(connection, methods, started, false);
+        Assert.Equal(WorkflowStatus.Completed, completed.Status);
+        await SetCompletedAt(connection, key, completedAt);
+        return completed;
+    }
+
+    protected async Task SetCompletedAt(
+        string connection,
+        WorkflowKey key,
+        DateTimeOffset completedAt
+    )
+    {
+        await using var owner = Provider.Connect(connection);
+        await owner.OpenAsync(Token);
+        await using var command = owner.CreateCommand();
+        command.CommandText =
+            $"UPDATE {Provider.Table(Processes.Schema, Processes.Name)} SET completed_at = @at WHERE id = '{key.Id:D}'";
+        var at = command.CreateParameter();
+        at.ParameterName = "at";
+        at.Value = harness.Stored(completedAt);
+        command.Parameters.Add(at);
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(Token));
+    }
+
+    // Whether each workflow is still stored, in the order of the keys.
+    protected async Task<IReadOnlyList<bool>> AreStored(
+        string connection,
+        params WorkflowKey[] keys
+    )
+    {
+        await using var observer = Context(connection);
+        var stored = new bool[keys.Length];
+        for (int index = 0; index < keys.Length; index++)
+            stored[index] = await Stored(observer, $"id = '{keys[index].Id:D}'") == 1;
+
+        return stored;
+    }
+
     protected static OutgoingMessage Command(WorkflowContext context, SetupWorkspace input) =>
         OutgoingMessage.FromPayload(
             context.CommandId,

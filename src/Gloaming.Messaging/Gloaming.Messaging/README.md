@@ -123,7 +123,7 @@ convention the EF context type or a marker class; Gloaming never resolves it.
 | `IRecurringIntents<TStore>` | `RegisterAsync`, `PlanAsync` and `StopAsync` for a recurring schedule. | Your transaction. | [Recurrence](../docs/recurrence.md) |
 | `IOutboxDeadLetters<TStore>`, `IInboxDeadLetters<TStore>` | `ListAsync`, `GetAsync`, `RedriveAsync` and `DiscardAsync`. | Your transaction. | [Outbox](../docs/outbox-recovery.md#authorized-inspection-and-redrive) and [inbox](../docs/inbox-recovery.md#authorized-redrive-of-retained-work) recovery |
 | `IOutboxBacklog<TStore>`, `IInboxBacklog<TStore>`, `IDueIntentBacklog<TStore>` | `ReadBacklogAsync` counts unfinished work: of one route, or of every subscription or scope. | Your transaction. | [Outbox](../docs/outbox-observability.md), [inbox](../docs/inbox-observability.md) and [due-intent](../docs/due-intents.md#backlog) backlog |
-| `IOutboxRetention<TStore>`, `IInboxRetention<TStore>`, `IDueIntentRetention<TStore>` | `DeleteDispatchedBatchAsync`, `DeleteProcessedBatchAsync` and `DeleteClosedBatchAsync` delete one batch of old work. | Your transaction. | [Outbox](../docs/outbox-retention.md), [inbox](../docs/inbox-retention.md) and [due-intent](../docs/due-intents.md#retention) retention |
+| `IOutboxRetention<TStore>`, `IInboxRetention<TStore>`, `IDueIntentRetention<TStore>`, `IWorkflowRetention<TStore>` | `DeleteDispatchedBatchAsync`, `DeleteProcessedBatchAsync`, `DeleteClosedBatchAsync` and `DeleteCompletedBatchAsync` delete one batch of old work. | Your transaction. | [Outbox](../docs/outbox-retention.md), [inbox](../docs/inbox-retention.md), [due-intent](../docs/due-intents.md#retention) and [workflow](../docs/workflows.md#retention) retention |
 | `IOutboxFailurePolicy<TStore>`, `IInboxFailurePolicy<TStore>` | `Decide` chooses a retry or a dead letter. | No transaction. | [Outbox](../docs/outbox-recovery.md#consumer-failure-policy) and [inbox](../docs/inbox-recovery.md#consumer-classification-and-stop-policy) recovery |
 | `IOutboxConnectionSource<TStore>`, `IInboxTransactionSource<TStore>` | Open what one attempt of a hosted worker runs on. | | [Hosting](../Gloaming.Messaging.Hosting/README.md#select-a-worker) |
 | `IDueIntentScopeSource<TStore>` | `ListScopesAsync` names the scopes that the hosted due-intent worker releases. | No transaction. | [Hosting](../Gloaming.Messaging.Hosting/README.md#release-due-intents) |
@@ -178,7 +178,8 @@ read and their retention with one due-intent table. A different table throws
 `InvalidOperationException` with the store key and both tables, because messages would be stored in a table
 that nothing reads, or counted in one that nothing writes. To use a second table on purpose, for example to drain an old one, register its roles
 under a second store key. Only registrations in one service collection are compared, so give every host of a
-module the same tables. Register the roles of one store from one storage package, because each package
+module the same tables. A store can have several workflow tables, so the table of its workflow retention is
+compared with none of them. Register the roles of one store from one storage package, because each package
 compares names by the rule of its own database.
 
 This package registers your own handlers and policies, each as scoped, and fixed lists of due-intent scopes

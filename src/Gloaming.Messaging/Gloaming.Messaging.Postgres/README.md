@@ -149,10 +149,11 @@ Messaging's tables also accept a `tenant_key` tightened to `NOT NULL`. The
 | Dead-letter `ListAsync`, `GetAsync`, `RedriveAsync`, `DiscardAsync` | The caller's transaction | Any isolation level | The caller |
 | `PostgresOutboxDiagnostics.ReadBacklogAsync`, `PostgresInboxDiagnostics.ReadBacklogAsync`, `PostgresDueIntentDiagnostics.ReadBacklogAsync` | The caller's transaction | ReadCommitted | The caller |
 | `PostgresMessagingSchema.Verify…Async` | An open connection with no transaction on it | Begins its own transaction | Nobody; the method rolls it back |
-| `PostgresOutboxRetention.DeleteDispatchedBatchAsync`, `PostgresInboxRetention.DeleteProcessedBatchAsync`, `PostgresDueIntentRetention.DeleteClosedBatchAsync` | The caller's transaction | ReadCommitted | The caller |
+| `PostgresOutboxRetention.DeleteDispatchedBatchAsync`, `PostgresInboxRetention.DeleteProcessedBatchAsync`, `PostgresDueIntentRetention.DeleteClosedBatchAsync`, `PostgresWorkflowRetention.DeleteCompletedBatchAsync` | The caller's transaction | ReadCommitted | The caller |
 
 The backlog reads and retention are static methods that need no registration. `AddPostgresOutboxBacklog`,
-`AddPostgresOutboxRetention` and their `Inbox` and `DueIntent` counterparts register the same operations [as
+`AddPostgresOutboxRetention` and their `Inbox` and `DueIntent` counterparts, and
+`AddPostgresWorkflowRetention`, register the same operations [as
 roles](../Gloaming.Messaging/README.md#role-contracts), for code that names no database.
 
 ReadCommitted is Npgsql's and EF's default. The ReadCommitted operations reject any other
@@ -276,6 +277,7 @@ await transaction.CommitAsync(CancellationToken.None);
 | `AddPostgresContributionSets<TStore>(sets, contributions, maxPayloadBytes, maxExpected)` | `IContributionSets<TStore>`, over the store's registered `IOutbox` and `IDueIntents` | Scoped |
 | `AddPostgresRecurringIntents<TStore>(table)` | `IRecurringIntents<TStore>`, over the store's registered `IDueIntents` | Scoped |
 | `AddPostgresWorkflow<TStore, TStart, TState>(table, definition)` | `IWorkflow<TStart, TState>`, over the store's registered `IOutbox` | Scoped |
+| `AddPostgresWorkflowRetention<TStore>(table)` | `IWorkflowRetention<TStore>` | Scoped |
 
 They resolve their dependencies as the
 [role contracts](../Gloaming.Messaging/README.md#role-contracts) state. Failure codes follow the
@@ -470,6 +472,26 @@ included, begins with the locking read. Row-level security covers the workflow's
 yours, and the `UPDATE` policy has to pass for the locking read as well: a reply or signal whose row
 it hides fails with "No workflow exists". An ID that a hidden row uses is refused with
 `InvalidOperationException`. A table created again starts without grants, policies and row security.
+
+### Workflow retention
+
+[Retention](../docs/workflows.md#retention) deletes one batch in a single statement. It locks the batch with
+`FOR UPDATE SKIP LOCKED` before it deletes, and passes a workflow that another transaction holds, such as an
+open turn or another cleaner. So it waits for no workflow and is never one side of a deadlock over them. It still
+waits for a lock on the whole table. A turn for a workflow of an open batch waits until the batch ends.
+
+The login needs these grants:
+
+- `USAGE` on the schema and `DELETE` on the table;
+- `SELECT` on `workflow_type`, `id`, `status` and `completed_at`;
+- `UPDATE` on one column. PostgreSQL lets a login lock a row only when it may update one, and retention
+  changes none. Grant `UPDATE (completed_at)`: only retention reads that column.
+
+Under row security, give the login policies for `SELECT`, `UPDATE` and `DELETE` that admit the same completed
+workflows. Otherwise a workflow the login can lock but cannot delete can fill a batch on every run. Without a
+policy that admits rows for `UPDATE`, the call deletes nothing and returns zero. Use `WITH CHECK (false)` on the
+`UPDATE` policy so the login can lock those rows but cannot change them, unless another policy allows the change.
+A policy that reads another column, such as `tenant_key`, needs `SELECT` on that column too.
 
 ## Tenancy and row security
 

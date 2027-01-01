@@ -42,7 +42,7 @@ worker](../../samples/Wholesale/Worker/Broker/README.md) has request and reply o
 | [Due intents](docs/due-intents.md) | send a message at a later time, or suppress it, and count what is pending or late |
 | [Contribution sets](docs/contributions.md) | wait for several named results, or a timeout |
 | [Recurring intents](docs/recurrence.md) | repeat work on a schedule |
-| [Workflows](docs/workflows.md) and [their deployments](docs/workflow-deployments.md) | continue on a reply or a signal, and change a workflow that is running |
+| [Workflows](docs/workflows.md) and [their deployments](docs/workflow-deployments.md) | continue on a reply or a signal, delete completed workflows, and change a workflow that is running |
 | [Schema compatibility](docs/schema-compatibility.md) | change a payload while old messages are still queued |
 | [Observability](docs/observability.md) | trace, measure and log attempts |
 | [Process recovery](docs/worker-recovery.md) | know what is safe when a worker or the broker stops |

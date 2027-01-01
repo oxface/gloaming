@@ -703,6 +703,9 @@ public sealed class SqlServerWorkflowTurnTests(SqlServerFixture sqlServer)
 public sealed class SqlServerWorkflowTransactionTests(SqlServerFixture sqlServer)
     : WorkflowTransactionBehaviour(new SqlServerWorkflowHarness(sqlServer));
 
+public sealed class SqlServerWorkflowRetentionTests(SqlServerFixture sqlServer)
+    : WorkflowRetentionBehaviour(new SqlServerWorkflowHarness(sqlServer));
+
 public sealed class SqlServerWorkflowInboxTests(SqlServerFixture sqlServer)
     : WorkflowInboxBehaviour(new SqlServerWorkflowHarness(sqlServer));
 

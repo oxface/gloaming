@@ -349,12 +349,16 @@ public sealed class SqliteWorkflowStatementTests(SqliteFixture sqlite)
             ["reply"] = 4,
             ["reply to an unknown workflow"] = 2,
             ["read"] = 1,
+            ["retention"] = 1,
         }
     )
 {
     protected override async Task<FailingSession> OpenFailingAsync(string connection) =>
         await FailingSqliteSession.OpenAsync(connection, Token);
 }
+
+public sealed class SqliteWorkflowRetentionTests(SqliteFixture sqlite)
+    : WorkflowRetentionBehaviour(new SqliteWorkflowHarness(sqlite));
 
 public sealed class SqliteWorkflowInboxTests(SqliteFixture sqlite)
     : WorkflowInboxBehaviour(new SqliteWorkflowHarness(sqlite));
