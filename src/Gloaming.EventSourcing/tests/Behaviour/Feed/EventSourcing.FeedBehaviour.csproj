@@ -2,6 +2,7 @@
   <!-- The committed feed's shared behaviour suite, which each database's suite derives once, and
        both databases' parts of its harness. -->
   <ItemGroup>
+    <ProjectReference Include="../../TestSupport/EventSourcing.TestSupport.csproj" />
     <ProjectReference Include="../../Fixtures/EventFeed/EventFeed.Proof.csproj" />
     <ProjectReference Include="../../../Gloaming.EventSourcing.Postgres/Gloaming.EventSourcing.Postgres.csproj" />
     <ProjectReference Include="../../../Gloaming.EventSourcing.Sqlite/Gloaming.EventSourcing.Sqlite.csproj" />

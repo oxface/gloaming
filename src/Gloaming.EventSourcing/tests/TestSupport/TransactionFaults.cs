@@ -2,7 +2,7 @@ using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
-namespace Gloaming.Tests.Infrastructure;
+namespace Gloaming.EventSourcing.TestSupport;
 
 // Fails the first visits to one point of a context's transaction, each with a new failure, and
 // records what every attempt did. One instance serves all contexts of a test.

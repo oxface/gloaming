@@ -130,6 +130,45 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
         Assert.Equal(10, await AmountAsync(services));
     }
 
+    // A failure that EF's strategy repeats, and a caller who catches the driver's exception.
+    [Fact]
+    public async Task Activation_WhoseTransientFailurePersistsOnARetryingContext_ThrowsItAsItOccurred()
+    {
+        string connection = await _harness.CreateAsync();
+        await _harness.LedgerAsync(connection, 1, 10);
+        await using var services = _harness.RetryingServices(connection, maxRetryCount: 1, _ =>
+        { });
+        await ProjectOnceAsync(connection);
+        await _harness.SqlAsync(
+            connection,
+            $"""
+            CREATE SEQUENCE app.refusals;
+            CREATE FUNCTION app.refuse() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN PERFORM nextval('app.refusals');
+            RAISE EXCEPTION 'injected' USING ERRCODE = '{PostgresErrorCodes.SerializationFailure}'; END; $$;
+            CREATE TRIGGER refuse BEFORE INSERT ON {_harness.FeedTable("projection_active")}
+            FOR EACH ROW EXECUTE FUNCTION app.refuse();
+            """
+        );
+
+        var failure = await Assert.ThrowsAsync<PostgresException>(() =>
+            _harness.Runner(services).ActivateAsync("ledger", "v1", null, Token)
+        );
+
+        Assert.Equal(PostgresErrorCodes.SerializationFailure, failure.SqlState);
+        // A sequence keeps its value over a rollback, so it counts the attempts.
+        Assert.Equal(
+            2L,
+            await _harness.ScalarAsync(connection, "SELECT last_value FROM app.refusals")
+        );
+    }
+
+    private async Task ProjectOnceAsync(string connection)
+    {
+        await using var services = _harness.Services(connection);
+        await _harness.Runner(services).ProjectNextAsync(Ledger(), LedgerProjection, Limits, Token);
+    }
+
     private ServiceProvider Retrying(string connection, SessionDeath death) =>
         _harness.RetryingServices(connection, maxRetryCount: 1, options =>
             options.AddInterceptors(death)

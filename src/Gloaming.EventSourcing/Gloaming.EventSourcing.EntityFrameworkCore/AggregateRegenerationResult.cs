@@ -7,8 +7,8 @@ namespace Gloaming.EventSourcing.EntityFrameworkCore;
 /// context's execution strategy.</param>
 /// <param name="CapturedHead">The version and time of the rebuilt stream when the status is
 /// <see cref="AggregateRegenerationStatus.Completed"/>; otherwise null.</param>
-/// <param name="CleanupFailure">What disposing the transaction or scope threw after an acknowledged
-/// commit, which it does not undo; otherwise null.</param>
+/// <param name="CleanupFailure">What disposing the transaction or scope, or the context's execution
+/// strategy, threw after an acknowledged commit, which it does not undo; otherwise null.</param>
 public sealed record AggregateRegenerationResult(
     AggregateRegenerationStatus Status,
     int Attempts,

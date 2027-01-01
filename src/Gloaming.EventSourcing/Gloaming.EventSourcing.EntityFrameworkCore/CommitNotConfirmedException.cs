@@ -5,10 +5,10 @@ namespace Gloaming.EventSourcing.EntityFrameworkCore;
 /// writes may or may not be durable.
 /// </summary>
 /// <remarks>
-/// Read the current state in a fresh context before deciding to repeat the operation, which an
-/// execution strategy of the operation's context never does. The
-/// properties name what the operation wrote: <see cref="StreamId"/> for a regeneration,
-/// <see cref="ProjectionName"/> and <see cref="Generation"/> for a projection turn or activation.
+/// Read the current state in a fresh context before deciding to repeat the operation. It doesn't
+/// repeat itself, also when the context has an execution strategy that retries. The properties name
+/// what the operation wrote: <see cref="StreamId"/> for a regeneration, <see cref="ProjectionName"/>
+/// and <see cref="Generation"/> for a projection turn or activation.
 /// The <see cref="Exception.InnerException"/> is what the commit threw. The caller's cancellation is
 /// not a cause: it no longer applies once the commit begins.
 /// </remarks>

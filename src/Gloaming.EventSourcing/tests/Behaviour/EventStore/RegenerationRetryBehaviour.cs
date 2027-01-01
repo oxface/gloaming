@@ -1,4 +1,5 @@
 using Gloaming.EventSourcing.EntityFrameworkCore;
+using Gloaming.EventSourcing.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -126,6 +127,8 @@ public abstract class RegenerationRetryBehaviour(TestDatabase provider)
     }
 
     // One retry gives two attempts. Strategies that multiplied each other would give four.
+    // The caller gets the last failure as it occurred; only the application's own strategy puts it into
+    // EF's exception.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -135,11 +138,14 @@ public abstract class RegenerationRetryBehaviour(TestDatabase provider)
         var faults = Faults(FaultPoint.Saving, count: int.MaxValue);
         await using var container = Retrying(connection, faults);
 
-        var exhausted = await Assert.ThrowsAsync<RetryLimitExceededException>(() =>
+        var thrown = await Record.ExceptionAsync(() =>
             RegenerateAsync(container, id, wrapped, Token)
         );
 
-        Assert.Same(faults.Thrown[^1], exhausted.InnerException);
+        Assert.Same(
+            faults.Thrown[^1],
+            wrapped ? Assert.IsType<RetryLimitExceededException>(thrown).InnerException : thrown
+        );
         Assert.Equal(2, faults.Begun.Count);
         AssertDisposed(faults.Begun);
         await AssertCommittedAsync(Provider, connection, id, Damaged);

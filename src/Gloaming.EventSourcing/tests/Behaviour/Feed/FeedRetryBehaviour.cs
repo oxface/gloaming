@@ -1,5 +1,5 @@
 using Gloaming.EventSourcing.EntityFrameworkCore;
-using Gloaming.Tests.Infrastructure;
+using Gloaming.EventSourcing.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -134,6 +134,8 @@ public abstract class FeedRetryBehaviour(FeedHarness harness)
     }
 
     // One retry gives two attempts. Strategies that multiplied each other would give four.
+    // The caller gets the last failure as it occurred; only the application's own strategy puts it into
+    // EF's exception.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -146,11 +148,14 @@ public abstract class FeedRetryBehaviour(FeedHarness harness)
         await using var services = Retrying(connection, faults);
         var reducer = new ObservedReducer();
 
-        var exhausted = await Assert.ThrowsAsync<RetryLimitExceededException>(() =>
+        var thrown = await Record.ExceptionAsync(() =>
             ProjectAsync(services, reducer, wrapped, Token)
         );
 
-        Assert.Same(faults.Thrown[^1], exhausted.InnerException);
+        Assert.Same(
+            faults.Thrown[^1],
+            wrapped ? Assert.IsType<RetryLimitExceededException>(thrown).InnerException : thrown
+        );
         Assert.Equal(2, reducer.Runs.Count);
         Assert.Equal(First, await AmountAsync(connection));
     }

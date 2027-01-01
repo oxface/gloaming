@@ -54,7 +54,8 @@ public sealed class ProjectionRunner<TContext>
     /// perform external effects. The turn then saves what is still staged, under the context's own
     /// change-detection setting.</para>
     /// <para>A failed turn's scope is discarded. Only an execution strategy of the context repeats the
-    /// turn, and then the reducer runs again, on another context.</para>
+    /// turn, and then the reducer runs again, in another scope. When the strategy gives up, the last
+    /// attempt's failure is thrown as it occurred.</para>
     /// </remarks>
     /// <param name="generation">The generation to advance.</param>
     /// <param name="projection">The reducer that writes a page's output.</param>
@@ -76,8 +77,6 @@ public sealed class ProjectionRunner<TContext>
     /// <exception cref="InvalidDataException">The checkpoint's stored cursor, the installed feed's
     /// identity or a stored event can no longer be read; the inner exception can quote a fragment
     /// of it.</exception>
-    /// <exception cref="RetryLimitExceededException">A transient failure outlasted the retries of the
-    /// context's execution strategy; it is the inner exception.</exception>
     /// <exception cref="DbUpdateException">Saving the reducer's staged output failed.</exception>
     public async Task<ProjectionTurnResult> ProjectNextAsync(
         ProjectionGeneration generation,
@@ -131,8 +130,6 @@ public sealed class ProjectionRunner<TContext>
     /// <exception cref="InvalidDataException">The checkpoint's stored cursor or the installed
     /// feed's identity can no longer be read; the inner exception can quote a fragment of
     /// it.</exception>
-    /// <exception cref="RetryLimitExceededException">A transient failure outlasted the retries of the
-    /// context's execution strategy; it is the inner exception.</exception>
     public async Task<ActivationResult> ActivateAsync(
         string name,
         string generation,

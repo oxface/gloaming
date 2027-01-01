@@ -38,10 +38,12 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
     /// <summary>Rebuilds a stream's inline state and commits it, retrying a lost race up to
     /// <see cref="AggregateRegenerationOptions.MaxAttempts"/> attempts in total.</summary>
     /// <remarks>Any failure other than a lost race is thrown after the attempt's transaction and
-    /// scope are disposed, unless the context's execution strategy repeats the attempt. The strategy
-    /// never repeats a commit that was not acknowledged. A cleanup failure never replaces another one. When nothing was committed and
-    /// only cleanup failed, that failure is thrown. An exception from the event decoding passes
-    /// unchanged; with <c>JsonEventCodec</c> that is an <c>EventDecodingException</c>.</remarks>
+    /// scope are disposed, unless the context's execution strategy repeats the attempt. When the
+    /// strategy gives up, the last attempt's failure is thrown as it occurred. A commit that was not
+    /// acknowledged is never repeated. A cleanup failure never replaces another one. When nothing was
+    /// committed and only cleanup failed, that failure is thrown. An exception from the event decoding
+    /// passes unchanged; with <c>JsonEventCodec</c> that is an
+    /// <c>EventDecodingException</c>.</remarks>
     /// <param name="id">The stream to regenerate.</param>
     /// <param name="options">The attempt limit, retry delay and unique-violation rule.</param>
     /// <param name="cancellationToken">Cancels the operation before its commit begins.</param>
@@ -61,9 +63,6 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
     /// rebuild refused what its history reader or <c>Rehydrate</c> returned.</exception>
     /// <exception cref="Gloaming.Events.History.EventHistoryException">The stream's events have a
     /// gap, a missing or extra version, or recorded times that go back.</exception>
-    /// <exception cref="Microsoft.EntityFrameworkCore.Storage.RetryLimitExceededException">A transient
-    /// failure outlasted the retries of the context's execution strategy; it is the inner
-    /// exception.</exception>
     /// <exception cref="DbUpdateException">The rebuild's save failed for another reason than a lost
     /// race.</exception>
     public async Task<AggregateRegenerationResult> RegenerateAsync(

@@ -44,12 +44,14 @@ internal static class OwnedTransaction
         token.ThrowIfCancellationRequested();
 
         var scope = scopes.CreateAsyncScope();
+        TContext context;
         IExecutionStrategy strategy;
+        bool retries;
         try
         {
-            strategy = scope
-                .ServiceProvider.GetRequiredService<TContext>()
-                .Database.CreateExecutionStrategy();
+            context = scope.ServiceProvider.GetRequiredService<TContext>();
+            strategy = context.Database.CreateExecutionStrategy();
+            retries = strategy.RetriesOnFailure;
         }
         catch
         {
@@ -60,10 +62,10 @@ internal static class OwnedTransaction
         // Inside a strategy that the caller runs, EF's strategies report no retries: the caller's own
         // repeats the whole operation. A strategy that doesn't retry is left out, because it can wrap
         // a failure in an exception of its own.
-        var outcome = strategy.RetriesOnFailure ? await RetryAsync() : await AttemptAsync(scope);
+        var outcome = retries
+            ? await DatabaseCancellation.AwaitAndTranslateAsync(RetryAsync(), token)
+            : await AttemptAsync(scope, context);
 
-        // Only now, because the strategy judges every exception that it sees. It must not repeat a
-        // commit that has begun, nor a cleanup.
         if (outcome.CommitFailure is not null)
             throw notConfirmed(outcome.CommitFailure);
 
@@ -74,35 +76,74 @@ internal static class OwnedTransaction
 
         return outcome;
 
-        // The first scope keeps the context that the strategy belongs to, and each attempt gets one
-        // of its own.
+        // Runs the attempts inside the strategy, each in a scope of its own. The first scope keeps the
+        // context that the strategy belongs to. The strategy decides only whether another attempt
+        // starts. How the operation ended is kept here, because a strategy can judge, wrap or lose
+        // what it is given, and can fail itself after the attempt has committed.
         async Task<Outcome<TResult>> RetryAsync()
         {
-            Outcome<TResult> ended;
+            Outcome<TResult>? ended = null;
+            ExceptionDispatchInfo? failed = null;
+            bool cancelled = false;
+            Exception? fault = null;
             try
             {
-                ended = await DatabaseCancellation.AwaitAndTranslateAsync(ExecuteAsync(), token);
+                await strategy.ExecuteAsync(_ => AttemptOnceAsync(), token);
             }
-            catch
+            catch (Exception thrown)
             {
-                await DisposeAsync(null, scope);
-                throw;
+                // EF's exception for exhausted retries only wraps what the strategy gave up on.
+                fault = thrown is RetryLimitExceededException { InnerException: { } last }
+                    ? last
+                    : thrown;
             }
 
-            var failure = await DisposeAsync(null, scope);
-            return ended with { CleanupFailure = Both(ended.CleanupFailure, failure) };
+            var cleanup = await DisposeAsync(null, scope);
+            if (ended is not null)
+                return ended with
+                {
+                    CleanupFailure = Both(Both(ended.CleanupFailure, fault), cleanup),
+                };
+
+            // The caller cancelled while the strategy waited for the next attempt.
+            bool waiting =
+                !cancelled && fault is OperationCanceledException && token.IsCancellationRequested;
+            if (!waiting)
+                failed?.Throw();
+            if (fault is not null)
+                ExceptionDispatchInfo.Throw(fault);
+
+            throw new InvalidOperationException("The execution strategy ran no attempt.");
+
+            async Task AttemptOnceAsync()
+            {
+                // The operation has ended, and the strategy calls again after a failure of its own.
+                if (ended is not null || cancelled)
+                    return;
+
+                try
+                {
+                    ended = await AttemptAsync(scopes.CreateAsyncScope(), null);
+                }
+                catch (Exception failure)
+                {
+                    failed = ExceptionDispatchInfo.Capture(failure);
+                    // After a cancellation no attempt may follow, so the strategy doesn't see it.
+                    cancelled = token.IsCancellationRequested;
+                    if (!cancelled)
+                        throw;
+                }
+            }
         }
 
-        async Task<Outcome<TResult>> ExecuteAsync() =>
-            await strategy.ExecuteAsync(_ => AttemptAsync(scopes.CreateAsyncScope()), token);
-
-        async Task<Outcome<TResult>> AttemptAsync(AsyncServiceScope attempt)
+        // Disposes the scope that it is given, in which it resolves the context unless it has one.
+        async Task<Outcome<TResult>> AttemptAsync(AsyncServiceScope attempt, TContext? resolved)
         {
             IDbContextTransaction? transaction = null;
             Outcome<TResult> ended;
             try
             {
-                var database = attempt.ServiceProvider.GetRequiredService<TContext>();
+                var database = resolved ?? attempt.ServiceProvider.GetRequiredService<TContext>();
                 resolve?.Invoke(attempt.ServiceProvider);
                 if (
                     database.Database.GetDbConnection().State != System.Data.ConnectionState.Closed
