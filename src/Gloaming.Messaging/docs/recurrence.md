@@ -90,7 +90,8 @@ sealed class RotationEnvelopes : IRecurrenceEnvelopeFactory
 ```
 
 `connection` is open, `clock` is a `TimeProvider` and `dueIntents` is the module's
-`IDueIntents<Maintenance>`. Releasing is separate from planning and can run in another worker.
+`IDueIntents<Maintenance>`. Releasing is separate from planning and can run in another
+worker, such as the [hosted one](due-intents.md#release-in-a-hosted-worker) in place of the second loop.
 
 Registering stages nothing: the first planning call stages the first occurrence. Planning calls your
 `IRecurrenceEnvelopeFactory` once for every occurrence that it stages. `Create` returns the message with the

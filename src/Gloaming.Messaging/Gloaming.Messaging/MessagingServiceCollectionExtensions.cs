@@ -2,13 +2,46 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging;
 
-/// <summary>Registers inbox handlers by subscription key and each store's failure
-/// policies.</summary>
-/// <remarks>A module that owns a handler or policy registers it here without referencing a worker
-/// package. The storage packages' processor and dispatcher registrations resolve the policies; a
-/// worker or the consumer's own loop resolves the keyed handler.</remarks>
+/// <summary>Registers inbox handlers by subscription key, each store's failure policies and the
+/// scopes of its due intents.</summary>
+/// <remarks>A module that owns a handler, a policy or a list of scopes registers it here without
+/// referencing a worker package. The storage packages' processor and dispatcher registrations
+/// resolve the policies; a worker or the consumer's own loop resolves the keyed handler, and a worker
+/// the scopes.</remarks>
 public static class MessagingServiceCollectionExtensions
 {
+    /// <summary>Registers a fixed list of scopes as the store's
+    /// <see cref="IDueIntentScopeSource{TStore}"/>.</summary>
+    /// <remarks>For scopes that change while the host runs, register an
+    /// <see cref="IDueIntentScopeSource{TStore}"/> of your own instead. Starts no
+    /// worker.</remarks>
+    /// <typeparam name="TStore">The key naming the module's due-intent registration.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <param name="scopeKeys">The scopes to release, in the order in which a worker takes them. The
+    /// list is copied.</param>
+    /// <returns>The same service collection.</returns>
+    /// <exception cref="ArgumentException"><see cref="MessagingStorageRules.AdmitKey"/> refuses one of
+    /// <paramref name="scopeKeys"/>.</exception>
+    /// <exception cref="InvalidOperationException">A scope source is already registered for this
+    /// store.</exception>
+    public static IServiceCollection AddDueIntentScopes<TStore>(
+        this IServiceCollection services,
+        IEnumerable<string> scopeKeys
+    )
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(scopeKeys);
+        string[] copy = [.. scopeKeys];
+        foreach (string scopeKey in copy)
+            MessagingStorageRules.AdmitKey(scopeKey, nameof(scopeKeys));
+
+        MessagingStorageRules.AdmitRegistration<IDueIntentScopeSource<TStore>>(services);
+
+        return services.AddSingleton<IDueIntentScopeSource<TStore>>(
+            new FixedDueIntentScopes<TStore>(copy)
+        );
+    }
+
     /// <summary>Registers one scoped inbox failure policy for every subscription of the store.</summary>
     /// <remarks>Without a policy, handler and completion failures are retried after the configured
     /// delay. Unreadable deliveries are dead-lettered either way. The policy receives the

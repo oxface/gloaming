@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Two hosted workers for Gloaming.Messaging: one dispatches a module's outbox, one processes a subscription of its inbox.</Description>
+    <Description>Three hosted workers for Gloaming.Messaging: one dispatches a module's outbox, one processes a subscription of its inbox, one releases its due intents.</Description>
     <PackageTags>messaging;outbox;inbox;hosting</PackageTags>
   </PropertyGroup>
   <ItemGroup>

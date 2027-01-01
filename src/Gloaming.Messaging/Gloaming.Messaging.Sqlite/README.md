@@ -371,7 +371,10 @@ when it is longer than the 150 ms between two tries of the driver:
 - **Inbox worker.** Pause in the `IInboxTransactionSource<TStore>`, before it begins the transaction. With
   EF, write a source that pauses and then calls `EfInboxTransactionSource<TContext>`. A pause in the handler
   only holds the lock longer.
-- **Release and retention.** Pause between the transactions. Start with 200 to 300 ms every two seconds. An
+- **Due-intent worker.** Pause in the `IInboxTransactionSource<TStore>`, as for the inbox worker. Each round
+  takes the write lock once for each scope, also when nothing is due, so raise `IdleDelay` well above its default
+  of 100 ms.
+- **Release and retention in a loop of your own.** Pause between the transactions. Start with 200 to 300 ms every two seconds. An
   empty release takes the write lock too, so don't poll in a tight loop.
 
 The worker resolves a scoped publisher or source anew for each attempt, so keep the time of the last pause

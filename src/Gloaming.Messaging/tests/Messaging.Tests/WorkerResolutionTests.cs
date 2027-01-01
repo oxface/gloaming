@@ -23,6 +23,8 @@ public sealed class WorkerResolutionTests
     [InlineData("outbox", "disposal")]
     [InlineData("inbox", "resolution")]
     [InlineData("inbox", "disposal")]
+    [InlineData("due intents", "resolution")]
+    [InlineData("due intents", "disposal")]
     public async Task WorkerAttempt_WhoseScopeFailsAfterStartup_IsLoggedAndRetriedAfterTheFailureDelay(
         string role,
         string failing
@@ -100,6 +102,8 @@ public sealed class WorkerResolutionTests
     [InlineData("outbox", "disposal")]
     [InlineData("inbox", "attempt")]
     [InlineData("inbox", "resolution")]
+    [InlineData("due intents", "attempt")]
+    [InlineData("due intents", "resolution")]
     public async Task FailedAttempt_WhoseLoggerThrows_IsRetriedAfterTheFailureDelay(
         string role,
         string failing
@@ -141,6 +145,7 @@ public sealed class WorkerResolutionTests
     [Theory]
     [InlineData("outbox")]
     [InlineData("inbox")]
+    [InlineData("due intents")]
     public async Task FailureDelay_AfterALoggerFault_EndsWithTheStop(string role)
     {
         var scopes = new FailingScopes("attempt", failingScope: 3, new IOException("attempt"));
@@ -252,6 +257,13 @@ public sealed class WorkerResolutionTests
             services.AddScoped<IOutboxConnectionSource<Store>, Source>();
             services.AddOutboxWorker<Store>(new() { IdleDelay = Idle, FailureDelay = Failure });
         }
+        else if (role == "due intents")
+        {
+            services.AddScoped<IDueIntents<Store>>(scope => scope.GetRequiredService<Work>());
+            services.AddDueIntentScopes<Store>(["orders"]);
+            services.AddScoped<IInboxTransactionSource<Store>, Source>();
+            services.AddDueIntentWorker<Store>(new() { IdleDelay = Idle, FailureDelay = Failure });
+        }
         else
         {
             services.AddScoped<IInboxProcessor<Store>>(scope => scope.GetRequiredService<Work>());
@@ -319,6 +331,7 @@ public sealed class WorkerResolutionTests
     private sealed class Work(FailingScopes scopes, int scope)
         : IOutboxDispatcher<Store>,
             IInboxProcessor<Store>,
+            IDueIntents<Store>,
             IAsyncDisposable
     {
         public Task<OutboxDispatchResult> DispatchAsync(
@@ -347,6 +360,36 @@ public sealed class WorkerResolutionTests
                     : new InboxProcessingResult(0, 0)
             );
         }
+
+        public Task<IReadOnlyList<Guid>> ReleaseAsync(
+            DbTransaction transaction,
+            string scopeKey,
+            DateTimeOffset cutoff,
+            int maxCount,
+            CancellationToken cancellationToken
+        ) => Task.FromResult<IReadOnlyList<Guid>>(scopes.Attempt(scope) ? [Guid.NewGuid()] : []);
+
+        public Task StageAsync(
+            DbTransaction transaction,
+            DueIntentKey key,
+            DateTimeOffset dueAt,
+            OutgoingMessage message,
+            CancellationToken cancellationToken
+        ) => throw new NotSupportedException();
+
+        public Task<DueIntentSuppression> SuppressAsync(
+            DbTransaction transaction,
+            DueIntentKey key,
+            CancellationToken cancellationToken
+        ) => throw new NotSupportedException();
+
+        public Task<DueIntentBatchSuppression> SuppressPendingAsync(
+            DbTransaction transaction,
+            string scopeKey,
+            Guid scheduleId,
+            int maxCount,
+            CancellationToken cancellationToken
+        ) => throw new NotSupportedException();
 
         public ValueTask DisposeAsync()
         {

@@ -10,7 +10,7 @@ public sealed class RegistrationTests
     private const string Subscription = "billing";
 
     [Fact]
-    public void HandlerOrPolicy_RegisteredTwiceForOneStore_IsRefusedNamingTheStore()
+    public void HandlerPolicyOrScopes_RegisteredTwiceForOneStore_IsRefusedNamingTheStore()
     {
         (Action<IServiceCollection> First, Action<IServiceCollection> Second)[] registrations =
         [
@@ -25,6 +25,10 @@ public sealed class RegistrationTests
             (
                 services => services.AddOutboxFailurePolicy<Billing, OutboxPolicy>(),
                 services => services.AddOutboxFailurePolicy<Billing, OtherOutboxPolicy>()
+            ),
+            (
+                services => services.AddDueIntentScopes<Billing>(["reminders"]),
+                services => services.AddDueIntentScopes<Billing>(["renewals"])
             ),
         ];
         foreach (var (first, second) in registrations)
@@ -144,11 +148,12 @@ public sealed class RegistrationTests
         services
             .AddInboxWorker<Billing>(Subscription, polling)
             .AddInboxWorker<Billing>(Subscription, polling);
+        services.AddDueIntentWorker<Billing>(polling).AddDueIntentWorker<Billing>(polling);
 
-        Assert.Equal(4, services.Count);
+        Assert.Equal(6, services.Count);
     }
 
-    // Both workers take the one options record and apply the same bounds.
+    // Every worker takes the one options record and applies the same bounds.
     [Theory]
     [InlineData(0, 1, false)]
     [InlineData(-1, 1, false)]
@@ -173,6 +178,7 @@ public sealed class RegistrationTests
         [
             services => services.AddOutboxWorker<Billing>(options),
             services => services.AddInboxWorker<Billing>("render", options),
+            services => services.AddDueIntentWorker<Billing>(options),
         ];
 
         foreach (var register in registrations)
@@ -247,6 +253,47 @@ public sealed class RegistrationTests
 
         services.AddInboxWorker<Billing>(Subscription, new(), batchSize);
         Assert.Equal(typeof(IHostedService), Assert.Single(services).ServiceType);
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(-1, false)]
+    [InlineData(1, true)]
+    [InlineData(int.MaxValue, true)]
+    public void DueIntentBatchSize_OnRegistration_IsAdmittedOnlyFromOne(
+        int batchSize,
+        bool admitted
+    )
+    {
+        var services = new ServiceCollection();
+
+        if (!admitted)
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(nameof(batchSize), () =>
+                services.AddDueIntentWorker<Billing>(new(), batchSize)
+            );
+            Assert.Empty(services);
+            return;
+        }
+
+        services.AddDueIntentWorker<Billing>(new(), batchSize);
+        Assert.Equal(typeof(IHostedService), Assert.Single(services).ServiceType);
+    }
+
+    // A release would refuse the same key in every round.
+    [Theory]
+    [InlineData("reminders ")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void ScopeKey_OutsideTheKeyRule_IsRejectedWithoutARegistration(string? scopeKey)
+    {
+        var services = new ServiceCollection();
+
+        Assert.ThrowsAny<ArgumentException>(() =>
+            services.AddDueIntentScopes<Billing>(["reminders", scopeKey!])
+        );
+
+        Assert.Empty(services);
     }
 
     // The processor would refuse the same key on every attempt.

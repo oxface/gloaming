@@ -7,7 +7,8 @@ pending, and release what is due into the [outbox](outbox.md), which publishes i
 It needs the storage package of [PostgreSQL](../Gloaming.Messaging.Postgres/README.md),
 [SQL Server](../Gloaming.Messaging.SqlServer/README.md#due-intents) or
 [SQLite](../Gloaming.Messaging.Sqlite/README.md#due-intents-and-contribution-sets). Nothing runs by itself:
-your code passes the instants and repeats the release.
+your code passes the instants, and repeats the release or registers the [hosted
+worker](#release-in-a-hosted-worker) that does.
 
 ## Setup
 
@@ -105,6 +106,24 @@ the database, and the outbox's budget isn't applied to it.
 - On SQLite, a stored message ID that can't be read holds up its scope too: the release throws
   `InvalidDataException`. Only other SQL can leave one, and the table's own checks refuse nearly every such
   write.
+
+### Release in a hosted worker
+
+The [hosting package](../Gloaming.Messaging.Hosting/README.md#release-due-intents) has a worker that repeats the
+release, so that you don't write the loop, its pauses and its shutdown yourself. On EF Core, where the context
+is the store key:
+
+```csharp
+services.AddPostgresDueIntents<PersonnelDbContext>(dueIntentTable, outboxTable);
+services.AddEfInboxTransactionSource<PersonnelDbContext>();
+services.AddDueIntentScopes<PersonnelDbContext>(["reminders"]);
+services.AddDueIntentWorker<PersonnelDbContext>(new WorkerPollingOptions(), batchSize: 100);
+```
+
+It releases what is due by the host's clock, one batch of one scope in each transaction, and comes back to a
+scope until nothing in it is due. Several hosts can run it side by side. A store without an EF context registers
+an `IInboxTransactionSource<TStore>` of its own, and scopes that change while the host runs come from an
+`IDueIntentScopeSource<TStore>` of your own.
 
 ## The receiver decides
 

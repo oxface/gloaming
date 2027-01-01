@@ -63,6 +63,9 @@ public abstract class EfSchedulingSuite(TestDatabase provider)
         return connection;
     }
 
+    protected DbContextOptionsBuilder Use(DbContextOptionsBuilder options, string connection) =>
+        provider.Use(options, connection);
+
     protected WorkflowDatabase Context(string connection) =>
         new(provider.Use(new DbContextOptionsBuilder<WorkflowDatabase>(), connection).Options);
 
