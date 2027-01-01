@@ -5,8 +5,10 @@ namespace Gloaming.EventSourcing.EntityFrameworkCore;
 /// <summary>Writes one feed page's output for a projection generation through an EF
 /// context.</summary>
 /// <remarks>It is the consumer's reducer. <see cref="ProjectionRunner{TContext}.ProjectNextAsync"/>
-/// calls it inside the turn's transaction and states what it may write; it can run again after a
-/// rollback.</remarks>
+/// calls it inside the turn's transaction and states what it may write. It can run again for the same
+/// events after a rollback, also within one call when the context's execution strategy retries, so it
+/// keeps nothing between runs. A pooled context can be the same instance again, after EF has reset
+/// it.</remarks>
 /// <typeparam name="TContext">The context that the turn resolves for the projection's
 /// output.</typeparam>
 public interface IProjection<TContext>

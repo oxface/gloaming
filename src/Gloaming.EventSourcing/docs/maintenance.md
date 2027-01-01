@@ -91,13 +91,14 @@ The defaults are one attempt and no delay. The rebuilder must use the `TContext`
 commits only that context's transaction.
 
 **The scope factory gives a fresh context.** The context tracks nothing, has no transaction and its connection is
-closed; otherwise, and inside an ambient transaction, the call throws `InvalidOperationException`. When the context
-needs a tenant or another operation context, pass a factory that establishes it before it returns the scope, and that
-disposes the scope when this fails. For a tenant of `Gloaming.Tenancy`,
+closed; otherwise, and inside an ambient transaction, the call throws `InvalidOperationException`. So neither a
+regeneration nor a projection works on an in-memory SQLite database that lives on one open connection, as `:memory:`
+does; use a file. When the context needs a tenant or another operation context, pass a factory that establishes it
+before it returns the scope, and that disposes the scope when this fails. For a tenant of `Gloaming.Tenancy`,
 [`ForTenantContext`](../../Gloaming.Tenancy/Gloaming.Tenancy/README.md#scopes-that-another-operation-creates) makes one,
 as in
 [stock-position maintenance](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionMaintenance.cs),
-whose caller has already authorized the tenant. Such a failure is thrown and not retried.
+whose caller has already authorized the tenant. `MaxAttempts` does not repeat such a failure.
 
 | Status | Meaning |
 | --- | --- |
@@ -116,12 +117,13 @@ Every other ending is thrown, after the attempt's transaction and scope are disp
 You can call it again, after you corrected the cause of a failure: it replays the whole current history and gives the
 header another stamp.
 
-**Only a lost race is retried,** one that `EventStreamConflicts` recognizes and whose entries all belong to the
-attempt's context. A deadlock, a serialization failure, another constraint or invalid data is thrown at once. Two
-rebuilds that insert the same missing state row lose with a unique violation. On SQL Server, set
-`AggregateRegenerationOptions.UniqueViolations` to
-[the database's rule](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#classifying-a-lost-race); without it,
-that attempt fails without a retry. If your classifier throws, the save's own failure is thrown and not retried.
+**`MaxAttempts` retries only a lost race,** one that `EventStreamConflicts` recognizes and whose entries all belong to
+the attempt's context. A deadlock, a serialization failure, another constraint or invalid data is thrown at once, unless
+[the context's execution strategy](#retrying-execution-strategies) repeats it. Two rebuilds that insert the same missing
+state row lose with a unique violation. On SQL Server, set `AggregateRegenerationOptions.UniqueViolations` to
+[the database's rule](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#classifying-a-lost-race). Without it, or
+when your classifier throws, the save's own failure isn't taken for a lost race: `MaxAttempts` doesn't repeat it, but
+the context's execution strategy can.
 
 [Stock-position regeneration](../../../samples/Wholesale/Worker/Maintenance/stock-regeneration.md) is a complete
 command, with exit codes and what an operator does after each outcome.
@@ -164,8 +166,9 @@ the checkpoint, and the runner commits both together. It commits only `Applied` 
 - **Write rows of its generation.** It stages them, saves them itself or runs SQL on the context's connection, always
   in the turn's transaction. The turn's credentials must be able to write every row that a page produces, and a page
   can hold events of several owners.
-- **Run more than once for the same events,** because a turn that rolled back is repeated by the next one. So it has
-  no outside effects and appends no source events.
+- **Run more than once for the same events,** because a turn that rolled back is repeated by the next one, or within the
+  same call by [the context's execution strategy](#retrying-execution-strategies). So it has no outside effects, keeps
+  nothing in its fields between runs and appends no source events.
 - **Leave the transaction alone.** When the reducer commits, rolls back or disposes it through EF or the driver, or
   closes the connection, the turn fails with "The callback replaced or completed the owning transaction." What the
   reducer committed stays stored, and the next turn applies the same events again.
@@ -197,7 +200,8 @@ the checkpoint, and the runner commits both together. It commits only `Applied` 
 ### How a turn ends
 
 A failure is thrown as it occurred, after the transaction and scope are disposed: an event that the reducer can't
-apply, a constraint, a failed save. Nothing skips an event, so the next turn meets it again.
+apply, a constraint, a failed save. With [retries on the context](#retrying-execution-strategies), that is the failure
+of the last attempt. Nothing skips an event, so the next turn meets it again.
 `CommitNotConfirmedException` means that the commit began and was not acknowledged; it names the projection and
 generation. Read the stored checkpoint and pointer
 ([PostgreSQL](../Gloaming.EventSourcing.Postgres/README.md#inspect-state-after-an-indeterminate-commit),
@@ -216,6 +220,7 @@ This applies to a regeneration, a turn and an activation.
 - **Before the commit,** a cancelled call throws `OperationCanceledException` with your token on every database. When
   the driver reported a failure instead, or the driver or your code threw a cancellation with another token, that
   exception is the inner one. The operation recognizes a failure by a `DbException` in its chain.
+  This covers everything before the commit, also the creation of the scope and its services.
   In its own calls to EF it also recognizes an `InvalidOperationException` or a `DbUpdateException`,
   because SqlClient can, rarely, report a cancelled command without a `DbException`. So the
   cancellation can also stand for a real database error or a conflict that arrived after it, or for
@@ -223,36 +228,59 @@ This applies to a regeneration, a turn and an activation.
   inner exception before you repeat the call.
   Any other failure of your reducer or your projection is thrown as it is, also the
   `InvalidOperationException` of a cancelled command that your code runs.
+- **Whether you had cancelled is read when something fails,** before anything is disposed. A cancellation that comes only
+  during the cleanup changes nothing about a failure before it: that one is thrown as it occurred.
 - **Once the commit has begun,** cancellation is not observed. The driver's timeout bounds the commit, on PostgreSQL
   `Command Timeout` in the connection string, and the call then throws `CommitNotConfirmedException`.
 - **Your own `Rehydrate` and `Evolve`** are not interrupted.
 - **When disposing the transaction or the scope fails** after an acknowledged commit, the result keeps its status and
   `CleanupFailure` holds the error. It never replaces the operation's own failure. When nothing was committed and only
-  the cleanup failed, it is thrown and nothing is retried.
+  the cleanup failed, it is thrown, and neither `MaxAttempts` nor the context's execution strategy repeats the
+  attempt.
 
 ## Retrying execution strategies
 
-A regeneration and a turn begin a transaction themselves. With `EnableRetryOnFailure` on the context that they
-resolve, EF refuses a query or save in a transaction that was not begun inside its execution strategy, so every
-regeneration and every turn that has events throws `InvalidOperationException` ("The configured execution strategy …
-does not support user-initiated transactions"). Nothing is stored, and neither `MaxAttempts` nor the next turn helps.
-A turn without new events and an activation work, because they run no EF query or save.
+With `EnableRetryOnFailure` on the context, or an execution strategy of your own that retries, a regeneration, a turn
+and an activation run inside that strategy without a wrapper of yours. Each attempt gets a fresh scope and transaction,
+and a context from that scope. The strategy decides which failures it repeats, how often and after which delay. The
+operation takes it from a context in a further scope, which your scope factory creates once for each turn, activation or
+attempt of `MaxAttempts`.
 
-Do one of these:
+- **A value that your scope factory or a constructor sets in an `AsyncLocal`,** such as a tenant, holds for the whole
+  attempt, until its scope is disposed, and for no other attempt. What the further scope sets is where each attempt
+  starts.
+- **Your code can run more than once in one call:** the scope factory, `Rehydrate`, `Evolve` and the reducer. The
+  transaction of the earlier run is rolled back, but the reducer is the same object, so it keeps nothing in its fields
+  between runs. None of them may have an outside effect.
+- **A pooled context can be the same instance again.** EF resets its own state when the context returns to the pool.
+  Fields that you added to the context are yours to reset, as with any pooled context.
+- **A commit that was not confirmed is not repeated within the call,** also when the strategy itself fails after it.
+  `CommitNotConfirmedException` reaches you, and the write can be stored or not. Regenerate the stream again: it replays
+  the current history, so either case ends the same. For a turn, the next one goes on from the stored checkpoint and
+  applies no event twice. For an activation, [read the stored pointer](#how-a-turn-ends) first.
+- **When the strategy gives up,** the failure of the last attempt is thrown as it occurred, such as the driver's
+  exception. EF's `RetryLimitExceededException`, or what a strategy of your own makes of the failure, doesn't replace it.
+- **A failure of the strategy itself** after the operation ended counts as a cleanup failure, as the strategy threw it:
+  it is in `CleanupFailure` after an acknowledged commit, and is thrown when nothing was committed.
+- **Your cancellation before the first attempt or between two** starts no other one. You get
+  `OperationCanceledException` with your token, whatever the strategy makes of it, also when you cancel after the last
+  attempt failed and before the strategy has ended.
+  The inner exception is what the strategy threw, such as `RetryLimitExceededException`, or the last attempt's failure
+  when it threw nothing. A strategy's own `OperationCanceledException` with your token reaches you as it is.
+  When the operation had ended without a commit, a failed cleanup is a second cause, in an `AggregateException` inside.
+  When you cancel while a failed attempt is disposed, no other starts either, and you get that attempt's failure.
+- **`MaxAttempts` counts lost races only.** EF's strategies don't repeat a lost race. Each of these attempts has the
+  strategy's full number of retries, and `Attempts` in the result doesn't count those.
 
-- **Leave `EnableRetryOnFailure` off** on the context that the operation's scope resolves.
-- **Call the whole operation inside a strategy.** Take it from another instance of the context; the operation still
-  resolves its own from a fresh scope at each repeat:
+**A wrapper of your own keeps working.** Inside a strategy that you run, the operation leaves the repeats to yours, and
+the two don't multiply when both derive from EF's `ExecutionStrategy`, as those of the providers do. Three things
+differ:
 
-  ```csharp
-  await using var scope = scopes.CreateAsyncScope();
-  var strategy = scope.ServiceProvider.GetRequiredService<LedgerDatabase>().Database.CreateExecutionStrategy();
-  var result = await strategy.ExecuteAsync(
-      token => regenerator.RegenerateAsync(id, options, token), cancellationToken);
-  ```
-
-  A failure that the strategy takes for transient then repeats the operation. A commit that was not confirmed is not
-  repeated: `CommitNotConfirmedException` reaches you.
+- Your strategy repeats the whole call. One number of retries covers all of it, and each repeat counts `MaxAttempts`
+  from the start.
+- Exhausted retries reach you as your strategy reports them, which is `RetryLimitExceededException` with EF's.
+- Whether `CommitNotConfirmedException` is repeated is then up to your strategy. Those of EF's providers leave it alone;
+  one of your own must not take it for transient.
 
 `RebuildAsync` in your own transaction needs the
 [same care as an append](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#retrying-execution-strategies).

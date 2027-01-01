@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <ProjectReference Include="../../TestSupport/EventSourcing.TestSupport.csproj" />
     <ProjectReference Include="../../../Gloaming.EventSourcing.EntityFrameworkCore/Gloaming.EventSourcing.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../Fixtures/CounterStorage/CounterStorage.Proof.csproj" />
     <ProjectReference Include="../../../../../tests/Support/EntityFrameworkCore/TestSupport.EntityFrameworkCore.csproj" />

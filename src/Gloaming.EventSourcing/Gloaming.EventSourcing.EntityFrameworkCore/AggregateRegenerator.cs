@@ -8,7 +8,8 @@ namespace Gloaming.EventSourcing.EntityFrameworkCore;
 /// <remarks>Each attempt begins a ReadCommitted transaction. SQLite runs it serializable, and its
 /// <c>BEGIN</c> can wait for another writer and fail before any load. The scope factory returns
 /// scopes in which any operation context that the context needs, such as a tenant, is already
-/// established.</remarks>
+/// established. When the context's execution strategy retries, each attempt runs inside it, and the
+/// strategy can repeat the attempt in another scope until its commit begins.</remarks>
 /// <typeparam name="TAggregate">The aggregate, whose <see cref="IAggregateRebuilder{TAggregate}"/>
 /// each scope provides.</typeparam>
 /// <typeparam name="TContext">The context that the rebuilder saves through.</typeparam>
@@ -37,9 +38,12 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
     /// <summary>Rebuilds a stream's inline state and commits it, retrying a lost race up to
     /// <see cref="AggregateRegenerationOptions.MaxAttempts"/> attempts in total.</summary>
     /// <remarks>Any failure other than a lost race is thrown after the attempt's transaction and
-    /// scope are disposed, and a cleanup failure never replaces it. When nothing was committed and
-    /// only cleanup failed, that failure is thrown. An exception from the event decoding passes
-    /// unchanged; with <c>JsonEventCodec</c> that is an <c>EventDecodingException</c>.</remarks>
+    /// scope are disposed, unless the context's execution strategy repeats the attempt. When the
+    /// strategy gives up, the last attempt's failure is thrown as it occurred. A commit that was not
+    /// acknowledged is never repeated. A cleanup failure never replaces another one. When nothing was
+    /// committed and only cleanup failed, that failure is thrown. An exception from the event decoding
+    /// passes unchanged; with <c>JsonEventCodec</c> that is an
+    /// <c>EventDecodingException</c>.</remarks>
     /// <param name="id">The stream to regenerate.</param>
     /// <param name="options">The attempt limit, retry delay and unique-violation rule.</param>
     /// <param name="cancellationToken">Cancels the operation before its commit begins.</param>
