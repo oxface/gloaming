@@ -30,8 +30,7 @@ audit.Property(row => row.Details).HasColumnType("jsonb"); // PostgreSQL
 
 // In the registration:
 services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connection));
-services.AddScoped<IAudit<AppDbContext>, EfAudit<AppDbContext>>();
-services.AddAuditSaveGuard<AppDbContext>();
+services.AddAudit<AppDbContext>(); // IAudit<AppDbContext> and the save guard
 
 // In the operation, with the injected AppDbContext and IAudit<AppDbContext>:
 await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
@@ -56,7 +55,7 @@ await transaction.CommitAsync(cancellationToken);
 
 ## Guides
 
-- [Setup](#setup), [staging and saving](#staging-and-saving) and [what the guard refuses](#what-the-guard-refuses).
+- [Setup](#setup), [registration](#registration), [staging and saving](#staging-and-saving) and [what the guard refuses](#what-the-guard-refuses).
 - [What an entry holds](#what-an-entry-holds), with [details](#details-admission) and their
   [versions](#payload-schema-versions).
 - [Your own wrapper](#your-own-wrapper), the [timeline of a subject](#timeline-of-a-subject) and
@@ -74,11 +73,30 @@ names and add indexes. It adds no query filter and no tenant ownership.
   108 on SQL Server and 32,747 on SQLite.
 - **Give `Details` a column type.** EF's SQL Server and SQLite providers have no mapping for `JsonElement`: map it as text
   with a value converter there, as [database support](../../../docs/compatibility.md#database-support) shows.
-- **Register the guard for each context.** `AddAuditSaveGuard` also installs the
-  [save coordinator](../../Gloaming.EntityFrameworkCore/README.md#registration) that runs it. For options that you build
-  yourself, call `UseGloamingSaveCoordinator` too. Some mistakes
-  [report nothing](../../Gloaming.EntityFrameworkCore/README.md#saves-that-no-guard-checks), and then no guard runs.
 - **The table comes with your own migrations.** Give the application's login only `SELECT` and `INSERT` on it.
+
+## Registration
+
+Call `AddAudit<TContext>()` once for each context, after `AddDbContext`. It registers:
+
+- **`IAudit<TContext>`,** scoped, as an `EfAudit<TContext>` on the context of the same scope.
+- **The save guard,** with the [save coordinator](../../Gloaming.EntityFrameworkCore/README.md#registration) that runs
+  it. For options that you build yourself, call `UseGloamingSaveCoordinator` too. Some mistakes
+  [report nothing](../../Gloaming.EntityFrameworkCore/README.md#saves-that-no-guard-checks), and then no guard runs.
+
+`AddAudit<TContext>(maxDetailsBytes)` does the same with another [limit for the details](#details-admission).
+
+**Repeated calls.** `AddAudit<TContext>()` keeps an `IAudit<TContext>` that is already registered, your own or one with
+a limit, and a second call changes nothing. The overload with a limit throws `InvalidOperationException` when there is
+one.
+
+**By hand.** Where you construct `EfAudit` yourself or put a class of your own behind `IAudit<TContext>`, register that
+and the guard:
+
+```csharp
+services.AddScoped<IAudit<AppDbContext>, EfAudit<AppDbContext>>(); // Or your own class.
+services.AddAuditSaveGuard<AppDbContext>();
+```
 
 ## Staging and saving
 
@@ -142,11 +160,10 @@ The constructor refuses an undefined value and JSON `null` with `ArgumentExcepti
 `JsonException`. The entry keeps its own copy of the text, so you can dispose the `JsonDocument`.
 
 `Stage` checks the size, and throws `JsonException` for details over the
-[size budget](../../Gloaming.Json/README.md#size-budget): 1 MiB unless you pass `maxDetailsBytes` to `EfAudit`:
+[size budget](../../Gloaming.Json/README.md#size-budget): 1 MiB unless you pass another limit to the registration, or as `maxDetailsBytes` to the constructor of `EfAudit`:
 
 ```csharp
-services.AddScoped<IAudit<AppDbContext>>(provider =>
-    new EfAudit<AppDbContext>(provider.GetRequiredService<AppDbContext>(), 64 * 1024));
+services.AddAudit<AppDbContext>(maxDetailsBytes: 64 * 1024);
 ```
 
 PostgreSQL's `jsonb` [can return a longer text](../../Gloaming.Json/README.md#a-value-can-read-back-longer) than the budget
@@ -216,11 +233,11 @@ These throw `InvalidOperationException`:
 | --- | --- |
 | `Configure this context's audit model before staging.` | The model of the context that `EfAudit` got doesn't call `ConfigureAudit`. |
 | `Audit staging requires the caller's open transaction.` | `Stage` ran without a transaction, or after it had ended. |
-| `Register the 'audit' capability for <Context> with services.AddAuditSaveGuard.` | The model calls `ConfigureAudit`, and the guard isn't registered. Only an installed save coordinator reports it. |
+| `Register the 'audit' capability for <Context> with services.AddAuditSaveGuard.` | The model calls `ConfigureAudit`, and the guard isn't registered. `AddAudit` registers it too. Only an installed save coordinator reports it. |
 | `Tracked audit records cannot be edited or deleted.` | A save would change or delete an entry. |
 | `Save audits in the active native transaction that staged them.` | A save would store an entry outside the transaction that staged it: in a retry or a later operation on the same context, without a transaction, through another context, or after the transaction ended. |
 
-`EfAudit` refuses a `maxDetailsBytes` that isn't positive with `ArgumentOutOfRangeException`. Exceptions of EF and the
+`EfAudit` and `AddAudit` refuse a `maxDetailsBytes` that isn't positive with `ArgumentOutOfRangeException`. Exceptions of EF and the
 database reach you unchanged.
 
 ## What the guard doesn't see
