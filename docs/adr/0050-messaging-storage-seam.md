@@ -167,9 +167,13 @@ consults them.
 `IOutboxConnectionSource<TStore>` yields an open connection, and an `IInboxTransactionSource<TStore>`
 begins a transaction. The due-intent worker also takes its scopes from an `IDueIntentScopeSource<TStore>` of
 `Gloaming.Messaging`, for which the consumer registers an implementation of its own or a fixed list, and the
-recurring-intent worker likewise takes its generations from an `IRecurringGenerationSource<TStore>`. With a
-batch size above 1 the inbox worker also awaits an `IInboxTransactionJoin<TStore>` in each delivery's scope,
-if one is registered. The worker, not a consumer callback, sequences begin, step, commit and dispose, and
+recurring-intent worker likewise takes its generations from an `IRecurringGenerationSource<TStore>`. The
+opt-in retention workers take their routes, lanes or scopes, each with a period, from an
+`IOutboxRetentionSource<TStore>`, an `IInboxRetentionSource<TStore>` or an
+`IDueIntentRetentionSource<TStore>`, for which the consumer likewise registers an implementation or a fixed
+list. They delete only what is listed, with a cutoff from the host's clock. With a batch size above 1 the
+inbox worker also awaits an `IInboxTransactionJoin<TStore>` in each delivery's scope, if one is registered.
+The worker, not a consumer callback, sequences begin, step, commit and dispose, and
 runs neither the step nor the commit twice. The commit goes through the source's object, so with a context
 EF's interceptors still run. The connection source, transaction source and join interfaces live in
 `Gloaming.Messaging`, so that the EF adapter implements them without referencing Hosting.

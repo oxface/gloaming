@@ -256,10 +256,51 @@ You read the header first. `ReadAsync` returns every event from version 1 to the
 `throughVersion`, and leaves out what was appended later. It checks positions and times before it decodes a payload:
 `EventHistoryException` for a gap, a missing or extra version or a time that goes back, `InvalidDataException` for a
 header or times that don't fit. A version inside an append is a state that no reader ever saw committed. All selected
-events are in memory; there is no paging.
+events are in memory, so show a long stream [in parts](#a-part-of-a-stream).
 
 It needs no transaction, tracks nothing and keeps your query filters. Like `InlineStateReader.ReadAsync`, it throws
 `InvalidOperationException` before any query when the context's transaction was ended underneath EF.
+
+### A part of a stream
+
+`ReadBeforeAsync` returns the last events before a version, and `ReadAfterAsync` the first ones after a version:
+
+```csharp
+// The newest events, then the ones before them. An existing stream has at least one event.
+var latest = await history.ReadBeforeAsync(stream, maxCount: 50, cancellationToken: cancellationToken);
+if (latest[0].StreamVersion > 1)
+{
+    var earlier = await history.ReadBeforeAsync(stream, latest[0].StreamVersion, 50, cancellationToken);
+}
+
+// Later: read the header again, then only what was appended since.
+var current = await database.Set<LedgerStream>().AsNoTracking()
+    .SingleAsync(row => row.Id == stream.Id, cancellationToken);
+var added = await history.ReadAfterAsync(current, latest[^1].StreamVersion, 50, cancellationToken);
+```
+
+| | `ReadBeforeAsync` | `ReadAfterAsync` |
+| --- | --- | --- |
+| Version | 1 to the header's + 1, excluded; null starts at the end | 0 to the header's, excluded; 0 starts at the first event |
+| There is more when | The first returned version is above 1 | The last returned version is below the header's |
+| Empty when | `beforeVersion` is 1 | `afterVersion` is the header's version |
+
+- **Order and limit.** Both return the events in ascending order, at most `maxCount`, which is from 1 to 1,000 and 100
+  unless given. Each call is one query for at most `maxCount` + 1 rows, or none for an empty part.
+- **A version from a client** can be out of range, which throws `ArgumentOutOfRangeException`. Compare it with the
+  header's version first. A version past the header's means that the header is older than what the client has seen.
+- **An append between two reads** is left out until you read the header again. The parts have no overlap and no gap,
+  also with a newer header.
+- **What is checked.** The header, and of the part's events everything that `ReadAsync` checks. The event before the
+  part is read too, to check its version and time, but not decoded: when it is missing or damaged, the part fails.
+- **What is not checked.** Events further away: a part can succeed although another part of the stream is damaged. The
+  times of the first and last event are compared with the header only when the read reaches them. So use a part to show
+  history, and never to rebuild state.
+
+The rest is as for `ReadAsync`. Your own `IEventHistoryReader` has both methods through default bodies, which call its
+`ReadAsync` from version 1 to the end of the part. Implement them when its streams are long. For an empty part they
+call nothing: they check the header's version and times, but refuse neither a header of another stream type nor a
+transaction that has ended.
 
 ## Payload admission
 
