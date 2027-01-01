@@ -33,6 +33,9 @@ internal sealed class PostgresWorkflowHarness(PostgreSqlFixture postgres)
         WorkflowDefinition<TStart, TState> definition
     ) => services.AddPostgresWorkflow<TStore, TStart, TState>(Processes, definition);
 
+    public override IServiceCollection AddWorkflowRetention<TStore>(IServiceCollection services) =>
+        services.AddPostgresWorkflowRetention<TStore>(Processes);
+
     // One batch on a connection of its own.
     internal static async Task SqlAsync(string connection, string sql)
     {

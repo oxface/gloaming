@@ -598,6 +598,9 @@ public sealed class EfContributionTests(PostgreSqlFixture postgres)
 public sealed class PostgresWorkflowTurnTests(PostgreSqlFixture postgres)
     : WorkflowTurnBehaviour(new PostgresWorkflowHarness(postgres));
 
+public sealed class PostgresWorkflowRetentionTests(PostgreSqlFixture postgres)
+    : WorkflowRetentionBehaviour(new PostgresWorkflowHarness(postgres));
+
 public sealed class PostgresWorkflowInboxTests(PostgreSqlFixture postgres)
     : WorkflowInboxBehaviour(new PostgresWorkflowHarness(postgres));
 
@@ -627,6 +630,7 @@ public sealed class PostgresWorkflowStatementTests(PostgreSqlFixture postgres)
             ["reply"] = 3,
             ["reply to an unknown workflow"] = 3,
             ["read"] = 1,
+            ["retention"] = 1,
         }
     )
 {

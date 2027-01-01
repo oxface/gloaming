@@ -33,6 +33,26 @@ public sealed class SqlServerWorkflowTriggerTests(SqlServerFixture sqlServer)
         await AssertStored(connection, methods, started.Key, next, 2);
     }
 
+    [Fact]
+    public async Task Retention_BesideATriggerThatReturnsARow_ReturnsTheDeletedCount()
+    {
+        var connection = await Database();
+        var old = new DateTimeOffset(2001, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        await Complete(connection, new(Guid.NewGuid()), old);
+        await Complete(connection, new(Guid.NewGuid()), old);
+        await CreateReturningTriggerAsync(connection, "DELETE");
+
+        await using var database = Provider.Connect(connection);
+        await database.OpenAsync(Token);
+        await using var transaction = await database.BeginTransactionAsync(Token);
+
+        Assert.Equal(
+            2,
+            await Retention()
+                .DeleteCompletedBatchAsync(transaction, "workspace", old.AddDays(1), 10, Token)
+        );
+    }
+
     // The returned 0 is what a statement that changed nothing counts.
     private async Task CreateReturningTriggerAsync(string connection, string statement)
     {

@@ -32,7 +32,8 @@ public interface IWorkflow<TStart, TState>
     /// When two equal starts compete, the start handler can run for both; only the stored one's
     /// request is sent. A start whose own handler throws, or whose turn is refused, throws even
     /// when another start is storing the workflow; repeated with equal input after that one commits,
-    /// it returns the progress. When this throws, roll the transaction back: the row can already be
+    /// it returns the progress. After <see cref="IWorkflowRetention{TStore}"/> deleted the completed
+    /// workflow, a start with the same key runs it again. When this throws, roll the transaction back: the row can already be
     /// written, and a commit would store the workflow without its request.</remarks>
     /// <param name="transaction">The caller's open transaction.</param>
     /// <param name="key">The new workflow's identity.</param>
