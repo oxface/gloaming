@@ -8,8 +8,11 @@ public sealed class SqlServerWorkflowRetentionLockingTests(SqlServerFixture sqlS
 {
     // Retention finds the oldest in the whole type, with no index on the time. What it keeps locked
     // are the rows of its batch: with a lock on each eligible row SQL Server would lock the table
-    // instead, from some thousands on. An index of the consumer's, as the guide describes it, adds
-    // one entry for each row.
+    // instead, from some thousands on.
+    //
+    // With an index of the consumer's, as the guide describes it, the delete also locks one entry for
+    // each row, which is all that the ownIndex cases prove. At this size SQL Server still reads the
+    // clustered index to find the oldest, so no case covers a read through the consumer's index.
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, false)]

@@ -580,11 +580,13 @@ The runtime login needs `SELECT` and `UPDATE`, and `INSERT` to start workflows.
 
 [Retention](../docs/workflows.md#retention) deletes one batch in a single statement and waits for no lock on a
 workflow's row. It looks for the oldest with shared locks that it doesn't keep, then locks its batch
-(`XLOCK, READPAST, ROWLOCK`) and deletes it. Both reads pass a workflow that another transaction holds, such as an
-open turn or another cleaner. So only the rows of the batch stay locked until your transaction ends, and a turn for
-one of them waits that long. So does a start of a new workflow whose key range ends at one.
+(`XLOCK, READPAST, ROWLOCK`) and deletes it. The first read passes only workflows that are locked exclusively, such
+as the batch of another cleaner. An open turn that repeats a start or a reply of a completed workflow holds an
+update lock, which only the second read passes. So only the rows of the batch stay locked until your transaction
+ends, and a turn for one of them waits that long. So does a start of a new workflow whose key range ends at one.
 
-A batch can be smaller than it could be when more than 1,000 of the oldest workflows are in open turns. The
+The first read takes 1,000 workflows more than the batch size, to replace those that the second one passes. **When
+more than 1,000 of them are in open turns, the batch gets smaller,** although other eligible workflows are free. The
 deletion also locks the row's entry in every index that you added, and waits when another transaction holds it. It
 waits for a lock on a whole page or table too, [as the other retention does](#intake-and-retention).
 

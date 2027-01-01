@@ -505,6 +505,7 @@ public sealed class IdentifierLimitTests()
         table => new SqlServerInboxRetention<Billing>(table),
         table => new SqlServerDueIntentBacklog<Billing>(table),
         table => new SqlServerDueIntentRetention<Billing>(table),
+        table => new SqlServerWorkflowRetention<Billing>(table),
         table => new SqlServerContributionSets<Billing>(
             table,
             new("billing", "contributions"),
@@ -562,6 +563,15 @@ public sealed class IdentifierLimitTests()
                 new UntouchableTransaction(),
                 table,
                 "billing",
+                DateTimeOffset.UnixEpoch,
+                1,
+                Token
+            ),
+        table =>
+            SqlServerWorkflowRetention.DeleteCompletedBatchAsync(
+                new UntouchableTransaction(),
+                table,
+                "order",
                 DateTimeOffset.UnixEpoch,
                 1,
                 Token

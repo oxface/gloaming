@@ -238,7 +238,7 @@ recognize it by:
 | What arrives | What happens |
 | --- | --- |
 | **A start with the same key** | **The workflow runs again from the start, with new requests,** whether the input is equal or not, and for any tenant |
-| A reply to the deleted workflow | `InvalidOperationException`, because no workflow exists. In an inbox handler that is a failed delivery, which is [retried until your failure policy dead-letters it](inbox-recovery.md) |
+| A reply to the deleted workflow | `InvalidOperationException`, because no workflow exists. In an inbox handler that is a failed delivery, which is retried until your [failure policy](inbox-recovery.md#consumer-classification-and-stop-policy) dead-letters it. **Without a policy the retries never end** |
 | The same reply, after the workflow was started again | `InvalidDataException`, because it answers no request of the new run |
 | A signal | `InvalidOperationException`. If the workflow was started again and waits for this signal, the signal runs |
 | `ReadAsync` | Null, as for a workflow that never existed |
@@ -252,7 +252,7 @@ Keep a workflow longer than any of these can take:
   only after that. So don't count on a receipt that [inbox retention](inbox-retention.md#what-expiry-means)
   deletes earlier.
 - **A repeat of a reply,** counted in the same way. It runs nothing, but it fails, and a failed delivery
-  is work for somebody.
+  is work for somebody. Without a failure policy it is also retried without end.
 - The time for which somebody reads the outcome from the workflow. Copy what you need for longer into a business
   row.
 
@@ -271,8 +271,9 @@ or don't delete workflows of that type.
   [SQLite](../Gloaming.Messaging.Sqlite/README.md#pauses-for-other-writers).
 - An error or a cancellation throws, and nothing is retried. After a lost commit response, run the job again with
   the same cutoff.
-- **Each batch reads every workflow of the type,** because the table has no index on `completed_at`. For a large
-  table, add one of your own in your migration, on `workflow_type`, `completed_at` and `id`, filtered to
+- **Each batch reads every workflow of the type,** because the table has no index on `completed_at`. A smaller
+  batch doesn't shorten that read. On SQLite it runs under the write lock, so every other writer waits for it. For
+  a large table, add one of your own in your migration, on `workflow_type`, `completed_at` and `id`, filtered to
   `completed_at IS NOT NULL`. The [verification](../../Gloaming.StorageVerification/README.md) accepts it.
 - Authorize the call in your own code. EF query filters don't apply; grants and row security do, where the
   database has them.
