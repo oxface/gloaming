@@ -22,7 +22,7 @@ internal sealed partial class InboxWorker<TStore>(
     {
         _ = ResolveProcessor(services);
         _ = ResolveHandler(services);
-        _ = ResolveSource(services);
+        ResolveSource(services).VerifyInboxStep();
         if (batchSize > 1)
             _ = services.GetService<IInboxTransactionJoin<TStore>>();
     }

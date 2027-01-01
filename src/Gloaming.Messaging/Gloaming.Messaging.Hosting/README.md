@@ -84,8 +84,11 @@ generations](#plan-recurring-intents). The other two sources are yours, or those
   roll back a transaction that is not committed. It never runs any of them a second time in an attempt. The
   inbox worker, the due-intent worker and the recurring-intent worker of one store share its source.
 
-An EF context with `EnableRetryOnFailure` fails every attempt of an EF inbox handler ([retrying execution
-strategies](../Gloaming.Messaging.EntityFrameworkCore/README.md#retrying-execution-strategies)).
+The inbox worker doesn't start with the EF adapter's transaction source over a context that has
+`EnableRetryOnFailure`, or another strategy that retries. Leave it off on that context; the other workers run
+with it ([retrying execution
+strategies](../Gloaming.Messaging.EntityFrameworkCore/README.md#retrying-execution-strategies)). A transaction
+source of your own can refuse the start of the inbox worker too, in its `VerifyInboxStep`.
 
 Each call adds a worker. A second call for the same store or subscription polls beside the first, so two
 messages, or two deliveries of one subscription, can be handled at the same time, and two batches of due

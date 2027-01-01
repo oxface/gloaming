@@ -86,6 +86,13 @@ start again after the migration.
 | --- | --- |
 | After the [publication's deadline](../src/Gloaming.Messaging/docs/outbox.md#the-time-a-publication-has), an exception of the publisher that is or contains a `DbException`, as it was thrown | A `TimeoutException` with that exception inside, also for a database error that has nothing to do with the deadline. An `IOutboxFailurePolicy` that matches the driver's type, for example to dead-letter a duplicate, also reads `InnerException` of a `TimeoutException`. `PublicationFailure` of an `OutboxFailureAccountingException` changes in the same way |
 
+### Inbox workers and retrying execution strategies
+
+| What 0.4.0 accepted | What to change |
+| --- | --- |
+| An inbox worker with the EF adapter's transaction source over a context with `EnableRetryOnFailure`, or with another execution strategy that retries | The host doesn't start: `StartAsync` of the worker throws `InvalidOperationException`. Remove the setting from that context in the host that runs the worker; the worker tries a failed delivery again without it. This also holds where every handler writes only with ADO.NET on `InboxDelivery.Transaction`, or only calls a Gloaming workflow on it, which 0.4.0 processed. A handler that queried or saved through the context failed in each attempt, and each failure counted against its delivery: [redrive](../src/Gloaming.Messaging/docs/inbox-recovery.md#authorized-redrive-of-retained-work) those that your failure policy dead-lettered |
+| A transaction source of your own that calls `EfInboxTransactionSource<TContext>` | It compiles and runs as before. Implement `VerifyInboxStep` and call the one of the EF source, so that the worker refuses such a context at startup for you too |
+
 ### Agent workflow turns
 
 `StartAsync` and `ResumeAsync` of `NativeWorkflowExecution` take the checkpoint store instead of a

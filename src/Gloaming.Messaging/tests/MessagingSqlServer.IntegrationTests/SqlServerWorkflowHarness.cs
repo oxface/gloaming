@@ -1,5 +1,6 @@
 using Gloaming.Messaging.WorkflowBehaviour;
 using Gloaming.Tests.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.SqlServer.IntegrationTests;
@@ -13,6 +14,9 @@ internal sealed class SqlServerWorkflowHarness(SqlServerFixture sqlServer)
         + SqlServerMessagingSchema.CreateWorkflowTableSql(Processes)
         + SqlServerMessagingSchema.CreateOutboxTableSql(Outbox)
         + SqlServerMessagingSchema.CreateInboxTableSql(Inbox);
+
+    public override void SetRetries(DbContextOptionsBuilder options, int maxRetryCount) =>
+        options.UseSqlServer(provider => provider.EnableRetryOnFailure(maxRetryCount));
 
     public override IWorkflow<TStart, TState> CreateWorkflow<TStore, TStart, TState>(
         WorkflowDefinition<TStart, TState> definition

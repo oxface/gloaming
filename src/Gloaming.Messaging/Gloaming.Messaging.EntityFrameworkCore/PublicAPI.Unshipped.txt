@@ -10,6 +10,7 @@ Gloaming.Messaging.EntityFrameworkCore.EfInboxTransactionJoin<TContext>.JoinAsyn
 Gloaming.Messaging.EntityFrameworkCore.EfInboxTransactionSource<TContext>
 Gloaming.Messaging.EntityFrameworkCore.EfInboxTransactionSource<TContext>.BeginAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.IInboxTransaction!>!
 Gloaming.Messaging.EntityFrameworkCore.EfInboxTransactionSource<TContext>.EfInboxTransactionSource(TContext! database) -> void
+Gloaming.Messaging.EntityFrameworkCore.EfInboxTransactionSource<TContext>.VerifyInboxStep() -> void
 Gloaming.Messaging.EntityFrameworkCore.EfMessagingDbContextExtensions
 Gloaming.Messaging.EntityFrameworkCore.EfMessagingServiceCollectionExtensions
 Gloaming.Messaging.EntityFrameworkCore.EfOutboxConnectionSource<TContext>

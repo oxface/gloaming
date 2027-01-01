@@ -197,10 +197,18 @@ the same again, and then saves the context in that transaction. The commit stays
 
 ## Retrying execution strategies
 
-With `EnableRetryOnFailure` on the context, EF refuses a query or save in a transaction that was not
-begun inside its execution strategy. The refusal is a handler failure like any other: under a
-worker every attempt fails, and each one counts against the delivery. For a worker, leave
-`EnableRetryOnFailure` off on the context whose transaction the processing step runs in. In your own loop you
-can instead begin the transaction, run the step and commit inside
-`Database.CreateExecutionStrategy().ExecuteAsync(...)`, which repeats all three; use a fresh context for each
-repeat. Dispatch works with either.
+With `EnableRetryOnFailure` on the context, or an execution strategy of your own that retries, EF refuses a
+query or save in a transaction that was not begun inside the strategy.
+
+- **The inbox worker refuses such a context at startup.** `EfInboxTransactionSource<TContext>` throws
+  `InvalidOperationException` from `VerifyInboxStep`, so the host doesn't start and no delivery is charged.
+  Leave the setting off on the context of the worker's store, in the host that runs the worker. The worker
+  tries a failed delivery again without it. It can't see what a handler runs, so it also refuses the context
+  when the handler writes only on `InboxDelivery.Transaction`.
+- **A transaction source of your own that wraps this one** implements `VerifyInboxStep` and calls this one's.
+  Without that the worker starts, and EF's refusal counts against the delivery in every attempt.
+- **In your own loop,** begin the transaction, run the step and commit inside
+  `Database.CreateExecutionStrategy().ExecuteAsync(...)`, which repeats all three; use a fresh context for each
+  repeat.
+- **Dispatch, the due-intent worker and the recurring-intent worker work with either.** They run no query or
+  save of the context in their transactions.

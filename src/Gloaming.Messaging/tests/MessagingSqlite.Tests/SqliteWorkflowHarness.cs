@@ -1,5 +1,8 @@
 using Gloaming.Messaging.WorkflowBehaviour;
 using Gloaming.Tests.Infrastructure;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Sqlite.Tests;
@@ -12,6 +15,12 @@ internal sealed class SqliteWorkflowHarness(SqliteFixture sqlite)
         SqliteMessagingSchema.CreateWorkflowTableSql(Processes)
         + SqliteMessagingSchema.CreateOutboxTableSql(Outbox)
         + SqliteMessagingSchema.CreateInboxTableSql(Inbox);
+
+    // The provider has no EnableRetryOnFailure, so this is a strategy of the consumer's own.
+    public override void SetRetries(DbContextOptionsBuilder options, int maxRetryCount) =>
+        options.UseSqlite(provider =>
+            provider.ExecutionStrategy(dependencies => new BusyRetries(dependencies, maxRetryCount))
+        );
 
     public override IWorkflow<TStart, TState> CreateWorkflow<TStore, TStart, TState>(
         WorkflowDefinition<TStart, TState> definition
@@ -37,4 +46,11 @@ internal sealed class SqliteWorkflowHarness(SqliteFixture sqlite)
     // shared cases prove what the second operation answers, not that it waited. That it waits is
     // proved by Turn_InADeferredTransactionBesideAnOpenTurn_FailsBeforeItsMethodRuns.
     public override Task WaitUntilBlocked(string connection, Task competitor) => Task.CompletedTask;
+
+    private sealed class BusyRetries(ExecutionStrategyDependencies dependencies, int maxRetryCount)
+        : ExecutionStrategy(dependencies, maxRetryCount, TimeSpan.Zero)
+    {
+        protected override bool ShouldRetryOn(Exception exception) =>
+            exception is SqliteException { SqliteErrorCode: 5 };
+    }
 }

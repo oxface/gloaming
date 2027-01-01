@@ -1,4 +1,5 @@
 using Gloaming.Tests.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.WorkflowBehaviour;
@@ -17,6 +18,9 @@ public abstract class WorkflowHarness(TestDatabase provider, string messagingSch
 
     // The storage package's DDL for the three tables, as the consumer's migration runs it.
     public abstract string MessagingTablesSql { get; }
+
+    // Gives the context of this harness's provider an execution strategy with that many retries.
+    public abstract void SetRetries(DbContextOptionsBuilder options, int maxRetryCount);
 
     public abstract IWorkflow<TStart, TState> CreateWorkflow<TStore, TStart, TState>(
         WorkflowDefinition<TStart, TState> definition

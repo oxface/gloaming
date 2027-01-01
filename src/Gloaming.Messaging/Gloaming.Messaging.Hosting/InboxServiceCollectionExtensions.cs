@@ -16,7 +16,9 @@ public static class InboxServiceCollectionExtensions
     /// step or the commit a second time; the next attempt, after the failure delay when this one
     /// threw, starts in a fresh scope. Startup fails when any of the three is not registered;
     /// register the handler with
-    /// <see cref="MessagingServiceCollectionExtensions.AddInboxHandler{TStore, THandler}"/>.
+    /// <see cref="MessagingServiceCollectionExtensions.AddInboxHandler{TStore, THandler}"/>. It also
+    /// fails when <see cref="IInboxTransactionSource{TStore}.VerifyInboxStep"/> throws, as the EF
+    /// adapter's source does for a context with <c>EnableRetryOnFailure</c>.
     /// With a <paramref name="batchSize"/> above 1 a step processes up to that many deliveries in its
     /// one transaction, and the handler comes from a fresh scope for each delivery, in which the
     /// worker first awaits <see cref="IInboxTransactionJoin{TStore}"/> if one is registered. A scope

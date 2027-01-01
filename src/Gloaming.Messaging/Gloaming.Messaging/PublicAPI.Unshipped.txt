@@ -202,6 +202,7 @@ Gloaming.Messaging.IInboxTransactionJoin<TStore>
 Gloaming.Messaging.IInboxTransactionJoin<TStore>.JoinAsync(Gloaming.Messaging.InboxDelivery! delivery, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Gloaming.Messaging.IInboxTransactionSource<TStore>
 Gloaming.Messaging.IInboxTransactionSource<TStore>.BeginAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.IInboxTransaction!>!
+Gloaming.Messaging.IInboxTransactionSource<TStore>.VerifyInboxStep() -> void
 Gloaming.Messaging.IMessagePublisher
 Gloaming.Messaging.IMessagePublisher.PublishAsync(Gloaming.Messaging.OutgoingMessage! message, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Gloaming.Messaging.InboxBacklogSnapshot

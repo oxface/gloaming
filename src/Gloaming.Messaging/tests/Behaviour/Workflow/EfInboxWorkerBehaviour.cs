@@ -29,39 +29,17 @@ public abstract class EfInboxWorkerBehaviour(WorkflowHarness harness) : Workflow
         var connection = await Database();
         var clock = new TimerSignallingTimeProvider();
         var calls = new Calls();
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddSingleton<TimeProvider>(clock);
-        services.AddSingleton(calls);
-        services.AddDbContext<WorkflowDatabase>(options =>
-            Provider.Use(options, connection).AddInterceptors(calls)
-        );
-        Harness.AddMessaging<WorkflowDatabase>(services);
-        services.AddInboxHandler<WorkflowDatabase, NoteHandler>(Subscription);
-        services.AddEfInboxTransactionSource<WorkflowDatabase>();
-        services.AddInboxWorker<WorkflowDatabase>(
-            Subscription,
-            new() { IdleDelay = Idle, FailureDelay = Failure },
+        await using var provider = Host(
+            clock,
+            calls,
+            options => Provider.Use(options, connection),
             batchSize: 10
-        );
-        await using var provider = services.BuildServiceProvider(
-            new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
         );
         foreach (var name in new[] { "notes.kept", "notes.refused", "notes.kept" })
             await ReceiveAsync(connection, name);
 
         var worker = provider.GetRequiredService<IHostedService>();
-        await worker.StartAsync(Token);
-        try
-        {
-            await clock
-                .TimerStartedAsync([Idle, Failure], Token)
-                .WaitAsync(TimeSpan.FromSeconds(30), Token);
-        }
-        finally
-        {
-            await worker.StopAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
-        }
+        await RunUntilItWaitsAsync(worker, clock);
 
         // The step's context begins and commits. The three of the deliveries only use its
         // transaction.
@@ -89,6 +67,107 @@ public abstract class EfInboxWorkerBehaviour(WorkflowHarness harness) : Workflow
                 "message_name = 'notes.refused' AND processed_at IS NULL AND failure_count > 0"
             )
         );
+    }
+
+    // EF refuses the handler's save in a transaction that was begun outside such a strategy, which
+    // would be recorded as a failure of the delivery in every attempt.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(10)]
+    public async Task Worker_OverAContextWithARetryingStrategy_IsRefusedAtStartupAndChargesNoDelivery(
+        int batchSize
+    )
+    {
+        var connection = await Database();
+        var calls = new Calls();
+        await using var provider = Host(
+            new TimerSignallingTimeProvider(),
+            calls,
+            options => Harness.SetRetries(Provider.Use(options, connection), maxRetryCount: 3),
+            batchSize
+        );
+        await ReceiveAsync(connection, "notes.kept");
+
+        var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            provider.GetRequiredService<IHostedService>().StartAsync(Token)
+        );
+
+        Assert.Contains(nameof(WorkflowDatabase), refusal.Message);
+        Assert.Contains("EnableRetryOnFailure", refusal.Message);
+        Assert.Empty(calls.Beginners);
+        await using var observer = Context(connection);
+        Assert.Equal(1, await Incoming(observer, "processed_at IS NULL AND failure_count = 0"));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(10)]
+    public async Task Worker_OverAContextWithAStrategyThatNeverRetries_ProcessesTheDelivery(
+        int batchSize
+    )
+    {
+        var connection = await Database();
+        var clock = new TimerSignallingTimeProvider();
+        await using var provider = Host(
+            clock,
+            new Calls(),
+            options => Harness.SetRetries(Provider.Use(options, connection), maxRetryCount: 0),
+            batchSize
+        );
+        await ReceiveAsync(connection, "notes.kept");
+
+        await RunUntilItWaitsAsync(provider.GetRequiredService<IHostedService>(), clock);
+
+        await using var observer = Context(connection);
+        Assert.Equal(1, await observer.Set<Note>().CountAsync(Token));
+        Assert.Equal(1, await Incoming(observer, "processed_at IS NOT NULL AND failure_count = 0"));
+    }
+
+    private ServiceProvider Host(
+        TimeProvider clock,
+        Calls calls,
+        Action<DbContextOptionsBuilder> configure,
+        int batchSize
+    )
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(clock);
+        services.AddSingleton(calls);
+        services.AddDbContext<WorkflowDatabase>(options =>
+        {
+            configure(options);
+            options.AddInterceptors(calls);
+        });
+        Harness.AddMessaging<WorkflowDatabase>(services);
+        services.AddInboxHandler<WorkflowDatabase, NoteHandler>(Subscription);
+        services.AddEfInboxTransactionSource<WorkflowDatabase>();
+        services.AddInboxWorker<WorkflowDatabase>(
+            Subscription,
+            new() { IdleDelay = Idle, FailureDelay = Failure },
+            batchSize
+        );
+        return services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
+        );
+    }
+
+    private static async Task RunUntilItWaitsAsync(
+        IHostedService worker,
+        TimerSignallingTimeProvider clock
+    )
+    {
+        await worker.StartAsync(Token);
+        try
+        {
+            await clock
+                .TimerStartedAsync([Idle, Failure], Token)
+                .WaitAsync(TimeSpan.FromSeconds(30), Token);
+        }
+        finally
+        {
+            await worker.StopAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
+        }
     }
 
     private async Task ReceiveAsync(string connection, string name)
