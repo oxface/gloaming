@@ -353,7 +353,13 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         return Task.CompletedTask;
     }
 
-    internal void ValidateSave(TContext context) => Check(context);
+    internal void ValidateSave(TContext context)
+    {
+        Check(context);
+
+        if (TenantRlsMetadata.SavedKeys(context.Model) is { Count: > 0 } keys)
+            RlsSavedKeys.Validate(context, keys, Tenant);
+    }
 
     private static string? Setting(DbContext? context) =>
         context is TContext database

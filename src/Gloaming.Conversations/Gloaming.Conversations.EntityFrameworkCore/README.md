@@ -343,7 +343,7 @@ partition and the conversation.
   matches. On SQL Server, a read for `demo` can also find rows stored under `demo ` because
   `=` ignores trailing spaces under every collation.
 - Under a PostgreSQL row security policy on `partition_key`, the partition key must be exactly the value of the tenant
-  setting
+  setting. With another spelling, an append is refused, and a read finds nothing and doesn't say why
   ([policy-only tables](../../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#policy-only-tables)).
 - The primary key is named `pk_<table>` and the sequence index `ix_<table>_sequence`. The table of the heads has only
   the primary key. The mappings count UTF-8 bytes against EF's identifier limit, even on SQL Server. The name of the
