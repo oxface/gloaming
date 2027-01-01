@@ -317,9 +317,15 @@ choose its period:
 | --- | --- | --- | --- |
 | `AddOutboxRetentionWorker` | dispatched messages | The record of the message's attempts. A producer can enqueue the same message ID again. | the time in which you still look into a delivery, and in which a producer can repeat an ID |
 | `AddInboxRetentionWorker` | processed receipts | **A delivery that arrives again runs its handler again.** | [the time that a repeat can take to arrive](../docs/inbox-retention.md#what-expiry-means), with the transport's dead-letter queue and redrives of the producer |
-| `AddDueIntentRetentionWorker` | released and suppressed due intents | The same occurrence key and message ID can be staged again, and the message is then sent again. | every retry of the change that staged it |
+| `AddDueIntentRetentionWorker` | released and suppressed due intents | The same occurrence key and message ID can be staged again. **While the outbox still has that message, its release fails in every round and [holds up the whole scope](../docs/due-intents.md#release).** When the outbox has deleted it too, the message is sent again. | every retry of the change that staged it, and the time for which the outbox keeps the message |
 
 Waiting, leased, dead-lettered and pending rows stay, however old they are.
+
+So give a scope of due intents a longer period than the outbox route of its messages, by more than a message can
+wait for its publication. A retry after both periods then sends its message twice, but holds up no scope. The
+outbox keeps some messages for good: the dead-lettered ones, and those of a route that isn't listed. When the
+occurrence of such a message is staged again after its deletion, its scope is held up until you suppress that
+occurrence by its key.
 
 List the routes, the lanes or the scopes, each with a period of its own. There is no default period, and **nothing
 of an entry that is not listed is deleted.** On EF Core and PostgreSQL:
