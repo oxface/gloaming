@@ -30,6 +30,12 @@ public sealed class PostgreSqlDatabase : TestDatabase
         string connection
     ) => options.UseNpgsql(connection);
 
+    public override DbContextOptionsBuilder UseRetries(
+        DbContextOptionsBuilder options,
+        string connection,
+        int maxRetryCount
+    ) => options.UseNpgsql(connection, provider => provider.EnableRetryOnFailure(maxRetryCount));
+
     public override string UnreachableConnection =>
         "Host=localhost;Port=1;Database=unused;Username=unused";
 

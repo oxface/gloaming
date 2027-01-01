@@ -36,6 +36,14 @@ public abstract class TestDatabase
     // Selects this database's EF provider on the options.
     public abstract DbContextOptionsBuilder Use(DbContextOptionsBuilder options, string connection);
 
+    // The same with an execution strategy that has this many retries, by EnableRetryOnFailure where
+    // the provider has it.
+    public abstract DbContextOptionsBuilder UseRetries(
+        DbContextOptionsBuilder options,
+        string connection,
+        int maxRetryCount
+    );
+
     public DbContextOptionsBuilder<TContext> Use<TContext>(
         DbContextOptionsBuilder<TContext> options,
         string connection

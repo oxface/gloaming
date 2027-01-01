@@ -35,6 +35,12 @@ public sealed class SqlServerDatabase : TestDatabase
         string connection
     ) => options.UseSqlServer(connection);
 
+    public override DbContextOptionsBuilder UseRetries(
+        DbContextOptionsBuilder options,
+        string connection,
+        int maxRetryCount
+    ) => options.UseSqlServer(connection, provider => provider.EnableRetryOnFailure(maxRetryCount));
+
     public override string UnreachableConnection =>
         "Server=localhost,1;Database=unused;User Id=unused;Password=unused;Connect Timeout=1";
 
