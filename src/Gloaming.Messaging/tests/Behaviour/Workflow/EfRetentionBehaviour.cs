@@ -195,14 +195,18 @@ public abstract class EfRetentionBehaviour(
         string connection = await DatabaseAsync();
         await FinishAsync(connection, table, 2, Keys);
 
-        await RunOverRetriesAsync(connection, (services, polling) =>
-        {
-            services.AddSingleton(new Work());
-            services.AddOutboxFailurePolicy<WorkflowDatabase, Policy>();
-            services.AddInboxFailurePolicy<WorkflowDatabase, Policy>();
-            AddStorage<Publisher>(services);
-            AddRetentionWorker(services, table, polling);
-        });
+        await RunOverRetriesAsync(
+            connection,
+            (services, polling) =>
+            {
+                services.AddSingleton(new Work());
+                services.AddOutboxFailurePolicy<WorkflowDatabase, Policy>();
+                services.AddInboxFailurePolicy<WorkflowDatabase, Policy>();
+                AddStorage<Publisher>(services);
+                AddRetentionWorker(services, table, polling);
+            },
+            DayAhead()
+        );
 
         await using var observer = Context(connection);
         Assert.Equal(0, await RowsAsync(observer, table));
@@ -261,6 +265,10 @@ public abstract class EfRetentionBehaviour(
         await using var observer = Context(connection);
         Assert.Equal(2, await RowsAsync(observer, table));
     }
+
+    // The database's clock writes when a row was finished, so a host's clock that is to pass that
+    // instant counts from the present.
+    private static DateTimeOffset DayAhead() => TimeProvider.System.GetUtcNow().AddDays(1);
 
     private static WorkerPollingOptions Polling() =>
         new() { IdleDelay = TimeSpan.FromMilliseconds(20) };
@@ -398,9 +406,7 @@ public abstract class EfRetentionBehaviour(
         var polling = new WorkerPollingOptions { IdleDelay = TimeSpan.FromMinutes(1) };
         return ProcessingHost(connection, logs, new(), services =>
         {
-            services.AddSingleton<TimeProvider>(
-                new Clock(() => TimeProvider.System.GetUtcNow().AddDays(1))
-            );
+            services.AddSingleton<TimeProvider>(new Clock(DayAhead));
             if (meeting is not null)
             {
                 services.AddSingleton(meeting);

@@ -49,11 +49,13 @@ public abstract class EfSchedulingSuite(TestDatabase provider)
         Assert.True(provider.IsUniqueViolation((DbException)failure.InnerException!));
     }
 
-    // Runs a worker at Due over a context with a retrying strategy until it waits, and expects that to
-    // be the pause after a round that left no work, without a failure.
+    // Runs a worker over a context with a retrying strategy until it waits, and expects that to be the
+    // pause after a round that left no work, without a failure. The host's clock stands at Due, unless the
+    // test gives the instant.
     protected async Task RunOverRetriesAsync(
         string connection,
-        Action<IServiceCollection, WorkerPollingOptions> addWorker
+        Action<IServiceCollection, WorkerPollingOptions> addWorker,
+        DateTimeOffset? now = null
     )
     {
         var polling = new WorkerPollingOptions
@@ -62,7 +64,7 @@ public abstract class EfSchedulingSuite(TestDatabase provider)
             FailureDelay = TimeSpan.FromMinutes(5),
         };
         var clock = new TimerSignallingTimeProvider();
-        clock.SetUtcNow(Due);
+        clock.SetUtcNow(now ?? Due);
         using var logs = new RecordingLogs();
         var services = new ServiceCollection();
         logs.Install(services);
