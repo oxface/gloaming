@@ -18,6 +18,9 @@ public abstract class EfSchedulingSuite(TestDatabase provider)
     protected const string Scope = "billing";
     protected static readonly DateTimeOffset Due = new(2030, 3, 15, 9, 0, 0, TimeSpan.Zero);
 
+    // How long a test waits for its workers: longer than one of them waits for the write lock.
+    protected static readonly TimeSpan Patience = TimeSpan.FromSeconds(180);
+
     protected static CancellationToken Token => TestContext.Current.CancellationToken;
 
     // The DDL text of the tables that the stores use.
@@ -46,11 +49,13 @@ public abstract class EfSchedulingSuite(TestDatabase provider)
         Assert.True(provider.IsUniqueViolation((DbException)failure.InnerException!));
     }
 
-    // Runs a worker at Due over a context with a retrying strategy until it waits, and expects that to
-    // be the pause after a round that left no work, without a failure.
+    // Runs a worker over a context with a retrying strategy until it waits, and expects that to be the
+    // pause after a round that left no work, without a failure. The host's clock stands at Due, unless the
+    // test gives the instant.
     protected async Task RunOverRetriesAsync(
         string connection,
-        Action<IServiceCollection, WorkerPollingOptions> addWorker
+        Action<IServiceCollection, WorkerPollingOptions> addWorker,
+        DateTimeOffset? now = null
     )
     {
         var polling = new WorkerPollingOptions
@@ -59,7 +64,7 @@ public abstract class EfSchedulingSuite(TestDatabase provider)
             FailureDelay = TimeSpan.FromMinutes(5),
         };
         var clock = new TimerSignallingTimeProvider();
-        clock.SetUtcNow(Due);
+        clock.SetUtcNow(now ?? Due);
         using var logs = new RecordingLogs();
         var services = new ServiceCollection();
         logs.Install(services);
@@ -100,9 +105,11 @@ public abstract class EfSchedulingSuite(TestDatabase provider)
         return database.Database.SqlQueryRaw<int>(sql).SingleAsync(Token);
     }
 
+    // Workers that write in a loop can starve one another on a database that queues no writers, so
+    // none of them gives up within a test.
     protected async Task<string> DatabaseAsync()
     {
-        string connection = await provider.CreateDatabaseAsync(Token);
+        string connection = provider.WithWriterWait(await provider.CreateDatabaseAsync(Token), 120);
         await using (var database = Context(connection))
             await database.Database.EnsureCreatedAsync(Token);
 

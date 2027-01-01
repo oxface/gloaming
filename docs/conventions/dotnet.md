@@ -209,10 +209,13 @@ The verb of an extension method tells the reader what it extends:
   function creates together or that the method validates together.
 - `Require*` and `Allow*` extend `IEndpointConventionBuilder`, as ASP.NET Core's
   `RequireAuthorization` and `AllowAnonymous` do.
+- `For*` extends `IServiceScopeFactory` and returns a factory for one context, as `ForTenantContext`
+  does for one `TenantContext`.
 
-Each of these returns the receiver it extends, never `void`, so calls can be chained. A `Configure*`
-method that maps one public entity type returns that type's builder instead, so that the consumer
-can configure it further, as `ConfigureAudit` does.
+Each of these returns the receiver it extends, never `void`, so calls can be chained, with two
+exceptions. A `For*` method returns a new factory and leaves its receiver unchanged. A `Configure*`
+method that maps one public entity type returns that type's builder, so that the consumer can
+configure it further, as `ConfigureAudit` does.
 
 A method that returns SQL text for the consumer to run is named `Create…Sql`, as in
 `CreateOutboxTableSql`, because without the suffix the call reads as one that runs the SQL.

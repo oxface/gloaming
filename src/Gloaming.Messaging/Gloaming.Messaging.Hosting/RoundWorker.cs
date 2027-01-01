@@ -106,11 +106,11 @@ internal abstract class RoundWorker<TStore, TItem>(
     protected sealed override void LogLoggerFault(Exception fault) => LogFailure(fault);
 
     // The stores take whole microseconds, and the clock is finer.
-    protected DateTimeOffset Now()
-    {
-        var now = _timeProvider.GetUtcNow();
-        return now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
-    }
+    protected DateTimeOffset Now() => WholeMicrosecond(_timeProvider.GetUtcNow());
+
+    // Rounds down, so a cutoff never passes the exact one.
+    protected static DateTimeOffset WholeMicrosecond(DateTimeOffset instant) =>
+        instant.AddTicks(-(instant.Ticks % TimeSpan.TicksPerMicrosecond));
 
     private static IInboxTransactionSource<TStore> ResolveTransactions(IServiceProvider services) =>
         services.GetRequiredService<IInboxTransactionSource<TStore>>();

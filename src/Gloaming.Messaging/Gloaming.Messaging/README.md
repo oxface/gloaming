@@ -54,7 +54,7 @@ business change and calls the publisher later.
 - [The guides of the family](../README.md#guides): outbox, inbox, recovery, retention, scheduling, workflows
   and observability.
 - [Gloaming.Messaging.Hosting](../Gloaming.Messaging.Hosting/README.md): workers that poll the outbox, the
-  inbox, the due intents and the recurring intents.
+  inbox, the due intents and the recurring intents, and that delete finished rows by age.
 - [Gloaming.Messaging.RabbitMQ](../Gloaming.Messaging.RabbitMQ/README.md) and
   [Gloaming.Messaging.Kafka](../Gloaming.Messaging.Kafka/README.md): the envelope on each transport.
 
@@ -128,6 +128,7 @@ convention the EF context type or a marker class; Gloaming never resolves it.
 | `IOutboxConnectionSource<TStore>`, `IInboxTransactionSource<TStore>` | Open what one attempt of a hosted worker runs on. | | [Hosting](../Gloaming.Messaging.Hosting/README.md#select-a-worker) |
 | `IDueIntentScopeSource<TStore>` | `ListScopesAsync` names the scopes that the hosted due-intent worker releases. | No transaction. | [Hosting](../Gloaming.Messaging.Hosting/README.md#release-due-intents) |
 | `IRecurringGenerationSource<TStore>` | `ListGenerationsAsync` names the generations that the hosted recurring-intent worker plans, with their calendars and envelope factories. | No transaction. | [Hosting](../Gloaming.Messaging.Hosting/README.md#plan-recurring-intents) |
+| `IOutboxRetentionSource<TStore>`, `IInboxRetentionSource<TStore>`, `IDueIntentRetentionSource<TStore>` | `ListRoutesAsync`, `ListLanesAsync` and `ListScopesAsync` name what the hosted retention workers delete from, each entry with its period. | No transaction. | [Hosting](../Gloaming.Messaging.Hosting/README.md#delete-finished-rows) |
 | `IInboxTransactionJoin<TStore>` | `JoinAsync` lets the scope of one delivery work in the step's transaction. | The step's transaction, in `InboxDelivery.Transaction`. | [Hosting](../Gloaming.Messaging.Hosting/README.md#process-several-deliveries-in-one-step) |
 
 Where the transaction is yours, you commit it. Some operations refuse an isolation level; the storage
@@ -143,8 +144,9 @@ there.
 
 You implement the connection and the transaction source of the hosted workers and the join, or the [EF
 adapter](../Gloaming.Messaging.EntityFrameworkCore/README.md#hosting-sources) does for a store with a context.
-No storage package does. The scope source and the generation source are yours too, or the fixed lists of
-`AddDueIntentScopes` and `AddRecurringGenerations`.
+No storage package does. The sources of scopes, generations and retention periods are yours too, or the fixed
+lists of `AddDueIntentScopes`, `AddRecurringGenerations`, `AddOutboxRetentionRoutes`, `AddInboxRetentionLanes`
+and `AddDueIntentRetentionScopes`.
 
 ### Registration
 
@@ -190,10 +192,11 @@ services.AddInboxFailurePolicy<RenderDbContext, RenderInboxFailurePolicy>();
 services.AddOutboxFailurePolicy<ExportDbContext, ExportFailurePolicy>();
 services.AddDueIntentScopes<ExportDbContext>(["export.reminders"]);
 services.AddRecurringGenerations<ExportDbContext>([nightlyExport]); // a RecurringGeneration
+services.AddOutboxRetentionRoutes<ExportDbContext>([new("exports.render", TimeSpan.FromDays(14))]);
 ```
 
-A handler is a keyed service under its subscription key. A second policy, or a second list of scopes or of
-generations, for a store, or a second handler for a store and subscription, throws
+A handler is a keyed service under its subscription key. A second policy, or a second list of one
+kind, for a store, or a second handler for a store and subscription, throws
 `InvalidOperationException`. The [hosted worker](../Gloaming.Messaging.Hosting/README.md) resolves the
 handler; your own loop does it from each attempt's scope with
 `GetRequiredKeyedService<IInboxHandler<TStore>>(subscriptionKey)`.

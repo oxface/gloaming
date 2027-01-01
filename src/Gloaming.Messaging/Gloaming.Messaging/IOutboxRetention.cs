@@ -3,8 +3,8 @@ using System.Data.Common;
 namespace Gloaming.Messaging;
 
 /// <summary>Deletes the dispatched work of one owning module's outbox by age.</summary>
-/// <remarks>A retention worker of the application calls it; nothing else does. Each call runs on
-/// the caller's open transaction. Authorize every invocation in consumer code.</remarks>
+/// <remarks>The optional Hosting worker or a job of the application calls it; nothing else does. Each
+/// call runs on the caller's open transaction. Authorize every invocation in consumer code.</remarks>
 /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
 public interface IOutboxRetention<TStore>
 {

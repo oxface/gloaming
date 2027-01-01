@@ -89,14 +89,15 @@ For the first path, register the save guards for the owning context:
 - Map history through `ConfigureAudit`, select PostgreSQL `jsonb` for `Details`, and configure
   tenant visibility for audit reads explicitly. Audit mapping supplies no tenant query filter.
 - Register `AddTenantOwnershipSaveGuard<ModuleDbContext>()`, which checks writes against the
-  tenant getter the ownership filter reads, and `AddAuditSaveGuard<ModuleDbContext>()`, both after
-  `AddDbContext`. Each also installs the save coordinator, which runs both guards on every save and
-  rejects a save whose model declares a capability left unregistered.
-- Register `IAudit<ModuleDbContext>` with `EfAudit<ModuleDbContext>` in native scoped DI,
-  substituting the owning context type. Ownership mapping and its guard are described in the
-  [ownership contract](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore/README.md);
-  audit setup is in the
-  [audit contract](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md).
+  tenant getter the ownership filter reads, and `AddAudit<ModuleDbContext>()`, which registers the
+  scoped `IAudit<ModuleDbContext>` and the audit save guard, both after `AddDbContext` and with the
+  owning context type. Each also installs the save coordinator, which runs both guards on every
+  save and rejects a save whose model declares a capability left unregistered.
+
+Ownership mapping and its guard are described in the
+[ownership contract](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore/README.md);
+audit setup is in the
+[audit contract](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md).
 
 The save coordinator leaves save and commit with the native operation owner.
 
