@@ -550,9 +550,9 @@ don't wait for each other. `LOCK_TIMEOUT`, the command timeout and the cancellat
 
 - **Stopping waits for an open release** that holds one of the generation's occurrences, and holds the
   generation meanwhile. A release locks no generation, so a transaction that only releases can't
-  deadlock with the stop over the generation. Don't plan or stop a generation in a transaction that has
-  released one of its occurrences: it and a stop that waits for that occurrence deadlock (error 1205).
-  Release in a transaction of its own.
+  deadlock with the stop over the generation.
+  [Release in a transaction of its own](../docs/recurrence.md#transactions-and-storage). Give a retention
+  batch its own too: here a stop also waits for an open batch that deletes occurrences of its generation.
 - **Several generations in one transaction.** Two transactions that plan or stop the same generations in
   different orders can deadlock. Use one transaction for each, or one order everywhere.
 - **When planning throws, roll the transaction back.** SQL Server keeps the transaction open after most
