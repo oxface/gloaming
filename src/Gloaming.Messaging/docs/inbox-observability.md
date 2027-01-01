@@ -46,8 +46,7 @@ each subscription with a waiting or dead-lettered delivery, in the database's or
 - The read counts the waiting and dead-lettered deliveries of the whole table. While they are few beside the
   processed ones, the indexes on them let the database pass over the processed ones. With a large backlog, or
   another plan, it can read the whole table, the retained history included. So choose the interval by the size
-  of the table, and keep [retention](inbox-retention.md) running. On SQL Server each dead letter costs [a lookup
-  more](../Gloaming.Messaging.SqlServer/README.md#keep-these-indexes).
+  of the table, and keep [retention](inbox-retention.md) running.
 
 ## Authority
 

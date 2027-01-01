@@ -183,7 +183,8 @@ public static class SqlServerMessagingModelBuilderExtensions
         mapped.Index(
             "ix_dead_letters",
             ["SubscriptionKey", "ProducerKey", "DeadLetteredAt", "MessageId"],
-            "processed_at IS NULL AND dead_lettered_at IS NOT NULL"
+            "processed_at IS NULL AND dead_lettered_at IS NOT NULL",
+            included: ["ProcessedAt"]
         );
         mapped.Index(
             "ix_processed",
