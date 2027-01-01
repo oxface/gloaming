@@ -93,9 +93,11 @@ commits only that context's transaction.
 **The scope factory gives a fresh context.** The context tracks nothing, has no transaction and its connection is
 closed; otherwise, and inside an ambient transaction, the call throws `InvalidOperationException`. When the context
 needs a tenant or another operation context, pass a factory that establishes it before it returns the scope, and that
-disposes the scope when this fails.
-[Stock-position maintenance](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionMaintenance.cs)
-does both for a tenant that its caller has already authorized. Such a failure is thrown and not retried.
+disposes the scope when this fails. For a tenant of `Gloaming.Tenancy`,
+[`ForTenantContext`](../../Gloaming.Tenancy/Gloaming.Tenancy/README.md#scopes-that-another-operation-creates) makes one,
+as in
+[stock-position maintenance](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionMaintenance.cs),
+whose caller has already authorized the tenant. Such a failure is thrown and not retried.
 
 | Status | Meaning |
 | --- | --- |

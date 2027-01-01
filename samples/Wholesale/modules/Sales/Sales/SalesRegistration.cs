@@ -1,4 +1,3 @@
-using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.Messaging;
 using Gloaming.Messaging.Postgres;
 using Gloaming.Samples.Wholesale.Access.Contracts;
@@ -69,7 +68,6 @@ public static class SalesRegistration
     public static IServiceCollection AddCustomerProfiles(this IServiceCollection services)
     {
         services.TryAddSingleton(TimeProvider.System);
-        services.AddScoped<IAudit<SalesDbContext>, EfAudit<SalesDbContext>>();
         services.AddScoped<SalesAudit>();
         return services.AddScoped<ICustomerProfiles, CustomerProfiles>();
     }
