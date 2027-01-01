@@ -1,18 +1,17 @@
 using System.Data;
-using System.Text.Json;
-using Gloaming.Conversations.EntityFrameworkCore;
 using Gloaming.Samples.AgentPersistenceDemo;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Agents.Behaviour;
 
-// A removal and an append whose transactions are open at the same time. Every entry is old, so only
-// the rule for the last one keeps the number that the next append counts from.
-public abstract class CompetingRemovalBehaviour(TestDatabase provider) : PersistenceProof(provider)
+// A removal and an append whose transactions are open at the same time. What an append does in a
+// transaction of another level than ReadCommitted differs by database, so those cases are in the
+// suites of the databases.
+public abstract class CompetingRemovalBehaviour(TestDatabase provider)
+    : TranscriptRemovalProof(provider)
 {
-    private static readonly DateTimeOffset Old = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -21,7 +20,7 @@ public abstract class CompetingRemovalBehaviour(TestDatabase provider) : Persist
     )
     {
         var connection = await ConversationAsync();
-        await using var writer = Open(connection);
+        await using var writer = OpenWithHeads(connection);
         await using var writing = await writer.Database.BeginTransactionAsync(Token);
         Assert.Equal(4, await AppendAsync(writer));
         var removal = RemoveAndCommitAsync(connection);
@@ -44,7 +43,7 @@ public abstract class CompetingRemovalBehaviour(TestDatabase provider) : Persist
     public async Task Append_BesideAnOpenRemoval_TakesTheNextNumber()
     {
         var connection = await ConversationAsync();
-        await using var remover = Open(connection);
+        await using var remover = OpenWithHeads(connection);
         await using var removing = await remover.Database.BeginTransactionAsync(Token);
         Assert.Equal(2, await RemoveAsync(remover));
         var append = AppendNextAsync(connection);
@@ -57,27 +56,46 @@ public abstract class CompetingRemovalBehaviour(TestDatabase provider) : Persist
     }
 
     // The late append's transaction has read before the entry that it would count from was removed.
-    [Fact]
-    public async Task Append_InAReadCommittedTransactionOlderThanARemoval_TakesTheNextNumber()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Append_InAReadCommittedTransactionOlderThanTheLastAppend_TakesTheNextNumber(
+        bool removes
+    )
     {
         var connection = await DatabaseAsync();
         await AppendNextAsync(connection);
-        await using var late = Open(connection);
-        await using var appending = await late.Database.BeginTransactionAsync(
-            IsolationLevel.ReadCommitted,
-            Token
-        );
+        await using var late = OpenWithHeads(connection);
+        await using var appending = await BeginReadCommittedAsync(late);
         Assert.Single(await Transcript(late).ReadAsync(cancellationToken: Token));
         await AppendNextAsync(connection);
         await AppendNextAsync(connection);
-        await RemoveAndCommitAsync(connection);
+        if (removes)
+            await RemoveAndCommitAsync(connection);
 
         Assert.Equal(4, await AppendAsync(late));
         await appending.CommitAsync(Token);
 
-        long[] stored = [3, 4];
+        long[] stored = removes ? [3, 4] : [1, 2, 3, 4];
         Assert.Equal(stored, await SequencesAsync(connection));
     }
+
+    // After a removal, only the head is left to refuse the number. Without a head at the start, two
+    // appends race for the first one.
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task Append_ThatChoseItsNumberBeforeLaterAppends_IsRefused(
+        bool removes,
+        bool startsWithAHead
+    ) =>
+        Assert.IsAssignableFrom<DbUpdateException>(
+            await RefuseOverlappingAppendAsync(BeginReadCommittedAsync, removes, startsWithAHead)
+        );
+
+    private static Task<IDbContextTransaction> BeginReadCommittedAsync(DemoContext database) =>
+        database.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, Token);
 
     // Returns when the second transaction has met the open first one: here, when it has read past it
     // and committed.
@@ -88,7 +106,7 @@ public abstract class CompetingRemovalBehaviour(TestDatabase provider) : Persist
     public async Task Removal_ThatWouldReadUncommittedEntries_IsRefusedAndDeletesNothing()
     {
         var connection = await ConversationAsync();
-        await using var remover = Open(connection);
+        await using var remover = OpenWithHeads(connection);
         await using var removing = await remover.Database.BeginTransactionAsync(
             IsolationLevel.ReadUncommitted,
             Token
@@ -108,54 +126,5 @@ public abstract class CompetingRemovalBehaviour(TestDatabase provider) : Persist
             await AppendNextAsync(connection);
 
         return connection;
-    }
-
-    private async Task RemoveAndCommitAsync(string connection)
-    {
-        await using var remover = Open(connection);
-        await using var removing = await remover.Database.BeginTransactionAsync(Token);
-        await RemoveAsync(remover);
-        await removing.CommitAsync(Token);
-    }
-
-    private static Task<int> RemoveAsync(DemoContext database) =>
-        ConversationTranscriptRetention.DeleteBatchAsync(
-            database,
-            database.Partition,
-            Old.AddDays(1),
-            1000,
-            Token
-        );
-
-    private static async Task<long> AppendAsync(DemoContext database) =>
-        (
-            await Transcript(database)
-                .AppendAsync(
-                    Guid.NewGuid(),
-                    "message",
-                    1,
-                    JsonSerializer.SerializeToElement("value"),
-                    Old,
-                    Token
-                )
-        ).Sequence;
-
-    private async Task<long> AppendNextAsync(string connection)
-    {
-        await using var database = Open(connection);
-        await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        long sequence = await AppendAsync(database);
-        await transaction.CommitAsync(Token);
-        return sequence;
-    }
-
-    private async Task<long[]> SequencesAsync(string connection)
-    {
-        await using var database = Open(connection);
-        return await database
-            .Set<ConversationEntry>()
-            .OrderBy(x => x.Sequence)
-            .Select(x => x.Sequence)
-            .ToArrayAsync(Token);
     }
 }

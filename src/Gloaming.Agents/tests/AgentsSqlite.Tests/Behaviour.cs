@@ -7,6 +7,7 @@ namespace Gloaming.Agents.Sqlite.Tests;
 
 // SQLite admits one writer and declares no column length, so CompetingAppendBehaviour,
 // CompetingRemovalBehaviour and the behaviours named Server are not derived here.
+// SqliteOlderViewTests proves the one older view that SQLite gives a writer.
 // SqliteSampleDocumentTests proves that a second writer is refused instead of overlapping the first,
 // and SqliteStoreCancellationTests what happens instead of a lock wait.
 

@@ -11,8 +11,9 @@ namespace Gloaming.Conversations.EntityFrameworkCore;
 
 /// <summary>Deletes old transcript entries, only when the consumer calls it.</summary>
 /// <remarks>
-/// The last entry of a conversation is never deleted, because the next append takes its sequence
-/// plus one.
+/// The last entry of a conversation is never deleted. The model has to map the heads of the
+/// conversations, with
+/// <see cref="ConversationTranscriptModelBuilderExtensions.ConfigureConversationHeads"/>.
 /// </remarks>
 public static class ConversationTranscriptRetention
 {
@@ -34,18 +35,19 @@ public static class ConversationTranscriptRetention
     /// tracks stay tracked.
     /// </para>
     /// <para>
-    /// No sequence is used twice while the appends to a conversation run one after the other, each in a
-    /// ReadCommitted transaction where the database has that level. An append that works from an older
-    /// view of the conversation can choose the sequence of a deleted entry, which the unique index no
-    /// longer refuses. That takes an entry that is newer than the view and older than the cutoff, so
-    /// backdated times or a cutoff close to now.
+    /// No sequence is used twice, at any isolation level and also when appends overlap, once every
+    /// host that appends maps the heads and the transactions of earlier appends without them have
+    /// ended. Start the removal only then. The call sees only the model of
+    /// <paramref name="database"/>, so it can't tell whether another host lacks the mapping. The
+    /// removal neither reads nor writes the heads.
     /// </para>
     /// <para>
     /// The mapping has no index on the time, so a batch can read the whole table. Where the database
     /// stores the time as text, the comparison relies on times in UTC, as an append stores them.
     /// </para>
     /// </remarks>
-    /// <param name="database">The caller's context, whose model maps the transcript.</param>
+    /// <param name="database">The caller's context, whose model maps the transcript and the
+    /// heads.</param>
     /// <param name="partitionKey">
     /// The partition's key, which the caller has checked the job may use.
     /// </param>
@@ -63,7 +65,7 @@ public static class ConversationTranscriptRetention
     /// </exception>
     /// <exception cref="InvalidOperationException">The context has no open transaction, its
     /// transaction reads uncommitted entries, an ambient transaction is current, or the context's model
-    /// does not map the transcript; nothing is deleted.</exception>
+    /// does not map the transcript or the heads; nothing is deleted.</exception>
     /// <exception cref="OperationCanceledException">
     /// The token was cancelled before the delete completed. The exception of EF or the driver, if
     /// there was one, is the inner exception. Roll the transaction back. SQLite doesn't interrupt a
@@ -83,6 +85,7 @@ public static class ConversationTranscriptRetention
         if (batchSize is < 1 or > MaxBatchSize)
             throw new ArgumentOutOfRangeException(nameof(batchSize));
 
+        RequireHeads(database);
         RequireTransaction(database);
 
         var entries = database.Set<ConversationEntry>();
@@ -102,6 +105,16 @@ public static class ConversationTranscriptRetention
                 .ExecuteDeleteAsync(cancellationToken),
             cancellationToken
         );
+    }
+
+    // Without them, an append could take the sequence of an entry that this call deletes.
+    private static void RequireHeads(DbContext database)
+    {
+        if (database.Model.FindEntityType(typeof(ConversationHead)) is null)
+            throw new InvalidOperationException(
+                "A transcript removal requires a model that maps the conversation heads. "
+                    + $"Call {nameof(ConversationTranscriptModelBuilderExtensions.ConfigureConversationHeads)} in every context that appends."
+            );
     }
 
     private static void RequireTransaction(DbContext database)
