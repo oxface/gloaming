@@ -53,9 +53,11 @@ public sealed class TenantRecordKeyTests(PostgreSqlFixture postgres)
         string runtime = await TenantRecords.DeployAsync(postgres, Token);
         await using var operation = await BeginAsync(runtime, Tenant);
         Add(operation, record, Tenant);
+        int sent = operation.Statements.Count;
 
         Assert.Equal(1, await operation.Database.SaveChangesAsync(Token));
 
+        Assert.Equal(sent + 1, operation.Statements.Count);
         var entry = Assert.Single(operation.Database.ChangeTracker.Entries());
         Assert.Equal(Tenant, (await entry.GetDatabaseValuesAsync(Token))?[property]);
     }

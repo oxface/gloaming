@@ -4,8 +4,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Tenancy.Postgres.Tests;
 
-// An application's own tables that only a policy keeps apart. The policy column is text, uuid, text
-// with a default of the database, and the same as a part of the primary key.
+// An application's own tables that only a policy keeps apart. The policy column is text or uuid, and
+// in the later ones the database has a default for it, which EF uses for a value that was not set.
 internal sealed class KeyedDatabase(DbContextOptions<KeyedDatabase> options) : DbContext(options)
 {
     internal const string Setting = "consumer.tenant_id";
@@ -35,6 +35,24 @@ internal sealed class KeyedDatabase(DbContextOptions<KeyedDatabase> options) : D
         partitioned
             .Property(row => row.TenantKey)
             .HasDefaultValueSql($"current_setting('{Setting}', true)");
+
+        var uuid = modelBuilder.Entity<KeyedUuidDefault>();
+        uuid.ToTable("keyed_uuid_default").HasRlsPolicy(nameof(KeyedUuidDefault.TenantId));
+        uuid.Property(row => row.TenantId)
+            .HasDefaultValueSql($"current_setting('{Setting}', true)::uuid");
+
+        var backed = modelBuilder.Entity<KeyedBacked>();
+        backed.ToTable("keyed_backed").HasRlsPolicy(nameof(KeyedBacked.TenantId));
+        backed
+            .Property(row => row.TenantId)
+            .HasDefaultValueSql($"current_setting('{Setting}', true)::uuid");
+
+        var sentinel = modelBuilder.Entity<KeyedSentinel>();
+        sentinel.ToTable("keyed_sentinel").HasRlsPolicy(nameof(KeyedSentinel.TenantKey));
+        sentinel
+            .Property(row => row.TenantKey)
+            .HasDefaultValueSql($"current_setting('{Setting}', true)")
+            .HasSentinel(KeyedSentinel.Unset);
     }
 
     internal static Task<ProofDatabase> CreateProofAsync(

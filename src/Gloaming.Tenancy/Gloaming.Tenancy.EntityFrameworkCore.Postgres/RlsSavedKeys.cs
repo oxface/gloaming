@@ -5,9 +5,10 @@ using Microsoft.EntityFrameworkCore.Metadata;
 namespace Gloaming.Tenancy.EntityFrameworkCore.Postgres;
 
 // Compares the policy column of the rows that a save adds or changes with the tenant, as the
-// policies do. It refuses only what PostgreSQL would refuse or not find under them, and leaves to
-// PostgreSQL what it can't know: a value that the database supplies, and a row whose key the
-// statement doesn't contain.
+// policies do. It leaves to PostgreSQL what it can't know: a value that the database supplies, and a
+// row whose key the statement doesn't contain. Under the deployed policies PostgreSQL refuses or
+// doesn't find what is refused here, with two exceptions: it cuts spaces beyond the length of a
+// varchar column, and EF sends nothing for a changed row that has nothing to write.
 internal static class RlsSavedKeys
 {
     internal static void Validate(
@@ -45,13 +46,13 @@ internal static class RlsSavedKeys
             && !key.IsTemporary
             && !(
                 property.ValueGenerated.HasFlag(ValueGenerated.OnAdd)
-                && (
-                    key.CurrentValue is null
-                    || Equals(key.CurrentValue, Guid.Empty)
-                    || Equals(key.CurrentValue, property.Sentinel)
-                )
+                && Equals(key.CurrentValue, Unset(property))
             );
     }
+
+    // A Guid property with a nullable field has null as its sentinel, and reads as Guid.Empty.
+    private static object? Unset(IProperty property) =>
+        property.Sentinel ?? (property.ClrType == typeof(Guid) ? Guid.Empty : null);
 
     // An update contains the key where it writes it, and where it finds the row by it.
     private static bool IsInUpdate(PropertyEntry key) =>

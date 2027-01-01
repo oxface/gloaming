@@ -149,7 +149,9 @@ scope](#opt-in-connection-scope).
 Before `SaveChanges` or `SaveChangesAsync` sends a statement, it compares the policy property of each added or
 changed row of these tables with the current tenant, as the policy does. Where they differ, it throws
 `InvalidOperationException`, which names the entity, the property and `TenantId.Value`, and neither value.
-Nothing was saved, and the same context can save again with the right key.
+Nothing was saved, and the same context can save again with the right key, unless another feature of it asks for
+a new scope after an error, as event reactions do
+([failures of a save](../../Gloaming.EntityFrameworkCore/README.md#failures-transactions-and-other-interceptors)).
 
 | Row | What is compared |
 | --- | --- |
@@ -160,8 +162,10 @@ Nothing was saved, and the same context can save again with the right key.
 - **A key that the database supplies is not compared,** if the model says so, as `HasDefaultValueSql` does, and
   you leave the property unset. Map a key that a trigger fills in with `ValueGeneratedOnAdd`. Otherwise the save
   sees a null key and refuses it.
-- **An interceptor of yours that sets the key has to run first.** Call `AddPostgresTenantRls` after `AddDbContext`,
-  and `UseRls` after `AddInterceptors`
+- **An interceptor of yours that sets the key has to run first.** Register every save capability of the context
+  after `AddDbContext`: row security, the save guards, such as `AddAuditSaveGuard`, and event reactions. The first
+  of them decides when all of them run, so one that stands before `AddDbContext` is enough to refuse the save. On
+  options that you build by hand, call `UseRls` and `UseGloamingSaveCoordinator` after `AddInterceptors`
   ([the order of a save](../../Gloaming.EntityFrameworkCore/README.md#registration)).
 - **The comparison also runs where no policy is deployed,** because it reads only the model.
 - **It sees only what the change tracker saves.** `ExecuteUpdate`, `ExecuteDelete`, SQL and bulk writes, and a

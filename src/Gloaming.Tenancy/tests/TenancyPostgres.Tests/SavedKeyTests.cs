@@ -90,11 +90,37 @@ public sealed class SavedKeyTests(PostgreSqlFixture postgres)
         await using var operation = await BeginAsync(proof);
         var row = new KeyedDefault();
         var partitioned = new KeyedPartition();
-        operation.Database.AddRange(row, partitioned);
+        var uuid = new KeyedUuidDefault();
+        var backed = new KeyedBacked();
+        var sentinel = new KeyedSentinel();
+        operation.Database.AddRange(row, partitioned, uuid, backed, sentinel);
 
-        Assert.Equal(2, await operation.SaveAsync(false, Token));
+        Assert.Equal(5, await operation.SaveAsync(false, Token));
 
-        Assert.Equal((Alpha, Alpha), (row.TenantKey, partitioned.TenantKey));
+        Assert.Equal(
+            (Alpha, Alpha, Alpha),
+            (row.TenantKey, partitioned.TenantKey, sentinel.TenantKey)
+        );
+        Assert.Equal((AlphaId, AlphaId), (uuid.TenantId, backed.TenantId));
+    }
+
+    // Neither is the value that EF takes for one that was not set, so the insert contains it.
+    [Theory]
+    [InlineData(typeof(KeyedUuidDefault))]
+    [InlineData(typeof(KeyedSentinel))]
+    public async Task AddedRow_WithAnEmptyKeyThatTheInsertContains_IsRefusedByTheSave(Type row)
+    {
+        await using var proof = await KeyedDatabase.CreateProofAsync(postgres, Token);
+        await using var operation = await BeginAsync(proof);
+        operation.Database.Add(
+            row == typeof(KeyedSentinel)
+                ? new KeyedSentinel { TenantKey = null }
+                : new KeyedUuidDefault { TenantId = Guid.Empty }
+        );
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            operation.SaveAsync(false, Token)
+        );
     }
 
     [Fact]
