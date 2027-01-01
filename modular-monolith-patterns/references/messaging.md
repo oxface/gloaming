@@ -190,5 +190,11 @@ assignment or workflow deadline policy.
 Select optional [recurrence](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/docs/recurrence.md)
 when repeated technical work needs retained planning progress. Pin and verify calendar inputs,
 choose Skip/Coalesce/bounded CatchUp explicitly, and keep current-generation relevance in the
-module. The module invokes planning/stopping in fresh native transactions; recurrence does not
-install a worker or select business recipients and holidays.
+module. The module registers and stops a generation in its own transaction. Plan in a loop of
+the module's, which owns the clock, transaction, commit and polling, or register the optional
+[hosted worker](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.Hosting/README.md#plan-recurring-intents).
+The worker only plans: a due-intent worker or a loop of the module's releases what it stages.
+It plans by the host's clock and commits through the transaction source that the application
+registers. It plans only the generations that the application lists: one that is not listed is
+never planned, and listing one does not register it. Recurrence does not select business
+recipients or holidays.

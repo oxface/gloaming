@@ -14,8 +14,12 @@ every schedule. Due intents ([0024](0024-finite-due-intent-handoff.md)) remain u
 Recurrence is an optional operation over the module's `IDueIntents<TStore>`. Its rules and the calendar
 contract are in `Gloaming.Messaging`, its storage is in the PostgreSQL, SQL Server and SQLite packages
 ([0050](0050-messaging-storage-seam.md)), and only `Gloaming.Messaging.Cronos` references Cronos. The consumer
-registers, plans and stops a generation on its own transaction and passes the current instant for planning;
-there is no scheduler. The database clock records when a generation stops, and no plan depends on it.
+registers and stops a generation on its own transaction. The stores start no host or worker: a consumer plans in
+a loop of its own, on its transaction and with the instant that it passes, or registers the optional
+[hosted worker](../../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/README.md#plan-recurring-intents) of
+`Gloaming.Messaging.Hosting`. That worker only plans, at the host's clock, and only the generations that the
+consumer lists; the release of what it stages stays separate. The database clock records when a generation stops,
+and no plan depends on it.
 
 **The progress and its occurrences are written at once, with SQL on the caller's transaction.** They
 therefore commit or roll back together, also at a savepoint. Leaving the progress in the EF change tracker
@@ -47,8 +51,10 @@ progress, so it still works. Repairing the row is the consumer's SQL.
   be the same.
 - Generations are kept for the module's lifetime. Removing one ends the protection against duplicates.
 - PostgreSQL and SQL Server require `ReadCommitted` for planning and stopping.
-- Consumers own business calendars, relevance, polling and the pinning of their time-zone data. No order,
+- Consumers own business calendars, relevance and the pinning of their time-zone data. No order,
   holiday engine or exactly-once external effect is promised.
+- A consumer that plans in a loop of its own also owns the polling and the commit; the hosted worker polls, and
+  commits through the transaction source that the consumer registers.
 - A release before 1.0 may change the stored form ([0037](0037-pre-1.0-distribution.md#retained-data-before-10)).
 
 The [recurrence guide](../../src/Gloaming.Messaging/docs/recurrence.md) has the setup, policies and limits.
