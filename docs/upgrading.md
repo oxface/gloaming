@@ -46,7 +46,7 @@ one, with the sections that they link to. These steps catch what a reading can m
 
 ## From 0.5.0 to 0.6.0
 
-### Storage verification
+### Storage verification: more weak constraints
 
 The [storage verification](../src/Gloaming.StorageVerification/README.md#what-a-verification-reports) reports
 three more weak constraints. A table that passed can fail after the upgrade, but only when somebody changed it by
