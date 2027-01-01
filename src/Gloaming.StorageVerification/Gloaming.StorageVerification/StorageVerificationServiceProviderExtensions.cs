@@ -36,8 +36,9 @@ public static class StorageVerificationServiceProviderExtensions
     /// difference and violation; or nothing is registered; or the service provider doesn't support
     /// keyed services; or a verification can't run, because the connection has a transaction, an
     /// ambient transaction is current, the connection is not open or is of a driver that a
-    /// verification can't use, it lacks a right that the message names, or the context that selects
-    /// the tables for row security can't be created without a tenant or has a model that can't be
+    /// verification can't use, it lacks a right that the message names, the database has an older
+    /// compatibility level than a verification needs, or the context that selects the tables for
+    /// row security can't be created without a tenant or has a model that can't be
     /// verified.</exception>
     /// <exception cref="DbException">The database refused a statement.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
@@ -62,9 +63,10 @@ public static class StorageVerificationServiceProviderExtensions
     /// difference and violation; or nothing is registered under <typeparamref name="TStore"/>; or
     /// the service provider doesn't support keyed services; or a verification can't run, because the
     /// connection has a transaction, an ambient transaction is current, the connection is not open
-    /// or is of a driver that a verification can't use, it lacks a right that the message names, or
-    /// the context that selects the tables for row security can't be created without a tenant or
-    /// has a model that can't be verified.</exception>
+    /// or is of a driver that a verification can't use, it lacks a right that the message names, the
+    /// database has an older compatibility level than a verification needs, or the context that
+    /// selects the tables for row security can't be created without a tenant or has a model that
+    /// can't be verified.</exception>
     /// <exception cref="DbException">The database refused a statement.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
     /// completed.</exception>

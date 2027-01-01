@@ -89,7 +89,8 @@ public sealed class SqlServerCommandReceipts : CommandReceiptStore
     /// <exception cref="ArgumentNullException"><paramref name="connection"/> is null.</exception>
     /// <exception cref="InvalidOperationException">The table differs, and the message lists every
     /// difference; or the connection has a transaction or is not open; or the login lacks
-    /// <c>VIEW DEFINITION</c> on the table; or an ambient transaction is current.</exception>
+    /// <c>VIEW DEFINITION</c> on the table; or an ambient transaction is current; or the
+    /// database has a compatibility level below 110.</exception>
     /// <exception cref="DbException">SQL Server refused a statement.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
     /// completed.</exception>

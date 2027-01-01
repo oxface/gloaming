@@ -80,8 +80,17 @@ public sealed class ConstraintAndIndexVerificationTests : ConstraintAndIndexVeri
         await SqliteMessagingSchema.VerifyDueIntentTableAsync(harness.Connection, table, Token);
     }
 
-    [Fact]
-    public async Task ContributionForeignKey_ThatIsDeferred_FailsVerificationByItsColumns()
+    // The check after the key has the given name. SQLite takes a dollar sign and every character outside
+    // ASCII as part of a name, also a space, so none of these names holds a keyword.
+    [Theory]
+    [InlineData("ck_contribution_payload")]
+    [InlineData("own$references")]
+    [InlineData("own$deferrable")]
+    [InlineData("own\U0001F600references")]
+    [InlineData("own\u00A0deferrable")]
+    public async Task ContributionForeignKey_ThatIsDeferred_FailsVerificationByItsColumns(
+        string check
+    )
     {
         await using var harness = await SqliteTableVerificationHarness.CreateAsync();
         var ddl = harness.Texts.Single(text => text.Role == "contributions");
@@ -93,6 +102,8 @@ public sealed class ConstraintAndIndexVerificationTests : ConstraintAndIndexVeri
             StringComparison.Ordinal
         );
         Assert.NotEqual(sql, deferred);
+        Assert.Contains("ck_contribution_payload", deferred, StringComparison.Ordinal);
+        deferred = deferred.Replace("ck_contribution_payload", check, StringComparison.Ordinal);
 
         AssertNamed(
             [Assert.Single(await harness.DifferencesAsync(ddl, tables, deferred))],

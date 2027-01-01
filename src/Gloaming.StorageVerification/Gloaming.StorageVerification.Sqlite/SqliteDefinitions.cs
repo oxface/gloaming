@@ -27,7 +27,7 @@ internal sealed partial class SqliteDefinitions
                 .Matches(sql)
                 .Select(match => match.Value)
                 .Where(token =>
-                    !string.IsNullOrWhiteSpace(token)
+                    !IsSpace(token[0])
                     && !token.StartsWith("--", StringComparison.Ordinal)
                     && !token.StartsWith("/*", StringComparison.Ordinal)
                 ),
@@ -151,6 +151,8 @@ internal sealed partial class SqliteDefinitions
         return tokens.Length - 1;
     }
 
+    private static bool IsSpace(char character) => character is ' ' or (>= '\t' and <= '\r');
+
     private static bool Is(string token, string keyword) =>
         token.Equals(keyword, StringComparison.OrdinalIgnoreCase);
 
@@ -173,10 +175,11 @@ internal sealed partial class SqliteDefinitions
         );
 
     // A string, a quoted name, a comment, white space, a word or number, an operator or one other
-    // character.
+    // character. SQLite takes a dollar sign and every character outside ASCII as part of a word, and
+    // only ASCII characters as white space.
     [GeneratedRegex(
         """
-        '(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\]|--[^\n]*|/\*.*?\*/|\s+|[\w.]+|[<>=!|]+|.
+        '(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\]|--[^\n]*|/\*.*?\*/|[ \t-\r]+|[\w.$\u0080-\uFFFF]+|[<>=!|]+|.
         """,
         RegexOptions.CultureInvariant | RegexOptions.Singleline
     )]
