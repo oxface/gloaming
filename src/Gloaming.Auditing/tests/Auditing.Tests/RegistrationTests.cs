@@ -95,6 +95,26 @@ public sealed class RegistrationTests
     }
 
     [Fact]
+    public async Task Registration_WithALimitBesideAKeyedAudit_AddsTheUnkeyedOne()
+    {
+        var services = Contexts();
+        services.AddKeyedScoped<IAudit<AuditDatabase>, EfAudit<AuditDatabase>>("import");
+
+        services.AddAudit<AuditDatabase>(Limit);
+
+        await using var provider = Build(services);
+        await using var scope = provider.CreateAsyncScope();
+        var audit = scope.ServiceProvider.GetRequiredService<IAudit<AuditDatabase>>();
+        Assert.NotSame(
+            audit,
+            scope.ServiceProvider.GetRequiredKeyedService<IAudit<AuditDatabase>>("import")
+        );
+        Assert.Throws<JsonException>(() =>
+            audit.Stage(AuditConsumer.Entry(details: AuditConsumer.Sized(Limit + 1)))
+        );
+    }
+
+    [Fact]
     public void Registrations_ForTwoContexts_StayApart()
     {
         var services = Contexts();

@@ -55,7 +55,8 @@ await transaction.CommitAsync(cancellationToken);
 
 ## Guides
 
-- [Setup](#setup), [registration](#registration), [staging and saving](#staging-and-saving) and [what the guard refuses](#what-the-guard-refuses).
+- [Setup](#setup), [registration](#registration), [staging and saving](#staging-and-saving) and
+  [what the guard refuses](#what-the-guard-refuses).
 - [What an entry holds](#what-an-entry-holds), with [details](#details-admission) and their
   [versions](#payload-schema-versions).
 - [Your own wrapper](#your-own-wrapper), the [timeline of a subject](#timeline-of-a-subject) and
@@ -160,7 +161,8 @@ The constructor refuses an undefined value and JSON `null` with `ArgumentExcepti
 `JsonException`. The entry keeps its own copy of the text, so you can dispose the `JsonDocument`.
 
 `Stage` checks the size, and throws `JsonException` for details over the
-[size budget](../../Gloaming.Json/README.md#size-budget): 1 MiB unless you pass another limit to the registration, or as `maxDetailsBytes` to the constructor of `EfAudit`:
+[size budget](../../Gloaming.Json/README.md#size-budget): 1 MiB unless you pass another limit to the
+registration, or as `maxDetailsBytes` to the constructor of `EfAudit`:
 
 ```csharp
 services.AddAudit<AppDbContext>(maxDetailsBytes: 64 * 1024);
@@ -237,8 +239,8 @@ These throw `InvalidOperationException`:
 | `Tracked audit records cannot be edited or deleted.` | A save would change or delete an entry. |
 | `Save audits in the active native transaction that staged them.` | A save would store an entry outside the transaction that staged it: in a retry or a later operation on the same context, without a transaction, through another context, or after the transaction ended. |
 
-`EfAudit` and `AddAudit` refuse a `maxDetailsBytes` that isn't positive with `ArgumentOutOfRangeException`. Exceptions of EF and the
-database reach you unchanged.
+`EfAudit` and `AddAudit` refuse a `maxDetailsBytes` that isn't positive with `ArgumentOutOfRangeException`.
+Exceptions of EF and the database reach you unchanged.
 
 ## What the guard doesn't see
 
