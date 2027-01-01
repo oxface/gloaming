@@ -3,7 +3,6 @@ using Gloaming.EventSourcing.EventStoreBehaviour;
 using Gloaming.EventSourcing.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using static Gloaming.EventSourcing.EventStoreBehaviour.RebuildConsumer;
 
@@ -11,12 +10,8 @@ namespace Gloaming.EventSourcing.Sqlite.Tests;
 
 // Execution strategies of the application's own, which can repeat what EF's strategies leave alone, and
 // can fail themselves after the operation ended.
-public sealed class CustomStrategyTests(SqliteFixture sqlite)
-    : RegenerationProof(new SqliteDatabase(sqlite))
+public sealed class CustomStrategyTests(SqliteFixture sqlite) : ScriptedRegenerationProof(sqlite)
 {
-    private const int Damaged = 99;
-    private const int Repaired = 15;
-
     [Theory]
     [InlineData(FaultPoint.NotCommitted)]
     [InlineData(FaultPoint.Committed)]
@@ -193,7 +188,17 @@ public sealed class CustomStrategyTests(SqliteFixture sqlite)
             () => new IOException("refused"),
             count: int.MaxValue
         );
-        await using var container = Scripted(connection, new() { Wraps = wraps }, faults);
+        await using var container = Scripted(
+            connection,
+            new()
+            {
+                GivesUpWith = failure =>
+                    wraps
+                        ? new InvalidOperationException("The strategy gave up.", failure)
+                        : failure,
+            },
+            faults
+        );
 
         var thrown = await Record.ExceptionAsync(() =>
             Executor(container).RegenerateAsync(id, new(), Token)
@@ -284,38 +289,5 @@ public sealed class CustomStrategyTests(SqliteFixture sqlite)
             thrown.Add(failure);
             throw failure;
         }
-    }
-
-    private TransactionFaults Faultless() =>
-        new(FaultPoint.Begun, Provider.TransientFailure, count: 0);
-
-    private async Task<(string Connection, Guid Id)> SeedDamagedAsync()
-    {
-        var seeded = await SeedAsync(Provider);
-        await ExecuteAsync(
-            Provider,
-            seeded.Connection,
-            SetStateSql(Provider, $$"""{"Amount":{{Damaged}}}""")
-        );
-        return seeded;
-    }
-
-    private ServiceProvider Scripted(
-        string connection,
-        StrategyScript script,
-        IInterceptor interceptor
-    )
-    {
-        var services = Services(connection, interceptor);
-        services.ConfigureDbContext<LedgerDatabase>(options =>
-            options.UseSqlite(provider =>
-                provider.ExecutionStrategy(dependencies => new ScriptedStrategy(
-                    dependencies,
-                    script
-                ))
-            )
-        );
-
-        return services.BuildServiceProvider();
     }
 }

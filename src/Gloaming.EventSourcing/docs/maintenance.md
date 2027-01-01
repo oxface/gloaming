@@ -121,8 +121,9 @@ header another stamp.
 the attempt's context. A deadlock, a serialization failure, another constraint or invalid data is thrown at once, unless
 [the context's execution strategy](#retrying-execution-strategies) repeats it. Two rebuilds that insert the same missing
 state row lose with a unique violation. On SQL Server, set `AggregateRegenerationOptions.UniqueViolations` to
-[the database's rule](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#classifying-a-lost-race); without it,
-that attempt fails without a retry. If your classifier throws, the save's own failure is thrown and not retried.
+[the database's rule](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#classifying-a-lost-race). Without it, or
+when your classifier throws, the save's own failure isn't taken for a lost race: `MaxAttempts` doesn't repeat it, but
+the context's execution strategy can.
 
 [Stock-position regeneration](../../../samples/Wholesale/Worker/Maintenance/stock-regeneration.md) is a complete
 command, with exit codes and what an operator does after each outcome.
@@ -255,6 +256,9 @@ attempt of `MaxAttempts`.
   exception. EF's `RetryLimitExceededException`, or what a strategy of your own makes of the failure, doesn't reach you.
 - **A failure of the strategy itself** after the operation ended counts as a cleanup failure: it is in `CleanupFailure`
   after an acknowledged commit, and is thrown when nothing was committed.
+- **Your cancellation between two attempts** starts no other one. You get `OperationCanceledException` with your token,
+  whatever the strategy makes of it, also when you cancel after the last attempt failed and before the call has ended.
+  What the strategy threw is then the inner exception.
 - **`MaxAttempts` counts lost races only.** EF's strategies don't repeat a lost race. Each of these attempts has the
   strategy's full number of retries, and `Attempts` in the result doesn't count those.
 

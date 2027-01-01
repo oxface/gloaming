@@ -62,9 +62,7 @@ internal static class OwnedTransaction
         // Inside a strategy that the caller runs, EF's strategies report no retries: the caller's own
         // repeats the whole operation. A strategy that doesn't retry is left out, because it can wrap
         // a failure in an exception of its own.
-        var outcome = retries
-            ? await DatabaseCancellation.AwaitAndTranslateAsync(RetryAsync(), token)
-            : await AttemptAsync(scope, context);
+        var outcome = retries ? await RetryAsync() : await AttemptAsync(scope, context);
 
         if (outcome.CommitFailure is not null)
             throw notConfirmed(outcome.CommitFailure);
@@ -79,7 +77,8 @@ internal static class OwnedTransaction
         // Runs the attempts inside the strategy, each in a scope of its own. The first scope keeps the
         // context that the strategy belongs to. The strategy decides only whether another attempt
         // starts. How the operation ended is kept here, because a strategy can judge, wrap or lose
-        // what it is given, and can fail itself after the attempt has committed.
+        // what it is given, and can fail itself after the attempt has committed. For the same reason a
+        // cancellation is read from the caller's token, not from what the strategy throws.
         async Task<Outcome<TResult>> RetryAsync()
         {
             Outcome<TResult>? ended = null;
@@ -92,7 +91,8 @@ internal static class OwnedTransaction
             }
             catch (Exception thrown)
             {
-                // EF's exception for exhausted retries only wraps what the strategy gave up on.
+                // EF's exception for exhausted retries only wraps what the strategy gave up on. The
+                // caller gets that failure wherever the attempt failed, also at its begin.
                 fault = thrown is RetryLimitExceededException { InnerException: { } last }
                     ? last
                     : thrown;
@@ -100,16 +100,23 @@ internal static class OwnedTransaction
 
             var cleanup = await DisposeAsync(null, scope);
             if (ended is not null)
+            {
+                // Without a commit this failure is thrown, so the caller's cancellation stays one.
+                if (fault is not null && !ended.Commit && token.IsCancellationRequested)
+                    fault = AsCancellation(fault);
+
                 return ended with
                 {
                     CleanupFailure = Both(Both(ended.CleanupFailure, fault), cleanup),
                 };
+            }
 
-            // The caller cancelled while the strategy waited for the next attempt.
-            bool waiting =
-                !cancelled && fault is OperationCanceledException && token.IsCancellationRequested;
-            if (!waiting)
-                failed?.Throw();
+            // An attempt that failed after the cancellation has reported it, or a failure of its own.
+            // Otherwise the cancellation came between two attempts or after the last one.
+            if (!cancelled && token.IsCancellationRequested)
+                ExceptionDispatchInfo.Throw(AsCancellation(fault ?? failed?.SourceException));
+
+            failed?.Throw();
             if (fault is not null)
                 ExceptionDispatchInfo.Throw(fault);
 
@@ -123,6 +130,8 @@ internal static class OwnedTransaction
 
                 try
                 {
+                    // Before the scope, because the application's code runs as it is created.
+                    token.ThrowIfCancellationRequested();
                     ended = await AttemptAsync(scopes.CreateAsyncScope(), null);
                 }
                 catch (Exception failure)
@@ -135,6 +144,15 @@ internal static class OwnedTransaction
                 }
             }
         }
+
+        Exception AsCancellation(Exception? failure) =>
+            failure is OperationCanceledException reported && reported.CancellationToken == token
+                ? failure
+                : new OperationCanceledException(
+                    "The caller cancelled the operation.",
+                    failure,
+                    token
+                );
 
         // Disposes the scope that it is given, in which it resolves the context unless it has one.
         async Task<Outcome<TResult>> AttemptAsync(AsyncServiceScope attempt, TContext? resolved)

@@ -25,13 +25,13 @@ internal sealed class ScriptedStrategy(
         if (Current is not null)
             return await base.ExecuteAsync(state, operation, verifySucceeded, cancellationToken);
 
-        TResult result;
         try
         {
-            result = await base.ExecuteAsync(
+            var result = await base.ExecuteAsync(
                 state,
                 async (context, given, token) =>
                 {
+                    script.BeforeOperation?.Invoke();
                     var returned = await operation(context, given, token);
                     script.AfterOperation?.Invoke();
                     return returned;
@@ -39,13 +39,19 @@ internal sealed class ScriptedStrategy(
                 verifySucceeded,
                 cancellationToken
             );
+            script.AfterExecution?.Invoke();
+            return result;
         }
-        catch (Exception failure) when (script.Wraps)
+        catch (Exception failure)
         {
-            throw new InvalidOperationException("The strategy gave up.", failure);
-        }
+            var thrown = script.GivesUpWith(failure);
+            if (thrown is null)
+                return default!;
 
-        script.AfterExecution?.Invoke();
-        return result;
+            if (ReferenceEquals(thrown, failure))
+                throw;
+
+            throw thrown;
+        }
     }
 }

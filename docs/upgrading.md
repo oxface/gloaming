@@ -93,6 +93,12 @@ start again after the migration.
 | An inbox worker with the EF adapter's transaction source over a context with `EnableRetryOnFailure`, or with another execution strategy that retries. `UseAzureSql` of EF's SQL Server provider and `AddNpgsqlDbContext` of Aspire's Npgsql integration turn retries on by default | The host doesn't start: `StartAsync` of the worker throws `InvalidOperationException`. [Turn retries off](../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore/README.md#turn-retries-off) for that context in the host that runs the worker; the worker tries a failed delivery again without them. This also holds for handlers that 0.4.0 processed, because they ran nothing that EF refuses there: only ADO.NET commands on `InboxDelivery.Transaction`, a Gloaming workflow, or `Database.ExecuteSqlRawAsync`. An `EfInboxHandler`, and a handler that queried or saved through the context, failed in each attempt, and each failure counted against its delivery: [redrive](../src/Gloaming.Messaging/docs/inbox-recovery.md#authorized-redrive-of-retained-work) those that your failure policy dead-lettered |
 | A transaction source of your own that calls `EfInboxTransactionSource<TContext>` | It compiles and runs as before. Implement `VerifyInboxStep` and call the one of the EF source, so that the worker refuses such a context at startup for you too |
 
+### Projections, regeneration and retrying execution strategies
+
+| What 0.4.0 threw | What to change |
+| --- | --- |
+| `RetryLimitExceededException`, with the driver's exception inside, when `ActivateAsync`, `ProjectNextAsync` or `RegenerateAsync` could not begin its transaction over a context with `EnableRetryOnFailure`, for example because the database was unreachable or busy, and the retries were exhausted | The driver's exception, such as `NpgsqlException` or `SqliteException`, as for every other failure. A `catch` of `RetryLimitExceededException` around the call still compiles and no longer matches: catch `DbException` or the driver's type. If you run the call inside an EF strategy of your own, keep the `catch`: that strategy still throws its `RetryLimitExceededException`. [Retrying execution strategies](../src/Gloaming.EventSourcing/docs/maintenance.md#retrying-execution-strategies) says what else such a context does now |
+
 ### Agent workflow turns
 
 `StartAsync` and `ResumeAsync` of `NativeWorkflowExecution` take the checkpoint store instead of a
