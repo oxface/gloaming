@@ -15,7 +15,8 @@ await transaction.CommitAsync(cancellationToken);
 `SqlServerOutboxRetention` and `SqliteOutboxRetention` take the same arguments. For a job that names no
 database and no table, register the call with `AddPostgresOutboxRetention<TStore>(table)`, or its `AddSqlServer`
 or `AddSqlite` counterpart, and take `IOutboxRetention<TStore>`. Both forms need an isolation level that [your
-storage package](../Gloaming.Messaging/README.md#role-contracts) accepts. Run it from a scheduled job of your own.
+storage package](../Gloaming.Messaging/README.md#role-contracts) accepts. Run it from a scheduled job of your
+own, or register the [hosted worker](../Gloaming.Messaging.Hosting/README.md#delete-finished-rows) that repeats it.
 
 ## What it deletes
 

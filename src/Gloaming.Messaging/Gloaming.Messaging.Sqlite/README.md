@@ -377,6 +377,8 @@ when it is longer than the 150 ms between two tries of the driver:
 - **Recurring-intent worker.** Pause in the same place. Each round takes the write lock once for each
   generation, also when nothing is planned, so raise `IdleDelay` here too, but [not beyond the time between two
   occurrences](../Gloaming.Messaging.Hosting/README.md#plan-recurring-intents).
+- **Retention workers.** Pause in the same place. They delete a backlog batch after batch, and each batch takes
+  the write lock.
 - **Release and retention in a loop of your own.** Pause between the transactions. Start with 200 to 300 ms every two seconds. An
   empty release takes the write lock too, so don't poll in a tight loop.
 

@@ -25,6 +25,8 @@ public sealed class WorkerCancellationTests
     [InlineData("due intents", false)]
     [InlineData("recurring intents", true)]
     [InlineData("recurring intents", false)]
+    [InlineData("retention", true)]
+    [InlineData("retention", false)]
     public async Task Worker_StoppedDuringAnAttempt_EndsWithoutALoggedFailure(
         string role,
         bool withItsToken
@@ -66,6 +68,12 @@ public sealed class WorkerCancellationTests
     [InlineData("recurring generations", false, false)]
     [InlineData("recurring generations", true, false)]
     [InlineData("recurring generations", true, true)]
+    [InlineData("retention", false, false)]
+    [InlineData("retention", true, false)]
+    [InlineData("retention", true, true)]
+    [InlineData("retention list", false, false)]
+    [InlineData("retention list", true, false)]
+    [InlineData("retention list", true, true)]
     public async Task Worker_StoppedWhileItsSourceConnects_EndsWithoutALoggedFailure(
         string role,
         bool statement,
@@ -92,6 +100,8 @@ public sealed class WorkerCancellationTests
     [InlineData("due-intent scopes")]
     [InlineData("recurring intents")]
     [InlineData("recurring generations")]
+    [InlineData("retention")]
+    [InlineData("retention list")]
     public async Task Worker_WhoseSourceFailsWithoutADatabaseErrorAfterTheStop_LogsThatFailure(
         string role
     )
@@ -116,6 +126,7 @@ public sealed class WorkerCancellationTests
     [InlineData("inbox", "statement", LogLevel.Error)]
     [InlineData("due intents", "statement", LogLevel.Error)]
     [InlineData("recurring intents", "statement", LogLevel.Error)]
+    [InlineData("retention", "statement", LogLevel.Error)]
     public async Task Worker_WhoseStepFailsWithADatabaseErrorAfterTheStop_LogsThatFailure(
         string role,
         string step,
@@ -228,6 +239,17 @@ public sealed class WorkerCancellationTests
 
             services.AddRecurringIntentWorker<Store>(new());
         }
+        else if (role.StartsWith("retention", StringComparison.Ordinal))
+        {
+            services.AddSingleton<IOutboxRetention<Store>>(work);
+            services.AddSingleton<IInboxTransactionSource<Store>>(work);
+            if (role == "retention")
+                services.AddOutboxRetentionRoutes<Store>([Work.Route]);
+            else
+                services.AddSingleton<IOutboxRetentionSource<Store>>(work);
+
+            services.AddOutboxRetentionWorker<Store>(new() { IdleDelay = TimeSpan.FromHours(1) });
+        }
         else
         {
             services.AddSingleton<IInboxProcessor<Store>>(work);
@@ -259,8 +281,12 @@ public sealed class WorkerCancellationTests
             IDueIntentScopeSource<Store>,
             IRecurringIntents<Store>,
             IRecurringGenerationSource<Store>,
+            IOutboxRetention<Store>,
+            IOutboxRetentionSource<Store>,
             IInboxTransaction
     {
+        internal static OutboxRetentionRoute Route { get; } = new("orders", TimeSpan.FromDays(30));
+
         internal static RecurringGeneration Generation { get; } =
             new(
                 new("orders", Guid.NewGuid(), Guid.NewGuid()),
@@ -372,6 +398,21 @@ public sealed class WorkerCancellationTests
             int maxCount,
             CancellationToken cancellationToken
         ) => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<OutboxRetentionRoute>> ListRoutesAsync(
+            CancellationToken cancellationToken
+        ) =>
+            inSource
+                ? CancelledAsync<IReadOnlyList<OutboxRetentionRoute>>(cancellationToken)
+                : Task.FromResult<IReadOnlyList<OutboxRetentionRoute>>([Route]);
+
+        public Task<int> DeleteDispatchedBatchAsync(
+            DbTransaction transaction,
+            string routeKey,
+            DateTimeOffset dispatchedBefore,
+            int batchSize,
+            CancellationToken cancellationToken
+        ) => CancelledAsync<int>(cancellationToken);
 
         public Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
