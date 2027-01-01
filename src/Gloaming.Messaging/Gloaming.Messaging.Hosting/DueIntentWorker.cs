@@ -18,7 +18,7 @@ internal sealed partial class DueIntentWorker<TStore>(
     private readonly TimeProvider _timeProvider = timeProvider;
 
     // The scopes that the round still has to take.
-    private readonly Queue<string> _round = [];
+    private Queue<string> _round = [];
 
     private bool _roundReleased;
 
@@ -44,9 +44,8 @@ internal sealed partial class DueIntentWorker<TStore>(
                 ListAsync(),
                 cancellationToken
             );
-            foreach (string scopeKey in listed)
-                _round.Enqueue(scopeKey);
-
+            // The whole list is read first: one that breaks partway must leave no scopes behind.
+            _round = new(listed.Distinct(StringComparer.Ordinal));
             _roundReleased = false;
         }
 
