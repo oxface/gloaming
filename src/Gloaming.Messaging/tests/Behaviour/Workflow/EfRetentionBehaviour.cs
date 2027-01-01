@@ -430,7 +430,7 @@ public abstract class EfRetentionBehaviour(
         try
         {
             using var bounded = CancellationTokenSource.CreateLinkedTokenSource(Token);
-            bounded.CancelAfter(TimeSpan.FromSeconds(60));
+            bounded.CancelAfter(Patience);
             await untilDone(bounded.Token);
         }
         finally
