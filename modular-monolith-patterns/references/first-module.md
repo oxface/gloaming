@@ -93,10 +93,11 @@ For the first path, register the save guards for the owning context:
   scoped `IAudit<ModuleDbContext>` and the audit save guard, both after `AddDbContext` and with the
   owning context type. Each also installs the save coordinator, which runs both guards on every
   save and rejects a save whose model declares a capability left unregistered.
-- Ownership mapping and its guard are described in the
-  [ownership contract](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore/README.md);
-  audit setup is in the
-  [audit contract](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md).
+
+Ownership mapping and its guard are described in the
+[ownership contract](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore/README.md);
+audit setup is in the
+[audit contract](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md).
 
 The save coordinator leaves save and commit with the native operation owner.
 
