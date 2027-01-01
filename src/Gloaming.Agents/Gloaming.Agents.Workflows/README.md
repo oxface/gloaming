@@ -65,12 +65,28 @@ var events = await NativeWorkflowExecution.StartWithoutCheckpointsAsync(
 
 ## Start and resume
 
-- **A start passes on the declared type of the input,** because MAF decides by `TInput` and not by the runtime type
-  whether the workflow accepts it. Don't declare it as `object`. An input that the workflow doesn't accept throws
-  `ArgumentException` before a handler runs or a checkpoint is saved. A workflow that starts with a request port or a
-  sub-workflow takes every type, so nothing is refused there.
-- **A graph that holds an executor instance can't be started again,** also after such a refusal, unless the executor
+- **A start refuses an input that the workflow doesn't accept:** it throws `ArgumentException` before a handler runs or
+  a checkpoint is saved. What the workflow starts with decides what it accepts:
+
+  | The workflow starts with | It accepts |
+  | --- | --- |
+  | An executor or an agent | An input whose declared type `TInput` it handles, because MAF goes by that and not by the runtime type. Don't declare the input as `object` |
+  | A request port | An input whose runtime type is the request type of the port or derived from it, and every `ExternalRequest` |
+  | A sub-workflow | An input whose runtime type the start of the sub-workflow names and handles: an executor instance, a function, an agent or a port. An inner port takes an `ExternalRequest` unless it was bound with `allowWrappedRequests: false` |
+  | A sub-workflow that starts with another sub-workflow, or with an executor that only has a handler for every type (`AddCatchAll`) | No such input, because MAF passes none on to it. Let the sub-workflow start with an executor that handles your type and sends it on |
+
+- **Some inputs of a request port or a sub-workflow aren't checked.** MAF can drop one that nothing handles, and the
+  turn then returns its events as if it had succeeded:
+  - a `PortableValue`, because looking into it can change it, and an `ExternalResponse`, which MAF treats as the answer
+    to a request;
+  - every input of a sub-workflow that starts with an executor from a factory (`BindExecutor` on a function that creates
+    it), because only a further run of the factory would tell the types;
+  - every input where the binding of the port, of the sub-workflow or of the start in it has a factory of your own.
+- **After a refusal by a request port or a sub-workflow you can start the same graph.** After one by a start executor,
+  as after any other start, a graph that holds an executor instance can't be started again, unless the executor
   implements `IResettableExecutor` or is declared shareable between runs. Build the graph anew for each turn.
+- **A refusal can have configured an executor instance:** MAF calls its `ConfigureProtocol` once and keeps the result,
+  so the routes must not depend on something that you change later.
 - **A resume answers one request:** the pending one with this ID and with exactly the types `TRequest` and `TResponse`.
   MAF alone would read stored JSON into an unrelated type of the same shape. When no pending request fits, the
   resume throws `InvalidOperationException`. Other requests stay pending.
