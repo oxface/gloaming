@@ -47,6 +47,9 @@ public sealed class PostgresKeyConfigurationTests(PostgreSqlFixture postgres)
 public sealed class PostgresRegenerationRetryTests(PostgreSqlFixture postgres)
     : RegenerationRetryBehaviour(new PostgreSqlDatabase(postgres));
 
+public sealed class PostgresHistoryReadRetryTests(PostgreSqlFixture postgres)
+    : HistoryReadRetryBehaviour(new PostgreSqlDatabase(postgres));
+
 public sealed class PostgresRegenerationConnectionTests(PostgreSqlFixture postgres)
     : RegenerationConnectionBehaviour(new PostgreSqlDatabase(postgres));
 

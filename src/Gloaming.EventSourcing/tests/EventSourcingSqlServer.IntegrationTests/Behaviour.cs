@@ -52,6 +52,9 @@ public sealed class SqlServerRegenerationTests(SqlServerFixture sqlServer)
 public sealed class SqlServerRegenerationRetryTests(SqlServerFixture sqlServer)
     : RegenerationRetryBehaviour(new SqlServerDatabase(sqlServer));
 
+public sealed class SqlServerHistoryReadRetryTests(SqlServerFixture sqlServer)
+    : HistoryReadRetryBehaviour(new SqlServerDatabase(sqlServer));
+
 public sealed class SqlServerRegenerationConnectionTests(SqlServerFixture sqlServer)
     : RegenerationConnectionBehaviour(new SqlServerDatabase(sqlServer));
 

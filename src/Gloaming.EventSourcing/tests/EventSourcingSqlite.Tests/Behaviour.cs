@@ -42,6 +42,9 @@ public sealed class SqliteRegenerationTests(SqliteFixture sqlite)
 public sealed class SqliteRegenerationRetryTests(SqliteFixture sqlite)
     : RegenerationRetryBehaviour(new SqliteDatabase(sqlite));
 
+public sealed class SqliteHistoryReadRetryTests(SqliteFixture sqlite)
+    : HistoryReadRetryBehaviour(new SqliteDatabase(sqlite));
+
 public sealed class SqliteRegenerationConnectionTests(SqliteFixture sqlite)
     : RegenerationConnectionBehaviour(new SqliteDatabase(sqlite));
 
