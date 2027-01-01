@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Text.Json;
+using System.Transactions;
 using Gloaming.Agents.EntityFrameworkCore;
 using Gloaming.Agents.Workflows.EntityFrameworkCore;
 using Gloaming.Conversations.EntityFrameworkCore;
@@ -29,6 +30,41 @@ public abstract class StoreTransactionBehaviour(TestDatabase provider) : Persist
                 .AppendAsync(Guid.NewGuid(), "message", 1, payload, DateTimeOffset.UtcNow, Token)
         );
         Assert.Empty(await database.Set<ConversationEntry>().ToArrayAsync(Token));
+    }
+
+    // An ambient transaction would not undo the removal when it rolls back. EF only warns of one on
+    // SQLite, and with the warning ignored the removal alone refuses it there.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TranscriptRemoval_WithoutATransactionOrBesideAnAmbientOne_IsRejectedBeforeAnyCommand(
+        bool besideAnAmbientOne
+    )
+    {
+        var commands = new CommandCount();
+        var connection = await DatabaseAsync();
+        await using var database = new DemoContext(
+            DemoContext.Options(
+                options =>
+                    Provider
+                        .Use(options, connection)
+                        .ConfigureWarnings(x =>
+                            x.Ignore(RelationalEventId.AmbientTransactionWarning)
+                        ),
+                commands
+            )
+        );
+        await using var transaction = besideAnAmbientOne
+            ? await database.Database.BeginTransactionAsync(Token)
+            : null;
+        using var ambient = besideAnAmbientOne
+            ? new TransactionScope(TransactionScopeAsyncFlowOption.Enabled)
+            : null;
+        commands.Started = 0;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RemovalAsync(database));
+
+        Assert.Equal(0, commands.Started);
     }
 
     [Fact]
@@ -96,6 +132,7 @@ public abstract class StoreTransactionBehaviour(TestDatabase provider) : Persist
     [InlineData("history")]
     [InlineData("checkpoint")]
     [InlineData("entry")]
+    [InlineData("removal")]
     public async Task StoreCall_AfterTheTransactionEndedUnderneathEf_IsRejectedBeforeAnyCommand(
         string record
     )
@@ -269,6 +306,9 @@ public abstract class StoreTransactionBehaviour(TestDatabase provider) : Persist
     // One store's call, which can be repeated in one agent session.
     private static async Task<Func<Task>> StoreCallAsync(DemoContext database, string record)
     {
+        if (record == "removal")
+            return () => RemovalAsync(database);
+
         var payload = JsonSerializer.SerializeToElement("value");
         if (record == "checkpoint")
         {
@@ -325,6 +365,15 @@ public abstract class StoreTransactionBehaviour(TestDatabase provider) : Persist
                 .AsTask();
 #pragma warning restore MAAI001
     }
+
+    private static Task<int> RemovalAsync(DemoContext database) =>
+        ConversationTranscriptRetention.DeleteBatchAsync(
+            database,
+            "demo",
+            DateTimeOffset.UtcNow,
+            10,
+            Token
+        );
 
     // Counts the commands EF is about to send for the caller's context and the stores' own.
     private sealed class CommandCount : DbCommandInterceptor

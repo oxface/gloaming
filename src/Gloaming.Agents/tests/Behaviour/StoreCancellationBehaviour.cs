@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Text.Json;
 using Gloaming.Agents.Workflows.EntityFrameworkCore;
+using Gloaming.Conversations.EntityFrameworkCore;
 using Gloaming.Samples.AgentPersistenceDemo;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Agents.AI;
@@ -106,6 +107,7 @@ public abstract class StoreCancellationBehaviour(TestDatabase provider) : Persis
     [InlineData("transcript read backwards")]
     [InlineData("transcript read whole")]
     [InlineData("transcript append")]
+    [InlineData("transcript removal")]
     [InlineData("history load")]
     [InlineData("history store")]
     public async Task StoreOperation_WithACancelledTokenAfterTheTransactionEndedUnderneathEf_IsRejected(
@@ -152,6 +154,15 @@ public abstract class StoreCancellationBehaviour(TestDatabase provider) : Persis
         if (operation == "transcript read whole")
             return async caller =>
                 await Transcript(database).ReadAllAsync(caller).CountAsync(CancellationToken.None);
+        if (operation == "transcript removal")
+            return caller =>
+                ConversationTranscriptRetention.DeleteBatchAsync(
+                    database,
+                    "demo",
+                    DateTimeOffset.UnixEpoch,
+                    10,
+                    caller
+                );
         if (operation == "transcript append")
             return caller =>
                 Transcript(database)

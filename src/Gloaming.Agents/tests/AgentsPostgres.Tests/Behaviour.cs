@@ -59,3 +59,9 @@ public sealed class PostgresCompetingAppendTests(PostgreSqlFixture postgres)
 
 public sealed class PostgresDuplicateSequenceTests(PostgreSqlFixture postgres)
     : DuplicateSequenceBehaviour(new PostgreSqlDatabase(postgres));
+
+public sealed class PostgresTranscriptRemovalTests(PostgreSqlFixture postgres)
+    : TranscriptRemovalBehaviour(new PostgreSqlDatabase(postgres));
+
+public sealed class PostgresCompetingRemovalTests(PostgreSqlFixture postgres)
+    : CompetingRemovalBehaviour(new PostgreSqlDatabase(postgres));
