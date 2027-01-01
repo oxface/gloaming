@@ -9,13 +9,14 @@ namespace Gloaming.Messaging.SqlServer;
 /// Copy the text into a migration or script you own, such as <c>migrationBuilder.Sql(...)</c> in an EF
 /// migration or a DbUp script; nothing here runs it. The schema must already exist. The statements
 /// create the table with its database-clock defaults and check constraints and the filtered indexes
-/// the operations rely on: pending claims in claim order, dead-letter reads and retention. Key
-/// columns hold the 256 characters that <see cref="MessagingStorageRules.AdmitKey"/> admits and
-/// compare under a binary collation. The inbox primary key is nonclustered, so its index entry
-/// holds two such keys, and the inbox is clustered on its arrival time and receipt, which locate one
-/// delivery. Every key, check and default has a name that holds the table's, as in
-/// <c>ck_outbox_lease</c>, and the indexes have names that are unique per table, so several tables
-/// can share a schema. Grants stay the consumer's.
+/// the operations rely on: pending claims in claim order, dead-letter reads and retention. Key columns
+/// hold the 256 characters that <see cref="MessagingStorageRules.AdmitKey"/> admits and compare under
+/// a binary collation. The inbox primary key is nonclustered, so its index entry holds two such keys,
+/// and the inbox is clustered on its arrival time and receipt, which locate one delivery. The
+/// contributions' primary key is nonclustered too, and that table is clustered on the set. Every key,
+/// foreign key, check and default has a name that holds the table's, as in <c>ck_outbox_lease</c>, and
+/// the indexes have names that are unique per table, so several tables can share a schema. Grants stay
+/// the consumer's.
 /// <para>
 /// Each <c>Verify…</c> method compares a live table with a temporary one that it creates from the
 /// same text, in a transaction that it always rolls back. Nothing calls it for you. It looks from the
@@ -287,6 +288,88 @@ public static class SqlServerMessagingSchema
     ) =>
         StorageVerifications.VerifyAsync(
             [SqlServerMessagingTables.DueIntent(table)],
+            connection,
+            cancellationToken
+        );
+
+    /// <summary>The DDL of one pair of contribution tables.</summary>
+    /// <param name="sets">The set table.</param>
+    /// <param name="contributions">The contribution table, which references the set table.</param>
+    /// <returns>Two CREATE TABLE statements, the second with a nonclustered primary key, and a CREATE
+    /// CLUSTERED INDEX statement on the set of each contribution.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units, or both tables
+    /// are the same.</exception>
+    public static string CreateContributionTablesSql(StorageTable sets, StorageTable contributions)
+    {
+        var (quotedSets, quotedContributions) = SqlServerSql.QuotePair(sets, contributions);
+        return $"""
+            CREATE TABLE {quotedSets} (
+                scope_key nvarchar(256) COLLATE {SqlServerSql.KeyCollation} NOT NULL,
+                work_id uniqueidentifier NOT NULL,
+                generation_id uniqueidentifier NOT NULL,
+                expected nvarchar(max) NOT NULL,
+                completion nvarchar(max) NOT NULL,
+                due_at datetimeoffset(7) NULL,
+                timeout_signal nvarchar(max) NULL,
+                timeout_outcome nvarchar(max) NULL,
+                state int NOT NULL,
+                closed_at datetimeoffset(7) NULL,
+                {Key(sets)}PRIMARY KEY (scope_key, work_id, generation_id),
+                {Check(
+                sets,
+                "json"
+            )}CHECK (ISJSON(expected, VALUE) = 1 AND ISJSON(completion, VALUE) = 1 AND (timeout_signal IS NULL OR ISJSON(timeout_signal, VALUE) = 1) AND (timeout_outcome IS NULL OR ISJSON(timeout_outcome, VALUE) = 1)),
+                {Check(sets, "state")}CHECK (state IN (1, 2, 3)),
+                {Check(
+                sets,
+                "timeout"
+            )}CHECK ((due_at IS NULL AND timeout_signal IS NULL AND timeout_outcome IS NULL) OR (due_at IS NOT NULL AND timeout_signal IS NOT NULL AND timeout_outcome IS NOT NULL))
+            );
+            CREATE TABLE {quotedContributions} (
+                scope_key nvarchar(256) COLLATE {SqlServerSql.KeyCollation} NOT NULL,
+                work_id uniqueidentifier NOT NULL,
+                generation_id uniqueidentifier NOT NULL,
+                contributor_id nvarchar(256) COLLATE {SqlServerSql.KeyCollation} NOT NULL,
+                name nvarchar(max) NOT NULL,
+                schema_version int NOT NULL,
+                payload nvarchar(max) NOT NULL,
+                {Key(contributions)}PRIMARY KEY NONCLUSTERED (scope_key, work_id, generation_id, contributor_id),
+                {SqlServerSql.Constraint(
+                "fk_",
+                contributions,
+                "_set"
+            )}FOREIGN KEY (scope_key, work_id, generation_id) REFERENCES {quotedSets} (scope_key, work_id, generation_id),
+                {Check(contributions, "payload")}CHECK (ISJSON(payload, VALUE) = 1),
+                {Check(contributions, "schema")}CHECK (schema_version > 0)
+            );
+            CREATE CLUSTERED INDEX [ix_set] ON {quotedContributions} (scope_key, work_id, generation_id);
+            """;
+    }
+
+    /// <summary>Verifies that a live pair of contribution tables has everything the DDL of
+    /// <see cref="CreateContributionTablesSql"/> gives it.</summary>
+    /// <param name="connection">An open connection with no transaction on it, neither one begun
+    /// through the driver nor one begun with SQL text.</param>
+    /// <param name="sets">The live set table.</param>
+    /// <param name="contributions">The live contribution table.</param>
+    /// <param name="cancellationToken">Cancels the comparison.</param>
+    /// <returns>A task that completes when neither table lacks anything.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units, or both tables
+    /// are the same.</exception>
+    /// <exception cref="InvalidOperationException">A table differs, and the message lists every
+    /// difference; or the connection has a transaction or is not open; or an ambient transaction is
+    /// current; or the login lacks <c>VIEW DEFINITION</c> on a table.</exception>
+    /// <exception cref="DbException">SQL Server refused a statement.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
+    /// completed.</exception>
+    public static Task VerifyContributionTablesAsync(
+        DbConnection connection,
+        StorageTable sets,
+        StorageTable contributions,
+        CancellationToken cancellationToken = default
+    ) =>
+        StorageVerifications.VerifyAsync(
+            SqlServerMessagingTables.ContributionPair(sets, contributions),
             connection,
             cancellationToken
         );

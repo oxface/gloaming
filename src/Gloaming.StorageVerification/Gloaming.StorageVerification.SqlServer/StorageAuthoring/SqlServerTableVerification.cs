@@ -20,9 +20,13 @@ namespace Gloaming.StorageVerification.SqlServer.StorageAuthoring;
 /// with a filter, whose text differs is reported as missing, with the definition that is expected.
 /// </para>
 /// <para>
-/// It compares no foreign key, because no Gloaming table on SQL Server has one. It needs
-/// <c>VIEW DEFINITION</c> on the table: without it, SQL Server hides the text of checks, defaults
-/// and index filters. Any login may create a temporary table.
+/// SQL Server gives a temporary table no foreign key, whatever the DDL text says, so a table that has
+/// one also declares it with <see cref="ForeignKeyColumns"/> and <see cref="ReferencedTable"/>, and
+/// the live key is compared with that.
+/// </para>
+/// <para>
+/// It needs <c>VIEW DEFINITION</c> on the table: without it, SQL Server hides the text of checks,
+/// defaults and index filters. Any login may create a temporary table.
 /// </para>
 /// </remarks>
 public sealed partial class SqlServerTableVerification : TableVerification
@@ -38,7 +42,7 @@ public sealed partial class SqlServerTableVerification : TableVerification
     // {2} is that hint for a lookup by the parent table. In a small database SQL Server would scan
     // for it, and wait for an uncommitted migration of any other table. {3} is the list of the @named
     // parameters as rows, and {4} the texts in the expected spelling: a temporary table, or a
-    // row of nulls, which equals no text.
+    // row of nulls, which equals no text. {5} adds the foreign key, where one is declared.
     //
     // The texts of checks and index filters. Without VIEW DEFINITION the rows are there and their text
     // is NULL, also that of a default.
@@ -73,18 +77,58 @@ public sealed partial class SqlServerTableVerification : TableVerification
     // The names or texts that one statement takes as parameters. INSERT takes no more rows.
     private const int BatchSize = 1000;
 
+    // The name of the column c in the spelling of the temporary table, or null where it equals none of
+    // that table's columns or two of them.
+    private const string ExpectedName = """
+        (SELECT MIN(x.name) COLLATE CATALOG_DEFAULT
+            FROM tempdb.sys.columns x WITH (NOLOCK)
+            WHERE x.object_id = OBJECT_ID(@expected, N'U') AND x.name = c.name COLLATE CATALOG_DEFAULT
+            HAVING COUNT(*) = 1)
+        """;
+
     // Gives the table's columns in the spelling of the temporary table. A name that equals two of its
     // columns stays, so that a column is reported.
-    private const string Names = """
+    private const string Names = $$"""
         DECLARE @names TABLE (column_id int PRIMARY KEY, name sysname COLLATE DATABASE_DEFAULT);
         INSERT @names
         SELECT c.column_id, COALESCE(e.name, c.name) COLLATE DATABASE_DEFAULT
         FROM {0}sys.columns c{1}
-        OUTER APPLY (SELECT MIN(x.name) COLLATE CATALOG_DEFAULT
-            FROM tempdb.sys.columns x WITH (NOLOCK)
-            WHERE x.object_id = OBJECT_ID(@expected, N'U') AND x.name = c.name COLLATE CATALOG_DEFAULT
-            HAVING COUNT(*) = 1) e (name)
+        OUTER APPLY {{ExpectedName}} e (name)
         WHERE c.object_id = OBJECT_ID(@table, N'U');
+        """;
+
+    // The declared key stands for the temporary table's.
+    private const string DeclaredForeignKey = """
+
+        UNION ALL
+        SELECT N'foreign key', @foreign_key, NULL
+        """;
+
+    // The live table's keys, as DeclaredForeignKey writes one. The server decides whether a key
+    // references the declared table, however its name is spelled.
+    private const string LiveForeignKeys = $"""
+
+        UNION ALL
+        SELECT N'foreign key',
+            CONCAT(N'(', p.own, N') REFERENCES ',
+                CASE WHEN k.referenced_object_id = OBJECT_ID(@references, N'U') THEN @references
+                    ELSE CONCAT(QUOTENAME(OBJECT_SCHEMA_NAME(k.referenced_object_id)) COLLATE DATABASE_DEFAULT, N'.',
+                        QUOTENAME(OBJECT_NAME(k.referenced_object_id)) COLLATE DATABASE_DEFAULT) END,
+                N' (', p.referenced, N')',
+                CASE WHEN k.delete_referential_action <> 0 THEN N' ON DELETE ' + REPLACE(k.delete_referential_action_desc COLLATE DATABASE_DEFAULT, N'_', N' ') END,
+                CASE WHEN k.update_referential_action <> 0 THEN N' ON UPDATE ' + REPLACE(k.update_referential_action_desc COLLATE DATABASE_DEFAULT, N'_', N' ') END),
+            CASE WHEN k.is_disabled = 1 THEN N'disabled; enable it with ALTER TABLE … WITH CHECK CHECK CONSTRAINT'
+                WHEN k.is_not_trusted = 1 THEN N'not trusted; validate it with ALTER TABLE … WITH CHECK CHECK CONSTRAINT' END
+        FROM sys.foreign_keys k WITH (FORCESEEK)
+        CROSS APPLY (
+            SELECT STRING_AGG(CAST(n.name AS nvarchar(max)), N', ') WITHIN GROUP (ORDER BY f.constraint_column_id),
+                STRING_AGG(CAST(COALESCE(e.name, c.name) COLLATE DATABASE_DEFAULT AS nvarchar(max)), N', ') WITHIN GROUP (ORDER BY f.constraint_column_id)
+            FROM sys.foreign_key_columns f
+            JOIN @names n ON n.column_id = f.parent_column_id
+            JOIN sys.columns c ON c.object_id = f.referenced_object_id AND c.column_id = f.referenced_column_id
+            OUTER APPLY {ExpectedName} e (name)
+            WHERE f.constraint_object_id = k.object_id) p (own, referenced)
+        WHERE k.parent_object_id = OBJECT_ID(@table, N'U')
         """;
 
     // A column of a temporary table that states no collation takes one that says nothing about the
@@ -144,7 +188,7 @@ public sealed partial class SqlServerTableVerification : TableVerification
                 WHEN i.ignore_dup_key = 1 THEN N'set to IGNORE_DUP_KEY = ON and drops a duplicate row instead of refusing it; create it again with IGNORE_DUP_KEY = OFF' END
         FROM {0}sys.indexes i{1}
         LEFT JOIN {4} AS w ON w.stored = i.filter_definition COLLATE Latin1_General_100_BIN2
-        WHERE i.object_id = OBJECT_ID(@table, N'U') AND i.type > 0 AND i.is_hypothetical = 0;
+        WHERE i.object_id = OBJECT_ID(@table, N'U') AND i.type > 0 AND i.is_hypothetical = 0{5};
         """;
 
     // The columns for which the DDL text states a collation.
@@ -184,6 +228,18 @@ public sealed partial class SqlServerTableVerification : TableVerification
     /// <summary>The indexes that a statement of the store names in a hint.</summary>
     /// <remarks>Each is compared with its name; every other index only by its definition.</remarks>
     public IReadOnlyList<string> NamedIndexes { get; init; } = [];
+
+    /// <summary>The columns of the DDL text's foreign key, in its order; empty when the text has
+    /// none.</summary>
+    /// <remarks>They reference columns of the same names, without a referential action.</remarks>
+    public IReadOnlyList<string> ForeignKeyColumns { get; init; } = [];
+
+    /// <summary>The schema of <see cref="ReferencedTable"/>.</summary>
+    public string? ReferencedSchema { get; init; }
+
+    /// <summary>The live table that the foreign key must reference; null when the text has
+    /// none.</summary>
+    public string? ReferencedTable { get; init; }
 
     // SqlClient refuses only a transaction begun through it. After BEGIN TRANSACTION as text, it would
     // begin a nested one, whose rollback ends both. Without a table in it, the query opens no
@@ -234,7 +290,14 @@ public sealed partial class SqlServerTableVerification : TableVerification
             transaction,
             Description
                 .Replace("{3}", named, StringComparison.Ordinal)
-                .Replace("{4}", written, StringComparison.Ordinal),
+                .Replace("{4}", written, StringComparison.Ordinal)
+                .Replace(
+                    "{5}",
+                    ReferencedTable is null ? ""
+                        : IsTemporary(table) ? DeclaredForeignKey
+                        : LiveForeignKeys,
+                    StringComparison.Ordinal
+                ),
             schema,
             table
         );
@@ -245,6 +308,20 @@ public sealed partial class SqlServerTableVerification : TableVerification
         // A live table's own collations all count.
         AddParameter(command, "collated", IsTemporary(table) ? _collated : null);
         AddParameter(command, "expected", ObjectName(ExpectedSchema, _expectedTable));
+        if (ReferencedTable is not null)
+        {
+            string columns = string.Join(", ", ForeignKeyColumns);
+            string references = ObjectName(ReferencedSchema!, ReferencedTable);
+            if (IsTemporary(table))
+                AddParameter(
+                    command,
+                    "foreign_key",
+                    $"({columns}) REFERENCES {references} ({columns})"
+                );
+            else
+                AddParameter(command, "references", references);
+        }
+
         return command;
     }
 

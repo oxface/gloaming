@@ -12,6 +12,12 @@ internal static class SqlServerMessagingTables
         "#gloaming_expected_table"
     );
 
+    // The expected contributions' set table, which the same text creates.
+    private static readonly StorageTable ExpectedSets = new(
+        SqlServerTableVerification.ExpectedSchema,
+        "#gloaming_expected_sets"
+    );
+
     // What each registration of an outbox role adds beside the role.
     internal static void AddOutbox<TStore>(IServiceCollection services, StorageTable table)
     {
@@ -92,6 +98,39 @@ internal static class SqlServerMessagingTables
 
     internal static IStorageVerification Workflow(StorageTable table) =>
         Verification("workflow", table, SqlServerMessagingSchema.CreateWorkflowTableSql(Expected));
+
+    // One text creates both tables, so both comparisons create both temporary tables.
+    internal static IStorageVerification[] ContributionPair(
+        StorageTable sets,
+        StorageTable contributions
+    )
+    {
+        SqlServerSql.QuotePair(sets, contributions);
+
+        string sql = SqlServerMessagingSchema.CreateContributionTablesSql(ExpectedSets, Expected);
+        return
+        [
+            new SqlServerTableVerification(
+                "contribution-set",
+                sets.Schema,
+                sets.Name,
+                sql,
+                ExpectedSets.Name
+            ),
+            new SqlServerTableVerification(
+                "contribution",
+                contributions.Schema,
+                contributions.Name,
+                sql,
+                Expected.Name
+            )
+            {
+                ForeignKeyColumns = ["scope_key", "work_id", "generation_id"],
+                ReferencedSchema = sets.Schema,
+                ReferencedTable = sets.Name,
+            },
+        ];
+    }
 
     private static SqlServerTableVerification Verification(
         string capability,

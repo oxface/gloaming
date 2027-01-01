@@ -137,6 +137,10 @@ public sealed class ConstraintAndIndexVerificationTests(SqlServerFixture sqlServ
         "due intents",
         "ck_work_closed ck_work_payload ck_work_schema ck_work_state pk_work"
     )]
+    [InlineData(
+        "contributions",
+        "ck_parts_payload ck_parts_schema ck_work_json ck_work_state ck_work_timeout fk_parts_set pk_parts pk_work"
+    )]
     [InlineData("recurrence", "ck_work_json ck_work_state pk_work")]
     [InlineData(
         "workflows",
@@ -149,7 +153,9 @@ public sealed class ConstraintAndIndexVerificationTests(SqlServerFixture sqlServ
     {
         await using var harness = await SqlServerTableVerificationHarness.CreateAsync(sqlServer);
         await harness.ExecuteAsync(
-            harness.Texts.Single(text => text.Role == role).Create([new("dbo", "work")])
+            harness
+                .Texts.Single(text => text.Role == role)
+                .Create([new("dbo", "work"), new("dbo", "parts")])
         );
 
         Assert.Equal(names.Split(' '), await harness.ConstraintNamesAsync());
@@ -162,34 +168,46 @@ public sealed class ConstraintAndIndexVerificationTests(SqlServerFixture sqlServ
     {
         await using var harness = await SqlServerTableVerificationHarness.CreateAsync(sqlServer);
         var utf8 = new UTF8Encoding(false, throwOnInvalidBytes: true);
+        char first = 'a';
         foreach (var ddl in harness.Texts)
         {
-            var table = new StorageTable(
-                "dbo",
-                ddl.Role[..1] + string.Concat(Enumerable.Repeat("😀", 63)) + "w"
-            );
-            string sql = ddl.Create([table]);
+            StorageTable[] tables =
+            [
+                .. Enumerable
+                    .Range(0, ddl.Tables)
+                    .Select(_ => new StorageTable(
+                        "dbo",
+                        first++ + string.Concat(Enumerable.Repeat("😀", 63)) + "w"
+                    )),
+            ];
+            string sql = ddl.Create(tables);
 
             Assert.NotEqual(0, utf8.GetByteCount(sql));
-            Assert.Empty(await harness.DifferencesAsync(ddl, [table], sql));
+            Assert.Empty(await harness.DifferencesAsync(ddl, tables, sql));
         }
     }
 
-    // The order in which rows are stored decides how the inbox's other indexes behave.
-    [Fact]
-    public async Task ClusteredIndex_CreatedNonclustered_FailsVerificationByItsColumns()
+    // The order in which rows are stored decides which rows a statement locks and reads.
+    [Theory]
+    [InlineData("inbox", "UNIQUE CLUSTERED (received_at, receipt_id)")]
+    [InlineData("contributions", "CLUSTERED (scope_key, work_id, generation_id)")]
+    public async Task ClusteredIndex_CreatedNonclustered_FailsVerificationByItsColumns(
+        string role,
+        string index
+    )
     {
         await using var harness = await SqlServerTableVerificationHarness.CreateAsync(sqlServer);
-        var ddl = harness.Texts.Single(text => text.Role == "inbox");
+        var ddl = harness.Texts.Single(text => text.Role == role);
+        StorageTable[] tables = [Work, new("dbo", "parts")];
 
         Assert.Contains(
-            "UNIQUE CLUSTERED (received_at, receipt_id)",
+            $"index is missing: {index}",
             Assert.Single(
                 await harness.DifferencesAsync(
                     ddl,
-                    [Inbox],
-                    ddl.Create([Inbox])
-                        .Replace("UNIQUE CLUSTERED", "UNIQUE", StringComparison.Ordinal)
+                    tables,
+                    ddl.Create(tables)
+                        .Replace(" CLUSTERED INDEX", " INDEX", StringComparison.Ordinal)
                 )
             ),
             StringComparison.Ordinal

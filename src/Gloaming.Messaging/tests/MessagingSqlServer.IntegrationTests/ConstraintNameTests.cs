@@ -29,8 +29,9 @@ public sealed class ConstraintNameTests(SqlServerFixture sqlServer)
         await using var connection = new SqlConnection(connectionString);
         await connection.OpenAsync(Token);
         var table = new StorageTable("dbo", Hostile);
-        var unused = new StorageTable("dbo", "parts");
-        string drop = $"DROP TABLE [dbo].[{Hostile.Replace("]", "]]", StringComparison.Ordinal)}]";
+        var second = new StorageTable("dbo", "parts");
+        string drop =
+            $"DROP TABLE IF EXISTS dbo.parts, [dbo].[{Hostile.Replace("]", "]]", StringComparison.Ordinal)}]";
 
         // The workflow table first: where a bracket closes early, its text runs to the end and
         // creates the other table, while a text with named defaults stops with an error.
@@ -40,20 +41,23 @@ public sealed class ConstraintNameTests(SqlServerFixture sqlServer)
             )
         )
         {
-            await ExecuteAsync(connection, ddl.Text(table, unused));
+            await ExecuteAsync(connection, ddl.Text(table, second));
 
-            Assert.Equal([Hostile], await TablesAsync(connection));
-            await ddl.Verify(connection, table, unused, Token);
+            Assert.Equal(Tables(ddl), await TablesAsync(connection));
+            await ddl.Verify(connection, table, second, Token);
             await ExecuteAsync(connection, drop);
 
             await MigrateAsync(connection, connectionString, model =>
-                ddl.Map(model, table, unused)
+                ddl.Map(model, table, second)
             );
 
-            Assert.Equal([Hostile], await TablesAsync(connection));
-            await ddl.Verify(connection, table, unused, Token);
+            Assert.Equal(Tables(ddl), await TablesAsync(connection));
+            await ddl.Verify(connection, table, second, Token);
             await ExecuteAsync(connection, drop);
         }
+
+        static string[] Tables(MappedDdl ddl) =>
+            ddl.Role == MappedDdl.Contributions ? ["parts", Hostile] : [Hostile];
     }
 
     // SQL Server allows both tables in one schema, and keeps the name of a constraint unique there.

@@ -39,7 +39,7 @@ operations that EF generated. A later migration changes these by name:
 | Database | Rename beside the table |
 | --- | --- |
 | PostgreSQL | The key, the indexes and the foreign key of a contributions table |
-| SQL Server | The key, checks and defaults, with `sp_rename` |
+| SQL Server | The key, checks, defaults and the foreign key of a contributions table, with `sp_rename` |
 | SQLite | The indexes, with `migrationBuilder.RenameIndex(...)` |
 
 With another name for the table of contribution sets, EF also drops the foreign key of the contributions

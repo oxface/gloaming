@@ -49,6 +49,11 @@ internal sealed partial class SqlServerTableVerificationHarness(
             SqlServerMessagingSchema.CreateDueIntentTableSql,
             SqlServerMessagingSchema.VerifyDueIntentTableAsync
         ),
+        VerifiedDdl.Pair(
+            "contributions",
+            SqlServerMessagingSchema.CreateContributionTablesSql,
+            SqlServerMessagingSchema.VerifyContributionTablesAsync
+        ),
         VerifiedDdl.One(
             "recurrence",
             SqlServerMessagingSchema.CreateRecurringIntentTableSql,
@@ -97,6 +102,7 @@ internal sealed partial class SqlServerTableVerificationHarness(
             SELECT name FROM sys.key_constraints WHERE is_system_named = 0
             UNION ALL SELECT name FROM sys.check_constraints WHERE is_system_named = 0
             UNION ALL SELECT name FROM sys.default_constraints WHERE is_system_named = 0
+            UNION ALL SELECT name FROM sys.foreign_keys WHERE is_system_named = 0
             """;
         await using var reader = await command.ExecuteReaderAsync(Token);
         var names = new List<string>();

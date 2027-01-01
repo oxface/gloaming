@@ -1,13 +1,13 @@
 # Gloaming.Messaging.SqlServer
 
 The SQL Server stores for Gloaming.Messaging, on the caller's Microsoft.Data.SqlClient connection and
-transaction: outbox, inbox, dead letters, retention, backlog reads, due intents, recurrence and workflows,
-with the DDL of their tables.
+transaction: outbox, inbox, dead letters, retention, backlog reads, due intents, contribution sets,
+recurrence and workflows, with the DDL of their tables.
 
 ## When to use it
 
 Your module keeps its data in SQL Server 2022 or later, through SqlClient, Dapper or EF Core, and its
-messages must commit with its business writes. Contribution sets have no SQL Server store.
+messages must commit with its business writes.
 Read [the differences from PostgreSQL](#differences-from-postgresql) if you know that store.
 
 ## Install
@@ -57,10 +57,12 @@ Dispatch, intake and processing are as in the
 ## Tables
 
 `SqlServerMessagingSchema.CreateOutboxTableSql(table)`, `CreateInboxTableSql(table)`,
-`CreateDueIntentTableSql(table)`, `CreateRecurringIntentTableSql(table)` and `CreateWorkflowTableSql(table)`
-return the DDL as text. Each has one `CREATE TABLE` with its check constraints and any defaults. The outbox,
-the inbox and the due intents also have `CREATE INDEX` statements for pending work and retention, and for
-dead-letter reads or message IDs. Nothing runs it: copy the literal text into a migration you own, such as
+`CreateDueIntentTableSql(table)`, `CreateContributionTablesSql(sets, contributions)`,
+`CreateRecurringIntentTableSql(table)` and `CreateWorkflowTableSql(table)` return the DDL as text. Each has one
+`CREATE TABLE` with its check constraints and any defaults; the contribution sets have two, and the second
+table references the first. The outbox, the inbox and the due intents also have `CREATE INDEX` statements for
+pending work and retention, and for dead-letter reads or message IDs, and the contributions have one for the
+set. Nothing runs it: copy the literal text into a migration you own, such as
 `migrationBuilder.Sql(...)`, a DbUp script or a plain SQL file. [Before 1.0 a release may change a
 table](../../../docs/compatibility.md#pre-10-versions).
 
@@ -90,13 +92,14 @@ use `migrationBuilder.EnsureSchema(...)`. Grants stay yours.
   | --- | --- |
   | Both an outbox or inbox | 102 |
   | Both a workflow table | 109 |
-  | A due-intent table, and a due-intent table, outbox or inbox | 117 |
-  | A table of recurring generations, and another one or a due-intent table | 119 |
-  | A table of recurring generations, and a workflow table | 120 |
+  | A due-intent or contribution table, and another one of these, an outbox or an inbox | 117 |
+  | Both a table of contribution sets | 117 |
+  | Any other two among the due-intent tables, the tables of contribution sets and those of recurring generations | 119 |
+  | A workflow table, and a table of contribution sets or of recurring generations | 120 |
   | Any other two, because every table has a `pk_` name | 125 |
 
 - **Indexes have the same names in every table:** `ix_pending`, `ix_dead_letters`, `ix_dispatched`,
-  `ix_received`, `ix_processed`, `ix_closed` and `ix_message`. SQL Server needs them unique only within a table.
+  `ix_received`, `ix_processed`, `ix_closed`, `ix_message` and `ix_set`. SQL Server needs them unique only within a table.
 
 ### Keep these indexes
 
@@ -128,6 +131,9 @@ The statements depend on the indexes of the DDL text:
   fails while an index that it names is missing or renamed (error 308), disabled (error 315) or doesn't start
   with those keys (error 362 or 365). A release and both suppressions fail while there is no clustered index
   (error 307), and retention while the unique index on `message_id` is missing or disabled (error 8622).
+- **The contributions' `ix_set` or primary key.** Adding a contribution seeks the set's rows in one of the two,
+  with `FORCESEEK` and no index name, so that it passes no other set's. It fails with error 8622 while neither
+  can be used.
 - **The included columns of the outbox's pending and dead-letter indexes.** The backlog read counts from
   these two indexes. Without the columns SQL Server scans the clustered index, dispatched rows included.
 - **The inbox's `ix_dead_letters` and its included column.** The inbox backlog read counts dead letters from
@@ -147,6 +153,10 @@ over the 900 bytes SQL Server allows a clustered index key and within the 1,700 
 inbox is clustered on `received_at` and `receipt_id` instead (`ix_received`), so intake appends to the table
 in arrival order and a processing step can lock one delivery without passing others that arrived at the
 same time.
+
+The contributions' primary key is `NONCLUSTERED` for the same reason, with 1,056 bytes for two 256-character
+keys and two IDs. That table is clustered on the set instead (`ix_set`), so the contributions of one set are
+together.
 
 The payload check is `ISJSON(payload, VALUE) = 1`, so the tables store every payload the
 envelopes admit: a number, string or boolean as well as an object or array. The `VALUE` argument needs SQL
@@ -194,6 +204,8 @@ On SQL Server the login needs `VIEW DEFINITION` on each table. Messaging's own r
 | `SqlServerMessagingSchema.Verify…Async` | An open connection with no transaction on it | Begins its own transaction | Nobody; the method rolls it back |
 | `SqlServerDueIntents.StageAsync` | The caller's transaction | Any isolation level | The caller |
 | `SqlServerDueIntents.SuppressAsync`, `SuppressPendingAsync`, `ReleaseAsync` | The caller's transaction | ReadCommitted | The caller |
+| `SqlServerContributionSets.RegisterAsync` | The caller's transaction | Any isolation level | The caller |
+| `SqlServerContributionSets.AddAsync`, `TimeoutAsync` | The caller's transaction | ReadCommitted | The caller |
 | `SqlServerRecurringIntents.RegisterAsync` | The caller's transaction | Any isolation level | The caller |
 | `SqlServerRecurringIntents.PlanAsync`, `StopAsync` | The caller's transaction | ReadCommitted | The caller |
 | `SqlServerOutboxRetention.DeleteDispatchedBatchAsync`, `SqlServerInboxRetention.DeleteProcessedBatchAsync`, `SqlServerDueIntentRetention.DeleteClosedBatchAsync` | The caller's transaction | ReadCommitted | The caller |
@@ -495,6 +507,32 @@ A batch of retention is too small for it.
 The runtime login needs `SELECT`, `INSERT` and `UPDATE` on the table and `INSERT` on the outbox. Retention
 needs `SELECT` and `DELETE` on the table, and the backlog read `SELECT`.
 
+## Contribution sets
+
+`SqlServerContributionSets` implements the [contribution sets guide](../docs/contributions.md) in two tables: one
+row per set with the primary key `scope_key`, `work_id` and `generation_id`, and one per contribution, which
+references its set. `state` is 1 while a set is open, 2 when it is completed and 3 when it timed out. The
+messages and the payloads are `nvarchar(max)` with an `ISJSON` check. It stages and suppresses the timeout signal
+through the module's due intents, so what is said [above](#due-intents) holds for it.
+
+**Adding and timing out** read their set `WITH (UPDLOCK, ROWLOCK)`. A second call on the set waits until the
+transaction of the first ends and decides on what that committed, with `READ_COMMITTED_SNAPSHOT` on or off. It
+also waits for an open registration of the same set, where PostgreSQL finds no set. Sets don't wait for each
+other. `LOCK_TIMEOUT`, the command timeout and the cancellation token bound the wait.
+
+- **Closing a set waits for an open release** that holds the set's timeout signal, and holds the set meanwhile.
+  A release locks no set, so a transaction that only releases can't deadlock with the closing call over the
+  set. Don't add to a set or time it out in a transaction that has released its signal: it and a closing call
+  that waits for the signal deadlock (error 1205). Release in a transaction of its own.
+- **Several sets in one transaction.** Two transactions that lock the same sets in different orders can deadlock.
+  Use one transaction for each, or one order everywhere.
+- **When a call throws, roll the transaction back.** SQL Server keeps the transaction open after most errors. The
+  closing call enqueues its notice before its other writes, so a commit could store the notice while the set
+  stays open, and every later call that closes the set would then fail on the notice's ID.
+
+The runtime login needs `SELECT`, `INSERT` and `UPDATE` on the table of the sets and on the due intents,
+`SELECT` and `INSERT` on the contributions, and `INSERT` on the outbox.
+
 ## Recurrence
 
 `SqlServerRecurringIntents` stores [recurring generations](../docs/recurrence.md), one row per generation,
@@ -585,7 +623,7 @@ The runtime login needs `SELECT` and `UPDATE`, and `INSERT` to start workflows.
   after `last_failed_at`, a dead letter's `dead_lettered_at` is that same time, and a redrive stores one
   time as `available_at` and `last_redriven_at`. The column defaults read it once for each column, so a
   new row's `available_at` can differ by some milliseconds from its `queued_at` or `received_at`.
-- **Triggers.** A trigger of yours on an outbox, inbox, due-intent or recurrence table may write other rows,
+- **Triggers.** A trigger of yours on an outbox, inbox, due-intent, contribution or recurrence table may write other rows,
   return result sets and fail the statement. It must leave the row that the statement changed as the statement
   wrote it, and an `INSTEAD OF` trigger must make the change itself. No result set of a trigger is read,
   neither as a message nor as a [count](#row-versioning-timeouts-and-counts).
@@ -629,6 +667,7 @@ The runtime login needs `SELECT` and `UPDATE`, and `INSERT` to start workflows.
 | `AddSqlServerDueIntents<TStore>(table, outbox, maxPayloadBytes)` | `IDueIntents<TStore>` | Scoped |
 | `AddSqlServerDueIntentBacklog<TStore>(table)` | `IDueIntentBacklog<TStore>` | Scoped |
 | `AddSqlServerDueIntentRetention<TStore>(table)` | `IDueIntentRetention<TStore>` | Scoped |
+| `AddSqlServerContributionSets<TStore>(sets, contributions, maxPayloadBytes, maxExpected)` | `IContributionSets<TStore>`, over the store's registered `IOutbox` and `IDueIntents` | Scoped |
 | `AddSqlServerRecurringIntents<TStore>(table)` | `IRecurringIntents<TStore>`, over the store's registered `IDueIntents` | Scoped |
 | `AddSqlServerWorkflow<TStore, TStart, TState>(table, definition)` | `IWorkflow<TStart, TState>`, over the store's registered `IOutbox` | Scoped |
 
