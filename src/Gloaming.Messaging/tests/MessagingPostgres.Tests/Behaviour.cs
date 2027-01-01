@@ -420,6 +420,7 @@ public sealed class IdentifierLimitTests()
         table => new PostgresInboxRetention<Billing>(table),
         table => new PostgresDueIntentBacklog<Billing>(table),
         table => new PostgresDueIntentRetention<Billing>(table),
+        table => new PostgresWorkflowRetention<Billing>(table),
         table => new PostgresWorkflow<Billing, Order, Order>(table, Outbox, Definition),
     ];
 
@@ -464,6 +465,15 @@ public sealed class IdentifierLimitTests()
                 new UntouchableTransaction(),
                 table,
                 "billing",
+                DateTimeOffset.UnixEpoch,
+                1,
+                Token
+            ),
+        table =>
+            PostgresWorkflowRetention.DeleteCompletedBatchAsync(
+                new UntouchableTransaction(),
+                table,
+                "order",
                 DateTimeOffset.UnixEpoch,
                 1,
                 Token

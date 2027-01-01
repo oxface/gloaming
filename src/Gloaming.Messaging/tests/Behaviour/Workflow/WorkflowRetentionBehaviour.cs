@@ -130,6 +130,48 @@ public abstract class WorkflowRetentionBehaviour(WorkflowHarness harness) : Work
         Assert.Equal(1, (await Start(connection, new(), key, new("different"))).Version);
     }
 
+    // The ID is unique across tenants only while the row exists.
+    [Fact]
+    public async Task Start_ForAnotherTenantOfADeletedWorkflow_RunsIt()
+    {
+        var connection = await Database();
+        var key = new WorkflowKey(Guid.NewGuid(), "alpha");
+        var other = new WorkflowKey(key.Id, "beta");
+        await Complete(connection, key, Cutoff.AddYears(-1));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Start(connection, new(), other));
+
+        Assert.Equal(1, await Delete(connection));
+
+        var methods = new WorkspaceMethods();
+        var started = await Start(connection, methods, other);
+        Assert.Equal(1, started.Version);
+        await AssertStored(connection, methods, other, started, outgoing: 2);
+        await AssertStored(connection, methods, key, null, outgoing: 2);
+    }
+
+    // A signal has no identity, so a repeat of the deleted run's signal is one for the new run.
+    [Fact]
+    public async Task LateSignal_AfterADeletedWorkflowWasStartedAgain_RunsInTheNewRun()
+    {
+        var connection = await Database();
+        var methods = new WorkspaceMethods { PauseAtStart = true };
+        var key = new WorkflowKey(Guid.NewGuid());
+        await Start(connection, methods, key);
+        var signalled = await Signal(connection, methods, key);
+        var completed = await Continue(connection, methods, signalled, true);
+        Assert.Equal(WorkflowStatus.Completed, completed.Status);
+        await SetCompletedAt(connection, key, Cutoff.AddYears(-1));
+        Assert.Equal(1, await Delete(connection));
+        await Start(connection, methods, key);
+
+        var again = await Signal(connection, methods, key);
+
+        Assert.Equal(2, again.Version);
+        Assert.NotEqual(signalled.PendingCommandId, again.PendingCommandId);
+        Assert.Equal(["start", "retry", "released", "start", "retry"], methods.Invocations);
+        await AssertStored(connection, methods, key, again, outgoing: 2);
+    }
+
     // The signal that an unfinished workflow waits for still runs beside a cutoff in the future.
     [Fact]
     public async Task Signal_ForAPausedWorkflowAfterRetentionWithAFutureCutoff_StillRuns()
