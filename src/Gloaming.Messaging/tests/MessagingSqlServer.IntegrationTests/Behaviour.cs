@@ -252,6 +252,7 @@ public sealed class SqlClientDriverCallTests()
             ["verify"] =
             [
                 DriverCall.TransactionCheck,
+                DriverCall.Scalar,
                 DriverCall.NonQuery,
                 DriverCall.Reader,
                 DriverCall.Read,

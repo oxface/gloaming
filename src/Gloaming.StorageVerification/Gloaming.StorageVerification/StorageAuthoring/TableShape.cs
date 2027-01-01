@@ -31,15 +31,24 @@ internal sealed class TableShape(
         foreach (var column in Columns)
         {
             if (!added.Remove(column.Name, out var found))
+            {
                 yield return $"column {column.Name} is missing; expected {column}.";
-            else if (
-                found != column
+                continue;
+            }
+
+            var definition = found with { Defect = null };
+            if (
+                definition != column
                 && !(
                     tightenableColumns.Contains(column.Name)
-                    && found with { AllowsNull = true } == column
+                    && definition with { AllowsNull = true } == column
                 )
             )
                 yield return $"column {column.Name} is {found}; expected {column}.";
+
+            // Where the text allows null, the stores don't count on the constraint.
+            if (found.Defect is not null && !column.AllowsNull)
+                yield return $"column {column.Name} is {found.Defect}.";
         }
 
         foreach (var column in added.Values)
@@ -80,7 +89,8 @@ internal sealed class TableShape(
         string Type,
         bool AllowsNull,
         string? Default,
-        bool IsFilled
+        bool IsFilled,
+        string? Defect
     )
     {
         public override string ToString() =>

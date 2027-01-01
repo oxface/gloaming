@@ -151,8 +151,9 @@ public abstract class TableVerification : IStorageVerification
     /// <remarks>
     /// <para>
     /// The first set has one row per column and none if there is no such table: the name, the type
-    /// with its length and collation, whether it allows null, its default or null, and whether the
-    /// database fills the column itself.
+    /// with its length and collation, whether it allows null, its default or null, whether the
+    /// database fills the column itself, and what makes its <c>NOT NULL</c> ineffective with what to
+    /// do about it, or null.
     /// </para>
     /// <para>
     /// The second set has one row per key, check, index or table option: its kind, its definition
@@ -233,7 +234,8 @@ public abstract class TableVerification : IStorageVerification
                 column.GetString(1),
                 column.GetBoolean(2),
                 column.IsDBNull(3) ? null : column.GetString(3),
-                column.GetBoolean(4)
+                column.GetBoolean(4),
+                column.IsDBNull(5) ? null : column.GetString(5)
             ),
             part => new TableShape.Part(
                 part.GetString(0),
