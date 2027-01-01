@@ -135,6 +135,27 @@ public sealed class RecurringIntentWorkerTests
         Assert.Equal([("b", 0)], store.Committed);
     }
 
+    // The entry must not blame the generation that the round before planned last.
+    [Fact]
+    public async Task Listing_ThatFailsAfterAGoodRound_IsLoggedWithoutAGeneration()
+    {
+        var store = new MemoryStore();
+        var source = new ChangingGenerations { Generations = [A] };
+        await using var worker = Run(store, Listed(source));
+        Assert.Equal(Idle, await worker.DelayAsync(Idle, Failure));
+        Assert.Equal([("a", 0)], store.Committed);
+
+        source.Fault = new IOException("no list");
+        worker.Clock.Advance(Idle);
+        Assert.Equal(Failure, await worker.DelayAsync(Idle, Failure));
+
+        var alert = Assert.Single(worker.Logs.Alerts());
+        Assert.Same(source.Fault, alert.Exception);
+        Assert.DoesNotContain("ScopeKey", alert.Values.Keys);
+        Assert.DoesNotContain("ScheduleId", alert.Values.Keys);
+        Assert.DoesNotContain("GenerationId", alert.Values.Keys);
+    }
+
     // A source can build its generations anew for each row, so the key decides and not the object.
     [Fact]
     public async Task Generation_ListedTwice_HasOneTurnInEachRoundAtItsFirstPlace()

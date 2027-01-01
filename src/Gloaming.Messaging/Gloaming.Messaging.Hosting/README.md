@@ -278,7 +278,8 @@ however often it is listed:
   listed none, is followed by `IdleDelay`.
 - **Keep `IdleDelay` shorter than the shortest time between two occurrences of a schedule.** The worker stages
   the next occurrence once the one before it is due. One that passes before that is missed, and the [policy of its
-  generation](../docs/recurrence.md#bounds-and-missed-occurrences) decides: `Skip` omits it.
+  generation](../docs/recurrence.md#bounds-and-missed-occurrences) decides: `Skip` omits it. Each
+  generation that fails adds a `FailureDelay` to the round, so count those pauses too.
 - **Don't keep the default of 100 ms without a reason.** Each round locks and updates the row of every listed
   generation, also when it stages nothing. A few seconds serve most schedules, because the next occurrence is
   staged ahead of its time.
@@ -291,9 +292,10 @@ however often it is listed:
   twice. On SQLite all of them must run on [the one machine that has the database
   file](../Gloaming.Messaging.Sqlite/README.md#limits).
 
-To end a schedule, [stop the generation](../docs/recurrence.md#stop-and-replace) and drop it from the list. The
-worker may still list a stopped one, and then plans nothing. Dropping one without a stop leaves its pending
-occurrence to be released.
+To end a schedule, [stop the generation](../docs/recurrence.md#stop-and-replace) and drop it from the list. While
+a stopped one is still listed, the worker plans nothing for it, but only with the calendar and the policy that it
+was registered with: with others, its planning fails in every round. Dropping one without a stop leaves its
+pending occurrence to be released.
 
 ## Execution and failure contract
 
