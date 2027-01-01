@@ -76,8 +76,10 @@ Everything in the implementation project is `internal` unless a host needs it.
 
 ## Dependencies
 
-- Contracts exposes business operations, inputs and results. Keep EF rows, DbContexts,
-  event-store internals and implementation DTOs inside the module implementation.
+- Contracts exposes business operations, inputs and results. An input or result is data: it may
+  declare its [shape](libraries.md#validate-input-at-the-edge), but checks no business rule. Keep
+  types that do, EF rows, DbContexts, event-store internals and implementation DTOs inside the
+  module implementation.
 - A module implementation references its Contracts, selected technical libraries and another
   module's Contracts when needed. It does not reference another module implementation.
 - Server/Worker composition roots reference implementations to register native services.
