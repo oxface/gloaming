@@ -5,8 +5,9 @@ namespace Gloaming.Conversations.EntityFrameworkCore;
 /// An application maps it with
 /// <see cref="ConversationTranscriptModelBuilderExtensions.ConfigureConversationHeads"/> when it
 /// removes old entries. Each append then writes it in the same save as its entry, so that no
-/// sequence is used again after its entry was removed. The application doesn't write it, and deletes
-/// it only to let the numbering of a removed conversation start at 1 again.
+/// sequence is used again after its entry was removed, under the conditions in the remarks of <see
+/// cref="ConversationTranscriptRetention.DeleteBatchAsync"/>. The application doesn't write it, and
+/// deletes it only to let the numbering of a removed conversation start at 1 again.
 /// </remarks>
 public sealed class ConversationHead
 {

@@ -204,6 +204,7 @@ meanwhile. So **no sequence is used twice,** at any isolation level and also whe
 application:
 
 - maps the heads as this section says, in every context that appends;
+- hides neither the head nor the highest stored entry of a conversation from an append;
 - has finished the changeover below before the first removal;
 - rolls back the transaction of a refused append.
 
@@ -214,8 +215,13 @@ context and no other host.
 
 **All contexts that append to one transcript share one table of heads.** This includes the contexts that the factory creates.
 Map the same schema and table in each, leave `LastSequence` the concurrency token that the mapping makes it, and give the keys
-the same conversions and collations as those of the transcript. An append must also see the head that is stored: a query
-filter or a row security policy that hides it makes the append count from the entries and then fail on the primary key.
+the same conversions and collations as those of the transcript.
+
+**An append must see the highest stored entry of its conversation, and the head.** Neither a query filter nor a row security
+policy may hide one of them from a context that appends, also when the entry is old and your own screens hide it. An append
+that can't see that entry takes a used sequence when the head is missing or behind, also after the changeover. One that
+can't see the head counts from the entries and then fails on the primary key. So hide old entries in the queries of your
+screens, or with a filter in a context that doesn't append.
 
 Introduce the heads in this order:
 

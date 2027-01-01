@@ -261,12 +261,15 @@ public sealed class EfConversationTranscript<TContext>
     /// one, and only the unique index refuses a used one, while its entry is stored.
     /// </para>
     /// <para>
-    /// Every context that appends to the transcript, those of the context factory included, has to map
-    /// the same table of heads, keep its concurrency token and see its rows. The login needs
-    /// <c>SELECT</c>, <c>INSERT</c> and <c>UPDATE</c> on that table. Apply the migration and grant the
+    /// Every context that appends to the transcript, those of the context factory included, has to
+    /// map the same table of heads and keep its concurrency token. Neither a query filter nor a row
+    /// security policy may hide the head or the highest stored entry of the conversation from it,
+    /// also when that entry is old and the application's own screens hide it: with a head that is
+    /// missing or behind, the append would take a used sequence. The login needs <c>SELECT</c>,
+    /// <c>INSERT</c> and <c>UPDATE</c> on the table of heads. Apply the migration and grant the
     /// rights before a host with the mapping appends. An append without the mapping leaves the head
-    /// behind, so pause all appends once after the last such host stopped, before entries are removed
-    /// (<see cref="ConversationTranscriptRetention.DeleteBatchAsync"/>).
+    /// behind, so pause all appends once after the last such host stopped, before entries are
+    /// removed (<see cref="ConversationTranscriptRetention.DeleteBatchAsync"/>).
     /// </para>
     /// <para>
     /// After the application has deleted all entries of a conversation, an append continues from the
