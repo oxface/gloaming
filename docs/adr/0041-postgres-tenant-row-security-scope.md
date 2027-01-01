@@ -77,6 +77,13 @@ point at a native object that Npgsql reuses for the next transaction. Rejected a
 The consumer applies it to entities that other Gloaming packages configure, so those packages need no
 dependency on this one.
 
+For the tables that `HasRlsPolicy` selects, the row security package compares the key of each added or changed
+row with the current tenant before a save
+([what a save compares](../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#what-a-save-compares)).
+It makes the comparison because it knows both the selected tables and the tenant, so the packages that own the
+records need no dependency on it. Reads, deleted rows, keys that the database supplies and writes that don't go
+through the change tracker stay with PostgreSQL.
+
 `TenantRls.VerifyAsync` compares a deployed policy with PostgreSQL's own rendering of the expected one
 ([checks](../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)).
 A reference expression for each column type was rejected: it would need no `TEMPORARY` right, but would tie
