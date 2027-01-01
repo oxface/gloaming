@@ -177,6 +177,12 @@ internal sealed partial class PostgresTableVerificationHarness(
                 ["schema_version", "ENFORCED"],
                 $"ALTER TABLE {table} {drop}, {add};"
             ),
+            // New rows are checked, but a row from before can lack the value.
+            (
+                $"ALTER TABLE {table} ALTER COLUMN route_key DROP NOT NULL, ADD CONSTRAINT own_required NOT NULL route_key NOT VALID;",
+                ["column route_key ", "VALIDATE CONSTRAINT"],
+                $"ALTER TABLE {table} VALIDATE CONSTRAINT own_required;"
+            ),
             (SetValid(false), ["available_at"], SetValid(true)),
         ];
 

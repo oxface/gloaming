@@ -176,7 +176,8 @@ On SQL Server:
   and the verification reports the table as not found. It follows no synonym and reports one as not found
   too.
 - The database needs compatibility level 110 or higher, because the verification uses
-  `STRING_AGG … WITHIN GROUP`. Below that, it fails at once with a syntax error.
+  `STRING_AGG … WITHIN GROUP`. Below that, it throws an `InvalidOperationException` that names the
+  database's level.
 
 A verification reads the catalog, not the rows, so its cost doesn't grow with the table. It changes
 nothing in your schema, and what it creates for the comparison is temporary and rolled back.
@@ -229,9 +230,9 @@ earlier version, and no verification reports it. Drop what a changed definition 
 
 | | |
 | --- | --- |
-| Reported | A missing table or column; another type, length, collation, nullability or default; a missing or different primary key, foreign key, check or index; a check that is `NOT VALID` or `NOT ENFORCED`; an invalid index; a column of your own that is `NOT NULL` without a default, because the stores' inserts leave it out |
+| Reported | A missing table or column; another type, length, collation, nullability or default; a missing or different primary key, foreign key, check or index; a check that is `NOT VALID` or `NOT ENFORCED`; a `NOT NULL` constraint that the DDL text needs and that is `NOT VALID`, so that rows from before it can lack the value; an invalid index; a column of your own that is `NOT NULL` without a default, also when only its domain is, because the stores' inserts leave it out |
 | Accepted | Your other columns, indexes and constraints; other names for constraints and indexes; a unique constraint in place of a unique index, unless it is deferrable; storage parameters such as `fillfactor` |
-| Not seen | Grants, row-level security and policies (only [a registration of tenant row security](#tenant-row-security) checks them, for the tables its model selects), triggers and rules, rows, whether a table is `UNLOGGED`, whether a `NOT NULL` constraint is `NOT VALID`, and a column of your own whose domain is `NOT NULL` without a default, which PostgreSQL's catalog calls nullable |
+| Not seen | Grants, row-level security and policies (only [a registration of tenant row security](#tenant-row-security) checks them, for the tables its model selects), triggers and rules, rows, and whether a table is `UNLOGGED` |
 
 ### SQL Server
 
@@ -248,9 +249,9 @@ whatever `tempdb` uses.
 
 | | |
 | --- | --- |
-| Reported | A missing table or column; another type, collation, nullability or default; a missing or different primary key, foreign key, check or index; a primary key or unique constraint declared `ON CONFLICT` with another action than `ABORT`, which changes what a duplicate does; a table that isn't `STRICT` or is `WITHOUT ROWID`; a column of your own that is `NOT NULL` without a default, because the stores' inserts leave it out |
-| Accepted | Your other columns, indexes and constraints; other names for constraints and indexes; a unique index in place of a unique constraint, because SQLite can't add a unique constraint to an existing table; a stated `COLLATE BINARY`, which is the default |
-| Not seen | Triggers, rows, whether a foreign key is deferrable, an `ON CONFLICT` clause on `NOT NULL`, and `PRAGMA` settings such as `foreign_keys` and `journal_mode` |
+| Reported | A missing table or column; another type, collation, nullability or default; a missing or different primary key, foreign key, check or index; a primary key or unique constraint declared `ON CONFLICT` with another action than `ABORT`, which changes what a duplicate does; a foreign key declared `DEFERRABLE INITIALLY DEFERRED`, which SQLite checks only at the commit; a table that isn't `STRICT` or is `WITHOUT ROWID`; a column of your own that is `NOT NULL` without a default, because the stores' inserts leave it out |
+| Accepted | Your other columns, indexes and constraints; other names for constraints and indexes; another defer clause on a foreign key, under which SQLite still checks it at once; a unique index in place of a unique constraint, because SQLite can't add a unique constraint to an existing table; a stated `COLLATE BINARY`, which is the default |
+| Not seen | Triggers, rows, an `ON CONFLICT` clause on `NOT NULL`, and `PRAGMA` settings such as `foreign_keys` and `journal_mode` |
 
 SQLite stores a check or an index predicate only as the text it was written in. The verification
 compares that text without regard to quotes around names, spacing, comments and, outside string

@@ -44,6 +44,24 @@ one, with the sections that they link to. These steps catch what a reading can m
    one on the previous version fails after it. Going back across such a migration needs a reverse
    migration that you write.
 
+## From 0.5.0 to 0.6.0
+
+### Storage verification
+
+The [storage verification](../src/Gloaming.StorageVerification/README.md#what-a-verification-reports) reports
+three more weak constraints. A table that passed can fail after the upgrade, but only when somebody changed it by
+hand or in a migration of the application's own: neither the DDL text nor an EF mapping of Gloaming creates
+one. The stores work as before, so an application that doesn't call the verification changes nothing.
+
+| What 0.5.0 accepted | What to change |
+| --- | --- |
+| On PostgreSQL, a `NOT NULL` constraint that the DDL text needs and that is `NOT VALID` | Repair the rows that have no value, then run `ALTER TABLE … VALIDATE CONSTRAINT …` |
+| On PostgreSQL, a column of yours without a default whose domain is `NOT NULL`. It refuses every insert of the stores | Give the column or the domain a default, or use a type that allows null |
+| On SQLite, a foreign key of the contribution table that is `DEFERRABLE INITIALLY DEFERRED` | Create a new table from the DDL text and copy the rows into it, because SQLite can't alter a key |
+
+On SQL Server below compatibility level 110, the verification throws `InvalidOperationException`, which names the
+level, instead of a `SqlException` for a syntax error. Change a `catch` that relied on it.
+
 ## From 0.4.0 to 0.5.0
 
 ### Messaging registration

@@ -3,12 +3,12 @@ using Gloaming.Tests.Infrastructure;
 
 namespace Gloaming.Messaging.StorageBehaviour;
 
-// A server database's part of the table verification suite. Its catalog can hold a check or an
-// index that is not in force, and another session sees the verification wait.
+// A server database's part of the table verification suite. Its catalog can hold a constraint or
+// an index that is not in force, and another session sees the verification wait.
 public abstract class ServerTableVerificationHarness : TableVerificationHarness
 {
-    // For a table from the given outbox text: each statement that takes a check or an index out of
-    // force, what the difference then names, and the statement that puts it back.
+    // For a table from the given outbox text: each statement that takes a constraint or an index out
+    // of force, what the difference then names, and the statement that puts it back.
     public abstract IReadOnlyList<(string Disable, string[] Names, string Enable)> OutOfForce(
         string outboxSql
     );
