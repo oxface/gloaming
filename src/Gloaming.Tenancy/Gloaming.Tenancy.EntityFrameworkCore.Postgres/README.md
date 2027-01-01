@@ -550,8 +550,9 @@ missing right. When the verifier fails for such a reason, the deployment is not 
 `AddPostgresTenantRls<TContext>` also registers these checks under `TContext`, so
 [`VerifyGloamingStorageAsync<TContext>`](../../Gloaming.StorageVerification/README.md#verify-everything-that-is-registered)
 makes them together with the comparison of the module's outbox, inbox and receipt tables. Pass an open connection
-of the runtime login without a transaction, to the application's database and with its search path. Verify a
-[lane](#tenantless-lanes) separately with `VerifyLaneAsync`. Three things are particular to row security:
+of the runtime login without a transaction, to the application's database and with its search path. A
+[lane](#tenantless-lanes) has another login, so register it under a store key of its own with
+[`AddPostgresTenantRlsLane`](../../Gloaming.StorageVerification/README.md#tenantless-lanes). Three things are particular to row security:
 
 - **It returns only a name,** such as `tenant row security of Notes.NotesContext`. Call `VerifyAsync` to
   review the restrictive policies, the exempt roles and the schema of each table.
@@ -596,7 +597,12 @@ operation that has a tenant, and set the owner of each row that it writes.
 
 **Follow [the guide](../docs/row-security-second-context.md#tenantless-lanes) before you deploy a lane.** Map it,
 create the exempt role before `ApplyAsync` runs, review the restrictive policies, and verify both logins: the
-lane's with `VerifyLaneAsync`, the tenant contexts' with `VerifyAsync`.
+lane's with `VerifyLaneAsync`, the tenant contexts' with `VerifyAsync`. To include the lane in the one storage
+verification, register its role under the lane's own store key:
+
+```csharp
+services.AddPostgresTenantRlsLane<AccountsLane>("accounts_lane");
+```
 
 ## Limits and consumer obligations
 

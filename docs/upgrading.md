@@ -62,6 +62,10 @@ one. The stores work as before, so an application that doesn't call the verifica
 On SQL Server below compatibility level 110, the verification throws `InvalidOperationException`, which names the
 level, instead of a `SqlException` for a syntax error. Change a `catch` that relied on it.
 
+The login of a tenantless lane can have
+[a registration](../src/Gloaming.StorageVerification/README.md#tenantless-lanes) now. Without one, nothing
+changes, and `TenantRls.VerifyLaneAsync` stays.
+
 ## From 0.4.0 to 0.5.0
 
 ### Messaging registration
