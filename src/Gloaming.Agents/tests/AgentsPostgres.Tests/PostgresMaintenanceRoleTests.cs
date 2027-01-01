@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Gloaming.Agents.Behaviour;
 using Gloaming.Conversations.EntityFrameworkCore;
 using Gloaming.Samples.AgentPersistenceDemo;
 using Gloaming.Tests.Infrastructure;
@@ -6,17 +7,18 @@ using Npgsql;
 
 namespace Gloaming.Agents.Postgres.Tests;
 
-// PostgreSQL-only: the login of a removal, with SELECT and DELETE. PostgresRuntimeRoleTests shows that
+// PostgreSQL-only: the login of a removal, with SELECT and DELETE on the entries
+// and no right on the heads. PostgresRuntimeRoleTests shows that
 // the application's own login can't delete.
 public sealed class PostgresMaintenanceRoleTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task MaintenanceLogin_WithOnlySelectAndDelete_RemovesOldEntriesAndIsDeniedInsertAndUpdate()
+    public async Task MaintenanceLogin_WithOnlySelectAndDelete_RemovesOldEntriesAndIsDeniedInsertUpdateAndTheHeads()
     {
         var connection = await postgres.CreateDatabaseAsync(Token);
-        await using (var owner = DemoContext.Open(connection))
+        await using (var owner = Open(connection))
         {
             await owner.Database.EnsureCreatedAsync(Token);
             await using var transaction = await owner.Database.BeginTransactionAsync(Token);
@@ -54,7 +56,7 @@ public sealed class PostgresMaintenanceRoleTests(PostgreSqlFixture postgres)
                 Password = password,
                 Pooling = false,
             }.ConnectionString;
-            await using var database = DemoContext.Open(maintenance);
+            await using var database = Open(maintenance);
             await using (var transaction = await database.Database.BeginTransactionAsync(Token))
             {
                 Assert.Equal(
@@ -81,6 +83,7 @@ public sealed class PostgresMaintenanceRoleTests(PostgreSqlFixture postgres)
                 {
                     "INSERT INTO documents.conversation_entries SELECT * FROM documents.conversation_entries",
                     "UPDATE documents.conversation_entries SET partition_key = 'rewritten'",
+                    "SELECT * FROM documents.conversation_heads",
                 }
             )
             {
@@ -103,4 +106,7 @@ public sealed class PostgresMaintenanceRoleTests(PostgreSqlFixture postgres)
 
     private static EfConversationTranscript<DemoContext> Transcript(DemoContext database) =>
         new(database, database.Contexts, "demo", "document");
+
+    private static DemoContext Open(string connection) =>
+        new(ConversationHeadsModel.Options(PostgreSqlDatabase.ModelOnly, connection));
 }

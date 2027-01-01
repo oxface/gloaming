@@ -58,7 +58,7 @@ refuses a pooled one with `InvalidOperationException` and stores nothing. The ta
 
 - [Opening a transcript](#opening-a-transcript), with or without the registered service.
 - [Adding an entry](#adding-an-entry), [reading](#reading) and [keys](#keys).
-- [Removing old entries](#removing-old-entries), in a job of your own.
+- [Removing old entries](#removing-old-entries), in a job of your own, which needs a second table.
 - [Document editor](../../Gloaming.Agents/samples/AgentPersistenceDemo/README.md): a transcript beside an agent's history
   and checkpoints, in one transaction.
 
@@ -92,16 +92,18 @@ entry and who may read it is yours to define.
   `InvalidOperationException`, also when it can tell that the transaction was ended without EF. It
   [can't always tell](../../Gloaming.EntityFrameworkCore/README.md#the-callers-transaction-for-capability-authors), so end
   transactions through EF.
-- **It saves its one entry and nothing else,** through a context of its own on the connection and in the transaction of
+- **It saves its one entry,** and the [head](#map-the-heads-first) of the conversation if you map the heads, and nothing
+  else. It does so through a context of its own on the connection and in the transaction of
   `db`. You save your own changes on `db` yourself. `db` doesn't track the returned entry; attach it before you relate an
   entity of yours to it. Settings that you make on the `db` instance, such as `SetCommandTimeout`, don't apply to the
   append; set them in the options of the factory.
-- **You let one append to a conversation run at a time.** An append takes the highest stored sequence and adds one, so
-  two at once can choose the same sequence. A unique index keeps the conversation from storing it twice, but doesn't run
+- **You let one append to a conversation run at a time.** An append takes the highest sequence and adds one, so two at
+  once can choose the same sequence. A unique index keeps the conversation from storing it twice, but doesn't run
   the appends one after the other. On PostgreSQL, the second insert of one sequence waits for the transaction of the first.
   It fails with `DbUpdateException` if the first commits its row, and can succeed if the first rolls back. Code that waits
-  for both appends before it commits can hang. The index can't refuse a sequence whose entry was
-  [removed](#removing-old-entries).
+  for both appends before it commits can hang. The index can't refuse a sequence whose entry was deleted; the
+  [heads](#map-the-heads-first) do that. With them, the refusal is often a `DbUpdateConcurrencyException`, which derives
+  from `DbUpdateException`. In a `Snapshot` transaction on SQL Server, EF wraps it in an `InvalidOperationException`.
 - **An ID that the conversation already has is refused** by the database, with `DbUpdateException`. The transcript doesn't
   treat it as a repeated call that succeeded.
 - **The payload is stored as given, and only its size and encoding are checked.** More than 1 MiB of UTF-8 text, or your
@@ -127,7 +129,9 @@ of the factory is thrown as it is. A cancelled append can already have written i
 transaction, so roll that back. An unrelated database error that arrives after the cancellation is
 reported the same way, so read the inner exception before you append again.
 
-After a failure, throw the context away and continue from what is committed. Nothing is retried.
+After a failure, roll the transaction back, throw the context away and continue from what is committed. Where EF makes no
+savepoint, as on SQL Server with multiple active result sets, a refused append can already have written its entry in the
+transaction. Nothing is retried.
 
 ## Reading
 
@@ -182,8 +186,64 @@ read doesn't measure payloads, so a lower size limit leaves stored entries reada
 
 ## Removing old entries
 
-Nothing deletes entries by itself, and there is no default age. One call deletes one batch of old entries from all
-conversations of a partition, in a transaction that you begin and commit:
+Nothing deletes entries by itself, and there is no default age. An application that removes none needs nothing from this
+section.
+
+### Map the heads first
+
+The head of a conversation is the highest sequence that it has used. Map the heads beside the transcript, in every context
+that appends, and create a migration:
+
+```csharp
+modelBuilder.ConfigureConversationTranscript("documents");
+modelBuilder.ConfigureConversationHeads("documents");
+```
+
+Each append then also saves the head, in the table `conversation_heads`, and is refused when another append has changed it
+meanwhile. So **no sequence is used twice,** at any isolation level and also when two appends overlap, as long as the
+application:
+
+- maps the heads as this section says, in every context that appends;
+- hides neither the head nor the highest stored entry of a conversation from an append;
+- has finished the changeover below before the first removal;
+- rolls back the transaction of a refused append.
+
+Without the heads, an append that works from an older view could take the sequence of a removed entry. Its entry would stand
+before newer ones, where a reader that is already past them never sees it. `DeleteBatchAsync` therefore throws
+`InvalidOperationException` before a command runs when the model of its context doesn't map the heads. It sees no other
+context and no other host.
+
+**All contexts that append to one transcript share one table of heads.** This includes the contexts that the factory creates.
+Map the same schema and table in each, leave `LastSequence` the concurrency token that the mapping makes it, and give the keys
+the same conversions and collations as those of the transcript.
+
+**An append must see the highest stored entry of its conversation, and the head.** Neither a query filter nor a row security
+policy may hide one of them from a context that appends, also when the entry is old and your own screens hide it. An append
+that can't see that entry takes a used sequence when the head is missing or behind, also after the changeover. One that
+can't see the head counts from the entries and then fails on the primary key. So hide old entries in the queries of your
+screens, or with a filter in a context that doesn't append.
+
+Introduce the heads in this order:
+
+1. Apply the migration. An append with the heads mapped fails before that.
+2. Give the application's login `SELECT`, `INSERT` and `UPDATE` on the table. `UPDATE` on the column `last_sequence` is
+   enough. Without it, the first append to a conversation works and the second one fails. Under PostgreSQL row security, add
+   the policy: `ConfigureConversationHeads` returns the builder for
+   [`HasRlsPolicy`](../../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#policy-only-tables) with
+   `nameof(ConversationHead.PartitionKey)`.
+3. Deploy every host that appends, and stop the old ones. An append without the mapping doesn't change the head.
+4. **Pause all appends once.** When no old host is left, let every open transaction that can append end, on the new hosts
+   too, before the next one begins. A transaction that read before the last append of an old host could otherwise still take
+   the sequence of a removed entry, because that append left the head as it was.
+5. Resume the appends, and start the removal.
+
+Existing conversations need no data migration. The first append to one creates its head from the highest stored entry. An
+append takes the higher of the head and the stored entries, so it also corrects a head that fell behind.
+
+### Delete a batch
+
+One call deletes one batch of old entries from all conversations of a partition, in a transaction that you begin and
+commit:
 
 ```csharp
 int deleted;
@@ -199,20 +259,13 @@ while (deleted == 500);
 
 - **It takes the oldest entries first,** by the time that you gave them, and at most `batchSize`, from 1 to 1000. An entry
   exactly at the cutoff stays. A cutoff in the future isn't refused.
-- **The last entry of each conversation always stays,** however old it is, because the next append takes its sequence plus
-  one. The last one is the one with the highest sequence, also when its time is not the latest.
+- **The last entry of each conversation always stays,** however old it is. The last one is the one with the highest
+  sequence, also when its time is not the latest.
 - **It needs your open transaction,** and commits nothing. Without one, beside an ambient `TransactionScope` and in a
   transaction that reads uncommitted entries, it throws `InvalidOperationException` before a command runs. The last kind
   could count an append that rolls back later, and delete the last entry that is committed. As for an append, end
   transactions through EF.
-- **Appends can go on meanwhile, and no sequence is used twice, under two conditions.** You let one append to a
-  conversation run at a time, the next one after the transaction of the one before has ended. And on PostgreSQL and SQL
-  Server, each append runs in a `ReadCommitted` transaction, the default of both.
-- **Otherwise a new entry can take the sequence of a removed one.** An append that works from an older view of the
-  conversation chooses a sequence that was already used. The unique index refuses it only while the entry with that
-  sequence is stored. After the removal, the append can succeed, and its entry stands before newer ones, where a reader
-  that is already past them never sees it. The removed entry must be newer than the append's view and still older than the
-  cutoff. So this can happen only with backdated times, such as those of an import, or with a cutoff close to now.
+- **Appends can go on meanwhile.** The removal neither reads nor writes the heads.
 - **An append and a removal can wait for each other's transaction** on SQL Server, with `READ_COMMITTED_SNAPSHOT` off, or
   when a batch is large against its partition and SQL Server locks whole pages. On SQLite, only one of the two
   transactions can be open. So keep the transaction to one batch.
@@ -226,9 +279,10 @@ After a failure or a cancellation, roll back. Then run the job again: it deletes
 ### The login of the job
 
 Give the job a login of its own, with `SELECT` and `DELETE` on the table, and on PostgreSQL `USAGE` on the schema. The
-application's login keeps only `SELECT` and `INSERT`. Under PostgreSQL row security, the job's login also needs policies
-for `SELECT` and for `DELETE` that admit the same entries. An entry that it can read but not delete can fill a batch on
-every run, and the call then returns 0 while old entries remain.
+application's login keeps only `SELECT` and `INSERT` there. The job's login needs no right on the table of the heads, but
+the context that it uses must map them. Under PostgreSQL row security, the job's login also needs policies for `SELECT` and
+for `DELETE` that admit the same entries. An entry that it can read but not delete can fill a batch on every run, and the
+call then returns 0 while old entries remain.
 
 ### What readers see
 
@@ -236,7 +290,20 @@ every run, and the call then returns 0 while old entries remain.
   the gap.
 - The ID of a removed entry can be appended again.
 
-To remove a whole conversation, its last entry included, delete its rows yourself. Its numbering then starts at 1 again.
+### Removing a whole conversation
+
+To remove a whole conversation, its last entry included, delete its rows yourself, after the
+[changeover](#map-the-heads-first). You decide about its head:
+
+- **Keep the head** whenever the conversation key can be used again. The numbering then continues, and a reader with an old
+  cursor misses nothing. **The head must be up to date before you delete the last entry,** because it is then all that is
+  left to count from. It can be missing or too low when nothing was appended to the conversation since the changeover. In
+  that case, append one more entry first, such as one that says that the conversation was closed, and commit it. This
+  brings the head up to date. Then delete the entries.
+- **Delete the head too** only when no reader keeps a cursor of the conversation and no append to it is open. The numbering
+  then starts at 1 again, as for a new conversation. A conversation key that holds personal data is a reason to delete it.
+
+Without the heads mapped, the numbering starts at 1 again.
 
 ### An index for large tables
 
@@ -278,15 +345,17 @@ partition and the conversation.
 - Under a PostgreSQL row security policy on `partition_key`, the partition key must be exactly the value of the tenant
   setting
   ([policy-only tables](../../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#policy-only-tables)).
-- The primary key is named `pk_<table>` and the sequence index `ix_<table>_sequence`.
-  The mapping counts UTF-8 bytes against EF's identifier limit, even on SQL Server.
-  Table names can take 51 bytes on PostgreSQL, 116 on SQL Server and 32,755 on SQLite.
+- The primary key is named `pk_<table>` and the sequence index `ix_<table>_sequence`. The table of the heads has only
+  the primary key. The mappings count UTF-8 bytes against EF's identifier limit, even on SQL Server. The name of the
+  transcript's table can take 51 bytes on PostgreSQL, 116 on SQL Server and 32,755 on SQLite, and that of the heads 60,
+  125 and 32,764.
 
 ## Changes outside the guard
 
 The [save guard](../../Gloaming.EntityFrameworkCore/README.md#partitioned-records-for-capability-authors) refuses to change
 or delete an entry through the change tracker, and to insert one for another partition. SQL, bulk writes and privileged
-logins go around it, so give the application's login only `SELECT` and `INSERT` on the table.
+logins go around it, so give the application's login only `SELECT` and `INSERT` on the table. The guard doesn't cover
+the [heads](#map-the-heads-first), which each append changes: don't write them yourself.
 [Removing old entries](#removing-old-entries) goes around it on purpose, under a login of its own.
 
 ## Not supported

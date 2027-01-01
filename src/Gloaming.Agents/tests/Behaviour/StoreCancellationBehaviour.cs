@@ -107,6 +107,7 @@ public abstract class StoreCancellationBehaviour(TestDatabase provider) : Persis
     [InlineData("transcript read backwards")]
     [InlineData("transcript read whole")]
     [InlineData("transcript append")]
+    [InlineData("transcript append with a head")]
     [InlineData("transcript removal")]
     [InlineData("history load")]
     [InlineData("history store")]
@@ -114,7 +115,7 @@ public abstract class StoreCancellationBehaviour(TestDatabase provider) : Persis
         string operation
     )
     {
-        await using var database = Open(await DatabaseAsync());
+        await using var database = OpenFor(operation, await DatabaseAsync());
         var run = await OperationAsync(database, operation);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         await transaction.GetDbTransaction().CommitAsync(Token);
@@ -123,6 +124,12 @@ public abstract class StoreCancellationBehaviour(TestDatabase provider) : Persis
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => run(caller.Token));
     }
+
+    // A removal requires the heads, and an append has a path with them and one without.
+    protected DemoContext OpenFor(string operation, string connection) =>
+        operation is "transcript removal" or "transcript append with a head"
+            ? OpenWithHeads(connection)
+            : Open(connection);
 
     // Stores what the operation reads first and returns the operation.
     protected static async Task<Func<CancellationToken, Task>> OperationAsync(
@@ -163,7 +170,7 @@ public abstract class StoreCancellationBehaviour(TestDatabase provider) : Persis
                     10,
                     caller
                 );
-        if (operation == "transcript append")
+        if (operation is "transcript append" or "transcript append with a head")
             return caller =>
                 Transcript(database)
                     .AppendAsync(

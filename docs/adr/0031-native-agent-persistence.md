@@ -22,16 +22,44 @@ had, and restoring an earlier branch never loads later messages. The cost is sto
 turn left behind is unreferenced and harmless, because the consumer's own row says which checkpoint is
 current. JSON is stored as text, because MAF expects the order of its metadata to be kept.
 
-**Each store saves its one row through a short-lived context** from the consumer's `IDbContextFactory`, on
-the caller's connection and in its current transaction. It neither commits that transaction nor saves the
-caller's own changes. The transcript requires the caller's transaction. The history and the checkpoints also
-work without one: a turn then holds no transaction and no row locks across the calls to a model, and the
-consumer serializes turns with a lock or a lease that outlives one save.
+**Each store saves only its own rows, through a short-lived context** from the consumer's
+`IDbContextFactory`, on the caller's connection and in its current transaction. Each write is one save of one
+row; a transcript that keeps heads, as described below, saves the head together with the entry. The store
+neither commits that transaction nor saves the caller's own changes. The transcript requires the caller's
+transaction. The history and the checkpoints also work without one: a turn then holds no transaction and no
+row locks across the calls to a model, and the consumer serializes turns with a lock or a lease that outlives
+one save.
 
 **One save guard covers all three.** Their records share the partition rule and the key rule, which are
 public in `Gloaming.EntityFrameworkCore`
 ([0049](0049-package-boundaries-without-friend-access.md)), so a context accepts one partition for all of
 them, through one registration.
+
+**A transcript whose application removes entries also stores the head of each conversation,** the highest
+sequence that it has used. An append takes the next number and relies on a unique index to refuse a used one.
+The index can't do that once the entry is removed: an append that works from an older view, or that overlaps
+with others, would store its entry before newer ones, where a reader that is past them never sees it. So each
+append also writes the head, in the same save as its entry and on the condition that the head still has the
+value that was read. A late append then meets a changed row, whatever was removed, and is refused. EF
+expresses this without SQL for one database.
+
+- **The table is optional.** An application that removes nothing needs no migration, no right and no second
+  write. The removal refuses to run when the model of its context doesn't map the heads. It can't see other
+  contexts and hosts, so the application makes sure that
+  [every append keeps to the conditions](../../src/Gloaming.Conversations/Gloaming.Conversations.EntityFrameworkCore/README.md#removing-old-entries):
+  all contexts that append share one table of heads, no query filter or row security policy hides the head or
+  the highest stored entry from them, and a refused append is rolled back.
+- **The head is outside the save guard,** because it is the one row of these stores that changes. The
+  application's login needs `UPDATE` on it, and the entries stay insert-only for that login.
+- **The removal leaves the heads alone** and keeps the last entry of each conversation, from which an append
+  creates a head that is missing. Its login needs no right on the heads.
+- **The application decides about the head when it removes a whole conversation.** If it keeps an up-to-date
+  head, the numbering continues. If it deletes the head too, the numbering starts at 1 again.
+
+Rejected: a lock, or a record of how far a conversation was removed, because an append with an older view on
+PostgreSQL still takes the used number; a stub for each removed entry, because rows would never go away;
+numbers from a database sequence, because a lower one can be committed after a higher one; and heads for
+every transcript, because applications that remove nothing would need the table too.
 
 **A snapshot and a checkpoint have a size budget**, 8 MiB unless the consumer sets another. A reducer bounds
 the number of messages and not their size, and none is required. The check comes after the model has
@@ -41,8 +69,14 @@ a lower budget leaves stored rows readable.
 
 ## Consequences
 
-- The budget bounds one copy and not a conversation. Pruning, quotas and histories stored as differences are
-  not covered.
+- The budget bounds one copy and not a conversation. Pruning of histories and checkpoints, quotas, and
+  histories stored as differences are not covered.
+- An application that starts to keep heads pauses all appends once before its first removal: after the last
+  host without the heads has stopped, every open transaction that can append ends, on the new hosts too, before
+  appends start again. An append without the mapping leaves the head as it was, so a transaction that read
+  before it could still take a removed number.
+- The heads refuse an append and don't make it wait for its turn. The caller still lets one append to a
+  conversation run at a time.
 - State in memory is discarded after a rollback. Calls to models and tools can't be rolled back, and nothing
   makes them happen exactly once.
 - Gloaming adds no agent runtime, graph language, scheduler, choice of a model provider, authorization or

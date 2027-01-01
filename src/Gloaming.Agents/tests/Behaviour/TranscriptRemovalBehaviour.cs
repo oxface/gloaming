@@ -89,7 +89,7 @@ public abstract class TranscriptRemovalBehaviour(TestDatabase provider) : Persis
                 Entry("a", 100, 100),
             ]
         );
-        await using var database = Open(connection);
+        await using var database = OpenWithHeads(connection);
 
         for (int i = 0; i < microseconds.Length; i++)
         {
@@ -176,7 +176,7 @@ public abstract class TranscriptRemovalBehaviour(TestDatabase provider) : Persis
     {
         var connection = await DatabaseAsync();
         await StoreAsync(connection, Entry("a", 1, 1), Entry("a", 2, 2));
-        await using (var database = Open(connection))
+        await using (var database = OpenWithHeads(connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             Assert.Equal(
@@ -234,7 +234,7 @@ public abstract class TranscriptRemovalBehaviour(TestDatabase provider) : Persis
 
     private async Task<int> RemoveAsync(string connection, DateTimeOffset before, int batchSize)
     {
-        await using var database = Open(connection);
+        await using var database = OpenWithHeads(connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         int deleted = await ConversationTranscriptRetention.DeleteBatchAsync(
             database,

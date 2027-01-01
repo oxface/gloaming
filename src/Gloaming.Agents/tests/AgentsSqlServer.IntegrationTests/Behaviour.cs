@@ -78,5 +78,5 @@ public sealed class SqlServerDuplicateSequenceTests(SqlServerFixture sqlServer)
 public sealed class SqlServerTranscriptRemovalTests(SqlServerFixture sqlServer)
     : TranscriptRemovalBehaviour(new SqlServerDatabase(sqlServer));
 
-public sealed class SqlServerCompetingRemovalTests(SqlServerFixture sqlServer)
-    : CompetingRemovalBehaviour(new SqlServerDatabase(sqlServer));
+public sealed class SqlServerConversationHeadTests(SqlServerFixture sqlServer)
+    : ServerConversationHeadBehaviour(new SqlServerDatabase(sqlServer));

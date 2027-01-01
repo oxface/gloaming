@@ -16,6 +16,7 @@ public abstract class ServerStoreCancellationBehaviour(TestDatabase provider)
     [InlineData("transcript read backwards", "conversation_entries")]
     [InlineData("transcript read whole", "conversation_entries")]
     [InlineData("transcript append", "conversation_entries")]
+    [InlineData("transcript append with a head", "conversation_heads")]
     [InlineData("transcript removal", "conversation_entries")]
     [InlineData("history load", "agent_history")]
     [InlineData("history store", "agent_history")]
@@ -43,6 +44,7 @@ public abstract class ServerStoreCancellationBehaviour(TestDatabase provider)
     [Theory]
     [InlineData("checkpoint append")]
     [InlineData("transcript append")]
+    [InlineData("transcript append with a head")]
     public async Task StoreAppend_CancelledWhileItsSaveWaits_ThrowsTheCallersCancellation(
         string operation
     )
@@ -62,7 +64,7 @@ public abstract class ServerStoreCancellationBehaviour(TestDatabase provider)
         Func<Task> holdAsync
     )
     {
-        await using var database = Open(connection);
+        await using var database = OpenFor(operation, connection);
         var run = await OperationAsync(database, operation);
         // Only the transcript requires the caller's transaction.
         await using var transaction = await database.Database.BeginTransactionAsync(Token);

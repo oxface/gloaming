@@ -51,9 +51,17 @@ public abstract class ColumnBehaviour(TestDatabase provider) : PersistenceProof(
             "type"
         );
 
+    [Fact]
+    public Task ConfigureConversationHeads_ModelAndCreatedTable_NameEveryColumnInSnakeCase() =>
+        AssertColumnNamesAsync<ConversationHead>(
+            "conversation_key",
+            "last_sequence",
+            "partition_key"
+        );
+
     private async Task AssertColumnNamesAsync<TRecord>(params string[] expected)
     {
-        await using var database = Open(await DatabaseAsync());
+        await using var database = OpenWithHeads(await DatabaseAsync());
         var entity = database.Model.FindEntityType(typeof(TRecord))!;
         Assert.Equal(
             expected,
