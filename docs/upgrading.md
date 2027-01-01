@@ -106,6 +106,16 @@ succeeded. Now the turn throws `WorkflowTurnFailedException` with the store's ex
 every other failed write that MAF reports. It doesn't report one in the superstep in which an executor
 [halts the workflow](../src/Gloaming.Agents/Gloaming.Agents.Workflows/README.md#when-a-turn-fails).
 
+**A start whose input nothing handles now fails.** When a workflow starts with a request port or a
+sub-workflow, 0.4.0 dropped an input of a type that the port or the start of the sub-workflow doesn't
+take, and returned the events as if the turn had succeeded. Now `StartAsync` and
+`StartWithoutCheckpointsAsync` throw `ArgumentException` before a checkpoint is saved. Pass an input
+that [the workflow accepts](../src/Gloaming.Agents/Gloaming.Agents.Workflows/README.md#start-and-resume).
+A sub-workflow that itself starts with a sub-workflow, or with an executor that only has a handler for
+every type, never received such an input: let it start with an executor that handles your type and
+sends it on. A `PortableValue`, an `ExternalResponse`, and an input for an executor or a binding with a
+factory of your own are still not checked there.
+
 ### A check of the save guards
 
 `VerifySaveCapabilities()` of `Gloaming.EntityFrameworkCore` is new, and nothing calls it for you. It
