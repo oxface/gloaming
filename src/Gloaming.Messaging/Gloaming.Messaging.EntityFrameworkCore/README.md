@@ -197,10 +197,32 @@ the same again, and then saves the context in that transaction. The commit stays
 
 ## Retrying execution strategies
 
-With `EnableRetryOnFailure` on the context, EF refuses a query or save in a transaction that was not
-begun inside its execution strategy. The refusal is a handler failure like any other: under a
-worker every attempt fails, and each one counts against the delivery. For a worker, leave
-`EnableRetryOnFailure` off on the context whose transaction the processing step runs in. In your own loop you
-can instead begin the transaction, run the step and commit inside
-`Database.CreateExecutionStrategy().ExecuteAsync(...)`, which repeats all three; use a fresh context for each
-repeat. Dispatch works with either.
+With `EnableRetryOnFailure` on the context, or an execution strategy of your own that retries, EF refuses a
+query or save in a transaction that was not begun inside the strategy. Retries can also be on although your
+code never asks for them: [turn them off](#turn-retries-off) there.
+
+- **The inbox worker refuses such a context at startup.** `EfInboxTransactionSource<TContext>` throws
+  `InvalidOperationException` from `VerifyInboxStep`, so the host doesn't start and no delivery is charged.
+  Configure the context of the worker's store [without retries](#turn-retries-off), in the host that runs the
+  worker. The worker tries a failed delivery again without them. It can't see what a handler runs, so it also
+  refuses the context when the handler runs nothing that EF refuses: only ADO.NET commands on
+  `InboxDelivery.Transaction`, a Gloaming workflow, or `Database.ExecuteSqlRawAsync`.
+- **A transaction source of your own that wraps this one** implements `VerifyInboxStep` and calls this one's.
+  Without that the worker starts, and EF's refusal counts against the delivery in every attempt.
+- **In your own loop,** begin the transaction, run the step and commit inside
+  `Database.CreateExecutionStrategy().ExecuteAsync(...)`, which repeats all three; use a fresh context for each
+  repeat.
+- **Dispatch, the due-intent worker and the recurring-intent worker work with either.** They run no query or
+  save of the context in their transactions.
+
+### Turn retries off
+
+| The context is configured with | Without retries |
+| --- | --- |
+| `EnableRetryOnFailure()` | Remove the call |
+| `ExecutionStrategy(...)` with a strategy of your own | Remove the call, or give a strategy whose `RetriesOnFailure` is false |
+| `UseAzureSql(...)` of EF's SQL Server provider, which retries by default | `UseAzureSql(connectionString, options => options.EnableRetryOnFailure(0))` |
+| `AddNpgsqlDbContext<TContext>(...)` or `EnrichNpgsqlDbContext<TContext>(...)` of Aspire's Npgsql integration, which retry by default | `DisableRetry = true` in the settings, as in `AddNpgsqlDbContext<TContext>("database", settings => settings.DisableRetry = true)`, or in the configuration section `Aspire:Npgsql:EntityFrameworkCore:PostgreSQL` |
+
+Other integrations can do the same. `Database.CreateExecutionStrategy().RetriesOnFailure` of a context says
+whether it retries.

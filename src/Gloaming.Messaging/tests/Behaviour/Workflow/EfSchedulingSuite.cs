@@ -1,8 +1,13 @@
 using System.Data.Common;
 using System.Text.Json;
+using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace Gloaming.Messaging.WorkflowBehaviour;
 
@@ -42,6 +47,52 @@ public abstract class EfSchedulingSuite(TestDatabase provider)
             SaveAsync(connection, existing, write)
         );
         Assert.True(provider.IsUniqueViolation((DbException)failure.InnerException!));
+    }
+
+    // Runs a worker at Due over a context with a retrying strategy until it waits, and expects that to
+    // be the pause after a round that left no work, without a failure.
+    protected async Task RunOverRetriesAsync(
+        string connection,
+        Action<IServiceCollection, WorkerPollingOptions> addWorker
+    )
+    {
+        var polling = new WorkerPollingOptions
+        {
+            IdleDelay = TimeSpan.FromMinutes(1),
+            FailureDelay = TimeSpan.FromMinutes(5),
+        };
+        var clock = new TimerSignallingTimeProvider();
+        clock.SetUtcNow(Due);
+        using var logs = new RecordingLogs();
+        var services = new ServiceCollection();
+        logs.Install(services);
+        services.AddSingleton<TimeProvider>(clock);
+        services.AddDbContext<WorkflowDatabase>(options =>
+            provider.UseRetries(options, connection, maxRetryCount: 3)
+        );
+        services.AddEfInboxTransactionSource<WorkflowDatabase>();
+        addWorker(services, polling);
+        await using var host = services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
+        );
+        var worker = host.GetRequiredService<IHostedService>();
+
+        await worker.StartAsync(Token);
+        try
+        {
+            Assert.Equal(
+                polling.IdleDelay,
+                await clock
+                    .TimerStartedAsync([polling.IdleDelay, polling.FailureDelay], Token)
+                    .WaitAsync(TimeSpan.FromSeconds(30), Token)
+            );
+        }
+        finally
+        {
+            await worker.StopAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
+        }
+
+        Assert.Empty(logs.Alerts());
     }
 
     protected Task<int> CountAsync(WorkflowDatabase database, StorageTable table)

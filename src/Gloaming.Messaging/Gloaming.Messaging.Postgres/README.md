@@ -516,6 +516,9 @@ public sealed class TenantStepSource(
         tenancy.Initialize(TenantContext.ForTenant(turns.Next()));
         return new EfInboxTransactionSource<RenderDbContext>(database).BeginAsync(cancellationToken);
     }
+
+    public void VerifyInboxStep() =>
+        new EfInboxTransactionSource<RenderDbContext>(database).VerifyInboxStep();
 }
 
 public sealed class TenantDeliveryJoin(RenderDbContext database, ITenantContextInitializer tenancy)
@@ -540,6 +543,8 @@ services.AddInboxWorker<RenderDbContext>("rendering.jobs", polling, batchSize: 1
 - **`UseRls` refuses a delivery whose tenant isn't the step's,** as it can be when the inbox table has no
   policy. The join throws, the whole step rolls back, and no delivery is charged. The worker logs the refusal
   and meets the delivery again, so correct the table's policy or your admission.
+- **`VerifyInboxStep` passes on the check of the EF source,** so the host doesn't start when the context has a
+  [retrying execution strategy](../Gloaming.Messaging.EntityFrameworkCore/README.md#retrying-execution-strategies).
 - **With a batch size of 1 the worker calls no join.** The handler then runs in the step's scope, under the
   tenant that the source chose, and nothing compares it with the message's. The policy on the inbox table keeps
   other tenants' deliveries from the step. Without that policy, compare the two in the handler.

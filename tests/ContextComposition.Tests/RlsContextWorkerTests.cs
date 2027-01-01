@@ -83,6 +83,18 @@ public sealed class RlsContextWorkerTests(PostgreSqlFixture postgres)
         Assert.Equal(["alpha"], await inbox.TenantsAsync("note", Token));
     }
 
+    // The source of the README passes the check of the EF source on.
+    [Fact]
+    public async Task Worker_OverATenantContextWithARetryingStrategy_IsRefusedAtStartup()
+    {
+        await using var inbox = await TenantInbox.CreateAsync(postgres, Token);
+        await using var run = new Run(inbox, new TenantTurns("alpha"), retries: true);
+
+        var refusal = await Assert.ThrowsAsync<InvalidOperationException>(run.StartAsync);
+
+        Assert.Contains("EnableRetryOnFailure", refusal.Message);
+    }
+
     // The worker on a clock that only the test advances. It stands still at its first pause.
     private sealed class Run : IAsyncDisposable
     {
@@ -90,7 +102,7 @@ public sealed class RlsContextWorkerTests(PostgreSqlFixture postgres)
         private readonly ServiceProvider _provider;
         private readonly IHostedService _worker;
 
-        internal Run(TenantInbox inbox, TenantTurns turns)
+        internal Run(TenantInbox inbox, TenantTurns turns, bool retries = false)
         {
             var services = new ServiceCollection();
             Logs.Install(services);
@@ -100,7 +112,13 @@ public sealed class RlsContextWorkerTests(PostgreSqlFixture postgres)
             services.AddActorContext();
             services.AddTenantContext();
             services.AddPostgresTenantRls<TenantInboxDatabase>();
-            services.AddDbContext<TenantInboxDatabase>(options => options.UseNpgsql(inbox.Runtime));
+            services.AddDbContext<TenantInboxDatabase>(options =>
+                options.UseNpgsql(inbox.Runtime, provider =>
+                {
+                    if (retries)
+                        provider.EnableRetryOnFailure();
+                })
+            );
             services.AddPostgresInboxProcessor<TenantInboxDatabase>(
                 TenantInbox.Inbox,
                 TimeSpan.FromSeconds(30)

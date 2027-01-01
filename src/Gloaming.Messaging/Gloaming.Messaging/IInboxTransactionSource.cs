@@ -23,4 +23,16 @@ public interface IInboxTransactionSource<TStore>
     /// <param name="cancellationToken">Cancels beginning the transaction.</param>
     /// <returns>The begun transaction.</returns>
     Task<IInboxTransaction> BeginAsync(CancellationToken cancellationToken);
+
+    /// <summary>Refuses a set-up in which an inbox handler can't work in the transactions of this
+    /// source.</summary>
+    /// <remarks>
+    /// The inbox worker calls it once, as the host starts, and an exception fails the start before a
+    /// delivery is charged. The other workers don't call it. The default refuses nothing. The EF
+    /// adapter's source refuses a context with a retrying execution strategy, so a source of your own
+    /// that begins its transaction through the adapter's calls this method on it too.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">A handler can't work in the source's
+    /// transactions.</exception>
+    void VerifyInboxStep() { }
 }

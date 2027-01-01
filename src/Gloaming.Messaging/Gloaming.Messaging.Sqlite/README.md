@@ -369,8 +369,10 @@ when it is longer than the 150 ms between two tries of the driver:
   source that pauses and then calls `EfOutboxConnectionSource<TContext>`. Start with about 200 ms every few
   seconds.
 - **Inbox worker.** Pause in the `IInboxTransactionSource<TStore>`, before it begins the transaction. With
-  EF, write a source that pauses and then calls `EfInboxTransactionSource<TContext>`. A pause in the handler
-  only holds the lock longer.
+  EF, write a source that pauses and then calls `EfInboxTransactionSource<TContext>`, and that passes
+  `VerifyInboxStep` on to it, so that the worker still refuses a [retrying execution
+  strategy](../Gloaming.Messaging.EntityFrameworkCore/README.md#retrying-execution-strategies) at startup. A
+  pause in the handler only holds the lock longer.
 - **Due-intent worker.** Pause in the `IInboxTransactionSource<TStore>`, as for the inbox worker. Each round
   takes the write lock once for each scope, also when nothing is due, so raise `IdleDelay` well above its default
   of 100 ms.

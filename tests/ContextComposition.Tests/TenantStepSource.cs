@@ -18,4 +18,7 @@ internal sealed class TenantStepSource(
             cancellationToken
         );
     }
+
+    public void VerifyInboxStep() =>
+        new EfInboxTransactionSource<TenantInboxDatabase>(database).VerifyInboxStep();
 }

@@ -156,6 +156,26 @@ public abstract class EfDueIntentBehaviour(
         }
     }
 
+    // The inbox worker refuses such a context. This one runs no query or save of it.
+    [Fact]
+    public async Task Worker_OverAContextWithARetryingStrategy_ReleasesWhatIsDue()
+    {
+        string connection = await DatabaseAsync();
+        await SaveAsync(connection, Guid.NewGuid(), transaction =>
+            DueIntents.StageAsync(transaction, Key(), Due, Reminder(Guid.NewGuid()), Token)
+        );
+
+        await RunOverRetriesAsync(connection, (services, polling) =>
+        {
+            services.AddSingleton(DueIntents);
+            services.AddDueIntentScopes<WorkflowDatabase>([Scope]);
+            services.AddDueIntentWorker<WorkflowDatabase>(polling);
+        });
+
+        await using var observer = Context(connection);
+        Assert.Equal(1, await CountAsync(observer, outboxTable));
+    }
+
     // The store, with the message IDs that one host released.
     private sealed class RecordedReleases(IDueIntents<WorkflowDatabase> store)
         : IDueIntents<WorkflowDatabase>

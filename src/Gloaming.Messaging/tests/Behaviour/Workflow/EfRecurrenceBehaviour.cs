@@ -149,6 +149,34 @@ public abstract class EfRecurrenceBehaviour(
         Assert.Equal(keys.Length * (Passed + 1), await CountAsync(observer, dueIntentTable));
     }
 
+    // The inbox worker refuses such a context. This one runs no query or save of it.
+    [Fact]
+    public async Task Worker_OverAContextWithARetryingStrategy_PlansTheNextOccurrence()
+    {
+        string connection = await DatabaseAsync();
+        var key = new RecurringIntentKey(Scope, Guid.NewGuid(), Guid.NewGuid());
+        await SaveAsync(connection, Guid.NewGuid(), transaction =>
+            Recurrence.RegisterAsync(transaction, key, Hourly, MissedOccurrences.Skip, Token)
+        );
+
+        await RunOverRetriesAsync(connection, (services, polling) =>
+        {
+            services.AddSingleton(Recurrence);
+            services.AddRecurringGenerations<WorkflowDatabase>([
+                new(
+                    key,
+                    Hourly,
+                    MissedOccurrences.Skip,
+                    new EnvelopeFactory(occurrence => Reminder(occurrence.MessageId))
+                ),
+            ]);
+            services.AddRecurringIntentWorker<WorkflowDatabase>(polling);
+        });
+
+        await using var observer = Context(connection);
+        Assert.Equal(1, await CountAsync(observer, dueIntentTable));
+    }
+
     private async Task<RecurringIntentKey[]> RegisterAsync(string connection)
     {
         RecurringIntentKey[] keys =

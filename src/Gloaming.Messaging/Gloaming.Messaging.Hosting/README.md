@@ -89,8 +89,12 @@ other two sources are yours, or those of the EF adapter:
   which must roll back a transaction that is not committed. It never runs any of them a second time in an
   attempt. All workers of one store except the outbox worker share its source.
 
-An EF context with `EnableRetryOnFailure` fails every attempt of an EF inbox handler ([retrying execution
-strategies](../Gloaming.Messaging.EntityFrameworkCore/README.md#retrying-execution-strategies)).
+The inbox worker doesn't start with the EF adapter's transaction source over a context that has
+`EnableRetryOnFailure`, or another strategy that retries, also when a provider or an integration turns that on
+by default. [Turn it off](../Gloaming.Messaging.EntityFrameworkCore/README.md#turn-retries-off) for that
+context; the other workers run with it ([retrying execution
+strategies](../Gloaming.Messaging.EntityFrameworkCore/README.md#retrying-execution-strategies)). A transaction
+source of your own can refuse the start of the inbox worker too, in its `VerifyInboxStep`.
 
 Each call adds a worker. A second call for the same store or subscription polls beside the first, so two
 messages, or two deliveries of one subscription, can be handled at the same time, and two batches of due
