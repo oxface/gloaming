@@ -75,13 +75,11 @@ public sealed class StrategyCancellationTests(SqliteFixture sqlite)
 
     // The attempt itself ends with the cancellation, and the strategy is told nothing of it.
     [Theory]
-    [InlineData(Point.BeforeTheFirstCall)]
     [InlineData(Point.FirstAttemptsScope)]
     [InlineData(Point.Begun)]
     [InlineData(Point.Read)]
     [InlineData(Point.Saving)]
     [InlineData(Point.Saved)]
-    [InlineData(Point.BeforeTheSecondCall)]
     [InlineData(Point.SecondAttemptsScope)]
     [InlineData(Point.SecondAttemptSaved)]
     public async Task Cancellation_InsideAnAttempt_IsThrownAsTheCallersAndNotGivenToTheStrategy(
@@ -101,6 +99,43 @@ public sealed class StrategyCancellationTests(SqliteFixture sqlite)
         Assert.Equal(caller.Token, cancelled.CancellationToken);
         Assert.Null(cancelled.InnerException);
         Assert.Empty(run.GivenUp);
+        await AssertNothingStoredAsync(run, connection, id);
+    }
+
+    // The caller has cancelled when the strategy calls. No attempt starts, so the failure of the one
+    // before is the cause, unless the strategy then fails itself.
+    [Theory]
+    [InlineData(Point.BeforeTheFirstCall, false)]
+    [InlineData(Point.BeforeTheFirstCall, true)]
+    [InlineData(Point.BeforeTheSecondCall, false)]
+    [InlineData(Point.BeforeTheSecondCall, true)]
+    public async Task Cancellation_WhenTheStrategyCalls_StartsNoAttemptAndKeepsTheCause(
+        Point point,
+        bool strategyFails
+    )
+    {
+        var (connection, id) = await SeedDamagedAsync();
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var failure = new IOException("The strategy failed.");
+        var run = new Run(point, Ending.AsItIs, caller);
+        var script = strategyFails
+            ? run.Script with
+            {
+                AfterExecution = () => throw failure,
+            }
+            : run.Script;
+        await using var container = Scripted(connection, script, run.Faults, run.Waiting);
+
+        var thrown = await Record.ExceptionAsync(() =>
+            Executor(container, run.Scope).RegenerateAsync(id, new(), caller.Token)
+        );
+
+        Assert.Equal(strategyFails ? 1 : 0, run.GivenUp.Count);
+        AssertCallers(
+            strategyFails ? failure : run.Faults.Thrown.SingleOrDefault(),
+            thrown,
+            caller.Token
+        );
         await AssertNothingStoredAsync(run, connection, id);
     }
 
@@ -182,6 +217,22 @@ public sealed class StrategyCancellationTests(SqliteFixture sqlite)
         var failure = Provider.TransientFailure();
 
         var thrown = await SetUpAsync(setup, retries, caller, failure);
+
+        AssertCallers(failure, thrown, caller.Token);
+    }
+
+    // The same for a failure of the application's own around the driver's.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WrappedDatabaseFailure_OfACancelledSetup_IsInsideTheCallersCancellation(
+        bool retries
+    )
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var failure = new InvalidDataException("refused", Provider.TransientFailure());
+
+        var thrown = await SetUpAsync(Setup.FirstScope, retries, caller, failure);
 
         AssertCallers(failure, thrown, caller.Token);
     }

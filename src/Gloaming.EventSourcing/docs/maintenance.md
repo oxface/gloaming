@@ -228,6 +228,8 @@ This applies to a regeneration, a turn and an activation.
   inner exception before you repeat the call.
   Any other failure of your reducer or your projection is thrown as it is, also the
   `InvalidOperationException` of a cancelled command that your code runs.
+- **Whether you had cancelled is read when something fails,** before anything is disposed. A cancellation that comes only
+  during the cleanup changes nothing about a failure before it: that one is thrown as it occurred.
 - **Once the commit has begun,** cancellation is not observed. The driver's timeout bounds the commit, on PostgreSQL
   `Command Timeout` in the connection string, and the call then throws `CommitNotConfirmedException`.
 - **Your own `Rehydrate` and `Evolve`** are not interrupted.
@@ -257,11 +259,13 @@ attempt of `MaxAttempts`.
   exception. EF's `RetryLimitExceededException`, or what a strategy of your own makes of the failure, doesn't replace it.
 - **A failure of the strategy itself** after the operation ended counts as a cleanup failure, as the strategy threw it:
   it is in `CleanupFailure` after an acknowledged commit, and is thrown when nothing was committed.
-- **Your cancellation between two attempts** starts no other one. You get `OperationCanceledException` with your token,
-  whatever the strategy makes of it, also when you cancel after the last attempt failed and before the call has ended.
+- **Your cancellation before the first attempt or between two** starts no other one. You get
+  `OperationCanceledException` with your token, whatever the strategy makes of it, also when you cancel after the last
+  attempt failed and before the strategy has ended.
   The inner exception is what the strategy threw, such as `RetryLimitExceededException`, or the last attempt's failure
   when it threw nothing. A strategy's own `OperationCanceledException` with your token reaches you as it is.
   When the operation had ended without a commit, a failed cleanup is a second cause, in an `AggregateException` inside.
+  When you cancel while a failed attempt is disposed, no other starts either, and you get that attempt's failure.
 - **`MaxAttempts` counts lost races only.** EF's strategies don't repeat a lost race. Each of these attempts has the
   strategy's full number of retries, and `Attempts` in the result doesn't count those.
 
