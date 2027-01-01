@@ -368,6 +368,46 @@ public sealed class WorkflowInputTests
         Assert.Equal(1, handled.Value);
     }
 
+    public static TheoryData<ExecutorBinding, object> DroppedVariantInputs =>
+        new()
+        {
+            { ((Action<object[]>)(_ => { })).BindAsExecutor("function"), new string[1] },
+            {
+                ((Action<Func<object>>)(_ => { })).BindAsExecutor("function"),
+                (Func<string>)(() => "input")
+            },
+        };
+
+    // MAF passes these on, and the run in the sub-workflow then finds no handler.
+    [Theory]
+    [MemberData(nameof(DroppedVariantInputs), DisableDiscoveryEnumeration = true)]
+    public async Task Input_ThatIsAnArrayOrDelegateOfAMoreDerivedType_IsRefusedForAFunction(
+        ExecutorBinding function,
+        object input
+    )
+    {
+        var store = new MemoryCheckpointStore();
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            Start("start", Outer(Graph(function)), input, store: store)
+        );
+
+        Assert.Equal(0, store.Writes);
+    }
+
+    [Fact]
+    public async Task Input_ThatFitsAVariantInterface_ReachesAFunctionOfASubWorkflow()
+    {
+        var handled = new Counter();
+        var function = ((Action<IEnumerable<object>>)(_ => handled.Increment())).BindAsExecutor(
+            "function"
+        );
+
+        await Start("start", Outer(Graph(function)), new List<string> { "input" });
+
+        Assert.Equal(1, handled.Value);
+    }
+
     // MAF configures an executor once and keeps the result, also when it refuses the input.
     [Theory]
     [InlineData(false)]
@@ -748,7 +788,16 @@ public sealed class WorkflowInputTests
             CancellationToken cancellationToken = default
         )
         {
-            InputTypes.Add(typeof(Request));
+            return InitializeAsync<Request>(context, cancellationToken);
+        }
+
+        // Has the name and the parameters of the override.
+        private ValueTask InitializeAsync<T>(
+            IWorkflowContext context,
+            CancellationToken cancellationToken
+        )
+        {
+            InputTypes.Add(typeof(T));
             return ValueTask.CompletedTask;
         }
     }
