@@ -1,5 +1,69 @@
 # Changelog
 
+## [0.5.0](https://github.com/oxface/gloaming/compare/gloaming-v0.4.0...gloaming-v0.5.0) (2027-01-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* **storage-verification:** before you run the storage verification, validate a NOT NULL constraint that is NOT VALID and give an own column with a NOT NULL domain a default on PostgreSQL, and recreate a contribution table with a deferred foreign key on SQLite, because it now reports them. See "Storage verification" in docs/upgrading.md.
+* **eventsourcing:** catch the driver's exception or DbException, not RetryLimitExceededException, when a regeneration, a projection turn or an activation can't begin its transaction on a context with a retrying execution strategy, and OperationCanceledException when you cancel one during its setup. See "Projections, regeneration and retrying execution strategies" in docs/upgrading.md.
+* **messaging:** configure the context of a hosted inbox worker without a retrying execution strategy, also where UseAzureSql or Aspire's AddNpgsqlDbContext turns it on by default, because the host no longer starts with one. See "Inbox workers and retrying execution strategies" in docs/upgrading.md.
+* **tenancy:** write exactly the tenant's key to tables selected with HasRlsPolicy, and if an interceptor of yours sets it, register all save guards, AddPostgresTenantRls and AddEventReactions after AddDbContext. See "Keys under row security" in docs/upgrading.md.
+* **messaging:** change ix_dead_letters on every SQL Server inbox table, as "The inbox table on SQL Server" in docs/upgrading.md says
+* **agents:** pass an input that the workflow accepts when it starts with a request port or a sub-workflow, because one that the start check refuses now throws ArgumentException. See "Agent workflow turns" in docs/upgrading.md.
+* **agents:** pass the checkpoint store to NativeWorkflowExecution.StartAsync and ResumeAsync instead of a CheckpointManager, and the options of the removed Checkpoints as serializerOptions. See "Agent workflow turns" in docs/upgrading.md.
+* **messaging:** name the store's own outbox table when you register due intents; for a separate outbox, register them under its store key. See "Messaging registration" in docs/upgrading.md.
+* **messaging:** name one table in all outbox registrations of a store key, and one in all its inbox registrations; register a second table under a second store key. See "Messaging registration" in docs/upgrading.md.
+* **messaging:** in an outbox failure policy that matches a database driver's exception, also read the InnerException of a TimeoutException. See "Outbox failure policies" in docs/upgrading.md.
+
+### Features
+
+* **agents:** open history, checkpoints and transcripts from registered services ([172dc2e](https://github.com/oxface/gloaming/commit/172dc2e947f1a13d456dfd8c2cc925ce6481d786)), refs [#909](https://github.com/oxface/gloaming/issues/909)
+* **agents:** read the pending request or the output from the events of a workflow turn ([5ff1bbc](https://github.com/oxface/gloaming/commit/5ff1bbc1e6028080a238cb0c0a53b811efd0dcc0)), refs [#907](https://github.com/oxface/gloaming/issues/907)
+* **auditing:** register audit staging and its save guard in one call ([a3a3631](https://github.com/oxface/gloaming/commit/a3a36311ba978362356521f53cd4c8cb08d243da))
+* **conversations:** never use a sequence again after its entry was removed ([c944b15](https://github.com/oxface/gloaming/commit/c944b1586f66c64471b9ece8f246d1a0450ad3f8))
+* **conversations:** read a transcript backwards and as a whole ([1b0defc](https://github.com/oxface/gloaming/commit/1b0defcf4eeca5828d06597d096f557381d61e73))
+* **conversations:** remove old transcript entries in batches ([87731f2](https://github.com/oxface/gloaming/commit/87731f2e4a3872f50e128adad65b0d4638ab2f1d)), refs [#870](https://github.com/oxface/gloaming/issues/870)
+* **efcore:** verify that a context runs the save capabilities its model declares ([9fc3bc9](https://github.com/oxface/gloaming/commit/9fc3bc95bbc0bb37b9758d92963eec8206ec389a)), refs [#908](https://github.com/oxface/gloaming/issues/908)
+* **eventsourcing:** read a part of a stream's history ([dad8c27](https://github.com/oxface/gloaming/commit/dad8c27b7051e7ec42b9085ade686a436a6717c7)), refs [#951](https://github.com/oxface/gloaming/issues/951)
+* **eventsourcing:** regenerate and project on a context that retries ([#954](https://github.com/oxface/gloaming/issues/954)) ([3b8e1a0](https://github.com/oxface/gloaming/commit/3b8e1a0b0b0000c071c08d997225d62e6a7637e5))
+* **messaging:** add contribution sets on SQL Server ([db6126d](https://github.com/oxface/gloaming/commit/db6126dfe73825d0ced30dd266fe01f92f781678)), refs [#896](https://github.com/oxface/gloaming/issues/896)
+* **messaging:** add due intents on SQL Server ([#903](https://github.com/oxface/gloaming/issues/903)) ([1afcf6c](https://github.com/oxface/gloaming/commit/1afcf6c6bcf1bd4721eb859cba99c3b27f4ea4f8))
+* **messaging:** add recurring intents on SQL Server ([17e547e](https://github.com/oxface/gloaming/commit/17e547ecdf67dbc671eba811cf7504847debd57c)), refs [#895](https://github.com/oxface/gloaming/issues/895)
+* **messaging:** count inbox and due-intent backlogs, and name no database ([#925](https://github.com/oxface/gloaming/issues/925)) ([c9bbef0](https://github.com/oxface/gloaming/commit/c9bbef0e131e57b20b9075bcf821b37af42e2e7b))
+* **messaging:** delete completed workflows by age ([378a05f](https://github.com/oxface/gloaming/commit/378a05f4305fa840b2bf2703e9990249cd5140b9))
+* **messaging:** delete finished rows in hosted retention workers ([d8bb2a1](https://github.com/oxface/gloaming/commit/d8bb2a12918cbfd9402fbf3beafe5c7dc16f8053))
+* **messaging:** discard a dead letter ([dcff879](https://github.com/oxface/gloaming/commit/dcff879dba33d6343e75036428ff7e65148f7636))
+* **messaging:** plan recurring intents in a hosted worker ([6fd957a](https://github.com/oxface/gloaming/commit/6fd957a0db751f88bc62f5b2522fb2cae9ee53e8))
+* **messaging:** release due intents in a hosted worker ([dd9f4a8](https://github.com/oxface/gloaming/commit/dd9f4a88f0027eca97fc1f17f8da346f2fb03b6b))
+* **storage-verification:** report three weak constraints and an old compatibility level ([ce41d81](https://github.com/oxface/gloaming/commit/ce41d8145d14b992dd5e265fd756464ff9e67604))
+* **tenancy:** compare the key of a saved row with the tenant before row security does ([94cf5d7](https://github.com/oxface/gloaming/commit/94cf5d775fba62694286ad1203603cc542c3d7b3))
+* **tenancy:** make a scope factory whose scopes start with one tenant ([0bb532d](https://github.com/oxface/gloaming/commit/0bb532d0ec446a9f3700de3af8350b8fc28fa5a8))
+* **tenancy:** register a tenantless lane for the one storage verification ([d9391f4](https://github.com/oxface/gloaming/commit/d9391f4ab6ee8bac1e13d75b5746322558a6f8dc)), refs [#856](https://github.com/oxface/gloaming/issues/856)
+
+
+### Bug Fixes
+
+* **agents:** fail a workflow turn when the store cancels a checkpoint write ([394d473](https://github.com/oxface/gloaming/commit/394d473b76e3be24d1b20c2584bd2adbd4f58ec3))
+* **agents:** refuse a start input that a request port or sub-workflow drops ([#937](https://github.com/oxface/gloaming/issues/937)) ([c9bbef0](https://github.com/oxface/gloaming/commit/c9bbef0e131e57b20b9075bcf821b37af42e2e7b))
+* **efcore:** name the scoped context factory when a record belongs to another partition ([9023a29](https://github.com/oxface/gloaming/commit/9023a292068768c8a1f2151c20b1bec5d122bba1))
+* **messaging:** count SQL Server inbox dead letters from their index alone ([6af87d1](https://github.com/oxface/gloaming/commit/6af87d1575153f580a5a7acac38c4cd09b65c1e8))
+* **messaging:** keep the transaction count of an inbox step by its deliveries ([57acdd9](https://github.com/oxface/gloaming/commit/57acdd983aabb0606e354b507ade525fb6eed941))
+* **messaging:** notice an inner transaction a SQL Server handler left open ([0edcfcb](https://github.com/oxface/gloaming/commit/0edcfcb9358bef106147973e9602b547036ab885))
+* **messaging:** refuse an inbox worker whose context retries at startup ([#949](https://github.com/oxface/gloaming/issues/949)) ([d4363bf](https://github.com/oxface/gloaming/commit/d4363bfb97fe96ee025b188c54764ae15ed69d1a))
+* **messaging:** refuse an oversized workflow request before writing the row ([9a80844](https://github.com/oxface/gloaming/commit/9a80844581266b9a10c453529c76aacb9154f130))
+* **messaging:** refuse due intents that name another outbox than their store ([75bc4c8](https://github.com/oxface/gloaming/commit/75bc4c8d679e9cbbe2321421369bfef12d14f914))
+* **messaging:** refuse two tables for the outbox or inbox of one store ([#899](https://github.com/oxface/gloaming/issues/899)) ([12550e1](https://github.com/oxface/gloaming/commit/12550e1daf2a2f3114530e7d361ec5a8dba22ef6))
+* **messaging:** report a statement the outbox deadline cancelled as a timeout ([f06de54](https://github.com/oxface/gloaming/commit/f06de54ffcdf7853d028ed553e02690ba53fa94d)), refs [#845](https://github.com/oxface/gloaming/issues/845)
+* **messaging:** wait at least a millisecond between idle or failed attempts ([4b693ff](https://github.com/oxface/gloaming/commit/4b693ffd1394f12035c5dad7f1bbda009632c257))
+* **storage-verification:** keep SQLite names with a dollar sign or other characters whole ([bd4bc3c](https://github.com/oxface/gloaming/commit/bd4bc3cee9690a7cdefe04421296a46b9e831050)), refs [#856](https://github.com/oxface/gloaming/issues/856)
+* **storage-verification:** read a byte order mark and an open comment as SQLite does ([e25e4d3](https://github.com/oxface/gloaming/commit/e25e4d39dc1bf113d12494076fb162691fb5d7fa)), refs [#856](https://github.com/oxface/gloaming/issues/856)
+
+
+### Documentation
+
+* **messaging:** say what a failure policy changes for a late database error ([6d480d6](https://github.com/oxface/gloaming/commit/6d480d620f2762c372109a84772ab665be9de8fc))
+
 ## [0.4.0](https://github.com/oxface/gloaming/compare/gloaming-v0.3.0...gloaming-v0.4.0) (2026-12-30)
 
 
