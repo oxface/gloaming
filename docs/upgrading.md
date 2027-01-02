@@ -44,6 +44,18 @@ one, with the sections that they link to. These steps catch what a reading can m
    one on the previous version fails after it. Going back across such a migration needs a reverse
    migration that you write.
 
+## From 0.5.0 to 0.6.0
+
+### Event reactions without their declaration
+
+| What 0.5.0 accepted | What to change |
+| --- | --- |
+| `AddEventReactions` for a context whose model lacks `HasEventReactions()`. The events of its entities and sources stayed unhandled without an error | Every save of the context throws `InvalidOperationException`, with or without events, before anything is written. Call `modelBuilder.HasEventReactions()` in its `OnModelCreating`; that changes no table, so it needs no migration. If the context needs no reactions, remove the registration |
+
+**The check covers the options that EF's dependency injection builds:** `AddDbContext`, `AddDbContextFactory` and their
+pooled forms. On options that you build yourself with `UseGloamingSaveCoordinator`, such a save still succeeds and the
+events stay unhandled, so look for the missing call there yourself.
+
 ## From 0.4.0 to 0.5.0
 
 ### Messaging registration
