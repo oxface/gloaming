@@ -2,7 +2,7 @@
   <PropertyGroup>
     <Description>Recognizes a unique violation on SQL Server for Gloaming.EventSourcing.EntityFrameworkCore, so that a lost insert of a stream's rows counts as a lost race.</Description>
     <PackageTags>event-sourcing;event-store;concurrency;sqlserver;efcore</PackageTags>
-    <GloamingNewSinceBaseline>0.4.0</GloamingNewSinceBaseline>
+    <GloamingNewSinceBaseline>0.5.0</GloamingNewSinceBaseline>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Gloaming.EventSourcing.EntityFrameworkCore/Gloaming.EventSourcing.EntityFrameworkCore.csproj" />
