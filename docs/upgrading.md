@@ -56,6 +56,79 @@ one, with the sections that they link to. These steps catch what a reading can m
 pooled forms. On options that you build yourself with `UseGloamingSaveCoordinator`, such a save still succeeds and the
 events stay unhandled, so look for the missing call there yourself.
 
+### Stream versions in the PostgreSQL event feed
+
+The feed on PostgreSQL now refuses a transaction that leaves a gap in the versions of a stream or fills one later.
+SQLite already refuses both. An application that writes events only through the event store changes nothing in its
+code.
+
+| What 0.5.0 accepted | What to change |
+| --- | --- |
+| A writer of your own, in code or SQL, that skips a version of a stream or inserts a missing one in a later transaction | Its **commit** fails with `Feed capture requires each stream's next version` and SQLSTATE `P0001`, and nothing of the transaction stays. Write each stream's versions from 1 without a gap. Within one transaction their order doesn't matter, unless it runs `SET CONSTRAINTS ALL IMMEDIATE`: the feed then checks each later event at its insert |
+
+**An installed feed changes only when you add the check to it.** The queries and the statement below use the schema
+`feed`: put yours in its place.
+
+First find the streams with a gap:
+
+```sql
+SELECT source, stream_key, max(version) AS highest_version, count(*) AS events
+FROM "feed"."feed_entries"
+GROUP BY source, stream_key
+HAVING max(version) <> count(*);
+```
+
+With the check, a missing version can't be inserted any more. If a writer of yours still has it, let it finish
+first; the feed delivers that event after the later ones. New events of such a stream are captured as before,
+from its highest version on. The query doesn't list a stream whose missing version has already arrived late: its
+events stay in the order in which the feed captured them.
+
+Nor does it list a stream whose last events the feed missed, because somebody had disabled or dropped the capture
+trigger. The next append to such a stream is refused, also through the event store. This query finds the missed
+events. Run it for each source, with its name, its table and its primary key columns in the order of the key:
+
+```sql
+SELECT s.*
+FROM "app"."ledger" s
+WHERE NOT EXISTS (
+    SELECT 1 FROM "feed"."feed_entries" e
+    WHERE e.source = 'ledger' AND e.event_sort = jsonb_build_array(s."id")::text);
+```
+
+A feed that missed events can't take them up later. Replace it with a new feed, which starts with all stored rows.
+
+Then run this statement as the migration owner, in a migration of its own. It waits for transactions that have
+captured events, and new ones wait until the migration commits. From then on every commit is checked, also that of a
+writer that was waiting. The statement changes nothing when the feed has the check already, such as when your first
+migration just created it with the new script:
+
+```sql
+DO $upgrade$
+BEGIN
+IF EXISTS (SELECT 1 FROM pg_catalog.pg_trigger
+    WHERE tgrelid = '"feed"."feed_entries"'::regclass AND tgname = 'gloaming_feed_version')
+THEN RETURN; END IF;
+
+CREATE FUNCTION "feed"."require_next_version"() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp SET enable_sort = off AS $g$
+BEGIN
+    IF coalesce((SELECT e.version FROM "feed"."feed_entries" e
+            WHERE e.source = NEW.source AND e.stream_sort = NEW.stream_sort AND e.version < NEW.version
+            ORDER BY e.version DESC LIMIT 1), 0) <> NEW.version - 1
+        OR (SELECT e.position FROM "feed"."feed_entries" e
+            WHERE e.source = NEW.source AND e.stream_sort = NEW.stream_sort AND e.version > NEW.version
+            ORDER BY e.version LIMIT 1) < NEW.position
+    THEN RAISE EXCEPTION 'Feed capture requires each stream''s next version'; END IF;
+    RETURN NULL;
+END $g$;
+REVOKE ALL ON FUNCTION "feed"."require_next_version"() FROM PUBLIC;
+CREATE CONSTRAINT TRIGGER gloaming_feed_version AFTER INSERT ON "feed"."feed_entries"
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION "feed"."require_next_version"();
+END $upgrade$;
+```
+
+Run the first query again afterwards. It then also lists a gap that a writer committed while the statement waited.
+
 ## From 0.4.0 to 0.5.0
 
 ### Messaging registration

@@ -9,9 +9,11 @@ public static class PostgresEventFeedSchema
 {
     /// <summary>Returns the script that installs the feed over a set of source tables.</summary>
     /// <remarks>The script locks the source tables, checks their shape, copies their existing rows
-    /// as the first entries and installs capture, which runs in the writer's transaction. Run the
-    /// whole script in one migration transaction with source writers paused. The migration role
-    /// owns the security-definer functions; runtime roles must not own these objects.</remarks>
+    /// as the first entries and installs capture, which runs in the writer's transaction, and a
+    /// check that refuses the commit of a transaction that leaves a gap in a stream's versions or
+    /// fills one later. Run the whole script in one migration transaction with source writers
+    /// paused. The migration role owns the security-definer functions; runtime roles must not own
+    /// these objects.</remarks>
     /// <param name="location">The feed's schema, which the consumer created, and identity.</param>
     /// <param name="sources">One to 32 sources with distinct names and tables.</param>
     /// <returns>The installation script.</returns>
@@ -37,6 +39,7 @@ public static class PostgresEventFeedSchema
         string entries = Table(location, "feed_entries");
         string immutable = Table(location, "reject_event_mutation");
         string checkpoints = Table(location, "projection_checkpoints");
+        string next = Table(location, "require_next_version");
         var sql = new StringBuilder();
         sql.AppendLine(
             "LOCK TABLE "
@@ -174,6 +177,34 @@ public static class PostgresEventFeedSchema
             FROM ({string.Join(" UNION ALL ", baseline)}) b;
             INSERT INTO {head} SELECT true, 1, '{location.FeedId:D}', GREATEST(pg_catalog.count(*), 1),
                 pg_catalog.pg_current_xact_id() FROM {entries};
+            """
+        );
+
+        // The check waits for the commit, because a transaction can insert a stream's versions in
+        // any order: they share a position and are read by version. EF does so when an event refers
+        // to a row that the same save adds. The transaction holds the head row by then, so no other
+        // writer changes what the check reads. A session keeps the plans of the two lookups, also
+        // those it made while the feed had a few rows and every plan looked equally cheap. Only the
+        // unique index gives the order that each lookup asks for. Every other plan has to sort, so
+        // the function turns sorting off. Created last, the trigger skips the baseline.
+        sql.AppendLine(
+            CultureInfo.InvariantCulture,
+            $"""
+            CREATE FUNCTION {next}() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+            SET search_path = pg_catalog, pg_temp SET enable_sort = off AS $g$
+            BEGIN
+                IF coalesce((SELECT e.version FROM {entries} e
+                        WHERE e.source = NEW.source AND e.stream_sort = NEW.stream_sort AND e.version < NEW.version
+                        ORDER BY e.version DESC LIMIT 1), 0) <> NEW.version - 1
+                    OR (SELECT e.position FROM {entries} e
+                        WHERE e.source = NEW.source AND e.stream_sort = NEW.stream_sort AND e.version > NEW.version
+                        ORDER BY e.version LIMIT 1) < NEW.position
+                THEN RAISE EXCEPTION 'Feed capture requires each stream''s next version'; END IF;
+                RETURN NULL;
+            END $g$;
+            REVOKE ALL ON FUNCTION {next}() FROM PUBLIC;
+            CREATE CONSTRAINT TRIGGER gloaming_feed_version AFTER INSERT ON {entries}
+                DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION {next}();
             """
         );
         return sql.ToString();

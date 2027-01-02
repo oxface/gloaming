@@ -303,6 +303,150 @@ public abstract class FeedReadBehaviour(FeedHarness harness)
         }
     }
 
+    // A gap, and a stream that does not start at version 1. The source's own unique key already
+    // refuses a repeated version.
+    [Theory]
+    [InlineData("gap", 3)]
+    [InlineData("first version", 2)]
+    public async Task StreamVersion_ThatSkipsOne_IsRefusedAndNotStored(string skipped, long version)
+    {
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
+
+        await AssertRefusedAsync(() =>
+            harness.LedgerAsync(
+                connection,
+                version,
+                5,
+                stream: skipped == "gap" ? null : Guid.NewGuid()
+            )
+        );
+
+        Assert.Equal(1, await harness.CountAsync(connection, harness.Table("ledger")));
+        await harness.LedgerAsync(connection, 2, 5);
+        var page = await harness.ReadAsync(connection, harness.Start, Limits);
+        Assert.Equal([1L, 2L], page.Events.Select(x => x.Version));
+        Assert.Equal([2L, 3L], page.Events.Select(x => x.Position));
+    }
+
+    // The feed lets no gap in, so the test makes one in the feed's own rows, which then hold the
+    // versions 2 and 4.
+    [Fact]
+    public async Task StreamVersion_ThatFillsAGapLate_IsRefusedWhileTheNextOneIsCaptured()
+    {
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
+        await harness.LedgerAsync(connection, 2, 10);
+        await SetVersionAsync(connection, 2, 4);
+        await SetVersionAsync(connection, 1, 2);
+
+        await AssertRefusedAsync(() => harness.LedgerAsync(connection, 3, 5));
+
+        await harness.LedgerAsync(connection, 5, 5);
+        var page = await harness.ReadAsync(connection, harness.Start, Limits);
+        Assert.Equal([2L, 4L, 5L], page.Events.Select(x => x.Version));
+    }
+
+    [Fact]
+    public async Task HighestBigintVersion_AfterTheOneBeforeIt_IsCaptured()
+    {
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
+        await SetVersionAsync(connection, 1, long.MaxValue - 1);
+
+        await harness.LedgerAsync(connection, long.MaxValue, 5);
+        await AssertRefusedAsync(() => harness.LedgerAsync(connection, 2, 5));
+
+        var page = await harness.ReadAsync(connection, harness.Start, Limits);
+        Assert.Equal([long.MaxValue - 1, long.MaxValue], page.Events.Select(x => x.Version));
+    }
+
+    private Task SetVersionAsync(string connection, long version, long changed) =>
+        harness.SqlAsync(
+            connection,
+            $"UPDATE {harness.FeedTable("feed_entries")} SET version = {changed} WHERE version = {version}"
+        );
+
+    [Fact]
+    public async Task OneStatement_WithSeveralEventsOfAStream_IsCapturedOrRefusedAsAWhole()
+    {
+        string connection = await harness.CreateAsync();
+
+        await harness.SqlAsync(connection, Insert(1, 2, 3));
+        await AssertRefusedAsync(() => harness.SqlAsync(connection, Insert(4, 6)));
+        await harness.SqlAsync(connection, Insert(4, 5));
+
+        var page = await harness.ReadAsync(connection, harness.Start, Limits);
+        Assert.Equal([1L, 2L, 3L, 4L, 5L], page.Events.Select(x => x.Version));
+        Assert.Equal(5, await harness.CountAsync(connection, harness.Table("reviews")));
+
+        string Insert(params int[] versions) =>
+            $"INSERT INTO {harness.Table("reviews")} VALUES"
+            + string.Join(
+                ", ",
+                versions.Select(version =>
+                    $"('tenant', '{Guid.NewGuid()}', 'r1', {version}, 'review.contributed', 1, '{{}}')"
+                )
+            );
+    }
+
+    // EF orders one save's inserts into a table by primary key. The event store assigns its
+    // version 7 ids in version order, so an append of many events in one millisecond reaches the
+    // capture trigger in version order, in a new stream and in one that has events.
+    [Fact]
+    public async Task ManyEventAppend_InOneSave_IsCapturedInVersionOrder()
+    {
+        string connection = await JournalStore.CreateAsync(harness);
+        var id = Guid.NewGuid();
+
+        await JournalStore.AppendAsync(harness, connection, id, Amounts(1, 20));
+        await JournalStore.AppendAsync(harness, connection, id, Amounts(21, 40));
+
+        var page = await harness.ReadAsync(connection, harness.Start, new(64, 1024 * 1024));
+        Assert.Equal(
+            Enumerable.Range(1, 60).Select(x => ((long)x, x)),
+            page.Events.Select(x => (x.Version, x.Envelope.GetProperty("payload").GetInt32()))
+        );
+        Assert.All(page.Events, item => Assert.Equal(id, item.StreamKey[0].GetGuid()));
+
+        static IEnumerable<object> Amounts(int first, int count) =>
+            Enumerable
+                .Range(first, count)
+                .Select(amount => (object)JsonSerializer.SerializeToElement(amount));
+    }
+
+    // EF writes an event after the others when it refers to a row that the same save adds. An
+    // application that saves that row first keeps the order on every database.
+    [Fact]
+    public async Task Append_WhoseEventRefersToARowSavedFirst_IsCapturedInVersionOrder()
+    {
+        string connection = await JournalStore.CreateAsync(harness);
+        var id = Guid.NewGuid();
+        var fact = JsonSerializer.SerializeToElement(1);
+        await JournalStore.AppendAsync(harness, connection, id, [fact]);
+
+        await JournalStore.AppendAsync(
+            harness,
+            connection,
+            id,
+            ["proof.added", fact],
+            new() { Name = "proof.added" },
+            savedFirst: true
+        );
+
+        var page = await harness.ReadAsync(connection, harness.Start, Limits);
+        Assert.Equal(
+            [(1L, "proof.sized"), (2L, "proof.added"), (3L, "proof.sized")],
+            page.Events.Select(x => (x.Version, x.Envelope.GetProperty("event_name").GetString()!))
+        );
+    }
+
+    private async Task AssertRefusedAsync(Func<Task> write)
+    {
+        var refused = await Assert.ThrowsAnyAsync<DbException>(write);
+        Assert.True(harness.IsFeedRefusal(refused), refused.ToString());
+    }
+
     private static string Trace(FeedEvent item) =>
         string.Join(
             ' ',
@@ -461,31 +605,15 @@ public abstract class FeedReadBehaviour(FeedHarness harness)
     [Fact]
     public async Task Event_WithAnEnvelopeAbove16MiB_IsReturnedByAReadWhoseLimitCoversIt()
     {
-        const int bytes = 16 * 1024 * 1024;
-        string connection = await harness.CreateAsync(install: false);
-        await using var database = new JournalStore.Database(
-            harness
-                .Database.Use(new DbContextOptionsBuilder<JournalStore.Database>(), connection)
-                .Options,
-            harness.Database,
-            maxPayloadBytes: bytes
-        );
-        await harness.SqlAsync(connection, database.Database.GenerateCreateScript());
-        await harness.InstallAsync(connection, [JournalStore.Source(harness.SourceSchema)]);
-
+        const int bytes = JournalStore.MaxPayloadBytes;
+        string connection = await JournalStore.CreateAsync(harness);
         // The JSON string is exactly the budget with its two quotes, so its envelope is larger.
-        var store = new JournalStore(
-            database,
-            JsonSerializer.SerializeToElement(new string('x', bytes - 2))
+        await JournalStore.AppendAsync(
+            harness,
+            connection,
+            Guid.NewGuid(),
+            [JsonSerializer.SerializeToElement(new string('x', bytes - 2))]
         );
-        var id = Guid.NewGuid();
-        await using (var transaction = await database.Database.BeginTransactionAsync(Token))
-        {
-            Assert.Null(await store.GetForWritingAsync(id, cancellationToken: Token));
-            await store.AppendAsync(new(id), Token);
-            await database.SaveChangesAsync(Token);
-            await transaction.CommitAsync(Token);
-        }
 
         var tooLarge = await Assert.ThrowsAsync<FeedEventTooLargeException>(() =>
             harness.ReadAsync(connection, harness.Start, new(1, bytes))

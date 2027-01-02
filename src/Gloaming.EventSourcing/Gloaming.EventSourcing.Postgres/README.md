@@ -67,10 +67,17 @@ transaction; nothing installs it at startup.
   `Text` column is `text` or `varchar`, `WholeNumber` is `smallint`, `integer` or `bigint`, `Uuid` is `uuid`,
   `Timestamp` is `timestamptz`, `Json` is `json` or `jsonb`. Key columns and the version are `NOT NULL`. The script
   refuses a source that fails a check; nothing checks it again later.
-- **Stored history starts at version 1 in each stream,** without gaps or duplicates. Afterwards your own constraints
-  and writers must keep the versions valid. Capture fails for a repeated version or one below 1, but it doesn't notice
-  a gap, and it accepts the missing version later: when versions 1, 3 and 2 are committed in that order, a reducer
-  gets them **in that order**.
+- **Stored history starts at version 1 in each stream,** without gaps or duplicates.
+- **A transaction can't leave a gap in a stream or fill one later.** Its **commit** then fails with `Feed capture
+  requires each stream's next version` and SQLSTATE `P0001`, and
+  [nothing of it stays](../tests/EventSourcingPostgres.Tests/FeedVersionTests.cs). The inserts themselves succeed, so
+  expect the `PostgresException` from `CommitAsync`. A single statement without a transaction of its own commits by
+  itself, so there the statement fails. Within one transaction the order of the inserts doesn't matter, because its
+  events share a position and are read by version.
+  - After `SET CONSTRAINTS ALL IMMEDIATE` the check no longer waits: that statement checks what the transaction has
+    captured so far, and each later event is checked at its insert, so it must be its stream's next. A save whose
+    inserts EF reorders then fails.
+  - A repeated version fails at the insert as a unique violation, and one below 1 as a check violation.
 - **The stream key and the event key,** each as a `jsonb` array, are at most 512 bytes by `pg_column_size`.
 - **The installed triggers refuse `UPDATE`, `DELETE` and `TRUNCATE`** on the source tables.
 
@@ -94,8 +101,8 @@ inside a transaction that captured many rows scans the rows of that transaction.
 
 ## Runtime grants and retention
 
-Install with a migration owner that is not a superuser. The capture functions are `SECURITY DEFINER` with a fixed
-search path, and `PUBLIC` can't execute them.
+Install with a migration owner that is not a superuser. The functions that capture events and check their
+versions are `SECURITY DEFINER` with a fixed search path, and `PUBLIC` can't execute them.
 
 | Role | Needs |
 | --- | --- |

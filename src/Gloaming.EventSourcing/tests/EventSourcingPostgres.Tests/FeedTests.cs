@@ -40,13 +40,22 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
         else
             await firstTransaction.CommitAsync(Token);
 
-        // A rolled-back first writer leaves the second's version 2 without a version 1; the
-        // PostgreSQL feed captures what commits and leaves stream order to the source.
         await pending;
+        if (rollback)
+        {
+            // Without the first writer's version 1, the second's version 2 would leave a gap.
+            var refused = await Assert.ThrowsAsync<PostgresException>(() =>
+                secondTransaction.CommitAsync(Token)
+            );
+            Assert.Equal(PostgresErrorCodes.RaiseException, refused.SqlState);
+            Assert.Empty((await _harness.ReadAsync(connection, before.Next, Limits)).Events);
+            return;
+        }
+
         await secondTransaction.CommitAsync(Token);
         var after = await _harness.ReadAsync(connection, before.Next, Limits);
-        Assert.Equal(rollback ? [2L] : [1L, 2L], after.Events.Select(x => x.Version));
-        Assert.Equal(rollback ? [2L] : [2L, 3L], after.Events.Select(x => x.Position));
+        Assert.Equal([1L, 2L], after.Events.Select(x => x.Version));
+        Assert.Equal([2L, 3L], after.Events.Select(x => x.Position));
     }
 
     [Fact]
