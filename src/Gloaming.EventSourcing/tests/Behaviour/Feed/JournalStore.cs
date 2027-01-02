@@ -5,15 +5,18 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.EventSourcing.FeedBehaviour;
 
-// A consumer's event store that writes one event per stream, with the payload and the payload
-// budget the proof chooses, and the feed source over its events table.
-internal sealed class JournalStore(JournalStore.Database database, JsonElement payload)
-    : EventStore<JournalStore.SingleFact, object, JournalStore.StreamRow, StoredEventRecord>(
+// A consumer's event store whose events are the payloads that the proof chooses, up to 16 MiB each,
+// and the feed source over its events table. An event's name refers to a row of its own table; a
+// fact that is a string is an event of that name.
+public sealed class JournalStore(JournalStore.Database database)
+    : EventStore<JournalStore.Facts, object, JournalStore.StreamRow, StoredEventRecord>(
         database,
-        new Mapping(payload),
+        new Mapping(),
         TimeProvider.System
     )
 {
+    public const int MaxPayloadBytes = 16 * 1024 * 1024;
+    public const string SizedKind = "proof.sized";
     private const string EventsTable = "journal_events";
 
     public static EventFeedSource Source(string schema) =>
@@ -35,23 +38,73 @@ internal sealed class JournalStore(JournalStore.Database database, JsonElement p
             ["event_id"]
         );
 
-    protected override StreamRow CreateStream(Guid id) => new();
-
-    // This store only starts streams; its aggregate cannot represent an existing one.
-    protected override Task<SingleFact> LoadAggregateAsync(
-        StreamRow stream,
-        CancellationToken cancellationToken
-    ) => throw new NotSupportedException();
-
-    internal sealed class SingleFact(Guid id) : IEventSourcedAggregate<object>
+    // The event store's tables with an installed feed over them.
+    public static async Task<string> CreateAsync(FeedHarness harness)
     {
-        public Guid Id => id;
-        public long ExpectedVersion => 0;
-        public long Version => 1;
-        public IReadOnlyList<object> PendingEvents { get; } = [new object()];
+        string connection = await harness.CreateAsync(install: false);
+        await using var database = Open(harness, connection);
+        await harness.SqlAsync(connection, database.Database.GenerateCreateScript());
+        await harness.InstallAsync(connection, [Source(harness.SourceSchema)]);
+        database.Add(new Kind { Name = SizedKind });
+        await database.SaveChangesAsync(TestContext.Current.CancellationToken);
+        return connection;
     }
 
-    internal sealed class StreamRow : IEventStreamRecord
+    // Appends the facts in one save, which also adds the kind if there is one.
+    public static async Task AppendAsync(
+        FeedHarness harness,
+        string connection,
+        Guid id,
+        IEnumerable<object> facts,
+        Kind? added = null,
+        bool savedFirst = false
+    )
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var database = Open(harness, connection);
+        await using var transaction = await database.Database.BeginTransactionAsync(token);
+        if (added is not null)
+            database.Add(added);
+
+        if (savedFirst)
+            await database.SaveChangesAsync(token);
+
+        var store = new JournalStore(database);
+        var stream = await store.GetForWritingAsync(id, cancellationToken: token) ?? new(id, 0);
+        stream.Pending.AddRange(facts);
+        await store.AppendAsync(stream, token);
+        await database.SaveChangesAsync(token);
+        await transaction.CommitAsync(token);
+    }
+
+    private static Database Open(FeedHarness harness, string connection) =>
+        new(
+            harness.Database.Use(new DbContextOptionsBuilder<Database>(), connection).Options,
+            harness.Database
+        );
+
+    protected override StreamRow CreateStream(Guid id) => new();
+
+    protected override Task<Facts> LoadAggregateAsync(
+        StreamRow stream,
+        CancellationToken cancellationToken
+    ) => Task.FromResult(new Facts(stream.Id, stream.Version));
+
+    public sealed class Facts(Guid id, long version) : IEventSourcedAggregate<object>
+    {
+        public Guid Id => id;
+        public long ExpectedVersion => version;
+        public long Version => version + Pending.Count;
+        public IReadOnlyList<object> PendingEvents => Pending;
+        public List<object> Pending { get; } = [];
+    }
+
+    public sealed class Kind
+    {
+        public string Name { get; set; } = null!;
+    }
+
+    public sealed class StreamRow : IEventStreamRecord
     {
         public Guid Id { get; set; }
         public string StreamType { get; set; } = null!;
@@ -61,38 +114,42 @@ internal sealed class JournalStore(JournalStore.Database database, JsonElement p
         public DateTimeOffset UpdatedAt { get; set; }
     }
 
-    private sealed class Mapping(JsonElement payload)
-        : EventRecordMapping<object, StreamRow, StoredEventRecord>
+    private sealed class Mapping : EventRecordMapping<object, StreamRow, StoredEventRecord>
     {
         public override string StreamType => "proof.journal";
 
         public override StoredEventRecord ToRow(object fact, StreamRow stream) =>
             new()
             {
-                EventName = "proof.sized",
+                EventName = fact as string ?? SizedKind,
                 SchemaVersion = 1,
-                Payload = payload,
+                Payload = fact is JsonElement payload
+                    ? payload
+                    : JsonSerializer.SerializeToElement(0),
             };
     }
 
-    internal sealed class Database(
-        DbContextOptions<Database> options,
-        TestDatabase provider,
-        int maxPayloadBytes
-    ) : DbContext(options)
+    public sealed class Database(DbContextOptions<Database> options, TestDatabase provider)
+        : DbContext(options)
     {
-        protected override void OnModelCreating(ModelBuilder model)
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
-            model.ConfigureEventSourcingStorage<StreamRow, StoredEventRecord>(
+            modelBuilder.ConfigureEventSourcingStorage<StreamRow, StoredEventRecord>(
                 new EventSourcingStorageOptions
                 {
                     Schema = "app",
                     StreamsTable = "journal_streams",
                     EventsTable = EventsTable,
-                    MaxPayloadBytes = maxPayloadBytes,
+                    MaxPayloadBytes = JournalStore.MaxPayloadBytes,
                 }
             );
-            provider.MapJson(model.Entity<StoredEventRecord>().Property(row => row.Payload));
+            modelBuilder.Entity<Kind>().ToTable("journal_kinds", "app").HasKey(row => row.Name);
+            modelBuilder
+                .Entity<StoredEventRecord>()
+                .HasOne<Kind>()
+                .WithMany()
+                .HasForeignKey(row => row.EventName);
+            provider.MapJson(modelBuilder.Entity<StoredEventRecord>().Property(row => row.Payload));
         }
     }
 }

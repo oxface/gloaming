@@ -89,7 +89,9 @@ kept.
 - **One position for each row.** A page can end anywhere, also inside one source transaction.
 - **A stream's rows arrive in version order.** Capture refuses any version but the stream's next, with `Feed capture
   requires each stream's next version`, so a transaction that inserts a stream's versions out of order fails. The
-  [EF event store](../Gloaming.EventSourcing.EntityFrameworkCore/README.md) inserts them in order.
+  [EF event store](../Gloaming.EventSourcing.EntityFrameworkCore/README.md) inserts them in order, unless an event row
+  has a foreign key of your own to a row that the same save adds: EF then writes that event after the others, and
+  capture refuses the save. Save such a row first, in the same transaction, and then append.
 - **A turn or activation holds the single database writer** until your transaction ends, so every other writer waits
   while the reducer runs. Keep reducers short. The transaction in the example and the EF runner's take the write lock
   when they begin; a deferred transaction takes it at the turn's first statement. Another writer or turn waits up to

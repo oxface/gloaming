@@ -1,6 +1,6 @@
 using System.Data.Common;
+using System.Text.Json;
 using Gloaming.EventSourcing.EntityFrameworkCore;
-using Gloaming.EventSourcing.EventStoreBehaviour;
 using Gloaming.EventSourcing.FeedBehaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Data.Sqlite;
@@ -11,9 +11,8 @@ using static Gloaming.EventSourcing.FeedProof.FeedConsumer;
 
 namespace Gloaming.EventSourcing.Sqlite.Tests;
 
-// The SQLite feed's weaker contract: one position per captured row, capture that refuses a
-// stream's rows out of version order, and turns and activations that hold the single database
-// writer for their whole transaction.
+// The SQLite feed's weaker contract: one position per captured row, and turns and
+// activations that hold the single database writer for their whole transaction.
 public sealed class SqliteFeedTests(SqliteFixture sqlite)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -25,27 +24,31 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
 
     private readonly SqliteFeedHarness _harness = new(sqlite);
 
+    // EF inserts the event that refers to the added row after the one that follows it, and each row
+    // has its own position here, so capture refuses the save.
     [Fact]
-    public async Task StreamVersion_OutOfOrder_IsRejectedOnCaptureAndNotStored()
+    public async Task Append_ThatEfReordersInOneSave_IsRefused()
     {
-        string connection = await _harness.CreateAsync();
-        await _harness.LedgerAsync(connection, 1, 10);
-        // A gap in the stream, then a new stream that does not start at 1; the source's own
-        // unique key already refuses a repeated version.
-        foreach (var (version, stream) in new[] { (3L, StreamId), (2L, Guid.NewGuid()) })
-        {
-            var refused = await Assert.ThrowsAsync<SqliteException>(() =>
-                _harness.LedgerAsync(connection, version, 5, stream: stream)
-            );
-            Assert.Equal(RaisedByATrigger, refused.SqliteExtendedErrorCode);
-        }
+        string connection = await JournalStore.CreateAsync(_harness);
+        var id = Guid.NewGuid();
+        var fact = JsonSerializer.SerializeToElement(1);
+        await JournalStore.AppendAsync(_harness, connection, id, [fact]);
 
-        Assert.Equal(1, await _harness.CountAsync(connection, _harness.Table("ledger")));
-        await _harness.LedgerAsync(connection, 2, 5);
-        var page = await _harness.ReadAsync(connection, _harness.Start, Limits);
-        Assert.Equal([1L, 2L], page.Events.Select(x => x.Version));
-        // One position per row; the empty baseline left position 1 empty.
-        Assert.Equal([2L, 3L], page.Events.Select(x => x.Position));
+        var refused = await Assert.ThrowsAsync<DbUpdateException>(() =>
+            JournalStore.AppendAsync(
+                _harness,
+                connection,
+                id,
+                ["proof.added", fact],
+                new() { Name = "proof.added" }
+            )
+        );
+
+        Assert.Equal(
+            RaisedByATrigger,
+            Assert.IsType<SqliteException>(refused.InnerException).SqliteExtendedErrorCode
+        );
+        Assert.Equal(1, await _harness.CountAsync(connection, _harness.FeedTable("feed_entries")));
     }
 
     // A writer's conflict policy also governs the constraints of the trigger's own insert, so
@@ -142,62 +145,6 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
         Assert.Equal(rows, page.Events.Count);
         Assert.Equal(rows + 1, page.ObservedHead);
         Assert.Equal(rows + 1, page.Next.Position);
-    }
-
-    // EF orders one save's inserts into a table by primary key. The event store assigns its
-    // version 7 ids in version order, so an append of many events in one millisecond reaches the
-    // capture trigger in version order.
-    [Fact]
-    public async Task ManyEventAppend_InOneSave_IsCapturedInVersionOrder()
-    {
-        var database = new SqliteDatabase(sqlite);
-        var (connection, id) = await RebuildConsumer.SeedAsync(database);
-        await _harness.InstallAsync(
-            connection,
-            [
-                new EventFeedSource(
-                    "ledger",
-                    "main",
-                    "events",
-                    [
-                        new("event_id", EventFeedColumnType.Uuid),
-                        new("stream_id", EventFeedColumnType.Uuid),
-                        new("stream_version", EventFeedColumnType.WholeNumber),
-                        new("event_name", EventFeedColumnType.Text),
-                        new("schema_version", EventFeedColumnType.WholeNumber),
-                        new("recorded_at", EventFeedColumnType.Timestamp),
-                        new("payload", EventFeedColumnType.Json),
-                    ],
-                    ["stream_id"],
-                    "stream_version",
-                    ["event_id"]
-                ),
-            ]
-        );
-        await using (var context = RebuildConsumer.Open(database, connection))
-        await using (var transaction = await context.Database.BeginTransactionAsync(Token))
-        {
-            var store = new LedgerStore(context);
-            var ledger = (await store.GetForWritingAsync(id, cancellationToken: Token))!;
-            for (int amount = 1; amount <= 40; amount++)
-                ledger.Move(amount);
-
-            await store.AppendAsync(ledger, Token);
-            await context.SaveChangesAsync(Token);
-            await transaction.CommitAsync(Token);
-        }
-
-        var page = await _harness.ReadAsync(connection, _harness.Start, new(64, 1024 * 1024));
-        Assert.Equal(
-            Enumerable.Range(1, 42).Select(x => (long)x),
-            page.Events.Select(x => x.Version)
-        );
-        Assert.All(page.Events, item => Assert.Equal(id, item.StreamKey[0].GetGuid()));
-        Assert.Equal(
-            Enumerable.Range(1, 40),
-            page.Events.Skip(2)
-                .Select(x => x.Envelope.GetProperty("payload").GetProperty("Amount").GetInt32())
-        );
     }
 
     // A turn holds the database write lock from its first statement until its transaction ends,

@@ -125,7 +125,7 @@ protected members are public surface, but not an extension point.
 | --- | --- | --- |
 | Feed position | One per committed source transaction | One per captured row |
 | Order of positions | Commit order, behind a lock on the head row that is held until commit | Insert order under the single database writer |
-| Order within a stream | Left to the constraints of your table | Capture refuses any version but the stream's next |
+| Order within a stream | The commit fails when a transaction leaves a gap or fills one later; its own inserts can come in any order | Capture refuses any version but the stream's next |
 | A competing turn of the same generation | `Busy` at once | Waits for the write lock, then fails with the driver's busy error |
 | A running turn | Excludes only its generation | Every writer of the database waits |
 | A running activation | Also holds the feed's writers until its transaction ends | Every writer of the database waits |
