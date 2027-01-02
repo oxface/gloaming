@@ -36,3 +36,5 @@ Gloaming.EntityFrameworkCore.CapabilityAuthoring.CallerCancellation
 static Gloaming.EntityFrameworkCore.CapabilityAuthoring.CallerCancellation.AwaitAndTranslateAsync<T>(System.Threading.Tasks.Task<T>! databaseCall, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<T>!
 Gloaming.EntityFrameworkCore.SaveCapabilityDbContextExtensions
 static Gloaming.EntityFrameworkCore.SaveCapabilityDbContextExtensions.VerifySaveCapabilities(this Microsoft.EntityFrameworkCore.DbContext! context) -> System.Collections.Generic.IReadOnlyList<string!>!
+Gloaming.EntityFrameworkCore.DatabaseFailures
+static Gloaming.EntityFrameworkCore.DatabaseFailures.IsSerializationFailureOrDeadlock(System.Exception! failure) -> bool

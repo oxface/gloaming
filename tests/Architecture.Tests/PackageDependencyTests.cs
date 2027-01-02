@@ -129,6 +129,10 @@ public sealed class PackageDependencyTests
         ["Gloaming.EventSourcing.EntityFrameworkCore"] = Excludes(
             packages: ["Gloaming.Events.Serialization"]
         ),
+        // The driver alone, for the type of its exception: the context selects the EF provider.
+        ["Gloaming.EventSourcing.EntityFrameworkCore.SqlServer"] = Excludes(
+            prefixes: ["Microsoft.EntityFrameworkCore.SqlServer"]
+        ),
         // The storage-neutral contracts and the workers name no EF package, so a store without
         // EF can implement them (ADR 0050).
         // The feed packages serve EF and non-EF callers; EF projection turns are the EF package's.
@@ -206,6 +210,7 @@ public sealed class PackageDependencyTests
         "Gloaming.CommandReceipts.EntityFrameworkCore.Postgres",
         "Gloaming.CommandReceipts.EntityFrameworkCore.SqlServer",
         "Gloaming.CommandReceipts.EntityFrameworkCore.Sqlite",
+        "Gloaming.EventSourcing.EntityFrameworkCore.SqlServer",
         "Gloaming.EventSourcing.Postgres",
         "Gloaming.EventSourcing.Sqlite",
         "Gloaming.Messaging.Cronos",

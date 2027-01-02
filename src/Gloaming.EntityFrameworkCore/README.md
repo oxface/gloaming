@@ -16,6 +16,8 @@ coordinator. Read this page:
 - to make a save without its guards [fail](#make-a-missing-registration-fail), and to know [which
   saves no guard checks](#saves-that-no-guard-checks);
 - to [verify in a test or at startup](#verify-a-context) that a context runs what its model declares;
+- to tell [a deadlock or a serialization failure on PostgreSQL](#serialization-failures-and-deadlocks-on-postgresql)
+  from a stale version;
 - to register [the context factory of a store](#the-context-factory-of-a-store), such as the agent
   history or the conversation transcript;
 - to write [a capability of your own](#execution-and-extension).
@@ -202,6 +204,27 @@ the last one still reports nothing:
 - Where the context's first capability registration stands before the call that adds one of your
   interceptors, the guards run before that interceptor, and a row it adds or edits is saved
   unchecked.
+
+## Serialization failures and deadlocks on PostgreSQL
+
+Npgsql 11 reports a serialization failure (`40001`) and a deadlock (`40P01`) during `SaveChanges` as a
+`DbUpdateConcurrencyException`, like a stale version. A handler that answers that exception with a conflict
+then tells the caller that the version was stale when it was not. Exclude both:
+
+```csharp
+catch (DbUpdateConcurrencyException failure)
+    when (!DatabaseFailures.IsSerializationFailureOrDeadlock(failure))
+{
+    return new ProfileChangeResult.Conflict();
+}
+```
+
+The method reads `DbException.SqlState` of the exception and of each inner exception, so a wrapper around
+the database's exception doesn't hide it. It needs no registration. After true, roll back; whether to run
+the whole operation again is your decision.
+
+**It covers PostgreSQL only.** The drivers for SQL Server and SQLite leave `SqlState` null, so a deadlock on
+SQL Server (error 1205) returns false.
 
 ## The context factory of a store
 

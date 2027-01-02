@@ -181,13 +181,14 @@ catch (DbUpdateException failure) when (EventStreamConflicts.IsStreamConflict(fa
 {
     // Another writer won this stream: load and decide again in a fresh context.
 }
+```
 
-// On SQL Server, with a reference to Microsoft.Data.SqlClient, pass this as the second argument:
-sealed class SqlServerUniqueViolations : IUniqueViolationClassifier
-{
-    public bool IsUniqueViolation(DbException exception) =>
-        exception is SqlException { Number: 2627 or 2601 };
-}
+On SQL Server, pass the classifier of
+[Gloaming.EventSourcing.EntityFrameworkCore.SqlServer](../Gloaming.EventSourcing.EntityFrameworkCore.SqlServer/README.md):
+
+```csharp
+catch (DbUpdateException failure)
+    when (EventStreamConflicts.IsStreamConflict(failure, new SqlServerUniqueViolations()))
 ```
 
 It returns true for a `DbUpdateConcurrencyException` or a unique violation when every entry that the failure names is
@@ -197,7 +198,9 @@ a header, an event or an inline state row. That covers a stale header, a lost ev
   `23505`, which only Npgsql reports. Without the classifier a lost insert returns false on SQL Server. On SQLite the
   single writer prevents that race.
 - **A serialization failure or a deadlock returns false.** Npgsql 11 reports both as `DbUpdateConcurrencyException`,
-  with `SqlState` `40001` or `40P01` in the chain. Whether to retry those is your decision.
+  with `SqlState` `40001` or `40P01` in the chain.
+  [`DatabaseFailures.IsSerializationFailureOrDeadlock`](../../Gloaming.EntityFrameworkCore/README.md#serialization-failures-and-deadlocks-on-postgresql)
+  recognizes both on PostgreSQL. Whether to retry those is your decision.
 - **A failure that also names another row returns false.** Npgsql can report every row of the failed batch, so a lost
   race in a save that also writes rows of your own can return false too; so can a lost creation on SQL Server.
 - **SQL Server can take your own duplicate for a lost race.** When one save appends events and violates a unique

@@ -121,8 +121,8 @@ header another stamp.
 the attempt's context. A deadlock, a serialization failure, another constraint or invalid data is thrown at once, unless
 [the context's execution strategy](#retrying-execution-strategies) repeats it. Two rebuilds that insert the same missing
 state row lose with a unique violation. On SQL Server, set `AggregateRegenerationOptions.UniqueViolations` to
-[the database's rule](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#classifying-a-lost-race). Without it, or
-when your classifier throws, the save's own failure isn't taken for a lost race: `MaxAttempts` doesn't repeat it, but
+[`SqlServerUniqueViolations`](../Gloaming.EventSourcing.EntityFrameworkCore.SqlServer/README.md). Without it, or
+when a classifier of your own throws, the save's own failure isn't taken for a lost race: `MaxAttempts` doesn't repeat it, but
 the context's execution strategy can.
 
 [Stock-position regeneration](../../../samples/Wholesale/Worker/Maintenance/stock-regeneration.md) is a complete
