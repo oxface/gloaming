@@ -60,7 +60,8 @@ drops it when it writes the state again, so such a field must not matter.
 A count of active workflows is not a safe gate for draining: it locks nothing, and sees neither the broker
 nor the receiver. **After a drain the completed rows remain**, and a definition with a new version refuses
 them too. Changing the version with SQL, or deleting the rows, loses the protection against repeated starts
-and late replies.
+and late replies. [Retention](workflows.md#retention) deletes completed rows by age, and says what a late
+repeat does afterwards and how long to keep them.
 
 The [workflow deployment fixture](../tests/Fixtures/WorkflowDeployment/README.md) is a small application
 whose commands continue one stored workflow, with switches for three incompatible releases.

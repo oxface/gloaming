@@ -312,7 +312,8 @@ pending occurrence to be released.
 The stores keep every dispatched message, processed receipt and closed due intent until you delete it. A
 retention worker repeats the [outbox](../docs/outbox-retention.md), [inbox](../docs/inbox-retention.md) or
 [due-intent](../docs/due-intents.md#retention) retention of a module. There is one worker for each table, and a
-host deletes nothing until you register one.
+host deletes nothing until you register one. No worker deletes completed workflows: call [their
+retention](../docs/workflows.md#retention) from a job of your own.
 
 **What is deleted is gone, and so is its protection against a repeat.** Read what the table loses before you
 choose its period:

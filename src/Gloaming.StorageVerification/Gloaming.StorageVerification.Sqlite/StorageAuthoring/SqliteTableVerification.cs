@@ -22,7 +22,8 @@ public sealed class SqliteTableVerification : TableVerification
     // index's collation as it was written. BINARY is the default, so a column that states it is as
     // one that doesn't. A unique constraint counts as the unique index it creates, because such a
     // constraint can't be added to an existing table. An INTEGER PRIMARY KEY is the rowid and has
-    // no index. The stores address rows by rowid.
+    // no index. The stores address rows by rowid. Foreign keys are listed from the last one in the
+    // statement to the first, and only the statement says whether one is deferred.
     private const string Description = """
         SELECT lower(c.name),
             upper(c.type)
@@ -30,7 +31,8 @@ public sealed class SqliteTableVerification : TableVerification
                 || CASE WHEN c.hidden <> 0 THEN ' GENERATED' ELSE '' END,
             NOT c."notnull",
             (SELECT value FROM json_each(@definitions, '$.defaults') WHERE key = lower(c.name)),
-            c.hidden <> 0
+            c.hidden <> 0,
+            NULL
         FROM pragma_table_xinfo(@name, @schema) c
         ORDER BY c.cid;
 
@@ -42,13 +44,14 @@ public sealed class SqliteTableVerification : TableVerification
         SELECT 'foreign key', '(' || group_concat(source, ', ') || ') REFERENCES ' || parent
             || CASE WHEN group_concat(target, ', ') <> group_concat(source, ', ') THEN ' (' || group_concat(target, ', ') || ')' ELSE '' END
             || CASE WHEN on_update <> 'NO ACTION' THEN ' ON UPDATE ' || on_update ELSE '' END
-            || CASE WHEN on_delete <> 'NO ACTION' THEN ' ON DELETE ' || on_delete ELSE '' END, NULL
+            || CASE WHEN on_delete <> 'NO ACTION' THEN ' ON DELETE ' || on_delete ELSE '' END,
+            (SELECT value FROM json_each(@definitions, '$.deferrals') WHERE key = k.id)
         FROM (
             SELECT id, lower("from") AS source, lower("to") AS target, on_update, on_delete,
                 CASE WHEN @schema = 'temp' OR "table" = @references COLLATE NOCASE THEN @references ELSE "table" END AS parent
             FROM pragma_foreign_key_list(@name, @schema)
             ORDER BY id, seq
-        )
+        ) k
         GROUP BY id
         UNION ALL
         SELECT CASE WHEN l.origin = 'pk' THEN 'primary key' ELSE 'index' END,

@@ -1,6 +1,6 @@
 namespace Gloaming.Messaging.StorageBehaviour;
 
-// What the verification does on a server, which keeps checks and indexes that are not in force.
+// What the verification does on a server, which keeps constraints and indexes that are not in force.
 public abstract class ServerTableVerificationBehaviour
 {
     protected abstract Task<ServerTableVerificationHarness> HarnessAsync();
@@ -8,7 +8,7 @@ public abstract class ServerTableVerificationBehaviour
     // The catalog still lists it with the right definition, but rows that break it can exist, or
     // the statements can't use it.
     [Fact]
-    public async Task CheckOrIndex_NotInForce_FailsVerificationByItsColumnUntilItIs()
+    public async Task ConstraintOrIndex_NotInForce_FailsVerificationByItsColumnUntilItIs()
     {
         await using var harness = await HarnessAsync();
         var outbox = harness.Texts.Single(text => text.Role == "outbox");

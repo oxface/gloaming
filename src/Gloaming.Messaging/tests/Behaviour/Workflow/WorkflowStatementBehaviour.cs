@@ -11,7 +11,7 @@ public abstract class WorkflowStatementBehaviour(
 {
     // The unknown workflow is one that no committed start made, so its reply waits for an open start.
     public static TheoryData<string> Operations { get; } =
-        new("start", "reply", "reply to an unknown workflow", "read");
+        new("start", "reply", "reply to an unknown workflow", "read", "retention");
 
     // Opens a session to the database that fails a chosen statement.
     protected abstract Task<FailingSession> OpenFailingAsync(string connection);
@@ -95,6 +95,14 @@ public abstract class WorkflowStatementBehaviour(
                 "start" => workflow.StartAsync(transaction, unknown.Key, new("workspace"), token),
                 "reply" => ReplyAsync(started),
                 "read" => workflow.ReadAsync(transaction, started.Key, token),
+                "retention" => Retention()
+                    .DeleteCompletedBatchAsync(
+                        transaction,
+                        "workspace",
+                        DateTimeOffset.UtcNow,
+                        1,
+                        token
+                    ),
                 _ => ReplyAsync(unknown),
             }
         );

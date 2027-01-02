@@ -31,6 +31,10 @@ public sealed class PostgresTableVerification : TableVerification
 
         """;
 
+    // A domain refuses null by itself or through a domain that it is over, and attnotnull doesn't
+    // say so. A NOT NULL constraint that is not valid checks new rows, and attnotnull is set for it;
+    // a server that has none of them lists no constraint of that type.
+    //
     // A foreign key of the temporary table references a temporary table, which stands for the live
     // table in @references_schema and @references_name. The index definition starts after the
     // table's name, which can hold any text, and leaves out storage parameters, which a consumer may
@@ -41,9 +45,19 @@ public sealed class PostgresTableVerification : TableVerification
             concat(format_type(a.atttypid, a.atttypmod),
                 CASE WHEN a.attcollation <> y.typcollation THEN ' COLLATE ' || a.attcollation::regcollation::text END,
                 CASE WHEN a.attidentity <> '' THEN ' IDENTITY' WHEN a.attgenerated <> '' THEN ' GENERATED' END),
-            NOT a.attnotnull,
+            NOT (a.attnotnull OR EXISTS (
+                WITH RECURSIVE domains AS (
+                    SELECT y.typnotnull, y.typbasetype
+                    UNION ALL
+                    SELECT b.typnotnull, b.typbasetype FROM domains JOIN pg_type b ON b.oid = domains.typbasetype
+                )
+                SELECT FROM domains WHERE typnotnull)),
             pg_get_expr(d.adbin, d.adrelid),
-            a.attidentity <> '' OR a.attgenerated <> '' OR y.typdefault IS NOT NULL
+            a.attidentity <> '' OR a.attgenerated <> '' OR y.typdefault IS NOT NULL,
+            CASE WHEN EXISTS (
+                SELECT FROM pg_constraint k
+                WHERE k.conrelid = a.attrelid AND k.contype = 'n' AND k.conkey[1] = a.attnum AND NOT k.convalidated)
+                THEN 'NOT NULL by a constraint that is not valid; validate it with ALTER TABLE … VALIDATE CONSTRAINT' END
         FROM t
         JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum > 0 AND NOT a.attisdropped
         JOIN pg_type y ON y.oid = a.atttypid

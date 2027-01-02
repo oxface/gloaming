@@ -4,7 +4,8 @@ using Gloaming.Tests.Infrastructure;
 
 namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 
-// Beside the shared cases, definitions hidden from a login and implicit transactions.
+// Beside the shared cases, definitions hidden from a login, implicit
+// transactions and the database's compatibility level.
 public sealed class VerificationConnectionTests(SqlServerFixture sqlServer)
     : VerificationConnectionBehaviour
 {
@@ -73,6 +74,27 @@ public sealed class VerificationConnectionTests(SqlServerFixture sqlServer)
         );
         await harness.ExecuteAsync("COMMIT; SET IMPLICIT_TRANSACTIONS OFF");
         Assert.Equal(3, await harness.CountAsync("SELECT count(*) FROM orders"));
+    }
+
+    // The stores work at every level, and the verification's own statements don't. 100 is the lowest
+    // that a supported server has.
+    [Fact]
+    public async Task Database_BelowCompatibilityLevel110_IsRejectedByItsLevelUntilItIsRaised()
+    {
+        await using var harness = await SqlServerTableVerificationHarness.CreateAsync(sqlServer);
+        await harness.ExecuteAsync(SqlServerMessagingSchema.CreateOutboxTableSql(Outbox));
+        await harness.ExecuteAsync("ALTER DATABASE CURRENT SET COMPATIBILITY_LEVEL = 100");
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            SqlServerMessagingSchema.VerifyOutboxTableAsync(harness.Connection, Outbox, Token)
+        );
+
+        Assert.Contains("compatibility level 100", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("110", failure.Message, StringComparison.Ordinal);
+        Assert.Equal(0, await harness.CountAsync("SELECT @@TRANCOUNT"));
+
+        await harness.ExecuteAsync("ALTER DATABASE CURRENT SET COMPATIBILITY_LEVEL = 110");
+        await SqlServerMessagingSchema.VerifyOutboxTableAsync(harness.Connection, Outbox, Token);
     }
 
     // Every Gloaming table on SQL Server has checks and defaults, whose text would be hidden too.

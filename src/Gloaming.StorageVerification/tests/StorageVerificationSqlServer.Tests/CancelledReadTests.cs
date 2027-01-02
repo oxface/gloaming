@@ -13,6 +13,7 @@ public sealed class CancelledReadTests
     public static TheoryData<string, DriverCall> Calls { get; } =
         new()
         {
+            { "SELECT compatibility_level", DriverCall.Scalar },
             { "SELECT definition", DriverCall.Reader },
             { "SELECT definition", DriverCall.Read },
             { "SELECT definition", DriverCall.Close },

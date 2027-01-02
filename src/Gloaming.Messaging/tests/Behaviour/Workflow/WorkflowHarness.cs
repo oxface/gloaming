@@ -34,6 +34,11 @@ public abstract class WorkflowHarness(TestDatabase provider, string messagingSch
         where TStart : class
         where TState : class;
 
+    public abstract IServiceCollection AddWorkflowRetention<TStore>(IServiceCollection services);
+
+    // A time as the workflow table stores it.
+    public virtual object Stored(DateTimeOffset time) => time;
+
     // Waits until the competitor waits for the open transaction, where the database shows it.
     public virtual async Task WaitUntilBlocked(string connection, Task competitor)
     {

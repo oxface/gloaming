@@ -26,7 +26,8 @@ namespace Gloaming.StorageVerification.SqlServer.StorageAuthoring;
 /// </para>
 /// <para>
 /// It needs <c>VIEW DEFINITION</c> on the table: without it, SQL Server hides the text of checks,
-/// defaults and index filters. Any login may create a temporary table.
+/// defaults and index filters. Any login may create a temporary table. The database needs
+/// compatibility level 110 or higher.
 /// </para>
 /// </remarks>
 public sealed partial class SqlServerTableVerification : TableVerification
@@ -70,6 +71,14 @@ public sealed partial class SqlServerTableVerification : TableVerification
         DROP TABLE IF EXISTS #gloaming_written;
         CREATE TABLE #gloaming_written (stored nvarchar(max) COLLATE Latin1_General_100_BIN2 NOT NULL, written nvarchar(max) COLLATE DATABASE_DEFAULT NOT NULL);
         """;
+
+    // Every login sees the row of its current database. It is read without locks, so the verification doesn't wait
+    // for a session that creates or alters another database.
+    private const string CompatibilityLevel =
+        "SELECT compatibility_level FROM sys.databases WITH (NOLOCK) WHERE database_id = DB_ID()";
+
+    // The first level that has STRING_AGG … WITHIN GROUP.
+    private const byte MinCompatibilityLevel = 110;
 
     private const string NoneWritten =
         "(SELECT CAST(NULL AS nvarchar(max)) AS stored, CAST(NULL AS nvarchar(max)) AS written)";
@@ -157,7 +166,8 @@ public sealed partial class SqlServerTableVerification : TableVerification
                 CASE WHEN c.is_identity = 1 THEN N' IDENTITY' WHEN c.is_computed = 1 THEN N' COMPUTED' END),
             c.is_nullable,
             NULLIF(d.definition, N'(NULL)'),
-            CAST(CASE WHEN c.is_identity = 1 OR c.is_computed = 1 OR c.generated_always_type <> 0 OR t.name = N'timestamp' THEN 1 ELSE 0 END AS bit)
+            CAST(CASE WHEN c.is_identity = 1 OR c.is_computed = 1 OR c.generated_always_type <> 0 OR t.name = N'timestamp' THEN 1 ELSE 0 END AS bit),
+            NULL
         FROM {0}sys.columns c{1}
         JOIN @names n ON n.column_id = c.column_id
         JOIN {0}sys.types t{1} ON t.user_type_id = c.user_type_id
@@ -270,7 +280,29 @@ public sealed partial class SqlServerTableVerification : TableVerification
             );
         }
 
-        return await base.BeginAsync(connection, cancellationToken);
+        var transaction = await base.BeginAsync(connection, cancellationToken);
+        try
+        {
+            // Inside the transaction, because reading the catalog opens one under
+            // IMPLICIT_TRANSACTIONS.
+            await using var level = CreateCommand(transaction, CompatibilityLevel);
+            if (
+                await DriverCallCancellation.ExecuteScalarAsync(level, cancellationToken)
+                is byte
+                    and < MinCompatibilityLevel
+                    and var found
+            )
+                throw new InvalidOperationException(
+                    $"Table verification needs a database with compatibility level {MinCompatibilityLevel} or higher; this one has compatibility level {found}."
+                );
+
+            return transaction;
+        }
+        catch
+        {
+            await transaction.DisposeAsync();
+            throw;
+        }
     }
 
     /// <inheritdoc/>

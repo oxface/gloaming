@@ -41,7 +41,9 @@ exception.
 ### One call verifies everything that is registered
 
 Each registration method that takes a table records it under the method's store key, and
-`AddPostgresTenantRls<TContext>` records the row security of its context. A record is a keyed service of the
+`AddPostgresTenantRls<TContext>` records the row security of its context. `AddPostgresTenantRlsLane<TStore>`
+records the login of a [tenantless lane](0041-postgres-tenant-row-security-scope.md#tenantless-lanes-with-exempt-role-policies)
+under a store key of its own, because a lane has another login and connection than the tenant contexts. A record is a keyed service of the
 platform's dependency injection; Gloaming has no registry of its own. `VerifyGloamingStorageAsync` runs what
 is recorded under one key or under all.
 
@@ -74,17 +76,17 @@ each. The [rights that the login needs](../../src/Gloaming.StorageVerification/R
 follow from the temporary table and the catalog queries.
 
 SQL Server needs compatibility level 110 or higher for a verification, although the stores work below it.
-That was a choice for a simpler query.
+That was a choice for a simpler query. Below it, the verification ends with an exception that names the level.
 
 ## What the call covers
 
-It covers the Messaging tables, the command receipt table and tenant row security, each when its
-registration method was used. It leaves these out by decision:
+It covers the Messaging tables, the command receipt table, tenant row security and the login of a tenantless
+lane, each when its registration method was used. It leaves these out by decision:
 
 - **Tables that Gloaming writes through EF.** The application may rename them, so only its model says what is
   right, and [EF Core has checks of its own](../../src/Gloaming.StorageVerification/README.md#what-it-doesnt-cover).
-- **The login of a [tenantless lane](0041-postgres-tenant-row-security-scope.md#tenantless-lanes-with-exempt-role-policies)**,
-  which has no registration. `VerifyLaneAsync` stays a call of its own.
+- **A unique index, check or trigger of the application's** that can refuse a write. The application owns it,
+  and a harmless one would fail the call.
 - **Restrictive policies and exempt roles**, which are not wrong. `TenantRls.VerifyAsync` returns them for
   review.
 
