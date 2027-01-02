@@ -11,7 +11,9 @@ public static class EventReactionModelBuilderExtensions
     /// <remarks>Register them with
     /// <see cref="EventReactionServiceCollectionExtensions.AddEventReactions{TContext, TModule}"/>.
     /// Where the save coordinator is installed without that registration, a save fails; where it is
-    /// not installed, nothing dispatches events.</remarks>
+    /// not installed, nothing dispatches events. With that registration and without this
+    /// declaration, a save fails too where EF's dependency injection built the context's options;
+    /// on options built by hand, the events stay unhandled without an error.</remarks>
     /// <param name="model">The model being built.</param>
     /// <returns>The same model builder, for chaining.</returns>
     public static ModelBuilder HasEventReactions(this ModelBuilder model) =>
