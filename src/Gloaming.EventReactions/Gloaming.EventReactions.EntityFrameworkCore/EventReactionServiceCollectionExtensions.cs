@@ -18,11 +18,16 @@ public static class EventReactionServiceCollectionExtensions
     /// <see cref="EventReactionModelBuilderExtensions.HasEventReactions"/> in the context's
     /// model. It registers a scoped <see cref="EventReactionDispatcher{TModule}"/> and
     /// <see cref="IEventSink{TModule}"/>.</para>
-    /// <para>The sink refuses an event with <see cref="InvalidOperationException"/> when the
-    /// context's model does not declare event reactions. A save fails with the same type when it
-    /// has events to dispatch and the context has no open transaction. It also fails when the
-    /// reactions would receive another instance of the context than the one that saves, and either
-    /// it has events to dispatch or the context's options were built with the root provider.</para>
+    /// <para>When the context's model does not declare event reactions, the sink refuses an event
+    /// with <see cref="InvalidOperationException"/>. Every save then fails with the same type, with
+    /// or without events, on the options that EF's dependency injection builds for
+    /// <typeparamref name="TContext"/>. Options built by hand don't have this check, also when they
+    /// call <c>UseGloamingSaveCoordinator</c>: a save on them leaves the events unhandled without an
+    /// error.</para>
+    /// <para>A save also fails when it has events to dispatch and the context has no
+    /// open transaction, and when the reactions would receive another instance of the context than
+    /// the one that saves, and either it has events to dispatch or the context's options were built
+    /// with the root provider.</para>
     /// </remarks>
     /// <typeparam name="TContext">The context whose saves run the reactions.</typeparam>
     /// <typeparam name="TModule">The type that names the consumer's module.</typeparam>
@@ -76,7 +81,10 @@ public static class EventReactionServiceCollectionExtensions
             )
         );
         return services.ConfigureDbContext<TContext>(
-            (provider, options) => options.UseGloamingSaveCoordinator<TContext>(provider)
+            (provider, options) =>
+                options
+                    .AddInterceptors(DeclarationCheck.Instance)
+                    .UseGloamingSaveCoordinator<TContext>(provider)
         );
     }
 }
