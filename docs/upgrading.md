@@ -56,6 +56,12 @@ one, with the sections that they link to. These steps catch what a reading can m
 pooled forms. On options that you build yourself with `UseGloamingSaveCoordinator`, such a save still succeeds and the
 events stay unhandled, so look for the missing call there yourself.
 
+### A unique index of your own on a stream table
+
+| What 0.5.0 did | What to change |
+| --- | --- |
+| `EventStreamConflicts.IsStreamConflict` returned true when a save violated a unique index or alternate key of your own on the header, event or state table | It returns false, so the `DbUpdateException` passes a `catch` with this filter: answer it as the duplicate that it is, such as "this owner already has an active stream". `RegenerateAsync` throws it too, instead of returning `Conflict` after the last attempt. On PostgreSQL this needs the index in your EF model; on SQL Server it holds where the save only updates the row, such as an append, not for a new stream. [Classifying a lost race](../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#classifying-a-lost-race) has the limits. An application without such an index changes nothing |
+
 ## From 0.4.0 to 0.5.0
 
 ### Messaging registration
