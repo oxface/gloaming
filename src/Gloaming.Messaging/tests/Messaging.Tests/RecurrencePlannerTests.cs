@@ -157,6 +157,51 @@ public sealed class RecurrencePlannerTests
         );
     }
 
+    // Fails once the runtime repairs dotnet/runtime#137673. Then delete the paragraph of
+    // docs/recurrence.md, under "Calendars", that starts "On .NET 11, `TimeZoneInfo` is wrong",
+    // this test and the midnight test above. The repair is in .NET 12 (dotnet/runtime#137784). If a
+    // .NET 11 servicing release takes it, the paragraph names that release instead of being deleted.
+    [Fact]
+    public void RuntimeOffset_InSydneyAsLocalYear2038Begins_IsStandardTimeInsteadOfDaylightTime()
+    {
+        Assert.SkipUnless(
+            OperatingSystem.IsLinux(),
+            "The fault is shown with Linux's zone files; CI runs this test on Linux."
+        );
+        var sydney = TimeZoneInfo.FindSystemTimeZoneById("Australia/Sydney");
+
+        // Local midnight of 1 January 2038, from where the runtime is wrong until UTC midnight.
+        var probe = new DateTimeOffset(2037, 12, 31, 13, 0, 0, TimeSpan.Zero);
+        var daylight = TimeSpan.FromHours(11);
+
+        // Zone data that ends its list of transitions in another year, or puts Sydney at another
+        // offset around these hours, would say nothing about the runtime.
+        Assert.True(
+            sydney.GetAdjustmentRules()[^1].DateStart.Year == 2037
+                && sydney.GetUtcOffset(probe.AddMinutes(-1)) == daylight
+                && sydney.GetUtcOffset(probe.AddHours(11)) == daylight,
+            "This host's zone data for Australia/Sydney doesn't fit this test, which needs "
+                + "transitions listed up to 2037 and daylight time over the new year of 2038. Run it "
+                + "with full, unchanged zone files."
+        );
+
+        var offset = sydney.GetUtcOffset(probe);
+
+        Assert.True(
+            offset != daylight,
+            "The runtime no longer has the fault of dotnet/runtime#137673. Delete the paragraph of "
+                + "src/Gloaming.Messaging/docs/recurrence.md that starts \"On .NET 11, `TimeZoneInfo` "
+                + "is wrong\", this test and MidnightCronSchedule_PlannedAcross1January2038_"
+                + "KeepsReadableProgress. If a .NET 11 servicing release brought the repair, keep the "
+                + "paragraph and name that release in it."
+        );
+        Assert.True(
+            offset == TimeSpan.FromHours(10),
+            $"Australia/Sydney is at {offset} at {probe:u}, an offset that this test does not "
+                + "expect for Sydney."
+        );
+    }
+
     // A consumer's calendar can fail to advance. Progress built from such an answer is unreadable
     // or keeps a scan in place, so each place that asks refuses it.
     [Theory]
