@@ -29,6 +29,25 @@ public sealed class DatabaseFailuresTests
         );
     }
 
+    // The limit, not the wish: InnerException of an aggregate is its first child.
+    [Fact]
+    public void AggregateFailure_WithSeveralChildren_IsReadThroughItsFirstChildOnly()
+    {
+        var deadlock = new DatabaseFailure("40P01");
+        var other = new InvalidOperationException("other");
+
+        Assert.True(
+            DatabaseFailures.IsSerializationFailureOrDeadlock(
+                new AggregateException(deadlock, other)
+            )
+        );
+        Assert.False(
+            DatabaseFailures.IsSerializationFailureOrDeadlock(
+                new AggregateException(other, deadlock)
+            )
+        );
+    }
+
     [Fact]
     public void StaleVersion_WithoutADatabaseFailure_IsNotRecognized() =>
         Assert.False(

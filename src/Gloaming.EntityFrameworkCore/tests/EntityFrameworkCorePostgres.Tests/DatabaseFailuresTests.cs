@@ -48,15 +48,24 @@ public sealed class DatabaseFailuresTests(PostgreSqlFixture postgres)
         await RenameAsync(one, first, "one");
         await RenameAsync(two, second, "two");
         var waiting = RenameAsync(one, second, "one");
-        await _provider.WaitForBlockedSessionAsync(connection, Token);
+        DbUpdateException failure;
+        try
+        {
+            await _provider.WaitForBlockedSessionAsync(connection, Token);
+            failure = await Assert.ThrowsAnyAsync<DbUpdateException>(() =>
+                RenameAsync(two, first, "two")
+            );
+        }
+        finally
+        {
+            // The other save waits for a lock of this transaction, so release it and let that save end
+            // before anything is asserted or disposed. Its own failure must not replace an earlier one.
+            await twoTransaction.DisposeAsync();
+            await Task.WhenAny(waiting);
+        }
 
-        var failure = await Assert.ThrowsAnyAsync<DbUpdateException>(() =>
-            RenameAsync(two, first, "two")
-        );
-
-        AssertRecognized(failure, PostgresErrorCodes.DeadlockDetected);
-        await twoTransaction.RollbackAsync(Token);
         await waiting;
+        AssertRecognized(failure, PostgresErrorCodes.DeadlockDetected);
     }
 
     private static void AssertRecognized(DbUpdateException failure, string sqlState)

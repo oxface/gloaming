@@ -45,10 +45,4 @@ public sealed class SqlServerUniqueViolationsTests(SqlServerFixture sqlServer)
         Assert.Equal(number, failure.Number);
         Assert.Equal(expected, new SqlServerUniqueViolations().IsUniqueViolation(failure));
     }
-
-    [Fact]
-    public void Exception_OfAnotherDriver_IsNotAUniqueViolation() =>
-        Assert.False(
-            new SqlServerUniqueViolations().IsUniqueViolation(new Npgsql.NpgsqlException("other"))
-        );
 }

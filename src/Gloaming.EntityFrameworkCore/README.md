@@ -219,9 +219,10 @@ catch (DbUpdateConcurrencyException failure)
 }
 ```
 
-The method reads `DbException.SqlState` of the exception and of each inner exception, so a wrapper around
-the database's exception doesn't hide it. It needs no registration. After true, roll back; whether to run
-the whole operation again is your decision.
+The method reads `DbException.SqlState` of the exception and then along its `InnerException` chain, so a
+wrapper around the database's exception doesn't hide it. Of an `AggregateException` the chain holds only the
+first inner exception: check the others yourself. The method needs no registration. After true, roll back;
+whether to run the whole operation again is your decision.
 
 **It covers PostgreSQL only.** The drivers for SQL Server and SQLite leave `SqlState` null, so a deadlock on
 SQL Server (error 1205) returns false.
