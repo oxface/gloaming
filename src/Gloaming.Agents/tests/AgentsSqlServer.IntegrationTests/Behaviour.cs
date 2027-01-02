@@ -80,3 +80,15 @@ public sealed class SqlServerTranscriptRemovalTests(SqlServerFixture sqlServer)
 
 public sealed class SqlServerConversationHeadTests(SqlServerFixture sqlServer)
     : ServerConversationHeadBehaviour(new SqlServerDatabase(sqlServer));
+
+public sealed class SqlServerCheckpointRemovalTests(SqlServerFixture sqlServer)
+    : CheckpointRemovalBehaviour(new SqlServerDatabase(sqlServer));
+
+public sealed class SqlServerHistoryRemovalTests(SqlServerFixture sqlServer)
+    : HistoryRemovalBehaviour(new SqlServerDatabase(sqlServer));
+
+public sealed class SqlServerWorkflowRemovalTests(SqlServerFixture sqlServer)
+    : WorkflowRemovalBehaviour(new SqlServerDatabase(sqlServer));
+
+public sealed class SqlServerHeldRowRemovalTests(SqlServerFixture sqlServer)
+    : HeldRowRemovalBehaviour(new SqlServerDatabase(sqlServer));

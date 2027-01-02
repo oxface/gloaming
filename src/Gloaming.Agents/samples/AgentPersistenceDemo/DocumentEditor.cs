@@ -3,6 +3,7 @@ using Gloaming.Agents.EntityFrameworkCore;
 using Gloaming.Agents.Workflows;
 using Gloaming.Agents.Workflows.EntityFrameworkCore;
 using Gloaming.Conversations.EntityFrameworkCore;
+using Microsoft.Agents.AI.Workflows;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Samples.AgentPersistenceDemo;
@@ -61,6 +62,39 @@ public sealed class DocumentEditor(
         );
         head.Accepted = events.Output<string>()
             ?? throw new InvalidOperationException("The turn accepted no document.");
+    }
+
+    // Deletes what no later step can resume or read. The caller holds the document's lock.
+    public async Task RemoveOldStateAsync(
+        DateTimeOffset recordedBefore,
+        CancellationToken cancellationToken
+    )
+    {
+        var head = await database.Set<DocumentHead>().SingleAsync(cancellationToken);
+        var current = new CheckpointInfo(head.SessionId, head.CheckpointId);
+        // The checkpoint holds the agent's session, which refers to one snapshot of the history.
+        var state = await OpenCheckpoints(cancellationToken)
+            .RetrieveCheckpointAsync(current.SessionId, current);
+        await AgentCheckpointRetention.DeleteBatchAsync(
+            database,
+            database.Partition,
+            Conversation,
+            [current],
+            keepNewest: 1,
+            recordedBefore,
+            batchSize: 100,
+            cancellationToken
+        );
+        await AgentHistoryRetention.DeleteBatchAsync(
+            database,
+            database.Partition,
+            Conversation,
+            AgentHistoryRetention.ReadSnapshotIds(state),
+            keepNewest: 1,
+            recordedBefore,
+            batchSize: 100,
+            cancellationToken
+        );
     }
 
     public async Task<int> CountProposalsAsync(CancellationToken cancellationToken) =>

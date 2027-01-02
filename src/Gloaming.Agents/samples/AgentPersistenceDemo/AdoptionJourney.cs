@@ -37,14 +37,17 @@ public static class AdoptionJourney
         await InTransactionAsync(editor =>
             editor.RefineAsync("Refine the document", cancellationToken)
         );
+        // A real application keeps this state for days, and removes it in a job.
+        await InTransactionAsync(editor =>
+            editor.RemoveOldStateAsync(DateTimeOffset.UtcNow, cancellationToken)
+        );
         int calls = client.Inputs.Count;
         await InTransactionAsync(editor => editor.AcceptAsync(cancellationToken));
 
         await using var fresh = services.CreateAsyncScope();
-        var head = await fresh
-            .ServiceProvider.GetRequiredService<DemoContext>()
-            .Set<DocumentHead>()
-            .SingleAsync(cancellationToken);
+        var stored = fresh.ServiceProvider.GetRequiredService<DemoContext>();
+        var head = await stored.Set<DocumentHead>().SingleAsync(cancellationToken);
+        int snapshots = await stored.Set<AgentHistorySnapshot>().CountAsync(cancellationToken);
         int proposals = await fresh
             .ServiceProvider.GetRequiredService<DocumentEditor>()
             .CountProposalsAsync(cancellationToken);
@@ -54,6 +57,7 @@ public static class AdoptionJourney
             || !client.Inputs[1].Contains("Original context", StringComparison.Ordinal)
             || head.Accepted != "Draft: Refine the document"
             || proposals != 2
+            || snapshots != 1
         )
             throw new InvalidOperationException(
                 "The committed native recovery journey did not preserve its expected result."

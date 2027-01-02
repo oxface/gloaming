@@ -51,6 +51,7 @@ comes with your own migrations.
 - [Opening a provider](#opening-a-provider), with or without the registered service.
 - [The rules of a write](#the-rules-of-a-write), [snapshots and sessions](#snapshots-and-sessions) and the
   [size of a snapshot](#size-of-a-snapshot).
+- [Removing old snapshots](#removing-old-snapshots), in a job of your own.
 - [What both stores share](../README.md#what-both-stores-share): the reasons and details behind those rules.
 - [Document editor](../samples/AgentPersistenceDemo/README.md): history, checkpoints and a transcript in one
   transaction.
@@ -133,6 +134,30 @@ keeps its previous snapshot.
   UTF-16 code unit. Control characters, emoji and some others are escaped as `\uXXXX` and take six.
 - **It limits one snapshot, not a conversation.** Every run stores a full copy.
 - **Reading doesn't measure.** A lower limit leaves stored snapshots readable; the next one has to fit it.
+
+## Removing old snapshots
+
+Nothing deletes snapshots by itself. `AgentHistoryRetention.DeleteBatchAsync` deletes one batch of old ones from a
+conversation, for all of its agents and agent sessions, in your transaction:
+
+```csharp
+// The sessions of this conversation that can still run, as you stored them.
+string[] current = [.. sessions.SelectMany(AgentHistoryRetention.ReadSnapshotIds)];
+int deleted = await AgentHistoryRetention.DeleteBatchAsync(
+    db, partitionKey, conversationKey, current,
+    keepNewest: 1, recordedBefore, batchSize: 100, cancellationToken);
+```
+
+- **A session whose snapshot is deleted can't run any more,** so name the snapshot of each one that can.
+  `ReadSnapshotIds` takes a session from `SerializeSessionAsync`, or a workflow checkpoint, as a `JsonElement`. It
+  returns the IDs of the snapshots that it names, for every agent key, and nothing for a session that
+  [only refers to a checkpoint](../README.md#a-workflow-hosted-as-an-agent).
+- **The newest `keepNewest` snapshots of each agent session stay,** by `recorded_at`. Hosts whose clocks differ can
+  store a later snapshot with an earlier time, which is one more reason to name the current one. Snapshots with the
+  same time as the last one to keep stay too.
+
+Read [removing old rows](../README.md#removing-old-rows) first: what else can refer to a snapshot, the lock that the
+job holds, the rights of its login and what a late call gets.
 
 ## Not supported
 

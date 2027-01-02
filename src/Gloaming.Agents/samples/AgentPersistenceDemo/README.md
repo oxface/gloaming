@@ -15,12 +15,13 @@ dotnet run --project src/Gloaming.Agents/samples/AgentPersistenceDemo/AgentPersi
 
 It ends with one line that starts with `PASS`. A second run needs an empty database again.
 
-The [journey](AdoptionJourney.cs) registers the context, the save guard and the three stores. It has three steps, each
-with a service scope, context, graph and agent of its own, and in one transaction:
+The [journey](AdoptionJourney.cs) registers the context, the save guard and the three stores. It has four steps, each
+with a service scope and context of its own, and in one transaction:
 
 1. Start the workflow, and store the first proposal.
 2. Resume it with a correction. The agent still knows the first input, from its stored history.
-3. Resume it with an acceptance. This makes no model call.
+3. Remove the old checkpoints and history snapshots, and keep what the current checkpoint needs.
+4. Resume the workflow with an acceptance. This makes no model call.
 
 A transaction commits all that its step stored together: the agent history, the checkpoints, the visible proposal and
 the row with the current checkpoint. The stores save only their own rows, so the journey saves that last row itself. The

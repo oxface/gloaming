@@ -47,6 +47,7 @@ comes with your own migrations.
 - [Opening a store](#opening-a-store), with or without the registered service.
 - [The rules of a write](#the-rules-of-a-write), [ordering and reading](#ordering-and-reading) and
   [what is stored](#what-is-stored).
+- [Removing old checkpoints](#removing-old-checkpoints), in a job of your own.
 - [What both stores share](../README.md#what-both-stores-share): the reasons and details behind those rules.
 - [Document editor](../samples/AgentPersistenceDemo/README.md): history, checkpoints and a transcript in one
   transaction, behind a PostgreSQL advisory lock.
@@ -111,8 +112,9 @@ an executor halts the workflow.
 - **The store never decides which checkpoint is current.** Keep that in a row of your own, and update it in the
   transaction that commits the turn, or in a short one after it.
 - **The order is the order of appending.** `RetrieveIndexAsync` returns the checkpoints of a session, oldest first. With
-  a parent, it returns only that parent's direct children. A parent that isn't stored gives an empty result, and one of
-  another session throws `ArgumentException`.
+  a parent, it returns only that parent's direct children, also when the parent itself was
+  [removed](#removing-old-checkpoints). A parent that has none gives an empty result, and one of another session throws
+  `ArgumentException`.
 - **A checkpoint is found only in its own partition, conversation and session.** Reading another one or a missing one
   throws `KeyNotFoundException`, and so does creating one under a parent that isn't there.
 - **A stored checkpoint that isn't JSON any more** throws `InvalidDataException`, which names the checkpoint ID.
@@ -139,6 +141,48 @@ A write refuses these, and stores nothing:
 - **The size limits one checkpoint, not a conversation.** Every step of a workflow stores a full copy of its state. Keep
   the state small, and store large files elsewhere.
 - **Reading doesn't measure.** A lower limit leaves stored checkpoints readable.
+
+## Removing old checkpoints
+
+Nothing deletes checkpoints by itself. `AgentCheckpointRetention.DeleteBatchAsync` deletes one batch of old ones from
+a conversation, for all of its workflow sessions, in your transaction:
+
+```csharp
+int deleted = await AgentCheckpointRetention.DeleteBatchAsync(
+    db, partitionKey, conversationKey, [new CheckpointInfo(row.SessionId, row.CheckpointId)],
+    keepNewest: 1, recordedBefore, batchSize: 100, cancellationToken);
+```
+
+- **A deleted checkpoint can't be resumed,** so name each one that can be: the current one in your own row, and that
+  of every request that waits for an answer. The session of a
+  [workflow hosted as an agent](../README.md#a-workflow-hosted-as-an-agent) can refer to one too.
+- **The newest `keepNewest` checkpoints of each workflow session stay,** by their sequence. `keepNewest` is at least
+  1, because the checkpoint with the highest sequence has to stay: the next one counts from it, and without it the
+  numbering would start at 1 again.
+
+Read [removing old rows](../README.md#removing-old-rows) first: what else can refer to a row, the lock that the job
+holds, the rights of its login and what a late call gets.
+
+### How old a checkpoint has to be
+
+**Choose an age of more than twice the longest time for which a transaction that writes checkpoints stays open, plus
+the largest difference between the clocks of your hosts.** Where turns write without a transaction, the longest write
+counts instead. An age of days is safe for turns that take minutes.
+
+A write takes the highest sequence that it sees and adds one. If it works from a view that is older than some
+checkpoints, and those are removed before it saves, it can take the sequence of a removed one. Its checkpoint then
+stands before newer ones: `RetrieveIndexAsync` returns it in the wrong place, and a later removal takes it for an old
+one. It can still be read by its ID, and it stays while you name it or while it is younger than the age.
+
+- **Twice,** because two transactions can follow each other: the one that wrote the removed checkpoint, which others
+  see only after its commit, and the late one, which began to read just before that commit.
+- **The clocks,** because `recorded_at` is the time of the host that wrote the checkpoint, and the cutoff usually that
+  of the host that runs the job.
+- **A lock doesn't replace the age.** In a PostgreSQL transaction at `RepeatableRead` or `Serializable`, a turn that
+  waits for its lock can already have the older view.
+
+The operation can't check this, and doesn't refuse a younger cutoff. SQL Server at `Snapshot` and SQLite refuse such a
+late write themselves. PostgreSQL at any level and SQL Server at `ReadCommitted` store it.
 
 ## Not supported
 

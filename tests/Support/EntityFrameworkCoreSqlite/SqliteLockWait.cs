@@ -33,11 +33,11 @@ public static class SqliteLockWait
 
     // Runs the operation on the waiter and cancels the caller once the lock has turned a statement
     // of it away: when that statement runs again, so the caller was not cancelled at its first
-    // execution. The statement is the first one that names the main database, or a BEGIN
-    // IMMEDIATE, which names none; one before it, such as a deferred BEGIN, takes no lock. The
-    // statement waits for one second. An operation that opens the waiter itself gets the same on
-    // the session it opens. Ends as the operation does, but refuses an end that no lock timeout
-    // caused, because nothing waited then.
+    // execution. Statements that the lock lets through can run before it. Only a statement from the
+    // first one on that names the main database counts, or a BEGIN IMMEDIATE, which names none; an
+    // earlier one, such as a deferred BEGIN, takes no lock. The statement waits for one second. An
+    // operation that opens the waiter itself gets the same on the session it opens. Ends as the
+    // operation does, but refuses an end that no lock timeout caused, because nothing waited then.
     public static async Task CancelOnceItWaitsAsync(
         SqliteConnection waiter,
         Func<Task> operation,
@@ -87,10 +87,7 @@ public static class SqliteLockWait
                     string sql = statement.utf8_to_string();
                     if (waiting == sql)
                         caller.Cancel();
-                    else if (
-                        waiting is null
-                        && (named || sql.StartsWith("BEGIN IMMEDIATE", StringComparison.Ordinal))
-                    )
+                    else if (named || sql.StartsWith("BEGIN IMMEDIATE", StringComparison.Ordinal))
                         waiting = sql;
                 },
                 null!
