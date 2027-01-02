@@ -122,8 +122,8 @@ the attempt's context. A deadlock, a serialization failure, another constraint o
 [the context's execution strategy](#retrying-execution-strategies) repeats it. Two rebuilds that insert the same missing
 state row lose with a unique violation. On SQL Server, set `AggregateRegenerationOptions.UniqueViolations` to
 [`SqlServerUniqueViolations`](../Gloaming.EventSourcing.EntityFrameworkCore.SqlServer/README.md). Without it, or
-when a classifier of your own throws, the save's own failure isn't taken for a lost race: `MaxAttempts` doesn't repeat it, but
-the context's execution strategy can.
+when a classifier of your own throws, the save's own failure isn't taken for a lost race: `MaxAttempts` doesn't repeat
+it, but the context's execution strategy can.
 
 [Stock-position regeneration](../../../samples/Wholesale/Worker/Maintenance/stock-regeneration.md) is a complete
 command, with exit codes and what an operator does after each outcome.

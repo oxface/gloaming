@@ -25,9 +25,9 @@ public static class EventStreamConflicts
     /// SQL Server, pass the classifier of the package
     /// <c>Gloaming.EventSourcing.EntityFrameworkCore.SqlServer</c> to
     /// <see cref="IsStreamConflict(DbUpdateException, IUniqueViolationClassifier)"/>; on SQLite the
-    /// single writer prevents that race. A lost
-    /// concurrency-token update (<see cref="DbUpdateConcurrencyException"/>) of those rows returns
-    /// true whatever the provider.</para>
+    /// single writer prevents that race. A lost concurrency-token update
+    /// (<see cref="DbUpdateConcurrencyException"/>) of those rows returns true whatever the
+    /// provider.</para>
     /// <para>A failure caused by a database serialization failure (SQLSTATE 40001) or deadlock
     /// (40P01) returns false whatever exception type the provider reports it as. Npgsql 11 reports
     /// both as a <see cref="DbUpdateConcurrencyException"/> whose inner exception chain holds the

@@ -38,7 +38,8 @@
     <PackageVersion Include="Npgsql" Version="11.0.0" />
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
     <!-- A shipped package asks for the version that EF Core's SQL Server provider brings: 8.0.0
-         brings a package with a known advisory (GHSA-jhxf-6qff-p2jg) to every consumer. -->
+         brings a package with a known advisory (GHSA-jhxf-6qff-p2jg) to every consumer. It is moved
+         by hand with EF Core, and the rule in .github/renovate.json that leaves it alone with it. -->
     <PackageVersion
       Include="Microsoft.Data.SqlClient"
       Version="7.1.2"
