@@ -2,12 +2,13 @@ using Gloaming.Tenancy.EntityFrameworkCore;
 using Gloaming.Tenancy.EntityFrameworkCore.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace Gloaming.Tenancy.Postgres.Tests;
 
-// Exempt-role declarations and the lane verifier's role-name rule, checked without a database
-// (ADR 0041).
+// Exempt-role declarations, and what the lane verifier and its registration refuse, checked without a
+// database (ADR 0041).
 public sealed class LaneDeclarationTests
 {
     public static TheoryData<string> UnsupportedRoles =>
@@ -28,7 +29,7 @@ public sealed class LaneDeclarationTests
 
     [Theory]
     [MemberData(nameof(UnsupportedRoles))]
-    public async Task UnsupportedExemptRole_InAPolicyDeclarationOrLaneVerification_IsRejected(
+    public async Task UnsupportedExemptRole_InAPolicyDeclarationOrALanesVerificationOrRegistration_IsRejected(
         string role
     )
     {
@@ -43,7 +44,31 @@ public sealed class LaneDeclarationTests
         await Assert.ThrowsAsync<ArgumentException>("exemptRole", () =>
             TenantRls.VerifyLaneAsync(closed, role, TestContext.Current.CancellationToken)
         );
+        var services = new ServiceCollection();
+        Assert.Throws<ArgumentException>("exemptRole", () =>
+            services.AddPostgresTenantRlsLane<AccountsLane>(role)
+        );
+        Assert.Empty(services);
         Assert.Null(entity.Metadata.FindAnnotation("Gloaming:PostgresTenantRls"));
+    }
+
+    // A dropped second call would hide that its role is not verified.
+    [Theory]
+    [InlineData("accounts_lane")]
+    [InlineData("other_lane")]
+    public void LaneRegistration_RepeatedForOneStoreKey_IsRejectedByTheKeysName(string role)
+    {
+        var services = new ServiceCollection();
+        services.AddPostgresTenantRlsLane<AccountsLane>("accounts_lane");
+
+        var failure = Assert.Throws<InvalidOperationException>(() =>
+            services.AddPostgresTenantRlsLane<AccountsLane>(role)
+        );
+
+        Assert.Contains(typeof(AccountsLane).ToString(), failure.Message, StringComparison.Ordinal);
+        Assert.Single(services);
+        services.AddPostgresTenantRlsLane<Probe>(role);
+        Assert.Equal(2, services.Count);
     }
 
     [Fact]

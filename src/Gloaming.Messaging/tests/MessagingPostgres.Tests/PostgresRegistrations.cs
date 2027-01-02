@@ -147,6 +147,11 @@ internal sealed class PostgresRegistrations : StorageRegistrations
                     ),
                 $"workflow table {table("workflows")}"
             ),
+            new(
+                nameof(PostgresWorkflowServiceCollectionExtensions.AddPostgresWorkflowRetention),
+                services => services.AddPostgresWorkflowRetention<TStore>(table("workflows")),
+                $"workflow table {table("workflows")}"
+            ),
         ];
 
     public override void AddDispatcher<TStore, TPublisher>(

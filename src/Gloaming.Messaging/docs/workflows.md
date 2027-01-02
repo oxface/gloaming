@@ -194,10 +194,93 @@ Server](../Gloaming.Messaging.SqlServer/README.md#transactions-and-isolation) an
 For a stored value that can't be read, the message names the workflow type and ID. **The inner exception can
 quote a fragment of the value or the payload**, so mind where you log it.
 
+## Retention
+
+A completed workflow stays in the table, with its state and its operations, until you delete it. Nothing
+deletes it by itself, there is no default age, and no hosted worker does it. Call the operation from a
+scheduled job of your own, and repeat it while a batch comes back full:
+
+```csharp
+int deleted;
+do
+{
+    await using var transaction = await connection.BeginTransactionAsync(token);
+    deleted = await PostgresWorkflowRetention.DeleteCompletedBatchAsync(
+        transaction, workflowTable, "order", completedBefore, batchSize: 500, token);
+    await transaction.CommitAsync(token);
+} while (deleted == 500);
+```
+
+`SqlServerWorkflowRetention` and `SqliteWorkflowRetention` take the same arguments. For a job that names no
+database and no table, register the call with `AddPostgresWorkflowRetention<TStore>(table)`, or its
+`AddSqlServer` or `AddSqlite` counterpart, and take `IWorkflowRetention<TStore>`. A store has one such
+registration. For a second workflow table, call the static method.
+
+### What it deletes
+
+- A batch takes at most `batchSize` (1 through 1000) workflows of the exact workflow type that completed before
+  `completedBefore`, the earliest first, of every tenant and every definition version. PostgreSQL and SQL
+  Server skip those that they can't lock. One that completed exactly at the cutoff stays.
+- **A workflow that waits for a reply or for input is never deleted,** however old it is.
+- The cutoff is compared with `completed_at`, the database's time in the turn that completed the workflow. It is
+  empty until then. It is also empty in a row that completed before the table had this column, and such a row
+  stays until you set a time in it.
+- **A cutoff in the future isn't refused.** It makes every completed workflow of the type eligible for deletion.
+- A workflow is one row, which holds its input, state and operations, and no workflow refers to another. So
+  nothing of it is left in the table. Outbox messages, inbox receipts and your business rows aren't touched,
+  also when they name the workflow's ID.
+
+### What a late repeat does
+
+Until the deletion, a repeat gets the stored progress, however old the workflow is. Afterwards nothing is left to
+recognize it by:
+
+| What arrives | What happens |
+| --- | --- |
+| **A start with the same key** | **The workflow runs again from the start, with new requests,** whether the input is equal or not, and for any tenant |
+| A reply to the deleted workflow | `InvalidOperationException`, because no workflow exists. In an inbox handler that is a failed delivery, which is retried until your [failure policy](inbox-recovery.md#consumer-classification-and-stop-policy) dead-letters it. **Without a policy the retries never end** |
+| The same reply, after the workflow was started again | `InvalidDataException`, because it answers no request of the new run |
+| A signal | `InvalidOperationException`. If the workflow was started again and waits for this signal, the signal runs |
+| `ReadAsync` | Null, as for a workflow that never existed |
+
+### Choose the period
+
+Keep a workflow longer than any of these can take:
+
+- **A repeat of its start:** a retry by the caller, a redelivery, or a redrive of a dead letter. When an inbox
+  handler starts the workflow, the receipt recognizes the delivery for as long as you keep it, and the workflow
+  only after that. So don't count on a receipt that [inbox retention](inbox-retention.md#what-expiry-means)
+  deletes earlier.
+- **A repeat of a reply,** counted in the same way. It runs nothing, but it fails, and a failed delivery
+  is work for somebody. Without a failure policy it is also retried without end.
+- The time for which somebody reads the outcome from the workflow. Copy what you need for longer into a business
+  row.
+
+Where a second run would do harm at any age, protect the effect itself, for example with a unique business key,
+or don't delete workflows of that type.
+
+### Running it
+
+- The result counts the rows deleted in your transaction. On PostgreSQL and SQL Server a batch can skip locked
+  workflows and return fewer than `batchSize`, even zero, while eligible ones remain. Commit each batch and
+  repeat while the batch is full. After a short batch, try again on the next scheduled run.
+- Keep the transaction short and use it for this batch alone. A start, reply or signal for a workflow of an open
+  batch waits until the batch ends. See the waits and the grants on
+  [PostgreSQL](../Gloaming.Messaging.Postgres/README.md#workflow-retention), [SQL
+  Server](../Gloaming.Messaging.SqlServer/README.md#workflow-retention) and
+  [SQLite](../Gloaming.Messaging.Sqlite/README.md#pauses-for-other-writers).
+- An error or a cancellation throws, and nothing is retried. After a lost commit response, run the job again with
+  the same cutoff.
+- **Each batch reads every workflow of the type,** because the table has no index on `completed_at`. A smaller
+  batch doesn't shorten that read. On SQLite it runs under the write lock, so every other writer waits for it. For
+  a large table, add one of your own in your migration, on `workflow_type`, `completed_at` and `id`, filtered to
+  `completed_at IS NOT NULL`. The [verification](../../Gloaming.StorageVerification/README.md) accepts it.
+- Authorize the call in your own code. EF query filters don't apply; grants and row security do, where the
+  database has them.
+
 ## Limits
 
-- The stored operations grow with every request and are never pruned. There is no retention for workflows.
-  `completed_at` records the database's time in the turn that completed the workflow, and is empty until then.
+- The stored operations grow with every request and are never pruned while the workflow exists.
 - A workflow has no parallel requests, deadlines, cancellation or scheduled signals. A missing reply is not
   a failure: nothing times it out.
 - A definition version other than the stored one is refused, and no state is migrated. [Workflow

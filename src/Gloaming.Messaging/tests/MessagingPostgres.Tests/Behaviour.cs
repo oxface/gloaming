@@ -420,6 +420,7 @@ public sealed class IdentifierLimitTests()
         table => new PostgresInboxRetention<Billing>(table),
         table => new PostgresDueIntentBacklog<Billing>(table),
         table => new PostgresDueIntentRetention<Billing>(table),
+        table => new PostgresWorkflowRetention<Billing>(table),
         table => new PostgresWorkflow<Billing, Order, Order>(table, Outbox, Definition),
     ];
 
@@ -464,6 +465,15 @@ public sealed class IdentifierLimitTests()
                 new UntouchableTransaction(),
                 table,
                 "billing",
+                DateTimeOffset.UnixEpoch,
+                1,
+                Token
+            ),
+        table =>
+            PostgresWorkflowRetention.DeleteCompletedBatchAsync(
+                new UntouchableTransaction(),
+                table,
+                "order",
                 DateTimeOffset.UnixEpoch,
                 1,
                 Token
@@ -598,6 +608,9 @@ public sealed class EfContributionTests(PostgreSqlFixture postgres)
 public sealed class PostgresWorkflowTurnTests(PostgreSqlFixture postgres)
     : WorkflowTurnBehaviour(new PostgresWorkflowHarness(postgres));
 
+public sealed class PostgresWorkflowRetentionTests(PostgreSqlFixture postgres)
+    : WorkflowRetentionBehaviour(new PostgresWorkflowHarness(postgres));
+
 public sealed class PostgresWorkflowInboxTests(PostgreSqlFixture postgres)
     : WorkflowInboxBehaviour(new PostgresWorkflowHarness(postgres));
 
@@ -627,6 +640,7 @@ public sealed class PostgresWorkflowStatementTests(PostgreSqlFixture postgres)
             ["reply"] = 3,
             ["reply to an unknown workflow"] = 3,
             ["read"] = 1,
+            ["retention"] = 1,
         }
     )
 {

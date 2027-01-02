@@ -208,10 +208,11 @@ On SQL Server the login needs `VIEW DEFINITION` on each table. Messaging's own r
 | `SqlServerContributionSets.AddAsync`, `TimeoutAsync` | The caller's transaction | ReadCommitted | The caller |
 | `SqlServerRecurringIntents.RegisterAsync` | The caller's transaction | Any isolation level | The caller |
 | `SqlServerRecurringIntents.PlanAsync`, `StopAsync` | The caller's transaction | ReadCommitted | The caller |
-| `SqlServerOutboxRetention.DeleteDispatchedBatchAsync`, `SqlServerInboxRetention.DeleteProcessedBatchAsync`, `SqlServerDueIntentRetention.DeleteClosedBatchAsync` | The caller's transaction | ReadCommitted | The caller |
+| `SqlServerOutboxRetention.DeleteDispatchedBatchAsync`, `SqlServerInboxRetention.DeleteProcessedBatchAsync`, `SqlServerDueIntentRetention.DeleteClosedBatchAsync`, `SqlServerWorkflowRetention.DeleteCompletedBatchAsync` | The caller's transaction | ReadCommitted | The caller |
 
 The backlog reads and retention are static methods that need no registration. `AddSqlServerOutboxBacklog`,
-`AddSqlServerOutboxRetention` and their `Inbox` and `DueIntent` counterparts register the same operations [as
+`AddSqlServerOutboxRetention` and their `Inbox` and `DueIntent` counterparts, and
+`AddSqlServerWorkflowRetention`, register the same operations [as
 roles](../Gloaming.Messaging/README.md#role-contracts), for code that names no database.
 
 ReadCommitted is SqlClient's and EF's default. The ReadCommitted operations reject any other
@@ -575,6 +576,22 @@ same [waits and deadlocks](#deadlocks-to-expect).
 
 The runtime login needs `SELECT` and `UPDATE`, and `INSERT` to start workflows.
 
+### Workflow retention
+
+[Retention](../docs/workflows.md#retention) deletes one batch in a single statement and waits for no lock on a
+workflow's row. It looks for the oldest with shared locks that it doesn't keep, then locks its batch
+(`XLOCK, READPAST, ROWLOCK`) and deletes it. The first read passes only workflows that are locked exclusively, such
+as the batch of another cleaner. An open turn that repeats a start or a reply of a completed workflow holds an
+update lock, which only the second read passes. So only the rows of the batch stay locked until your transaction
+ends, and a turn for one of them waits that long. So does a start of a new workflow whose key range ends at one.
+
+The first read takes 1,000 workflows more than the batch size, to replace those that the second one passes. **When
+more than 1,000 of them are in open turns, the batch gets smaller,** although other eligible workflows are free. The
+deletion also locks the row's entry in every index that you added, and waits when another transaction holds it. It
+waits for a lock on a whole page or table too, [as the other retention does](#intake-and-retention).
+
+The login needs `SELECT` and `DELETE` on the table.
+
 ## Differences from PostgreSQL
 
 - **Payload text.** The payload is stored as text: the envelope's JSON text without the
@@ -669,6 +686,7 @@ The runtime login needs `SELECT` and `UPDATE`, and `INSERT` to start workflows.
 | `AddSqlServerContributionSets<TStore>(sets, contributions, maxPayloadBytes, maxExpected)` | `IContributionSets<TStore>`, over the store's registered `IOutbox` and `IDueIntents` | Scoped |
 | `AddSqlServerRecurringIntents<TStore>(table)` | `IRecurringIntents<TStore>`, over the store's registered `IDueIntents` | Scoped |
 | `AddSqlServerWorkflow<TStore, TStart, TState>(table, definition)` | `IWorkflow<TStart, TState>`, over the store's registered `IOutbox` | Scoped |
+| `AddSqlServerWorkflowRetention<TStore>(table)` | `IWorkflowRetention<TStore>` | Scoped |
 
 They resolve their dependencies as the
 [role contracts](../Gloaming.Messaging/README.md#role-contracts) state. Failure codes follow the

@@ -252,6 +252,7 @@ public sealed class SqlClientDriverCallTests()
             ["verify"] =
             [
                 DriverCall.TransactionCheck,
+                DriverCall.Scalar,
                 DriverCall.NonQuery,
                 DriverCall.Reader,
                 DriverCall.Read,
@@ -504,6 +505,7 @@ public sealed class IdentifierLimitTests()
         table => new SqlServerInboxRetention<Billing>(table),
         table => new SqlServerDueIntentBacklog<Billing>(table),
         table => new SqlServerDueIntentRetention<Billing>(table),
+        table => new SqlServerWorkflowRetention<Billing>(table),
         table => new SqlServerContributionSets<Billing>(
             table,
             new("billing", "contributions"),
@@ -561,6 +563,15 @@ public sealed class IdentifierLimitTests()
                 new UntouchableTransaction(),
                 table,
                 "billing",
+                DateTimeOffset.UnixEpoch,
+                1,
+                Token
+            ),
+        table =>
+            SqlServerWorkflowRetention.DeleteCompletedBatchAsync(
+                new UntouchableTransaction(),
+                table,
+                "order",
                 DateTimeOffset.UnixEpoch,
                 1,
                 Token
@@ -702,6 +713,9 @@ public sealed class SqlServerWorkflowTurnTests(SqlServerFixture sqlServer)
 
 public sealed class SqlServerWorkflowTransactionTests(SqlServerFixture sqlServer)
     : WorkflowTransactionBehaviour(new SqlServerWorkflowHarness(sqlServer));
+
+public sealed class SqlServerWorkflowRetentionTests(SqlServerFixture sqlServer)
+    : WorkflowRetentionBehaviour(new SqlServerWorkflowHarness(sqlServer));
 
 public sealed class SqlServerWorkflowInboxTests(SqlServerFixture sqlServer)
     : WorkflowInboxBehaviour(new SqlServerWorkflowHarness(sqlServer));

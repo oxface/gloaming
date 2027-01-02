@@ -33,4 +33,7 @@ internal sealed class SqlServerWorkflowHarness(SqlServerFixture sqlServer)
         IServiceCollection services,
         WorkflowDefinition<TStart, TState> definition
     ) => services.AddSqlServerWorkflow<TStore, TStart, TState>(Processes, definition);
+
+    public override IServiceCollection AddWorkflowRetention<TStore>(IServiceCollection services) =>
+        services.AddSqlServerWorkflowRetention<TStore>(Processes);
 }

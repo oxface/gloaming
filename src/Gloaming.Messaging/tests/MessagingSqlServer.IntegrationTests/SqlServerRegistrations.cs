@@ -150,6 +150,11 @@ internal sealed class SqlServerRegistrations : StorageRegistrations
                     ),
                 $"workflow table {table("workflows")}"
             ),
+            new(
+                nameof(SqlServerWorkflowServiceCollectionExtensions.AddSqlServerWorkflowRetention),
+                services => services.AddSqlServerWorkflowRetention<TStore>(table("workflows")),
+                $"workflow table {table("workflows")}"
+            ),
         ];
 
     public override void AddDispatcher<TStore, TPublisher>(

@@ -33,6 +33,11 @@ internal sealed class SqliteWorkflowHarness(SqliteFixture sqlite)
         WorkflowDefinition<TStart, TState> definition
     ) => services.AddSqliteWorkflow<TStore, TStart, TState>(Processes, definition);
 
+    public override IServiceCollection AddWorkflowRetention<TStore>(IServiceCollection services) =>
+        services.AddSqliteWorkflowRetention<TStore>(Processes);
+
+    public override object Stored(DateTimeOffset time) => time.ToUnixTimeMilliseconds();
+
     // SQLite: outcome only. A waiting writer is inside a driver call, which no query shows, so the
     // shared cases prove what the second operation answers, not that it waited. That it waits is
     // proved by Turn_InADeferredTransactionBesideAnOpenTurn_FailsBeforeItsMethodRuns.

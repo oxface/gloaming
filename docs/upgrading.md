@@ -158,6 +158,26 @@ It checks the one instance that you call it on, for example
 unguarded save of a context fail, let the context
 [install the save coordinator itself](../src/Gloaming.EntityFrameworkCore/README.md#make-a-missing-registration-fail).
 
+### Storage verification: more weak constraints
+
+The [storage verification](../src/Gloaming.StorageVerification/README.md#what-a-verification-reports) reports
+three more weak constraints. A table has one only when somebody changed it by hand or in a migration of the
+application's own: neither the DDL text nor an EF mapping of Gloaming creates one. The stores work with such a
+table as they did in 0.4.0, so an application that doesn't call the verification changes nothing here.
+
+| What 0.4.0 accepted | What to change |
+| --- | --- |
+| On PostgreSQL, a `NOT NULL` constraint that the DDL text needs and that is `NOT VALID` | Repair the rows that have no value, then run `ALTER TABLE … VALIDATE CONSTRAINT …` |
+| On PostgreSQL, a column of yours without a default whose domain is `NOT NULL`. It refuses every insert of the stores | Give the column or the domain a default, or use a type that allows null |
+| On SQLite, a foreign key of the contribution table that is `DEFERRABLE INITIALLY DEFERRED` | Create a new table from the DDL text and copy the rows into it, because SQLite can't alter a key |
+
+On SQL Server below compatibility level 110, the verification throws `InvalidOperationException`, which names the
+level, instead of a `SqlException` for a syntax error. Change a `catch` that relied on it.
+
+The login of a tenantless lane can have
+[a registration](../src/Gloaming.StorageVerification/README.md#tenantless-lanes) now. Without one, nothing
+changes, and `TenantRls.VerifyLaneAsync` stays.
+
 ## From 0.3.0 to 0.4.0
 
 0.4.0 needs .NET 11, EF Core 11 and Npgsql 11. Do the [packages](#packages) and [what reaches every

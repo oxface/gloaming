@@ -114,7 +114,8 @@ public static class SqlServerMessagingSchema
     /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units.</exception>
     /// <exception cref="InvalidOperationException">The table differs, and the message lists every
     /// difference; or the connection has a transaction or is not open; or an ambient transaction is
-    /// current; or the login lacks <c>VIEW DEFINITION</c> on the table.</exception>
+    /// current; or the login lacks <c>VIEW DEFINITION</c> on the table; or the database has a
+    /// compatibility level below 110.</exception>
     /// <exception cref="DbException">SQL Server refused a statement.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
     /// completed.</exception>
@@ -212,7 +213,8 @@ public static class SqlServerMessagingSchema
     /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units.</exception>
     /// <exception cref="InvalidOperationException">The table differs, and the message lists every
     /// difference; or the connection has a transaction or is not open; or an ambient transaction is
-    /// current; or the login lacks <c>VIEW DEFINITION</c> on the table.</exception>
+    /// current; or the login lacks <c>VIEW DEFINITION</c> on the table; or the database has a
+    /// compatibility level below 110.</exception>
     /// <exception cref="DbException">SQL Server refused a statement.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
     /// completed.</exception>
@@ -277,7 +279,8 @@ public static class SqlServerMessagingSchema
     /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units.</exception>
     /// <exception cref="InvalidOperationException">The table differs, and the message lists every
     /// difference; or the connection has a transaction or is not open; or an ambient transaction is
-    /// current; or the login lacks <c>VIEW DEFINITION</c> on the table.</exception>
+    /// current; or the login lacks <c>VIEW DEFINITION</c> on the table; or the database has a
+    /// compatibility level below 110.</exception>
     /// <exception cref="DbException">SQL Server refused a statement.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
     /// completed.</exception>
@@ -358,7 +361,8 @@ public static class SqlServerMessagingSchema
     /// are the same.</exception>
     /// <exception cref="InvalidOperationException">A table differs, and the message lists every
     /// difference; or the connection has a transaction or is not open; or an ambient transaction is
-    /// current; or the login lacks <c>VIEW DEFINITION</c> on a table.</exception>
+    /// current; or the login lacks <c>VIEW DEFINITION</c> on a table; or the database has a
+    /// compatibility level below 110.</exception>
     /// <exception cref="DbException">SQL Server refused a statement.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
     /// completed.</exception>
@@ -407,7 +411,8 @@ public static class SqlServerMessagingSchema
     /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units.</exception>
     /// <exception cref="InvalidOperationException">The table differs, and the message lists every
     /// difference; or the connection has a transaction or is not open; or an ambient transaction is
-    /// current; or the login lacks <c>VIEW DEFINITION</c> on the table.</exception>
+    /// current; or the login lacks <c>VIEW DEFINITION</c> on the table; or the database has a
+    /// compatibility level below 110.</exception>
     /// <exception cref="DbException">SQL Server refused a statement.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
     /// completed.</exception>
@@ -465,7 +470,8 @@ public static class SqlServerMessagingSchema
     /// <exception cref="ArgumentException">A name is longer than 128 UTF-16 code units.</exception>
     /// <exception cref="InvalidOperationException">The table differs, and the message lists every
     /// difference; or the connection has a transaction or is not open; or an ambient transaction is
-    /// current; or the login lacks <c>VIEW DEFINITION</c> on the table.</exception>
+    /// current; or the login lacks <c>VIEW DEFINITION</c> on the table; or the database has a
+    /// compatibility level below 110.</exception>
     /// <exception cref="DbException">SQL Server refused a statement.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
     /// completed.</exception>

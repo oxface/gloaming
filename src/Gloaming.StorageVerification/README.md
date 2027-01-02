@@ -64,8 +64,9 @@ var verified = await app.Services.VerifyGloamingStorageAsync<SalesDbContext>(con
 ## Verify everything that is registered
 
 Each registration method of a storage package that takes a table records that table under its store
-key, and `AddPostgresTenantRls<TContext>` records the row security of that context under
-`TContext`. `VerifyGloamingStorageAsync` compares all of them. For one table, call the storage package's
+key, `AddPostgresTenantRls<TContext>` records the row security of that context under `TContext`, and
+`AddPostgresTenantRlsLane<TStore>` records the login of a [tenantless lane](#tenantless-lanes) under
+`TStore`. `VerifyGloamingStorageAsync` compares all of them. For one table, call the storage package's
 own `Verify…TableAsync` method.
 
 Pass a connection of the module's **runtime login**, not of the login that migrates or owns the
@@ -73,7 +74,7 @@ tables. [Tenant row security](#tenant-row-security) verifies the login itself: t
 that owns the tables or bypasses the policies, and a pass says nothing about any other login.
 
 Without the type argument, the call verifies the storage of every store key. Use that form when all
-modules share one database and one login. Otherwise make one call for each module, on its own
+modules share one database and one login and no lane is registered. Otherwise make one call for each module, on its own
 connection, as the [Wholesale worker](../../samples/Wholesale/Worker/WorkerStorage.cs) does.
 
 Nothing makes this call for you. Make it in a test that runs your migrations, in a deployment step
@@ -104,18 +105,43 @@ and forced, and the login, with the rights that row security doesn't limit. Each
 that names its table or role. So the call fails on the login of the migrations, on a superuser, on a
 login with `BYPASSRLS` and on a session switched to another role.
 
-Two calls stay your own:
-
-- `VerifyAsync` returns the restrictive policies and the exempt roles of each table for your review.
-  The one call accepts restrictive policies without naming them.
-- [`VerifyLaneAsync`](../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#tenantless-lanes)
-  verifies the login of a tenantless lane, on a connection of that login. A lane has no
-  registration.
+One call stays your own: `VerifyAsync` returns the restrictive policies and the exempt roles of each
+table for your review. The one call accepts restrictive policies without naming them.
 
 The call creates the context to read its model, in a scope of its own where no tenant is current.
 [A context that can't be created
 there](../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#in-the-one-storage-verification)
 ends the call with an exception that names it.
+
+### Tenantless lanes
+
+A [lane](../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#tenantless-lanes) works
+with another login than the tenant contexts, so it has a store key and a call of its own. Register it with the
+exempt role that its login uses, and pass a connection of that login:
+
+```csharp
+services.AddPostgresTenantRls<AccountsDatabase>();
+services.AddPostgresTenantRlsLane<AccountsLane>("accounts_lane");
+
+await using var runtime = await runtimeDataSource.OpenConnectionAsync(cancellationToken);
+await app.Services.VerifyGloamingStorageAsync<AccountsDatabase>(runtime, cancellationToken);
+
+await using var lane = await laneDataSource.OpenConnectionAsync(cancellationToken);
+await app.Services.VerifyGloamingStorageAsync<AccountsLane>(lane, cancellationToken);
+// tenant row security lane of Accounts.AccountsLane
+```
+
+The second call makes the checks of
+[`TenantRls.VerifyLaneAsync`](../Gloaming.Tenancy/docs/row-security-second-context.md#verify-both-logins),
+and compares the tables that you registered under the lane's key, such as the outbox that it dispatches. Each
+violation is a line that names the login or the role.
+
+- **A lane is checked only when it is registered.** Nothing else shows that an application has one.
+- **Don't register it under the tenant context's key, or verify both without a type argument.** One connection
+  would then have to pass as the runtime's and as the lane's login, and none does.
+- **One store key takes one lane,** and a second registration throws `InvalidOperationException`. When the
+  login of a lane needs the privileges of two exempt roles, register the second one under another key and verify
+  that key on a connection of the same login.
 
 ### What it doesn't cover
 
@@ -158,6 +184,7 @@ Use the login that the application runs with, which tenant row security verifies
 | SQL Server | `VIEW DEFINITION` on the table, which a restricted login often lacks |
 | SQLite | Nothing. A file opened read-only works, but `PRAGMA query_only` refuses temporary tables, and the verification fails with the driver's exception |
 
+A lane's login needs only `SELECT` on `pg_stat_activity`, which every role has unless it was revoked.
 Tenant row security needs `TEMPORARY` too, and
 [what its verifier
 needs](../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)
@@ -176,7 +203,8 @@ On SQL Server:
   and the verification reports the table as not found. It follows no synonym and reports one as not found
   too.
 - The database needs compatibility level 110 or higher, because the verification uses
-  `STRING_AGG … WITHIN GROUP`. Below that, it fails at once with a syntax error.
+  `STRING_AGG … WITHIN GROUP`. Below that, it throws an `InvalidOperationException` that names the
+  database's level.
 
 A verification reads the catalog, not the rows, so its cost doesn't grow with the table. It changes
 nothing in your schema, and what it creates for the comparison is temporary and rolled back.
@@ -229,9 +257,9 @@ earlier version, and no verification reports it. Drop what a changed definition 
 
 | | |
 | --- | --- |
-| Reported | A missing table or column; another type, length, collation, nullability or default; a missing or different primary key, foreign key, check or index; a check that is `NOT VALID` or `NOT ENFORCED`; an invalid index; a column of your own that is `NOT NULL` without a default, because the stores' inserts leave it out |
+| Reported | A missing table or column; another type, length, collation, nullability or default; a missing or different primary key, foreign key, check or index; a check that is `NOT VALID` or `NOT ENFORCED`; a `NOT NULL` constraint that the DDL text needs and that is `NOT VALID`, so that rows from before it can lack the value; an invalid index; a column of your own that is `NOT NULL` without a default, also when only its domain is, because the stores' inserts leave it out |
 | Accepted | Your other columns, indexes and constraints; other names for constraints and indexes; a unique constraint in place of a unique index, unless it is deferrable; storage parameters such as `fillfactor` |
-| Not seen | Grants, row-level security and policies (only [a registration of tenant row security](#tenant-row-security) checks them, for the tables its model selects), triggers and rules, rows, whether a table is `UNLOGGED`, whether a `NOT NULL` constraint is `NOT VALID`, and a column of your own whose domain is `NOT NULL` without a default, which PostgreSQL's catalog calls nullable |
+| Not seen | Grants, row-level security and policies (only [a registration of tenant row security](#tenant-row-security) checks them, for the tables its model selects), triggers and rules, rows, and whether a table is `UNLOGGED` |
 
 ### SQL Server
 
@@ -248,9 +276,9 @@ whatever `tempdb` uses.
 
 | | |
 | --- | --- |
-| Reported | A missing table or column; another type, collation, nullability or default; a missing or different primary key, foreign key, check or index; a primary key or unique constraint declared `ON CONFLICT` with another action than `ABORT`, which changes what a duplicate does; a table that isn't `STRICT` or is `WITHOUT ROWID`; a column of your own that is `NOT NULL` without a default, because the stores' inserts leave it out |
-| Accepted | Your other columns, indexes and constraints; other names for constraints and indexes; a unique index in place of a unique constraint, because SQLite can't add a unique constraint to an existing table; a stated `COLLATE BINARY`, which is the default |
-| Not seen | Triggers, rows, whether a foreign key is deferrable, an `ON CONFLICT` clause on `NOT NULL`, and `PRAGMA` settings such as `foreign_keys` and `journal_mode` |
+| Reported | A missing table or column; another type, collation, nullability or default; a missing or different primary key, foreign key, check or index; a primary key or unique constraint declared `ON CONFLICT` with another action than `ABORT`, which changes what a duplicate does; a foreign key declared `DEFERRABLE INITIALLY DEFERRED`, which SQLite checks only at the commit; a table that isn't `STRICT` or is `WITHOUT ROWID`; a column of your own that is `NOT NULL` without a default, because the stores' inserts leave it out |
+| Accepted | Your other columns, indexes and constraints; other names for constraints and indexes; another defer clause on a foreign key, under which SQLite still checks it at once; a unique index in place of a unique constraint, because SQLite can't add a unique constraint to an existing table; a stated `COLLATE BINARY`, which is the default |
+| Not seen | Triggers, rows, an `ON CONFLICT` clause on `NOT NULL`, and `PRAGMA` settings such as `foreign_keys` and `journal_mode` |
 
 SQLite stores a check or an index predicate only as the text it was written in. The verification
 compares that text without regard to quotes around names, spacing, comments and, outside string
