@@ -11,7 +11,8 @@ public static class DatabaseFailures
     /// <para>True when the exception, or one that following <see cref="Exception.InnerException"/>
     /// from it reaches, is a <see cref="DbException"/> whose <see cref="DbException.SqlState"/> is
     /// 40001 (serialization failure) or 40P01 (deadlock), even beneath a wrapper that has none. Of an
-    /// <see cref="AggregateException"/> that chain holds only the first inner exception. Npgsql 11 reports both during a save as a
+    /// <see cref="AggregateException"/> that chain holds only the first inner exception. Npgsql 11
+    /// reports both during a save as a
     /// <see cref="Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException"/>, although no version
     /// was stale.</para>
     /// <para>It covers PostgreSQL only. Microsoft.Data.SqlClient and Microsoft.Data.Sqlite leave

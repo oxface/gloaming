@@ -101,6 +101,11 @@ Renovate does not update `Microsoft.CodeAnalysis.CSharp`, which `Architecture.Te
 Its version follows the Roslyn that `Microsoft.EntityFrameworkCore.Design` brings, so move it by
 hand when an EF Core update fails restore on it.
 
+Renovate does not update the `Microsoft.Data.SqlClient` 7 entry, which shipped packages ask for. It
+follows the version that EF Core's SQL Server provider brings, so move it by hand with EF Core. The
+rule names the major, so change it there too when the major moves. The entry for tests and samples
+is updated.
+
 ### Security advisories
 
 Restore fails with `NU1901` (low) to `NU1904` (critical) on a package with a known advisory. It

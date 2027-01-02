@@ -10,17 +10,8 @@ public sealed class SqlServerUniqueViolationsTests(SqlServerFixture sqlServer)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    [Theory]
-    [InlineData("(1, 2, 2, 2)", 2627, true)] // the primary key
-    [InlineData("(2, 1, 2, 2)", 2627, true)] // a unique constraint
-    [InlineData("(2, 2, 1, 2)", 2601, true)] // a unique index
-    [InlineData("(2, 2, 2, -1)", 547, false)] // a check
-    [InlineData("(2, 2, 2, NULL)", 515, false)] // a required column
-    public async Task RefusedRow_IsAUniqueViolation_OnlyForAUniqueKey(
-        string row,
-        int number,
-        bool expected
-    )
+    [Fact]
+    public async Task RefusedRow_IsAUniqueViolation_OnlyForAUniqueKey()
     {
         string connectionString = await sqlServer.CreateDatabaseAsync(true, Token);
         await using var connection = new SqlConnection(connectionString);
@@ -36,13 +27,23 @@ public sealed class SqlServerUniqueViolationsTests(SqlServerFixture sqlServer)
             INSERT INTO keys VALUES (1, 1, 1, 1);
             """;
         await command.ExecuteNonQueryAsync(Token);
-        command.CommandText = $"INSERT INTO keys VALUES {row}";
 
-        var failure = await Assert.ThrowsAsync<SqlException>(() =>
-            command.ExecuteNonQueryAsync(Token)
-        );
+        await AssertRefusedAsync("the primary key", "(1, 2, 2, 2)", 2627, true);
+        await AssertRefusedAsync("a unique constraint", "(2, 1, 2, 2)", 2627, true);
+        await AssertRefusedAsync("a unique index", "(2, 2, 1, 2)", 2601, true);
+        await AssertRefusedAsync("a check", "(2, 2, 2, -1)", 547, false);
+        await AssertRefusedAsync("a required column", "(2, 2, 2, NULL)", 515, false);
 
-        Assert.Equal(number, failure.Number);
-        Assert.Equal(expected, new SqlServerUniqueViolations().IsUniqueViolation(failure));
+        // No refused row is stored, so the cases share one table.
+        async Task AssertRefusedAsync(string rule, string row, int number, bool unique)
+        {
+            command.CommandText = $"INSERT INTO keys VALUES {row}";
+            var failure = await Assert.ThrowsAsync<SqlException>(() =>
+                command.ExecuteNonQueryAsync(Token)
+            );
+            bool answer = new SqlServerUniqueViolations().IsUniqueViolation(failure);
+
+            Assert.Equal((rule, number, unique), (rule, failure.Number, answer));
+        }
     }
 }
