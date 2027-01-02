@@ -197,8 +197,8 @@ public sealed class RecurrencePlannerTests
         );
         Assert.True(
             offset == TimeSpan.FromHours(10),
-            $"Australia/Sydney is at {offset} at {probe:u}: neither the fault of "
-                + "dotnet/runtime#137673 (10:00:00) nor the right offset (11:00:00)."
+            $"Australia/Sydney is at {offset} at {probe:u}, an offset that this test does not "
+                + "expect for Sydney."
         );
     }
 
