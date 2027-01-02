@@ -48,7 +48,12 @@ var options = new AggregateRegenerationOptions
 
 ## What it recognizes
 
-`SqlServerUniqueViolations` returns true for a `SqlException` with number 2627, a primary key or unique constraint, or
-2601, a unique index. Every other exception returns false, a deadlock (1205) included. It does not look at inner
-exceptions and does not tell whose table was violated: `EventStreamConflicts` does both. It has no state, so you can
-keep one instance.
+`SqlServerUniqueViolations` returns true for a `SqlException` whose `Number` is 2627, a primary key or unique
+constraint, or 2601, a unique index. `Number` is the number of the first error, when the server reported several.
+Every other exception returns false, a deadlock (1205) included. It has no state, so you can keep one instance.
+
+It doesn't tell whose table was violated. `EventStreamConflicts` gives it only the immediate inner exception of the
+failed save, and then goes by the rows that EF names in the failure. **EF can name an event row for a duplicate in an
+unrelated table of yours,** when one save writes both, and your own duplicate is then taken for a lost race. Save your
+rows and the append [separately, in one
+transaction](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#classifying-a-lost-race).

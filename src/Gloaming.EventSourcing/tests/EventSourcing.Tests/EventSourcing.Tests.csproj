@@ -2,5 +2,6 @@
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.EventSourcing/Gloaming.EventSourcing.csproj" />
     <ProjectReference Include="../../Gloaming.EventSourcing.EntityFrameworkCore/Gloaming.EventSourcing.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="../../Gloaming.EventSourcing.EntityFrameworkCore.SqlServer/Gloaming.EventSourcing.EntityFrameworkCore.SqlServer.csproj" />
   </ItemGroup>
 </Project>

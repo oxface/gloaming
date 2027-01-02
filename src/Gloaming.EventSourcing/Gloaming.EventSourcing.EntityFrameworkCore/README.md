@@ -189,6 +189,9 @@ On SQL Server, pass the classifier of
 ```csharp
 catch (DbUpdateException failure)
     when (EventStreamConflicts.IsStreamConflict(failure, new SqlServerUniqueViolations()))
+{
+    // The same: load and decide again in a fresh context.
+}
 ```
 
 It returns true for a `DbUpdateConcurrencyException` or a unique violation when every entry that the failure names is
