@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.6.0](https://github.com/oxface/gloaming/compare/gloaming-v0.5.0...gloaming-v0.6.0) (2027-01-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* **eventsourcing:** add the version check to an installed PostgreSQL event feed, and leave no gap in a stream if you write events with your own code or SQL. See "Stream versions in the PostgreSQL event feed" in docs/upgrading.md.
+* **event-reactions:** call HasEventReactions in the model of each context with event reactions. See "Event reactions without their declaration" in docs/upgrading.md.
+
+### Features
+
+* **agents:** delete old agent history and checkpoints ([b9bd2ec](https://github.com/oxface/gloaming/commit/b9bd2ec60b5e8cda918a41a891bcfca8307eb767))
+* **eventsourcing:** recognize SQL Server unique violations and PostgreSQL transient failures ([de0e8b3](https://github.com/oxface/gloaming/commit/de0e8b375ed42cd153839e92ff7ed3dd92c23ab6)), refs [#851](https://github.com/oxface/gloaming/issues/851)
+
+
+### Bug Fixes
+
+* **event-reactions:** refuse a save when the model lacks HasEventReactions ([b7c0745](https://github.com/oxface/gloaming/commit/b7c0745cd1b7318924b247a3ab94259f307befb8))
+* **eventsourcing:** refuse a gap in a stream in the PostgreSQL feed ([9d26d5e](https://github.com/oxface/gloaming/commit/9d26d5ecf293fef2db790b535bbca8c1cc47a13a)), refs [#857](https://github.com/oxface/gloaming/issues/857)
+
 ## [0.5.0](https://github.com/oxface/gloaming/compare/gloaming-v0.4.0...gloaming-v0.5.0) (2027-01-02)
 
 
