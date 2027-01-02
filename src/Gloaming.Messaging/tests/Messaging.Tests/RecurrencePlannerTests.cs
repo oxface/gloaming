@@ -157,6 +157,41 @@ public sealed class RecurrencePlannerTests
         );
     }
 
+    // Fails once the runtime repairs dotnet/runtime#137673. Then delete the paragraph of
+    // docs/recurrence.md, under "Calendars", that starts "On .NET 11, `TimeZoneInfo` is wrong",
+    // this test and the midnight test above. The repair is in .NET 12 (dotnet/runtime#137784). If a
+    // .NET 11 servicing release takes it, the paragraph names that release instead of being deleted.
+    [Fact]
+    public void RuntimeOffset_InSydneyAsLocalYear2038Begins_IsStandardTimeInsteadOfDaylightTime()
+    {
+        Assert.SkipUnless(
+            OperatingSystem.IsLinux(),
+            "The fault is shown with Linux's zone files; CI runs this test on Linux."
+        );
+        var sydney = TimeZoneInfo.FindSystemTimeZoneById("Australia/Sydney");
+
+        // A zone file that stops listing transitions earlier has the fault in another year or not at
+        // all, and would say nothing about the runtime.
+        Assert.True(
+            sydney.GetAdjustmentRules()[^1].DateStart.Year == 2037,
+            "This host's zone file for Australia/Sydney does not list transitions up to 2037, so "
+                + "this test can't tell whether the runtime has the fault. Run it with full zone files."
+        );
+
+        // Midnight of 1 January 2038 in Sydney, in the middle of daylight time, which is UTC+11.
+        var offset = sydney.GetUtcOffset(new DateTimeOffset(2037, 12, 31, 13, 0, 0, TimeSpan.Zero));
+
+        Assert.True(
+            offset == TimeSpan.FromHours(10),
+            $"The runtime no longer has the fault of dotnet/runtime#137673: the offset is {offset}, "
+                + "no longer the wrong 10:00:00. Delete the paragraph of "
+                + "src/Gloaming.Messaging/docs/recurrence.md that starts \"On .NET 11, `TimeZoneInfo` "
+                + "is wrong\", this test and MidnightCronSchedule_PlannedAcross1January2038_"
+                + "KeepsReadableProgress. If a .NET 11 servicing release brought the repair, name that "
+                + "release in the paragraph instead of deleting it."
+        );
+    }
+
     // A consumer's calendar can fail to advance. Progress built from such an answer is unreadable
     // or keeps a scan in place, so each place that asks refuses it.
     [Theory]
