@@ -170,25 +170,35 @@ public sealed class RecurrencePlannerTests
         );
         var sydney = TimeZoneInfo.FindSystemTimeZoneById("Australia/Sydney");
 
-        // A zone file that stops listing transitions earlier has the fault in another year or not at
-        // all, and would say nothing about the runtime.
+        // Local midnight of 1 January 2038, from where the runtime is wrong until UTC midnight.
+        var probe = new DateTimeOffset(2037, 12, 31, 13, 0, 0, TimeSpan.Zero);
+        var daylight = TimeSpan.FromHours(11);
+
+        // Zone data that ends its list of transitions in another year, or puts Sydney at another
+        // offset around these hours, would say nothing about the runtime.
         Assert.True(
-            sydney.GetAdjustmentRules()[^1].DateStart.Year == 2037,
-            "This host's zone file for Australia/Sydney does not list transitions up to 2037, so "
-                + "this test can't tell whether the runtime has the fault. Run it with full zone files."
+            sydney.GetAdjustmentRules()[^1].DateStart.Year == 2037
+                && sydney.GetUtcOffset(probe.AddMinutes(-1)) == daylight
+                && sydney.GetUtcOffset(probe.AddHours(11)) == daylight,
+            "This host's zone data for Australia/Sydney doesn't fit this test, which needs "
+                + "transitions listed up to 2037 and daylight time over the new year of 2038. Run it "
+                + "with full, unchanged zone files."
         );
 
-        // Midnight of 1 January 2038 in Sydney, in the middle of daylight time, which is UTC+11.
-        var offset = sydney.GetUtcOffset(new DateTimeOffset(2037, 12, 31, 13, 0, 0, TimeSpan.Zero));
+        var offset = sydney.GetUtcOffset(probe);
 
         Assert.True(
-            offset == TimeSpan.FromHours(10),
-            $"The runtime no longer has the fault of dotnet/runtime#137673: the offset is {offset}, "
-                + "no longer the wrong 10:00:00. Delete the paragraph of "
+            offset != daylight,
+            "The runtime no longer has the fault of dotnet/runtime#137673. Delete the paragraph of "
                 + "src/Gloaming.Messaging/docs/recurrence.md that starts \"On .NET 11, `TimeZoneInfo` "
                 + "is wrong\", this test and MidnightCronSchedule_PlannedAcross1January2038_"
-                + "KeepsReadableProgress. If a .NET 11 servicing release brought the repair, name that "
-                + "release in the paragraph instead of deleting it."
+                + "KeepsReadableProgress. If a .NET 11 servicing release brought the repair, keep the "
+                + "paragraph and name that release in it."
+        );
+        Assert.True(
+            offset == TimeSpan.FromHours(10),
+            $"Australia/Sydney is at {offset} at {probe:u}: neither the fault of "
+                + "dotnet/runtime#137673 (10:00:00) nor the right offset (11:00:00)."
         );
     }
 
