@@ -61,6 +61,22 @@ PostgreSQL still takes the used number; a stub for each removed entry, because r
 numbers from a database sequence, because a lower one can be committed after a higher one; and heads for
 every transcript, because applications that remove nothing would need the table too.
 
+**Old snapshots and checkpoints are removed by an operation that the application calls.** It works on one
+conversation, because only the application knows what can still continue there: it names those rows, and holds
+the lock of its turns meanwhile. The newest rows of each session stay as well.
+
+- **Checkpoints have no heads.** A write that works from an older view can take the sequence of a removed
+  checkpoint. That needs a transaction that stays open for half the age of what is removed, so the
+  minimum age in the [package's guide](../../src/Gloaming.Agents/Gloaming.Agents.Workflows.EntityFrameworkCore/README.md)
+  excludes it, and nothing would be lost: a checkpoint is found by its ID, and no reader pages through them
+  with a cursor. A table of heads was rejected, because every step of a workflow would write a second row.
+- **The removal waits for a row that another transaction holds.** Passing it takes SQL for one database, which
+  these packages don't have, and hardly anything holds a row that is only inserted.
+- **References to checkpoints are left to the application.** A workflow that is hosted as an agent with a
+  checkpoint store of its own keeps only such a reference in its session. The package doesn't look for it,
+  because its form is MAF's: after a change of the form, a method that reads it would find nothing and say
+  nothing. The guide says what to name.
+
 **A snapshot and a checkpoint have a size budget**, 8 MiB unless the consumer sets another. A reducer bounds
 the number of messages and not their size, and none is required. The check comes after the model has
 answered, so a small default would refuse turns whose input the consumer had accepted; 8 MiB admits the
@@ -69,8 +85,8 @@ a lower budget leaves stored rows readable.
 
 ## Consequences
 
-- The budget bounds one copy and not a conversation. Pruning of histories and checkpoints, quotas, and
-  histories stored as differences are not covered.
+- The budget bounds one copy and not a conversation. A schedule for the removal, quotas, and histories stored
+  as differences are not covered.
 - An application that starts to keep heads pauses all appends once before its first removal: after the last
   host without the heads has stopped, every open transaction that can append ends, on the new hosts too, before
   appends start again. An append without the mapping leaves the head as it was, so a transaction that read
