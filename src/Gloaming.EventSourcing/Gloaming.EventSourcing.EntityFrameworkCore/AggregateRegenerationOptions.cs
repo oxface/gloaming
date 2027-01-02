@@ -16,7 +16,8 @@ public sealed record AggregateRegenerationOptions
 
     /// <summary>The database's rule for a unique violation, which makes a lost insert of missing
     /// state count as a lost race.</summary>
-    /// <remarks>Null recognizes SQLSTATE 23505 only, as Npgsql reports it; set it on SQL Server.
+    /// <remarks>Null recognizes SQLSTATE 23505 only, as Npgsql reports it. On SQL Server, set it
+    /// to the classifier of the package <c>Gloaming.EventSourcing.EntityFrameworkCore.SqlServer</c>.
     /// SQLite needs none: its single writer prevents the race. Without the rule that the database
     /// needs, or when the classifier throws, the save's own failure counts as no lost race, and
     /// <see cref="MaxAttempts"/> doesn't repeat it. An execution strategy of the context can.</remarks>

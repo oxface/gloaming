@@ -17,7 +17,8 @@ capability explicitly and apply the module's migrations in their setup modes.
 versioned edit. It requires a human actor. The service begins its own transaction and commits
 the profile change with its audit entry. A stale version returns Conflict and leaves the
 accepted profile unchanged. A database serialization failure (`40001`) or deadlock (`40P01`) is
-not a Conflict and escapes as an exception, here and from the draft commands: `DatabaseFaults`
+not a Conflict and escapes as an exception, here and from the draft commands:
+[`DatabaseFailures`](../../../../src/Gloaming.EntityFrameworkCore/README.md#serialization-failures-and-deadlocks-on-postgresql)
 recognizes both.
 
 ## Private drafts

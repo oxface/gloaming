@@ -1,5 +1,6 @@
 using System.Data;
 using Gloaming.ActorIdentity;
+using Gloaming.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Access.Persistence;
 using Gloaming.Tenancy;
@@ -120,7 +121,7 @@ internal sealed class MembershipAdministration(
             return new MembershipChangeResult.Changed(View(membership));
         }
         catch (DbUpdateConcurrencyException failure)
-            when (!DatabaseFaults.IsSerializationFailureOrDeadlock(failure))
+            when (!DatabaseFailures.IsSerializationFailureOrDeadlock(failure))
         {
             await transaction.RollbackAsync(CancellationToken.None);
             return new MembershipChangeResult.Conflict();

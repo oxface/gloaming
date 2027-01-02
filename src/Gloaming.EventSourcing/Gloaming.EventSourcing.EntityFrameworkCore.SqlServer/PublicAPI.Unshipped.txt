@@ -1,0 +1,4 @@
+#nullable enable
+Gloaming.EventSourcing.EntityFrameworkCore.SqlServer.SqlServerUniqueViolations
+Gloaming.EventSourcing.EntityFrameworkCore.SqlServer.SqlServerUniqueViolations.SqlServerUniqueViolations() -> void
+Gloaming.EventSourcing.EntityFrameworkCore.SqlServer.SqlServerUniqueViolations.IsUniqueViolation(System.Data.Common.DbException! exception) -> bool

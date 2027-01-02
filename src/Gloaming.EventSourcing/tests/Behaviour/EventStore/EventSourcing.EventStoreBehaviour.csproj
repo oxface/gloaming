@@ -2,6 +2,7 @@
   <ItemGroup>
     <ProjectReference Include="../../TestSupport/EventSourcing.TestSupport.csproj" />
     <ProjectReference Include="../../../Gloaming.EventSourcing.EntityFrameworkCore/Gloaming.EventSourcing.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="../../../Gloaming.EventSourcing.EntityFrameworkCore.SqlServer/Gloaming.EventSourcing.EntityFrameworkCore.SqlServer.csproj" />
     <ProjectReference Include="../../Fixtures/CounterStorage/CounterStorage.Proof.csproj" />
     <ProjectReference Include="../../../../../tests/Support/EntityFrameworkCore/TestSupport.EntityFrameworkCore.csproj" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />

@@ -1,3 +1,4 @@
+using Gloaming.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Microsoft.EntityFrameworkCore;
 
@@ -42,7 +43,7 @@ internal sealed class DraftOrderCommands(SalesDbContext database, DraftOrderStag
             return result;
         }
         catch (DbUpdateConcurrencyException failure)
-            when (!DatabaseFaults.IsSerializationFailureOrDeadlock(failure))
+            when (!DatabaseFailures.IsSerializationFailureOrDeadlock(failure))
         {
             return new DraftOrderChangeResult.Conflict();
         }

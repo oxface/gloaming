@@ -94,6 +94,7 @@
     <Project Path="src/Gloaming.EventSourcing/Gloaming.EventSourcing.Postgres/Gloaming.EventSourcing.Postgres.csproj" />
     <Project Path="src/Gloaming.EventSourcing/Gloaming.EventSourcing/Gloaming.EventSourcing.csproj" />
     <Project Path="src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/Gloaming.EventSourcing.EntityFrameworkCore.csproj" />
+    <Project Path="src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore.SqlServer/Gloaming.EventSourcing.EntityFrameworkCore.SqlServer.csproj" />
     <Project Path="src/Gloaming.EventSourcing/Gloaming.EventSourcing.Sqlite/Gloaming.EventSourcing.Sqlite.csproj" />
   </Folder>
   <Folder Name="/Libraries/EventSourcing/Tests/">

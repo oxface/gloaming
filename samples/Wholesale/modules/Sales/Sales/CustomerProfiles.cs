@@ -1,4 +1,5 @@
 using Gloaming.ActorIdentity;
+using Gloaming.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Microsoft.EntityFrameworkCore;
 
@@ -108,7 +109,7 @@ internal sealed class CustomerProfiles(
             return new ProfileChangeResult.Updated(candidate.ToProfile());
         }
         catch (DbUpdateConcurrencyException failure)
-            when (!DatabaseFaults.IsSerializationFailureOrDeadlock(failure))
+            when (!DatabaseFailures.IsSerializationFailureOrDeadlock(failure))
         {
             await transaction.RollbackAsync(CancellationToken.None);
             return new ProfileChangeResult.Conflict();
