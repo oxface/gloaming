@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Text.Json;
+using Gloaming.Agents.EntityFrameworkCore;
 using Gloaming.Agents.Workflows.EntityFrameworkCore;
 using Gloaming.Conversations.EntityFrameworkCore;
 using Gloaming.Samples.AgentPersistenceDemo;
@@ -109,6 +110,8 @@ public abstract class StoreCancellationBehaviour(TestDatabase provider) : Persis
     [InlineData("transcript append")]
     [InlineData("transcript append with a head")]
     [InlineData("transcript removal")]
+    [InlineData("history removal")]
+    [InlineData("checkpoint removal")]
     [InlineData("history load")]
     [InlineData("history store")]
     public async Task StoreOperation_WithACancelledTokenAfterTheTransactionEndedUnderneathEf_IsRejected(
@@ -125,7 +128,7 @@ public abstract class StoreCancellationBehaviour(TestDatabase provider) : Persis
         await Assert.ThrowsAsync<InvalidOperationException>(() => run(caller.Token));
     }
 
-    // A removal requires the heads, and an append has a path with them and one without.
+    // A transcript removal requires the heads, and an append has a path with them and one without.
     protected DemoContext OpenFor(string operation, string connection) =>
         operation is "transcript removal" or "transcript append with a head"
             ? OpenWithHeads(connection)
@@ -137,6 +140,31 @@ public abstract class StoreCancellationBehaviour(TestDatabase provider) : Persis
         string operation
     )
     {
+        if (operation == "history removal")
+            return caller =>
+                AgentHistoryRetention.DeleteBatchAsync(
+                    database,
+                    "demo",
+                    "document",
+                    [],
+                    1,
+                    DateTimeOffset.UnixEpoch,
+                    10,
+                    caller
+                );
+        if (operation == "checkpoint removal")
+            return caller =>
+                AgentCheckpointRetention.DeleteBatchAsync(
+                    database,
+                    "demo",
+                    "document",
+                    [],
+                    1,
+                    DateTimeOffset.UnixEpoch,
+                    10,
+                    caller
+                );
+
         var payload = JsonSerializer.SerializeToElement("value");
         if (operation.StartsWith("checkpoint", StringComparison.Ordinal))
         {

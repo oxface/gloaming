@@ -3,7 +3,6 @@ using Gloaming.Conversations.EntityFrameworkCore;
 using Gloaming.Samples.AgentPersistenceDemo;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Agents.Behaviour;
@@ -184,31 +183,5 @@ public abstract class TranscriptRemovalProof(TestDatabase provider) : Persistenc
         var result = await operation(database);
         await transaction.CommitAsync(Token);
         return result;
-    }
-
-    // Holds the first save until it is opened. The append has chosen its sequence by then.
-    private sealed class SaveGate : SaveChangesInterceptor
-    {
-        private readonly TaskCompletionSource _reached = new(
-            TaskCreationOptions.RunContinuationsAsynchronously
-        );
-        private readonly TaskCompletionSource _opened = new(
-            TaskCreationOptions.RunContinuationsAsynchronously
-        );
-
-        public Task Reached => _reached.Task;
-
-        public void Open() => _opened.TrySetResult();
-
-        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
-            DbContextEventData eventData,
-            InterceptionResult<int> result,
-            CancellationToken cancellationToken = default
-        )
-        {
-            _reached.TrySetResult();
-            await _opened.Task.WaitAsync(cancellationToken);
-            return result;
-        }
     }
 }

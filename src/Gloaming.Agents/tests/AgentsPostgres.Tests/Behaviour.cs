@@ -65,3 +65,15 @@ public sealed class PostgresTranscriptRemovalTests(PostgreSqlFixture postgres)
 
 public sealed class PostgresConversationHeadTests(PostgreSqlFixture postgres)
     : ServerConversationHeadBehaviour(new PostgreSqlDatabase(postgres));
+
+public sealed class PostgresCheckpointRemovalTests(PostgreSqlFixture postgres)
+    : CheckpointRemovalBehaviour(new PostgreSqlDatabase(postgres));
+
+public sealed class PostgresHistoryRemovalTests(PostgreSqlFixture postgres)
+    : HistoryRemovalBehaviour(new PostgreSqlDatabase(postgres));
+
+public sealed class PostgresWorkflowRemovalTests(PostgreSqlFixture postgres)
+    : WorkflowRemovalBehaviour(new PostgreSqlDatabase(postgres));
+
+public sealed class PostgresHeldRowRemovalTests(PostgreSqlFixture postgres)
+    : HeldRowRemovalBehaviour(new PostgreSqlDatabase(postgres));

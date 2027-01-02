@@ -36,9 +36,14 @@ public abstract class StoreTransactionBehaviour(TestDatabase provider) : Persist
     // An ambient transaction would not undo the removal when it rolls back. EF only warns of one on
     // SQLite, and with the warning ignored the removal alone refuses it there.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task TranscriptRemoval_WithoutATransactionOrBesideAnAmbientOne_IsRejectedBeforeAnyCommand(
+    [InlineData("transcript removal", false)]
+    [InlineData("transcript removal", true)]
+    [InlineData("history removal", false)]
+    [InlineData("history removal", true)]
+    [InlineData("checkpoint removal", false)]
+    [InlineData("checkpoint removal", true)]
+    public async Task Removal_WithoutATransactionOrBesideAnAmbientOne_IsRejectedBeforeAnyCommand(
+        string removal,
         bool besideAnAmbientOne
     )
     {
@@ -62,9 +67,10 @@ public abstract class StoreTransactionBehaviour(TestDatabase provider) : Persist
         using var ambient = besideAnAmbientOne
             ? new TransactionScope(TransactionScopeAsyncFlowOption.Enabled)
             : null;
+        var remove = await StoreCallAsync(database, removal);
         commands.Started = 0;
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => RemovalAsync(database));
+        await Assert.ThrowsAsync<InvalidOperationException>(remove);
 
         Assert.Equal(0, commands.Started);
     }
@@ -134,16 +140,18 @@ public abstract class StoreTransactionBehaviour(TestDatabase provider) : Persist
     [InlineData("history")]
     [InlineData("checkpoint")]
     [InlineData("entry")]
-    [InlineData("removal")]
+    [InlineData("transcript removal")]
+    [InlineData("history removal")]
+    [InlineData("checkpoint removal")]
     public async Task StoreCall_AfterTheTransactionEndedUnderneathEf_IsRejectedBeforeAnyCommand(
         string record
     )
     {
         var commands = new CommandCount();
         var connection = await DatabaseAsync();
-        // A removal requires the heads.
+        // A transcript removal requires the heads.
         await using var database =
-            record == "removal"
+            record == "transcript removal"
                 ? OpenWithHeads(connection, commands)
                 : new DemoContext(Options(connection, commands));
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
@@ -313,8 +321,8 @@ public abstract class StoreTransactionBehaviour(TestDatabase provider) : Persist
     // One store's call, which can be repeated in one agent session.
     private static async Task<Func<Task>> StoreCallAsync(DemoContext database, string record)
     {
-        if (record == "removal")
-            return () => RemovalAsync(database);
+        if (record.EndsWith("removal", StringComparison.Ordinal))
+            return () => RemovalAsync(database, record);
 
         var payload = JsonSerializer.SerializeToElement("value");
         if (record == "checkpoint")
@@ -373,14 +381,37 @@ public abstract class StoreTransactionBehaviour(TestDatabase provider) : Persist
 #pragma warning restore MAAI001
     }
 
-    private static Task<int> RemovalAsync(DemoContext database) =>
-        ConversationTranscriptRetention.DeleteBatchAsync(
-            database,
-            "demo",
-            DateTimeOffset.UtcNow,
-            10,
-            Token
-        );
+    private static Task<int> RemovalAsync(DemoContext database, string removal) =>
+        removal switch
+        {
+            "history removal" => AgentHistoryRetention.DeleteBatchAsync(
+                database,
+                "demo",
+                "document",
+                [],
+                1,
+                DateTimeOffset.UtcNow,
+                10,
+                Token
+            ),
+            "checkpoint removal" => AgentCheckpointRetention.DeleteBatchAsync(
+                database,
+                "demo",
+                "document",
+                [],
+                1,
+                DateTimeOffset.UtcNow,
+                10,
+                Token
+            ),
+            _ => ConversationTranscriptRetention.DeleteBatchAsync(
+                database,
+                "demo",
+                DateTimeOffset.UtcNow,
+                10,
+                Token
+            ),
+        };
 
     // Counts the commands EF is about to send for the caller's context and the stores' own.
     private sealed class CommandCount : DbCommandInterceptor

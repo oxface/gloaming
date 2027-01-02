@@ -3,6 +3,7 @@ Gloaming.Agents.EntityFrameworkCore.AgentHistory<TContext>
 Gloaming.Agents.EntityFrameworkCore.AgentHistory<TContext>.AgentHistory(TContext! database, Microsoft.EntityFrameworkCore.IDbContextFactory<TContext!>! contexts) -> void
 Gloaming.Agents.EntityFrameworkCore.AgentHistory<TContext>.Open(string! partitionKey, string! conversationKey, string! agentKey, Microsoft.Extensions.AI.IChatReducer? reducer = null, System.Text.Json.JsonSerializerOptions? serializerOptions = null, int maxSnapshotBytes = 8388608, System.TimeProvider? timeProvider = null) -> Gloaming.Agents.EntityFrameworkCore.EfChatHistoryProvider<TContext!>!
 Gloaming.Agents.EntityFrameworkCore.AgentHistoryModelBuilderExtensions
+Gloaming.Agents.EntityFrameworkCore.AgentHistoryRetention
 Gloaming.Agents.EntityFrameworkCore.AgentHistoryServiceCollectionExtensions
 Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshot
 Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshot.AgentHistorySnapshot() -> void
@@ -30,4 +31,6 @@ Gloaming.Agents.EntityFrameworkCore.EfChatHistoryProvider<TContext>
 Gloaming.Agents.EntityFrameworkCore.EfChatHistoryProvider<TContext>.EfChatHistoryProvider(TContext! database, Microsoft.EntityFrameworkCore.IDbContextFactory<TContext!>! contexts, string! partitionKey, string! conversationKey, string! agentKey, Microsoft.Extensions.AI.IChatReducer? reducer = null, System.Text.Json.JsonSerializerOptions? serializerOptions = null, int maxSnapshotBytes = 8388608, System.TimeProvider? timeProvider = null) -> void
 override Gloaming.Agents.EntityFrameworkCore.EfChatHistoryProvider<TContext>.StateKeys.get -> System.Collections.Generic.IReadOnlyList<string!>!
 static Gloaming.Agents.EntityFrameworkCore.AgentHistoryModelBuilderExtensions.ConfigureAgentHistory(this Microsoft.EntityFrameworkCore.ModelBuilder! model, string! schema, string! table = "agent_history") -> Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshot!>!
+static Gloaming.Agents.EntityFrameworkCore.AgentHistoryRetention.DeleteBatchAsync(Microsoft.EntityFrameworkCore.DbContext! database, string! partitionKey, string! conversationKey, System.Collections.Generic.IReadOnlyCollection<string!>! currentIds, int keepNewest, System.DateTimeOffset recordedBefore, int batchSize, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+static Gloaming.Agents.EntityFrameworkCore.AgentHistoryRetention.ReadSnapshotIds(System.Text.Json.JsonElement state) -> System.Collections.Generic.IReadOnlyList<string!>!
 static Gloaming.Agents.EntityFrameworkCore.AgentHistoryServiceCollectionExtensions.AddAgentHistory<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!

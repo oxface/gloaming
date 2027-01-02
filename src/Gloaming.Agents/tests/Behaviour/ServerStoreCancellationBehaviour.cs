@@ -18,6 +18,8 @@ public abstract class ServerStoreCancellationBehaviour(TestDatabase provider)
     [InlineData("transcript append", "conversation_entries")]
     [InlineData("transcript append with a head", "conversation_heads")]
     [InlineData("transcript removal", "conversation_entries")]
+    [InlineData("history removal", "agent_history")]
+    [InlineData("checkpoint removal", "agent_checkpoints")]
     [InlineData("history load", "agent_history")]
     [InlineData("history store", "agent_history")]
     public async Task StoreOperation_CancelledWhileItsFirstStatementWaits_ThrowsTheCallersCancellation(

@@ -106,7 +106,7 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
         _timeProvider = timeProvider ?? TimeProvider.System;
         _json = new(serializerOptions ?? AgentAbstractionsJsonUtilities.DefaultOptions);
         _json.MakeReadOnly(populateMissingResolver: true);
-        _state = new(_ => new HistoryState(), "gloaming:history:" + agentKey);
+        _state = new(_ => new HistoryState(), AgentHistoryRetention.StateKeyPrefix + agentKey);
     }
 
     /// <inheritdoc />

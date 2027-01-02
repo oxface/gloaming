@@ -94,20 +94,25 @@ public sealed class StoreArgumentTests
         }
 
         foreach (string key in RefusedKeys)
-            Assert.Equal(
-                "partitionKey",
-                (
-                    await Assert.ThrowsAsync<ArgumentException>(() =>
-                        ConversationTranscriptRetention.DeleteBatchAsync(
-                            database,
-                            key,
-                            DateTimeOffset.UtcNow,
-                            1,
-                            Token
-                        )
-                    )
-                ).ParamName
+        {
+            await AssertRemovalAsync("partitionKey", () =>
+                ConversationTranscriptRetention.DeleteBatchAsync(
+                    database,
+                    key,
+                    DateTimeOffset.UtcNow,
+                    1,
+                    Token
+                )
             );
+            await AssertRemovalAsync("partitionKey", () => RemoveHistory(database, key));
+            await AssertRemovalAsync("conversationKey", () =>
+                RemoveHistory(database, conversation: key)
+            );
+            await AssertRemovalAsync("partitionKey", () => RemoveCheckpoints(database, key));
+            await AssertRemovalAsync("conversationKey", () =>
+                RemoveCheckpoints(database, conversation: key)
+            );
+        }
 
         static void AssertKey(string parameter, Action<string> use)
         {
@@ -121,6 +126,52 @@ public sealed class StoreArgumentTests
 
         static async Task AssertSessionAsync(Func<Task> use) =>
             Assert.Equal("sessionId", (await Assert.ThrowsAsync<ArgumentException>(use)).ParamName);
+
+        static async Task AssertRemovalAsync(string parameter, Func<Task> use) =>
+            Assert.Equal(parameter, (await Assert.ThrowsAsync<ArgumentException>(use)).ParamName);
+    }
+
+    [Theory]
+    [InlineData("no-context", "database")]
+    [InlineData("no-current", "current")]
+    [InlineData("zero-to-keep", "keepNewest")]
+    [InlineData("zero-batch", "batchSize")]
+    [InlineData("large-batch", "batchSize")]
+    public async Task AgentRemovalArgument_Invalid_IsRejectedNamingItsParameter(
+        string name,
+        string parameter
+    )
+    {
+        await using var unused = DemoContext.Open(Unused);
+        var database = name == "no-context" ? null : unused;
+        int keep = name == "zero-to-keep" ? 0 : 1;
+        int batch = name switch
+        {
+            "zero-batch" => 0,
+            "large-batch" => 1001,
+            _ => 1,
+        };
+
+        var history = await Assert.ThrowsAnyAsync<ArgumentException>(() =>
+            RemoveHistory(
+                database!,
+                current: name == "no-current" ? null : [],
+                keep: keep,
+                batch: batch
+            )
+        );
+        var checkpoints = await Assert.ThrowsAnyAsync<ArgumentException>(() =>
+            RemoveCheckpoints(
+                database!,
+                current: name == "no-current" ? null : [],
+                keep: keep,
+                batch: batch
+            )
+        );
+
+        Assert.Equal(parameter == "current" ? "currentIds" : parameter, history.ParamName);
+        Assert.Equal(parameter, checkpoints.ParamName);
+        Assert.Equal(history.GetType(), checkpoints.GetType());
     }
 
     public static TheoryData<string> TranscriptArgumentCases =>
@@ -222,4 +273,42 @@ public sealed class StoreArgumentTests
         Assert.Equal(invalid.Parameter, ((ArgumentException)thrown).ParamName);
         Assert.Empty(database.ChangeTracker.Entries());
     }
+
+    private static Task<int> RemoveHistory(
+        DemoContext database,
+        string partition = "demo",
+        string conversation = "document",
+        string[]? current = null,
+        int keep = 1,
+        int batch = 1
+    ) =>
+        AgentHistoryRetention.DeleteBatchAsync(
+            database,
+            partition,
+            conversation,
+            current!,
+            keep,
+            DateTimeOffset.UtcNow,
+            batch,
+            Token
+        );
+
+    private static Task<int> RemoveCheckpoints(
+        DemoContext database,
+        string partition = "demo",
+        string conversation = "document",
+        CheckpointInfo[]? current = null,
+        int keep = 1,
+        int batch = 1
+    ) =>
+        AgentCheckpointRetention.DeleteBatchAsync(
+            database,
+            partition,
+            conversation,
+            current!,
+            keep,
+            DateTimeOffset.UtcNow,
+            batch,
+            Token
+        );
 }
