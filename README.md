@@ -108,7 +108,7 @@ The packages target .NET 11, and each release publishes its packages on
 <!-- x-release-please-start-version -->
 
 ```sh
-dotnet add package Gloaming.ActorIdentity --version 0.5.0
+dotnet add package Gloaming.ActorIdentity --version 0.6.0
 ```
 
 <!-- x-release-please-end -->
