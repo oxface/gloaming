@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Gloaming.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace Gloaming.EventSourcing.EntityFrameworkCore;
 
@@ -12,7 +13,16 @@ public static class EventStreamConflicts
     /// <remarks>
     /// <para>True for a concurrency failure or a unique violation whose entries are all stream
     /// headers, event rows or inline state rows. After true, reload in a fresh context and decide
-    /// again.</para>
+    /// again, a limited number of times.</para>
+    /// <para>A violated unique index or alternate key of the application's own on those tables
+    /// returns false when it can be told apart. Npgsql reports the constraint's name: the answer is
+    /// false when EF's model has that name on a table of the named rows, unless the constraint's
+    /// columns include the primary key or the event position. Any other name returns true. Without a
+    /// name, as from Microsoft.Data.SqlClient, the answer is false only when every named row is an
+    /// update or a deletion, because each lost race that ends in a unique violation inserts a row; a
+    /// new stream that violates the application's index then returns true. When one insert violates
+    /// both the stream's key and the application's index, PostgreSQL reports only one of them, and the
+    /// answer follows that one.</para>
     /// <para>A failure that also names any other row returns false. On PostgreSQL and SQLite that
     /// covers a unique violation in a table the save shares with the append; on SQL Server EF can
     /// name an event row instead, and with the database's rule the answer is then true. The package
@@ -65,7 +75,58 @@ public static class EventStreamConflicts
                 failure is DbUpdateConcurrencyException
                 || failure.InnerException is DbException inner
                     && uniqueViolations.IsUniqueViolation(inner)
+                    && !ViolatesOwnConstraint(failure, inner)
             );
+    }
+
+    // Whether the unique violation is certainly of the application's own index or alternate key.
+    // Whatever can't be told apart is not: a wrong answer here would turn a lost race into an error.
+    private static bool ViolatesOwnConstraint(DbUpdateException failure, DbException violation)
+    {
+        // Npgsql's entry, read without a reference to Npgsql. Only without a name do the rows decide:
+        // when a statement of the batch returns values, Npgsql's EF provider can name an updated row
+        // for a later insert that failed. A detached row tells nothing about what was saved.
+        if (violation.Data["ConstraintName"] is not string name)
+            return failure.Entries.All(entry =>
+                entry.State is EntityState.Modified or EntityState.Deleted
+            );
+
+        bool[] lostRaces = failure
+            .Entries.SelectMany(entry => entry.Metadata.GetTableMappings())
+            .SelectMany(mapping =>
+                UniqueColumns(mapping.Table, name)
+                    .Select(columns => IdentifiesAStreamRow(mapping, columns))
+            )
+            .ToArray();
+        return lostRaces.Length > 0 && !lostRaces.Contains(true);
+    }
+
+    // The columns of each unique constraint and index that the table has under the name.
+    private static IEnumerable<IReadOnlyList<IColumn>> UniqueColumns(ITable table, string name) =>
+        table
+            .UniqueConstraints.Where(constraint => constraint.Name == name)
+            .Select(constraint => constraint.Columns)
+            .Concat(
+                table
+                    .Indexes.Where(index => index.IsUnique && index.Name == name)
+                    .Select(index => index.Columns)
+            );
+
+    // Equal values in these columns are equal primary keys or equal event positions. That holds for
+    // the stream's own constraints, and for one of the application's that adds columns to them.
+    private static bool IdentifiesAStreamRow(ITableMapping mapping, IReadOnlyList<IColumn> columns)
+    {
+        if (mapping.Table.PrimaryKey is { } key && key.Columns.All(columns.Contains))
+            return true;
+
+        return typeof(IStoredEventRecord).IsAssignableFrom(mapping.TypeBase.ClrType)
+            && IsIncluded(nameof(IStoredEventRecord.StreamId))
+            && IsIncluded(nameof(IStoredEventRecord.StreamVersion));
+
+        bool IsIncluded(string property) =>
+            mapping.TypeBase.FindProperty(property) is { } mapped
+            && mapping.Table.FindColumn(mapped) is { } column
+            && columns.Contains(column);
     }
 
     // SQLSTATE unique_violation; of the drivers the suites run, only Npgsql reports it.

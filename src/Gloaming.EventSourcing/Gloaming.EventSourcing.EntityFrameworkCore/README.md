@@ -195,7 +195,8 @@ catch (DbUpdateException failure)
 ```
 
 It returns true for a `DbUpdateConcurrencyException` or a unique violation when every entry that the failure names is
-a header, an event or an inline state row. That covers a stale header, a lost event position and a lost creation.
+a header, an event or an inline state row, except when it can tell that the violated index is one of your own. That
+covers a stale header, a lost event position and a lost creation.
 
 - **SQL Server needs the classifier.** The single-argument overload recognizes a unique violation by `SqlState`
   `23505`, which only Npgsql reports. Without the classifier a lost insert returns false on SQL Server. On SQLite the
@@ -210,6 +211,12 @@ a header, an event or an inline state row. That covers a stale header, a lost ev
   constraint of your table, EF can name an event row, and with the classifier the answer is true. Save your own rows
   first and the append in a second `SaveChangesAsync`, in one transaction. If your rows reference a stream that the
   same transaction creates, save the append first and your rows second.
+- **A unique index of your own on the header, event or state table is not a lost race.** On PostgreSQL the answer is
+  false when the index is in your EF model, so declare it with `HasIndex`. On SQL Server it is false for an append and
+  true for a new stream, because the driver doesn't name the index. Read the rule in the decision as well, such as
+  "does this owner have another active stream?", so that the next attempt refuses. Always limit the attempts.
+- **A name that isn't in your model counts as a lost race.** PostgreSQL cuts a name to 63 bytes, and for a partitioned
+  table it reports the index of the partition. Give your index a shorter name.
 
 ### Retrying execution strategies
 
