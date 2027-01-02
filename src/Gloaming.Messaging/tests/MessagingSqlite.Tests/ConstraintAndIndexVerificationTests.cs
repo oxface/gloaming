@@ -88,6 +88,7 @@ public sealed class ConstraintAndIndexVerificationTests : ConstraintAndIndexVeri
     [InlineData("own$deferrable")]
     [InlineData("own\U0001F600references")]
     [InlineData("own\u00A0deferrable")]
+    [InlineData("own\uFEFFreferences")]
     public async Task ContributionForeignKey_ThatIsDeferred_FailsVerificationByItsColumns(
         string check
     )
@@ -113,6 +114,27 @@ public sealed class ConstraintAndIndexVerificationTests : ConstraintAndIndexVeri
         );
     }
 
+    // SQLite ends an open comment at the end of the statement, and stores the comment with an index.
+    [Theory]
+    [InlineData("CREATE INDEX own ON live (state) WHERE state = 1 /* open")]
+    [InlineData("CREATE INDEX own ON live (state) WHERE state = 1 /* closed */")]
+    [InlineData("CREATE INDEX own ON live (state) WHERE state = 1 -- line")]
+    public async Task Index_WithACommentAtItsEnd_PassesVerification(string index)
+    {
+        await using var harness = await SqliteTableVerificationHarness.CreateAsync();
+        await harness.ExecuteAsync("CREATE TABLE live (state INTEGER) STRICT");
+        await harness.ExecuteAsync(index);
+        var verification = new SqliteTableVerification(
+            "sample",
+            "main",
+            "live",
+            "CREATE TABLE temp.expected (state INTEGER) STRICT; CREATE INDEX temp.needed ON expected (state) WHERE state = 1;",
+            "expected"
+        );
+
+        Assert.Empty(await verification.FindDifferencesAsync(harness.Connection, Token));
+    }
+
     // SQLite defers a key for one spelling of the clause only, and applies a clause to the last key
     // before it. The verification has to give the same answer as SQLite's own insert.
     [Theory]
@@ -122,6 +144,12 @@ public sealed class ConstraintAndIndexVerificationTests : ConstraintAndIndexVeri
     [InlineData("parent_id INTEGER REFERENCES parent NOT DEFERRABLE INITIALLY DEFERRED", false)]
     [InlineData("parent_id INTEGER REFERENCES parent DEFERRABLE INITIALLY DEFERRED", true)]
     [InlineData("parent_id INTEGER REFERENCES parent deferrable /* x */ initially\ndeferred", true)]
+    // A byte order mark is white space, unless it is inside a name.
+    [InlineData("parent_id INTEGER REFERENCES parent \uFEFFDEFERRABLE INITIALLY DEFERRED", true)]
+    [InlineData(
+        "parent_id INTEGER REFERENCES parent \uFEFFNOT DEFERRABLE INITIALLY DEFERRED",
+        false
+    )]
     [InlineData(
         "parent_id INTEGER, FOREIGN KEY (parent_id) REFERENCES parent ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED",
         true
